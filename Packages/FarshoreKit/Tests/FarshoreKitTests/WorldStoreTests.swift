@@ -103,45 +103,9 @@ struct WorldStoreTests {
 /// fire that was never saved must not be drawn, must not be counted, and must
 /// not be quietly written by the next save that happens to work.
 struct WorldStoreSaveFailureTests {
-    /// A store with one fire in it that has stopped accepting writes.
-    ///
-    /// Seeded through an ordinary container, then reopened `allowsSave: false`
-    /// — which, to `save()`, is what a full disk or a locked file looks like: it
-    /// throws `NSCocoaErrorDomain` 513. On disk rather than in memory, because
-    /// a read-only in-memory store has nothing to be read-only about.
-    private struct Unwritable {
-        let store: WorldStore
-        let worldID: UUID
-        /// The one fire that really is in the store.
-        let seededID: UUID
-        let directory: URL
-
-        func cleanUp() { try? FileManager.default.removeItem(at: directory) }
-    }
-
-    private func unwritable() throws -> Unwritable {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("worldstore-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let url = directory.appendingPathComponent("farshore.store")
-        let schema = Schema(FarshoreStore.models)
-
-        var worldID = UUID()
-        var seededID = UUID()
-        do {
-            let writable = try ModelContainer(for: schema, configurations: [
-                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
-            let seeding = WorldStore(context: ModelContext(writable))
-            let world = try seeding.world(islandAsset: "farshore-01")
-            worldID = world.id
-            seededID = try seeding.place(kind: .campfire, x: 1, z: 1,
-                                         worldID: world.id, now: Date()).id
-        }
-
-        let readOnly = try ModelContainer(for: schema, configurations: [
-            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
-        return Unwritable(store: WorldStore(context: ModelContext(readOnly)),
-                          worldID: worldID, seededID: seededID, directory: directory)
+    /// One fire in the store, and then no more writes — see `UnwritableStore`.
+    private func unwritable() throws -> UnwritableStore {
+        try UnwritableStore(fireAtX: 1, z: 1)
     }
 
     /// The row that was refused must not be in the live set afterwards — not
@@ -149,7 +113,6 @@ struct WorldStoreSaveFailureTests {
     /// clean-ups that were tried first worked once and then stopped.
     @Test func aFailedPlaceLeavesNothingBehind() throws {
         let camp = try unwritable()
-        defer { camp.cleanUp() }
 
         #expect(throws: (any Error).self) {
             try camp.store.place(kind: .campfire, x: 99, z: 99, worldID: camp.worldID, now: Date())
@@ -167,7 +130,6 @@ struct WorldStoreSaveFailureTests {
     /// island and come back on the next launch.
     @Test func aFailedRemoveLeavesTheRowLive() throws {
         let camp = try unwritable()
-        defer { camp.cleanUp() }
         let row = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
 
         #expect(throws: (any Error).self) { try camp.store.remove(row, now: Date()) }
@@ -182,7 +144,6 @@ struct WorldStoreSaveFailureTests {
     /// it, and return as though the fire were out.
     @Test func aRetriedRemoveDoesNotSucceedWhereTheFirstFailed() throws {
         let camp = try unwritable()
-        defer { camp.cleanUp() }
         let row = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
 
         #expect(throws: (any Error).self) { try camp.store.remove(row, now: Date()) }
@@ -246,11 +207,7 @@ struct WorldStoreSaveFailureTests {
 
     /// The world row cannot be created: not a crash, not a half-open store.
     @Test func resolveGivesUpWhenTheWorldCannotBeWritten() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("worldstore-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appendingPathComponent("farshore.store")
+        let url = try TemporaryStores.newStoreURL()
         let schema = Schema(FarshoreStore.models)
         // Created once so the file exists, then reopened unwritable and empty.
         _ = try ModelContainer(for: schema, configurations: [

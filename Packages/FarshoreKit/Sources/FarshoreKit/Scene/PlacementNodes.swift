@@ -30,17 +30,23 @@ public final class PlacementNodes: SCNNode {
     /// node for any id not yet seen, removes one whose id is no longer in
     /// `live`, and leaves every other node exactly as it was.
     ///
-    /// **Reconciled from the live set every frame, rather than from an
-    /// add/remove event** — the same shape as `ForageNodes.reconcile`, and
-    /// for the same reason. Whether a placement is live is derived from
-    /// `WorldStore` (a fire is gone once `remove` tombstones it, P21), not
-    /// announced by it — `WorldStore` has no publisher, only a fetch that
-    /// this file has no way to be told to repeat. `ForageNodes`'s doc
-    /// comment records what happens when a scene instead waits for a
-    /// callback that was never wired: a picked bush stayed on screen for its
-    /// full regrowth window because nothing ever called `setAvailable`.
-    /// Diffing the id set here every frame is what makes that same failure
-    /// structurally impossible for a fire that was just built or put out.
+    /// **Reconciled from the whole live set each time it may have changed,
+    /// rather than from an add/remove event** — the same shape as
+    /// `ForageNodes.reconcile`, and for the same reason. Whether a placement
+    /// is live is derived from `WorldStore` (a fire is gone once `remove`
+    /// tombstones it, P21), not announced by it — `WorldStore` has no
+    /// publisher, only a fetch that this file has no way to be told to
+    /// repeat. `ForageNodes`'s doc comment records what happens when a scene
+    /// instead waits for a callback that was never wired: a picked bush
+    /// stayed on screen for its full regrowth window because nothing ever
+    /// called `setAvailable`. Diffing the id set is what makes that same
+    /// failure structurally impossible for a fire that was just built or put
+    /// out: there is no event to forget to send, only a set to be handed.
+    ///
+    /// The coordinator hands it that set at construction and after every
+    /// build and put-out (`IslandSceneView.Coordinator.refresh()`), not on
+    /// every frame: a fetch per frame is a cost, and on the render thread a
+    /// hazard, for a set that only that loop changes.
     public func reconcile(_ live: [(id: UUID, kind: PlacementKind, x: Double, z: Double)]) {
         let liveIDs = Set(live.map(\.id))
         for (id, node) in nodesByID where !liveIDs.contains(id) {

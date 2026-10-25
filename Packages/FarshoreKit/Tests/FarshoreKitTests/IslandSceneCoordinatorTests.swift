@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import SwiftData
 import SwiftUI
 import Testing
 @testable import FarshoreKit
@@ -28,16 +29,70 @@ struct IslandSceneCoordinatorTests {
                 definition: .farshore01)
     }
 
+    /// A real, empty, in-memory world: what a first launch finds.
+    ///
+    /// Carries the container as well as the store so a test can read past
+    /// `WorldStore`. The store will not show a tombstone — that is its whole
+    /// job — so "it was put out, not deleted" can only be asserted by a
+    /// context of its own.
+    private struct Camp {
+        let container: ModelContainer
+        let store: WorldStore
+        let worldID: UUID
+
+        /// A row as the store holds it, as plain values: a fetched model is
+        /// only good while the context that fetched it is alive.
+        struct Row {
+            let id: UUID
+            let kind: PlacementKind
+            let x: Double
+            let z: Double
+            let deletedAt: Date?
+        }
+
+        /// Every row, tombstones included, oldest first.
+        func rows() throws -> [Row] {
+            let audit = ModelContext(container)
+            return try audit
+                .fetch(FetchDescriptor<FarshorePlacement>(sortBy: [SortDescriptor(\.createdAt)]))
+                .map { Row(id: $0.id, kind: $0.placementKind, x: $0.x, z: $0.z,
+                           deletedAt: $0.deletedAt) }
+        }
+
+        /// The live set as the store gives it: oldest first, tombstones left
+        /// out.
+        func live() throws -> [FarshorePlacement] {
+            try store.livePlacements(worldID: worldID)
+        }
+    }
+
+    private func camp() throws -> Camp {
+        let container = try ModelContainer(
+            for: Schema(FarshoreStore.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let store = WorldStore(context: ModelContext(container))
+        let world = try store.world(islandAsset: IslandDefinition.farshore01.assetName)
+        return Camp(container: container, store: store, worldID: world.id)
+    }
+
     /// The bindings exist for SwiftUI's benefit and are written from a
-    /// `DispatchQueue.main.async` the coordinator schedules. These tests
-    /// assert against the driver directly rather than against what lands in
-    /// SwiftUI a run loop later, so constant bindings that swallow the
-    /// writes are exactly right here — the push-out path is not what is
-    /// under test.
-    private func makeCoordinator(_ terrain: Terrain) -> IslandSceneView.Coordinator {
-        IslandSceneView.Coordinator(terrain: terrain,
-                                    survivalState: .constant(.rested),
-                                    offer: .constant(nil))
+    /// `DispatchQueue.main.async` the coordinator schedules. Most of these
+    /// tests assert against the driver directly rather than against what
+    /// lands in SwiftUI a run loop later, so constant bindings that swallow
+    /// the writes are exactly right for them — the push-out path is not what
+    /// is under test. The few that ARE about it pass their own.
+    private func makeCoordinator(_ terrain: Terrain, camp: Camp,
+                                 survivalState: Binding<SurvivalState> = .constant(.rested),
+                                 action: Binding<ContextualAction?> = .constant(nil))
+        -> IslandSceneView.Coordinator {
+        IslandSceneView.Coordinator(terrain: terrain, survivalState: survivalState,
+                                    action: action, store: camp.store, worldID: camp.worldID)
+    }
+
+    /// Over a real world of its own, which is what almost every test wants —
+    /// and what keeps them on the path the app takes: the spawn fire is a row.
+    private func makeCoordinator(_ terrain: Terrain) throws -> IslandSceneView.Coordinator {
+        makeCoordinator(terrain, camp: try camp())
     }
 
     private func frames() -> SCNRenderer {
@@ -64,6 +119,91 @@ struct IslandSceneCoordinatorTests {
                            springs: ForageField.springsPerIsland)
     }
 
+    /// What the coordinator pushes out to SwiftUI, held where a test can read
+    /// it.
+    private final class Pushed: @unchecked Sendable {
+        var state = SurvivalState.rested
+        var action: ContextualAction?
+
+        var stateBinding: Binding<SurvivalState> {
+            Binding(get: { self.state }, set: { self.state = $0 })
+        }
+        var actionBinding: Binding<ContextualAction?> {
+            Binding(get: { self.action }, set: { self.action = $0 })
+        }
+    }
+
+    /// The push is deliberately `async` — the render callback cannot afford
+    /// to block on the main run loop — so it lands a hop after the frame that
+    /// made it. This is queued behind everything such a frame queued, and
+    /// resumes once it has all run.
+    private func landed() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+    }
+
+    /// Somewhere a fire may go: dry, well clear of the spawn fire and of each
+    /// other, and out of reach of anything to forage — so a build here is
+    /// refused for no reason but the one under test, and the button here
+    /// offers a fire rather than a meal. Offsets from the middle of the
+    /// island, which is where the spawn fire is.
+    ///
+    /// The preconditions are asserted rather than assumed. The island is a
+    /// fixed asset today, but a retuned forage field or a second island should
+    /// break these tests loudly, not leave them passing for the wrong reason.
+    private func spots(on terrain: Terrain) -> [(x: Double, z: Double)] {
+        let middle = terrain.centre
+        let points = forage(on: terrain)
+        let spots = [(30.0, 0.0), (0.0, 30.0), (-30.0, 0.0), (0.0, -30.0)]
+            .map { (x: middle.x + $0.0, z: middle.z + $0.1) }
+        for spot in spots {
+            #expect(PlacementRules.canBuild(atX: spot.x, z: spot.z,
+                                            playerHeight: terrain.height(atX: spot.x, z: spot.z),
+                                            seaLevel: terrain.definition.seaLevel, fires: []))
+            #expect(ProximityRules.reachable(from: spot, among: points) == nil)
+        }
+        return spots
+    }
+
+    /// What a player does to put a fire down: walk there, let a frame see
+    /// them standing there, tap the button, let the next frame handle the tap.
+    /// `request` is the button's count and has to rise with every tap,
+    /// because the coordinator compares it with what it last handled.
+    private func tapBuild(_ coordinator: IslandSceneView.Coordinator,
+                          at spot: (x: Double, z: Double), on terrain: Terrain,
+                          request: Int, renderer: SCNRenderer, frame: TimeInterval) {
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: frame)
+        coordinator.write { $0.build = request }
+        coordinator.renderer(renderer, updateAtTime: frame + 0.1)
+    }
+
+    /// The same, for putting a fire out: stand at it, tap, handle.
+    private func tapPutOut(_ coordinator: IslandSceneView.Coordinator,
+                           request: IslandSceneView.PutOutRequest,
+                           at spot: (x: Double, z: Double), on terrain: Terrain,
+                           renderer: SCNRenderer, frame: TimeInterval) {
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: frame)
+        coordinator.write { $0.putOut = request }
+        coordinator.renderer(renderer, updateAtTime: frame + 0.1)
+    }
+
+    /// A put-out request as the button builds one: a count, and the fire that
+    /// was on the button. One tap per fire given, so the count rises.
+    private func putOutRequest(_ fires: UUID...) -> IslandSceneView.PutOutRequest {
+        var request = IslandSceneView.PutOutRequest()
+        for fire in fires { request.tap(fire) }
+        return request
+    }
+
+    /// How bright a fire's light is, read off the scene graph — the only
+    /// place "lit" exists.
+    private func lightIntensity(of fire: CampfireNode) -> CGFloat? {
+        fire.childNodes.compactMap(\.light).first?.intensity
+    }
+
     /// **The bug this file was written for.**
     ///
     /// `ActionButton` is labelled from the offer of the frame the player
@@ -85,7 +225,7 @@ struct IslandSceneCoordinatorTests {
     /// nothing can absorb.
     @Test func tappingTakesTheTappedPointAndNotWhateverIsInReachNow() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let coordinator = try makeCoordinator(terrain)
         let renderer = frames()
 
         let points = forage(on: terrain)
@@ -120,7 +260,7 @@ struct IslandSceneCoordinatorTests {
     /// anything would pass the test above and fail this one.
     @Test func tappingWhatIsStillInReachTakesIt() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let coordinator = try makeCoordinator(terrain)
         let renderer = frames()
 
         let bush = try #require(forage(on: terrain).first { $0.kind == .berries })
@@ -149,7 +289,7 @@ struct IslandSceneCoordinatorTests {
     /// bug, it is unexplainable.
     @Test func aPickedBushDisappearsAndComesBackWhenItRegrows() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let coordinator = try makeCoordinator(terrain)
         let renderer = frames()
 
         let bush = try #require(forage(on: terrain).first { $0.kind == .berries })
@@ -177,7 +317,7 @@ struct IslandSceneCoordinatorTests {
     /// **Everything the player can see reaches them through two lines.**
     ///
     /// The vignettes, the action button, the first-time card and the
-    /// blackout are all driven by `survivalState`/`offer` being pushed out
+    /// blackout are all driven by `survivalState`/`action` being pushed out
     /// of the render loop. Delete that push and the game is silently a
     /// walking simulator that can never die — with a completely green
     /// suite, because the tests above read the driver directly and every
@@ -192,15 +332,15 @@ struct IslandSceneCoordinatorTests {
 
         final class Box: @unchecked Sendable {
             var state = SurvivalState.rested
-            var offer: ForagePoint?
+            var action: ContextualAction?
         }
         let box = Box()
         let bush = try #require(forage(on: terrain).first { $0.kind == .berries })
 
-        let coordinator = IslandSceneView.Coordinator(
-            terrain: terrain,
+        let coordinator = makeCoordinator(
+            terrain, camp: try camp(),
             survivalState: Binding(get: { box.state }, set: { box.state = $0 }),
-            offer: Binding(get: { box.offer }, set: { box.offer = $0 }))
+            action: Binding(get: { box.action }, set: { box.action = $0 }))
 
         coordinator.player.place(x: bush.x, z: bush.z, on: terrain)
         coordinator.renderer(renderer, updateAtTime: 1)
@@ -212,7 +352,7 @@ struct IslandSceneCoordinatorTests {
         await Task.yield()
         try await Task.sleep(for: .milliseconds(50))
 
-        #expect(box.offer?.id == bush.id)
+        #expect(box.action == .take(bush))
         #expect(box.state == coordinator.driver.state)
         #expect(box.state.water < 1)
     }
@@ -226,7 +366,7 @@ struct IslandSceneCoordinatorTests {
     /// doubles your warmth drain.
     @Test func timeSpentAwayDoesNotAdvanceTheDay() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let coordinator = try makeCoordinator(terrain)
         let renderer = frames()
 
         coordinator.renderer(renderer, updateAtTime: 1)
@@ -247,7 +387,7 @@ struct IslandSceneCoordinatorTests {
     /// forever and still pass the test above.
     @Test func ordinaryFramesLetTheDayRun() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let coordinator = try makeCoordinator(terrain)
         let renderer = frames()
 
         coordinator.renderer(renderer, updateAtTime: 1)
@@ -271,7 +411,8 @@ struct IslandSceneCoordinatorTests {
     /// that could not fail.
     @Test func wakingPutsYouAtTheFireAtDawn() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let camp = try camp()
+        let coordinator = makeCoordinator(terrain, camp: camp)
 
         let bush = try #require(forage(on: terrain).first { $0.kind == .berries })
         let startedWith = coordinator.clock.startedAt
@@ -294,9 +435,12 @@ struct IslandSceneCoordinatorTests {
         #expect(coordinator.clock.isNight(at: woke) == false)
         #expect(coordinator.clock.startedAt > startedWith)
 
-        // At the fire, rested.
-        #expect(coordinator.player.worldX == coordinator.campfire.worldX)
-        #expect(coordinator.player.worldZ == coordinator.campfire.worldZ)
+        // At the fire, rested. The fire is a row in the store now, and home
+        // is the oldest one there is — so that is what is read, not a second
+        // copy of where the middle of the island is.
+        let home = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
+        #expect(coordinator.player.worldX == home.x)
+        #expect(coordinator.player.worldZ == home.z)
         #expect(coordinator.driver.state == .rested)
         #expect(coordinator.driver.state.isDead == false)
 
@@ -311,7 +455,8 @@ struct IslandSceneCoordinatorTests {
     /// wired to nothing would leave every assertion above passing.
     @Test func tappingThroughTheBlackoutWakesYou() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let camp = try camp()
+        let coordinator = makeCoordinator(terrain, camp: camp)
         let renderer = frames()
 
         let startedWith = coordinator.clock.startedAt
@@ -328,7 +473,8 @@ struct IslandSceneCoordinatorTests {
 
         #expect(coordinator.driver.state.isDead == false)
         #expect(coordinator.clock.startedAt > startedWith)
-        #expect(coordinator.player.worldX == coordinator.campfire.worldX)
+        let home = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
+        #expect(coordinator.player.worldX == home.x)
     }
 
     /// **The fire at spawn has to reach the driver.** `ProximityRules` and
@@ -339,14 +485,18 @@ struct IslandSceneCoordinatorTests {
     /// green while the player can never warm up at the one fire on the
     /// island.
     ///
-    /// The player is placed at the DRAWN campfire, not at `terrain.centre`,
-    /// so this ties the rules' fire to the one on screen rather than to a
-    /// second copy of where the middle is. Cooled off first, through the
-    /// driver's own `step`, so there is room to warm back up. Two frames,
-    /// because the first has no previous timestamp and charges for no time.
+    /// The player is placed at the fire's ROW, not at `terrain.centre`: the
+    /// row is where the fire is now — it is what the node is drawn from and
+    /// what the driver is built from — so this ties the rules' fire to the
+    /// one on screen rather than to a second copy of where the middle is.
+    /// The node is asserted present for the same reason. Cooled off first,
+    /// through the driver's own `step`, so there is room to warm back up.
+    /// Two frames, because the first has no previous timestamp and charges
+    /// for no time.
     @Test func theFireAtSpawnWarmsYouThroughARealCoordinator() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let camp = try camp()
+        let coordinator = makeCoordinator(terrain, camp: camp)
         let renderer = frames()
 
         coordinator.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100,
@@ -354,8 +504,9 @@ struct IslandSceneCoordinatorTests {
         let cooled = coordinator.driver.state.warmth
         #expect(cooled < 1)
 
-        coordinator.player.place(x: coordinator.campfire.worldX,
-                                 z: coordinator.campfire.worldZ, on: terrain)
+        let spawn = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
+        #expect(coordinator.placementNodes.isPresent(id: spawn.id))
+        coordinator.player.place(x: spawn.x, z: spawn.z, on: terrain)
         coordinator.renderer(renderer, updateAtTime: 1)
         coordinator.renderer(renderer, updateAtTime: 2)
         #expect(coordinator.driver.state.warmth > cooled)
@@ -368,7 +519,7 @@ struct IslandSceneCoordinatorTests {
     /// never exhausted, would be an endless free drink.
     @Test func aTapIsHandledOnceAndNotOnEveryFrameAfterIt() throws {
         let terrain = try island()
-        let coordinator = makeCoordinator(terrain)
+        let coordinator = try makeCoordinator(terrain)
         let renderer = frames()
 
         let spring = try #require(forage(on: terrain).first { $0.kind == .spring })
@@ -399,5 +550,534 @@ struct IslandSceneCoordinatorTests {
             coordinator.renderer(renderer, updateAtTime: TimeInterval(frame))
         }
         #expect(coordinator.driver.state.water < afterTheTake)
+    }
+
+    // MARK: - Placement
+
+    /// **The slice, in one test.** Put a fire down, throw the coordinator
+    /// away, build a new one against the SAME store — as relaunching the app
+    /// does — and the fire is still there: drawn, and burning.
+    ///
+    /// Two things have to survive, and they fail separately. The *picture* —
+    /// the node — comes back because the new coordinator reconciles from the
+    /// store. The *fire* comes back only if the new coordinator's driver is
+    /// built from the store's live set rather than from the spawn fire alone,
+    /// which is a different line of code, and the one place a rebuilt island
+    /// could look right and be wrong.
+    @Test func aPlacedFireSurvivesTheCoordinatorBeingRebuilt() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+
+        let first = makeCoordinator(terrain, camp: camp)
+        tapBuild(first, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+
+        // The spawn fire and the one just built. The built one's id is read
+        // back from the store — it is the newest row — rather than threaded
+        // out of the coordinator.
+        let live = try camp.live()
+        #expect(live.count == 2)
+        let built = try #require(live.last)
+        let builtID = built.id
+        #expect(built.x == spot.x)
+        #expect(built.z == spot.z)
+        // Drawn on the frame it was built, not on the next launch.
+        #expect(first.placementNodes.isPresent(id: builtID))
+
+        // A fresh coordinator over the same store is what a relaunch is.
+        let second = makeCoordinator(terrain, camp: camp)
+        second.renderer(renderer, updateAtTime: 1)
+        #expect(second.placementNodes.isPresent(id: builtID))
+
+        // And it is burning: cooled off, then standing at it.
+        second.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100,
+                           dt: 600, isNight: false, now: Date())
+        let cooled = second.driver.state.warmth
+        #expect(cooled < 1)
+        second.player.place(x: spot.x, z: spot.z, on: terrain)
+        second.renderer(renderer, updateAtTime: 2)
+        second.renderer(renderer, updateAtTime: 3)
+        #expect(second.driver.state.warmth > cooled)
+    }
+
+    /// **The spawn fire is a row, and it is written once.** A first launch
+    /// finds an empty world and writes it at the middle of the island; every
+    /// launch after finds it. Written on every launch, a week of play would
+    /// leave seven fires stacked in one spot — and the cap of three, spent
+    /// before the player had built anything.
+    @Test func theSpawnFireIsWrittenOnceAndNotAgainWhenTheCoordinatorIsRebuilt() throws {
+        let terrain = try island()
+        let camp = try camp()
+        // A first launch finds nothing.
+        #expect(try camp.rows().isEmpty)
+
+        _ = makeCoordinator(terrain, camp: camp)
+        let afterFirst = try camp.rows()
+        let spawn = try #require(afterFirst.first)
+        #expect(afterFirst.count == 1)
+        #expect(spawn.kind == .campfire)
+        #expect(spawn.x == terrain.centre.x)
+        #expect(spawn.z == terrain.centre.z)
+
+        // Relaunched twice, because finding it once could be luck. `rows()`
+        // includes tombstones, so this also rules out a fire that was put out
+        // and then quietly written again.
+        _ = makeCoordinator(terrain, camp: camp)
+        _ = makeCoordinator(terrain, camp: camp)
+        #expect(try camp.rows().map(\.id) == [spawn.id])
+    }
+
+    /// **Put out is a tombstone, and the node going is not proof of it.**
+    /// The scene reads exactly the same whether a row was marked or deleted
+    /// outright, so the node and the live set can both agree the fire is gone
+    /// while the one thing P21 cares about — that the row is still there for
+    /// slice 6 to tell "I tore this down" from "I never heard of this" — has
+    /// been lost. Only the store, read past its own live filter, can say.
+    @Test func puttingOutAFireTombstonesItAndItsNodeDisappears() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let live = try camp.live()
+        let spawnID = try #require(live.first).id
+        let builtID = try #require(live.last).id
+        #expect(coordinator.placementNodes.isPresent(id: builtID))
+
+        // Stand at the new fire and tap "Put it out".
+        tapPutOut(coordinator, request: putOutRequest(builtID),
+                  at: spot, on: terrain, renderer: renderer, frame: 10)
+
+        // The picture and the live set agree it is gone, and the spawn fire
+        // is not.
+        #expect(coordinator.placementNodes.isPresent(id: builtID) == false)
+        #expect(coordinator.placementNodes.isPresent(id: spawnID))
+        #expect(try camp.live().map(\.id) == [spawnID])
+
+        // And the row is still there, marked.
+        let rows = try camp.rows()
+        #expect(rows.count == 2)
+        #expect(rows.first { $0.id == builtID }?.deletedAt != nil)
+        #expect(rows.first { $0.id == spawnID }?.deletedAt == nil)
+    }
+
+    /// **The cap is enforced where the row is written.** The button stops
+    /// offering a fire at the cap, but it was labelled from the frame before
+    /// and nothing stops a stale tap arriving — so the handler asks the rules
+    /// itself, and a refusal must leave no trace: no row, and no node.
+    ///
+    /// The fourth is attempted on perfectly good ground (`spots` guarantees
+    /// it), so the cap is the only thing that can have refused it.
+    @Test func buildingIsRefusedAtTheCapAndNoRowIsWritten() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spots = spots(on: terrain)
+        let coordinator = makeCoordinator(terrain, camp: camp)
+
+        // The spawn fire is the first.
+        tapBuild(coordinator, at: spots[0], on: terrain, request: 1, renderer: renderer, frame: 1)
+        tapBuild(coordinator, at: spots[1], on: terrain, request: 2, renderer: renderer, frame: 10)
+        #expect(try camp.rows().count == PlacementRules.maxCampfires)
+
+        tapBuild(coordinator, at: spots[2], on: terrain, request: 3, renderer: renderer, frame: 20)
+
+        #expect(try camp.rows().count == PlacementRules.maxCampfires)
+        #expect(try camp.live().count == PlacementRules.maxCampfires)
+        #expect(coordinator.placementNodes.childNodes.count == PlacementRules.maxCampfires)
+    }
+
+    /// One tap is one fire, however many frames pass afterwards. The counter
+    /// is compared rather than watched for a rising edge, and a request left
+    /// in the inbox must not be re-handled every frame for the rest of the
+    /// session.
+    ///
+    /// The player walks on to somewhere just as good before the frames run:
+    /// at the spot where the fire was built a replay would be refused anyway
+    /// (it is too close to the fire it just built), which would hide the very
+    /// bug this guards.
+    @Test func aBuildTapIsHandledOnceAndNotOnEveryFrameAfterIt() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spots = spots(on: terrain)
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spots[0], on: terrain, request: 1, renderer: renderer, frame: 1)
+        #expect(try camp.rows().count == 2)
+
+        coordinator.player.place(x: spots[1].x, z: spots[1].z, on: terrain)
+        for frame in 10...20 {
+            coordinator.renderer(renderer, updateAtTime: TimeInterval(frame))
+        }
+
+        #expect(try camp.rows().count == 2)
+    }
+
+    /// **A tap already waiting when the coordinator is built is not a new
+    /// tap.** The view is rebuilt from time to time, and its counters outlive
+    /// the coordinator: seeded from zero, a coordinator made after the player
+    /// had tapped would read the count as a fresh request and put a fire down
+    /// on its first frame, wherever they happened to be standing.
+    @Test func aBuildTapAlreadyWaitingWhenTheCoordinatorIsBuiltIsNotReplayed() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+
+        let coordinator = IslandSceneView.Coordinator(
+            terrain: terrain, survivalState: .constant(.rested), action: .constant(nil),
+            store: camp.store, worldID: camp.worldID, buildRequest: 1)
+        // Standing where a fire could go, so a replay would succeed.
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 1)
+        coordinator.renderer(renderer, updateAtTime: 2)
+
+        #expect(try camp.rows().count == 1)
+    }
+
+    /// The same, for a put-out waiting at a fire the player is standing at —
+    /// which a replay would put out.
+    @Test func aPutOutTapAlreadyWaitingWhenTheCoordinatorIsBuiltIsNotReplayed() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let first = makeCoordinator(terrain, camp: camp)
+        tapBuild(first, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let builtID = try #require(try camp.live().last).id
+
+        let second = IslandSceneView.Coordinator(
+            terrain: terrain, survivalState: .constant(.rested), action: .constant(nil),
+            store: camp.store, worldID: camp.worldID, putOutRequest: putOutRequest(builtID))
+        second.player.place(x: spot.x, z: spot.z, on: terrain)
+        second.renderer(renderer, updateAtTime: 1)
+        second.renderer(renderer, updateAtTime: 2)
+
+        #expect(try camp.live().count == 2)
+    }
+
+    /// **Put out what was on the button, not whatever is in reach now.** The
+    /// same bug `tappingTakesTheTappedPointAndNotWhateverIsInReachNow` guards
+    /// for the forage verbs: the button is labelled from the frame the player
+    /// saw, and the frame that handles the tap sees a fresher position.
+    ///
+    /// The player taps at the new fire and is standing at the spawn fire by
+    /// the time the frame runs. Putting out the spawn fire would have been
+    /// *allowed* — it is not the last — which is what makes this
+    /// discriminating: nothing refuses it but the id on the request.
+    @Test func puttingOutTakesTheFireThatWasTappedAndNotWhateverIsInReachNow() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let live = try camp.live()
+        let spawn = try #require(live.first)
+        let built = try #require(live.last)
+        let (spawnID, builtID) = (spawn.id, built.id)
+
+        // The rules really would let the spawn fire go from where the player
+        // will be standing — otherwise this proves nothing.
+        let fires = [FirePosition(id: spawnID, x: spawn.x, z: spawn.z),
+                     FirePosition(id: builtID, x: built.x, z: built.z)]
+        #expect(PlacementRules.fireToPutOut(atX: spawn.x, z: spawn.z, fires: fires) == spawnID)
+
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 10)
+        let request = putOutRequest(builtID)
+        coordinator.write { $0.putOut = request }
+        // …and then they are at the other fire before the next frame is drawn.
+        coordinator.player.place(x: terrain.centre.x, z: terrain.centre.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 11)
+
+        #expect(try camp.rows().allSatisfy { $0.deletedAt == nil })
+        #expect(coordinator.placementNodes.isPresent(id: spawnID))
+        #expect(coordinator.placementNodes.isPresent(id: builtID))
+    }
+
+    /// **The last fire cannot be put out**, and the handler is where that has
+    /// to hold. Death wakes you at a fire; with none left there is nowhere to
+    /// wake, and on an island with no meters the player could not even find
+    /// out why. A stale tap, or a button that has not caught up, must not be
+    /// able to do it.
+    @Test func theLastFireCannotBePutOut() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        let spawnID = try #require(try camp.live().first).id
+
+        tapPutOut(coordinator, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 1)
+
+        #expect(try camp.live().map(\.id) == [spawnID])
+        #expect(try camp.rows().allSatisfy { $0.deletedAt == nil })
+        #expect(coordinator.placementNodes.isPresent(id: spawnID))
+    }
+
+    /// **Warmth follows placement the moment it changes.** The driver is
+    /// handed the live set whole, so a fire built mid-session warms you from
+    /// the next step and one put out stops, on the next step after that.
+    /// Either half failing is silent: the picture and the button would both
+    /// be right, and the player would stand beside a fire that does nothing —
+    /// or freeze beside one they put out.
+    @Test func warmthFollowsPlacementAndRemovalOnTheNextFrame() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let builtID = try #require(try camp.live().last).id
+
+        // Cool off away from every fire, then stand at the new one.
+        coordinator.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100,
+                                dt: 600, isNight: false, now: Date())
+        let cooled = coordinator.driver.state.warmth
+        #expect(cooled < 1)
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 2)
+        coordinator.renderer(renderer, updateAtTime: 3)
+        #expect(coordinator.driver.state.warmth > cooled)
+
+        // Put it out. The frame that handles the tap has already stepped with
+        // the fire in the set, so warmth is read after it, and must fall from
+        // there.
+        let request = putOutRequest(builtID)
+        coordinator.write { $0.putOut = request }
+        coordinator.renderer(renderer, updateAtTime: 4)
+        #expect(try camp.live().count == 1)
+        let atPutOut = coordinator.driver.state.warmth
+        coordinator.renderer(renderer, updateAtTime: 5)
+        coordinator.renderer(renderer, updateAtTime: 6)
+        #expect(coordinator.driver.state.warmth < atPutOut)
+    }
+
+    /// **The button offers what the rules say, for where the player stands.**
+    /// `PlacementRules.action` has its own suite and is correct in isolation;
+    /// what only a real coordinator can get wrong is what it is asked about —
+    /// which fires, which position, which height. Hand it no fires and the
+    /// lone spawn fire offers a second one on top of itself.
+    @Test func theButtonOffersWhatTheRulesSayForWhereYouStand() async throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let pushed = Pushed()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp,
+                                          survivalState: pushed.stateBinding,
+                                          action: pushed.actionBinding)
+
+        // At the only fire: nothing to put out (it is the last), nothing to
+        // build (it is too close).
+        coordinator.renderer(renderer, updateAtTime: 1)
+        await landed()
+        #expect(pushed.action == nil)
+
+        // On good ground well clear of it: a fire.
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 2)
+        await landed()
+        #expect(pushed.action == .buildFire)
+
+        // Build it. You are standing on it, and it is not the last, so the
+        // button turns into the other verb on the very frame it is built.
+        coordinator.write { $0.build = 1 }
+        coordinator.renderer(renderer, updateAtTime: 3)
+        await landed()
+        let builtID = try #require(try camp.live().last).id
+        #expect(pushed.action == .putOut(builtID))
+    }
+
+    /// **A session begins at your own camp**: the oldest fire still burning.
+    /// That is the spawn fire unless you moved it — and if you did, the
+    /// middle of the island has no fire any more, and a player set down
+    /// there on the next launch would be cold and in the dark.
+    @Test func aSessionBeginsAtTheOldestFireStillBurning() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let live = try camp.live()
+        let spawnID = try #require(live.first).id
+        let builtID = try #require(live.last).id
+
+        // Move camp: put out the fire at the middle of the island.
+        tapPutOut(coordinator, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 10)
+        #expect(try camp.live().map(\.id) == [builtID])
+
+        let relaunched = makeCoordinator(terrain, camp: camp)
+        #expect(relaunched.player.worldX == spot.x)
+        #expect(relaunched.player.worldZ == spot.z)
+    }
+
+    /// **Death returns you to the oldest fire, not the newest.**
+    /// `PlacementRules.homeFire` is `fires.first`, which is right only
+    /// because the order the store gives survives all the way to the driver
+    /// and the coordinator. `wakingPutsYouAtTheFireAtDawn` has one fire, so
+    /// first, last and "the middle of the island" are all the same place and
+    /// it could not tell them apart; this has two.
+    @Test func wakingPutsYouAtTheOldestFireNotTheNewest() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let spawnID = try #require(try camp.live().first).id
+
+        // You are standing at the fire you just built. Die there.
+        coordinator.wake(now: Date())
+        #expect(coordinator.player.worldX == terrain.centre.x)
+        #expect(coordinator.player.worldZ == terrain.centre.z)
+
+        // Move camp: put out the spawn fire, and the oldest left is the new
+        // one. Die at the middle of the island this time.
+        tapPutOut(coordinator, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 10)
+        coordinator.wake(now: Date())
+        #expect(coordinator.player.worldX == spot.x)
+        #expect(coordinator.player.worldZ == spot.z)
+    }
+
+    /// **A row this build cannot name is not a fire.** A later build may
+    /// write kinds this one has never heard of; they stay in the store and
+    /// draw nothing — and must not warm you, count against the cap, or stop a
+    /// fire being built beside them. Nor may they be mistaken for the spawn
+    /// fire: an island holding only such rows still has no fire, and gets one.
+    @Test func aRowThisBuildCannotNameIsNotAFire() async throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let pushed = Pushed()
+        let spot = spots(on: terrain)[0]
+        let stranger = try camp.store.place(kind: .unknown, x: spot.x, z: spot.z,
+                                            worldID: camp.worldID, now: Date())
+        let strangerID = stranger.id
+
+        let coordinator = makeCoordinator(terrain, camp: camp,
+                                          survivalState: pushed.stateBinding,
+                                          action: pushed.actionBinding)
+
+        #expect(coordinator.placementNodes.isPresent(id: strangerID) == false)
+        let rows = try camp.rows()
+        #expect(rows.count == 2)
+        #expect(rows.filter { $0.kind == .campfire }.count == 1)
+
+        // Standing on it, a fire may still be built — it is neither a fire to
+        // put out nor one to build too close to.
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 1)
+        await landed()
+        #expect(pushed.action == .buildFire)
+    }
+
+    /// **No store: playable, not placeable** (spec §8). The island loads, the
+    /// one fire at spawn is where it always was and still keeps you warm —
+    /// nothing dead-ends — and the button never offers a fire, because there
+    /// is nowhere to write one down. A tap that arrives anyway does nothing
+    /// and crashes nothing.
+    @Test func withoutAStoreTheIslandStillHasItsFireAndNeverOffersToBuild() async throws {
+        let terrain = try island()
+        let renderer = frames()
+        let pushed = Pushed()
+        let spot = spots(on: terrain)[0]
+        let coordinator = IslandSceneView.Coordinator(
+            terrain: terrain, survivalState: pushed.stateBinding, action: pushed.actionBinding,
+            store: nil, worldID: nil)
+
+        // The fire is drawn…
+        #expect(coordinator.placementNodes.childNodes.count == 1)
+        // …and it warms you: cooled off, then the first frames of a session,
+        // which begins at the middle of the island.
+        coordinator.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100,
+                                dt: 600, isNight: false, now: Date())
+        let cooled = coordinator.driver.state.warmth
+        coordinator.renderer(renderer, updateAtTime: 1)
+        coordinator.renderer(renderer, updateAtTime: 2)
+        #expect(coordinator.driver.state.warmth > cooled)
+
+        // On good ground, nothing is offered…
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 3)
+        await landed()
+        #expect(pushed.action == nil)
+
+        // …and a stale tap changes nothing.
+        coordinator.write { $0.build = 1 }
+        coordinator.renderer(renderer, updateAtTime: 4)
+        #expect(coordinator.placementNodes.childNodes.count == 1)
+    }
+
+    /// **A save that fails draws no fire, and the verb stays on the button.**
+    /// Slice 2's hardest-won lesson: a picture that disagrees with the rules
+    /// is worse than a visible failure, because on an island with no meters
+    /// the player has no way to find out. A fire that never reached the disk
+    /// must not be drawn — and, because the rules' answer has not changed, the
+    /// button still offers it, so the player can try again.
+    ///
+    /// Twice, because the clean-ups that were tried first for a refused write
+    /// worked once and then stopped.
+    @Test func aSaveThatFailsDrawsNoFireAndTheVerbStaysOnTheButton() async throws {
+        let terrain = try island()
+        let renderer = frames()
+        let pushed = Pushed()
+        let spot = spots(on: terrain)[0]
+        let camp = try UnwritableStore(fireAtX: terrain.centre.x, z: terrain.centre.z)
+        let coordinator = IslandSceneView.Coordinator(
+            terrain: terrain, survivalState: pushed.stateBinding, action: pushed.actionBinding,
+            store: camp.store, worldID: camp.worldID)
+        // The spawn fire was already in the store, so building the coordinator
+        // wrote nothing, and the failures below are the first.
+        #expect(coordinator.placementNodes.childNodes.count == 1)
+
+        for attempt in 1...2 {
+            tapBuild(coordinator, at: spot, on: terrain, request: attempt,
+                     renderer: renderer, frame: TimeInterval(attempt * 10))
+            await landed()
+
+            #expect(coordinator.placementNodes.childNodes.count == 1)
+            #expect(try camp.store.livePlacements(worldID: camp.worldID).map(\.id) == [camp.seededID])
+            #expect(pushed.action == .buildFire)
+        }
+    }
+
+    /// **Every fire brightens after dark, and one built after dark is lit.**
+    /// The night is the whole reason a fire is worth building, and the light
+    /// is applied from the render loop: drop the call and no fire changes
+    /// between noon and midnight, with every rule still green. Built after
+    /// the night call in the frame, a new fire would also sit at its daytime
+    /// brightness until the next frame — so this builds one in the dark.
+    @Test func everyFireBrightensAfterDarkIncludingOneBuiltAfterDark() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+
+        // Fifteen minutes into a twenty-minute day: after dusk. Waking is how
+        // a session's clock is restarted, from the moment it is given.
+        coordinator.wake(now: Date().addingTimeInterval(-0.75 * SessionClock.dayLength))
+        #expect(coordinator.clock.isNight(at: Date()))
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+
+        let fires = coordinator.placementNodes.childNodes.compactMap { $0 as? CampfireNode }
+        #expect(fires.count == 2)
+        let atNight = fires.map(lightIntensity)
+        #expect(Set(atNight).count == 1)
+
+        // And that is brighter than the same fire by day.
+        let byDay = try makeCoordinator(terrain)
+        byDay.renderer(renderer, updateAtTime: 1)
+        let dayFire = try #require(byDay.placementNodes.childNodes.compactMap { $0 as? CampfireNode }.first)
+        let nightLight = try #require(atNight.first ?? nil)
+        let dayLight = try #require(lightIntensity(of: dayFire))
+        #expect(nightLight > dayLight)
     }
 }

@@ -16,13 +16,20 @@ import SwiftUI
 /// the flag is not flipped optimistically the instant the card is
 /// constructed: shown-but-not-dismissed is not taught either.
 ///
-/// **In-memory for this slice, on purpose, not by oversight.** `taught`
-/// lives in `FarshoreRootView`'s `@State` and is gone the moment the app
-/// relaunches. Slice 2 persists nothing at all yet — not the terrain seed's
-/// effects, not `SurvivalState`, not which bushes are picked — so giving
-/// only this one flag a longer life than everything else on screen next to
-/// it would be a special case with no use until slice 3 gives the whole
-/// picture persistence at once.
+/// **In-memory, on purpose — and not "until slice 3".** `taught` lives in
+/// `FarshoreRootView`'s `@State` and is gone the moment the app relaunches.
+/// Slice 3 was once expected to persist it. It does not, and nor does anything
+/// else on this island that decays: `SurvivalState`, the day and which bushes
+/// are picked stay session-scoped (F3), and what is kept is the world itself
+/// and what has been built in it.
+///
+/// This flag is not one of those things, because it is **per person, not per
+/// world**. On a shared island, whether *I* have been taught is mine, and the
+/// place that fits is `WorldMember`, keyed `(worldID, authorID)` — which does
+/// not exist until slice 6. Putting it on the world row now would freeze
+/// per-person state into a record every member shares, and a CloudKit schema
+/// is additive-only once deployed, so it could never be taken back out. Until
+/// then a relaunch teaches again, which costs one card.
 struct FirstTimeCard: View {
     let need: Need
     let onDismiss: () -> Void

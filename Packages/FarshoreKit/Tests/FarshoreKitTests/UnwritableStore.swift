@@ -1,0 +1,79 @@
+import Foundation
+import SwiftData
+@testable import FarshoreKit
+
+/// Where on-disk test stores live.
+///
+/// **A test never deletes the store it made.** Unlinking a SQLite file under a
+/// connection that is still open is reported by the system as an API
+/// violation, loudly, once per test — and SwiftData closes its connections in
+/// its own time, not when the container goes out of scope, so there is no
+/// point at which a test can be sure it is safe. Each new store instead clears
+/// out the leavings of earlier runs, taking only what is old enough that no
+/// test can still be using it.
+enum TemporaryStores {
+    private static let prefix = "farshore-store-"
+
+    /// A fresh, empty directory's worth of store file URL.
+    static func newStoreURL() throws -> URL {
+        sweepStale()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("farshore.store")
+    }
+
+    private static func sweepStale() {
+        let manager = FileManager.default
+        guard let entries = try? manager.contentsOfDirectory(
+            at: manager.temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])
+        else { return }
+        for entry in entries where entry.lastPathComponent.hasPrefix(prefix) {
+            let modified = try? entry.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate
+            if let modified, Date().timeIntervalSince(modified) > 600 {
+                try? manager.removeItem(at: entry)
+            }
+        }
+    }
+}
+
+/// A store with one fire in it that has stopped accepting writes.
+///
+/// Seeded through an ordinary container, then reopened `allowsSave: false` —
+/// which, to `save()`, is what a full disk or a locked file looks like: it
+/// throws `NSCocoaErrorDomain` 513. On disk rather than in memory, because a
+/// read-only in-memory store has nothing to be read-only about.
+///
+/// Shared by the store's own failure tests and the coordinator's, because a
+/// failed save is decided in one place and has to be *seen* in another: the
+/// store must not keep what it was refused, and the scene must not draw it.
+struct UnwritableStore {
+    let store: WorldStore
+    let worldID: UUID
+    /// The one fire that really is in the store.
+    let seededID: UUID
+
+    init(fireAtX x: Double, z: Double) throws {
+        let url = try TemporaryStores.newStoreURL()
+        let schema = Schema(FarshoreStore.models)
+
+        var worldID = UUID()
+        var seededID = UUID()
+        do {
+            let writable = try ModelContainer(for: schema, configurations: [
+                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+            let seeding = WorldStore(context: ModelContext(writable))
+            let world = try seeding.world(islandAsset: IslandDefinition.farshore01.assetName)
+            worldID = world.id
+            seededID = try seeding.place(kind: .campfire, x: x, z: z,
+                                         worldID: world.id, now: Date()).id
+        }
+
+        let readOnly = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
+        self.store = WorldStore(context: ModelContext(readOnly))
+        self.worldID = worldID
+        self.seededID = seededID
+    }
+}

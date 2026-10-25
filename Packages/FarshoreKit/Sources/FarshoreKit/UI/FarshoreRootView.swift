@@ -1,10 +1,24 @@
 import SwiftUI
+import SwiftData
 
 /// The package's entry point. **The only public view.** A host mounts this and
 /// needs to know nothing else — which is what makes the standalone app a
 /// different `App` around the same view rather than a rewrite (P39).
 public struct FarshoreRootView: View {
+    /// Read for its **container**, and for nothing else. This is the app's
+    /// main context, which belongs to the main thread; fires are written from
+    /// the render loop, which does not run there. `WorldStore.resolve` opens
+    /// a context of its own on the same container instead of borrowing this
+    /// one.
+    @Environment(\.modelContext) private var modelContext
     @State private var terrain: Terrain?
+    /// Where fires are kept: the store, and the world they are kept under.
+    /// Settled before the island is shown and **`nil` is a legitimate answer**
+    /// — no container, a container that does not know this package's models,
+    /// a world that could not be created. The island still loads and you
+    /// still walk it; the build verb simply never offers (spec §8, principle
+    /// 7). Handed to the scene on its way in and not touched again from here.
+    @State private var kept: (store: WorldStore, worldID: UUID)?
     @State private var failed = false
     @State private var input: SIMD2<Double> = .zero
     @State private var heading: Double = 0
@@ -13,19 +27,26 @@ public struct FarshoreRootView: View {
     /// report for what keeps that render-loop rate cheap once real view
     /// content sits behind it.
     @State private var survivalState: SurvivalState = .rested
-    @State private var offer: ForagePoint?
-    /// Records each `ActionButton` tap **together with what was in reach
-    /// when it happened**; read by `IslandSceneView`, which forwards it
-    /// into the coordinator that actually owns `SurvivalDriver`. See
+    /// What the one button is offering right now — see
+    /// `IslandSceneView.action`.
+    @State private var action: ContextualAction?
+    /// Records each `ActionButton` tap **together with what was on the
+    /// button when it happened**; read by `IslandSceneView`, which forwards
+    /// it into the coordinator that actually owns `SurvivalDriver`. See
     /// `IslandSceneView.TakeRequest` for why the point travels with the
     /// tap rather than being looked up when the tap is handled.
     @State private var takeRequest = IslandSceneView.TakeRequest()
+    /// The build and put-out taps, on the same terms: a put-out carries the
+    /// fire that was on the button, a build carries nothing because it has
+    /// nothing to name.
+    @State private var buildRequest = 0
+    @State private var putOutRequest = IslandSceneView.PutOutRequest()
 
     /// Which needs have already had their first-time card dismissed.
-    /// **In-memory for this slice, deliberately** — see `FirstTimeCard`'s
-    /// doc comment for why giving only this one flag a longer life than the
-    /// rest of slice 2's session-scoped state would be a special case with
-    /// no use before slice 3 adds persistence for everything at once.
+    /// **In-memory, and meant to stay that way until slice 6** — see
+    /// `FirstTimeCard`'s doc comment: whether a need has been taught is per
+    /// person, not per world, so it cannot go on the world row, and the place
+    /// it belongs does not exist yet.
     @State private var taughtNeeds: Set<Need> = []
 
     /// The need whose card is on screen right now, **latched**.
@@ -54,9 +75,11 @@ public struct FarshoreRootView: View {
     public var body: some View {
         ZStack {
             if let terrain {
-                IslandSceneView(terrain: terrain, input: $input, heading: $heading,
-                                survivalState: $survivalState, offer: $offer,
-                                takeRequest: takeRequest, wakeRequest: wakeRequest)
+                IslandSceneView(terrain: terrain, store: kept?.store, worldID: kept?.worldID,
+                                input: $input, heading: $heading,
+                                survivalState: $survivalState, action: $action,
+                                takeRequest: takeRequest, buildRequest: buildRequest,
+                                putOutRequest: putOutRequest, wakeRequest: wakeRequest)
                     .ignoresSafeArea()
                     .gesture(turnGesture)
 
@@ -71,13 +94,20 @@ public struct FarshoreRootView: View {
                         MoveJoystick { input = $0 }
                             .padding(.leading, 34)
                         Spacer()
-                        if let offer {
-                            // The offer the player is LOOKING at goes with
-                            // the tap. Anything else and the button's label
-                            // and its effect can disagree — see
-                            // `IslandSceneView.TakeRequest`.
-                            ActionButton(offer: offer) { takeRequest.tap(offer) }
-                                .padding(.trailing, 34)
+                        if let action {
+                            // The verb the player is LOOKING at goes with the
+                            // tap, and so does the thing it names: the point
+                            // for a take, the fire for a put-out. Anything
+                            // else and the button's label and its effect can
+                            // disagree — see `IslandSceneView.TakeRequest`.
+                            ActionButton(verb: action) {
+                                switch action {
+                                case .take(let point): takeRequest.tap(point)
+                                case .buildFire: buildRequest += 1
+                                case .putOut(let fire): putOutRequest.tap(fire)
+                                }
+                            }
+                            .padding(.trailing, 34)
                         }
                     }
                 }
@@ -142,8 +172,17 @@ public struct FarshoreRootView: View {
         .task {
             guard terrain == nil else { return }
             do {
-                let field = try HeightFieldLoader.load(.farshore01, from: .module)
-                terrain = Terrain(field: field, definition: .farshore01)
+                let island = IslandDefinition.farshore01
+                let field = try HeightFieldLoader.load(island, from: .module)
+                let loaded = Terrain(field: field, definition: island)
+                // Settled BEFORE the island appears, whichever way it goes.
+                // The scene is built once and held, so a store resolved after
+                // it would arrive in a coordinator that has already been made
+                // without one. The world is named by the same definition the
+                // terrain came from: one island, one decision.
+                kept = WorldStore.resolve(in: modelContext.container,
+                                          islandAsset: island.assetName)
+                terrain = loaded
             } catch {
                 failed = true
             }
