@@ -2,7 +2,7 @@ import Foundation
 
 /// The questions the survival rules ask about where the player is standing.
 ///
-/// Pure and separate from the scene on purpose: "am I near the fire" decides
+/// Pure and separate from the scene on purpose: "am I near a fire" decides
 /// whether you survive the night, and it should be answerable in a test rather
 /// than only by walking around.
 public enum ProximityRules {
@@ -17,7 +17,8 @@ public enum ProximityRules {
     /// to exist.
     ///
     /// **The boundary is exclusive**: at exactly `distance == fireWarmthRadius`
-    /// you are not near the fire (`isNearFire` compares with a strict `<`).
+    /// from a fire you are not near it (`isNearAnyFire` compares each fire
+    /// with a strict `<`).
     /// Physically the boundary is measure-zero and either choice is
     /// defensible, but the light-falloff task inherits this same edge, so
     /// whoever wires that up needs to know which side of the line is warm.
@@ -26,9 +27,22 @@ public enum ProximityRules {
     /// belongs to the thing in front of you.
     public static let reachDistance: Double = 2.5
 
-    public static func isNearFire(playerX: Double, playerZ: Double,
-                                  fireX: Double, fireZ: Double) -> Bool {
-        hypot(playerX - fireX, playerZ - fireZ) < fireWarmthRadius
+    /// Any fire in range keeps you warm, and the whole point of being allowed
+    /// three is that the second and third genuinely extend where a night is
+    /// survivable.
+    ///
+    /// **Any, not the first.** `fires.first` is the home fire
+    /// (`PlacementRules.homeFire`); measuring warmth against it alone would
+    /// make that one the only fire that warms anyone, and every other fire
+    /// scenery.
+    ///
+    /// **Exclusive**, as slice 2 settled it and `fireWarmthRadius` explains:
+    /// at exactly one radius from a fire you are not near it.
+    /// `PlacementRules.minimumFireSpacing` is the deliberate complement of that
+    /// edge, so neither is to be changed to match the other.
+    public static func isNearAnyFire(playerX: Double, playerZ: Double,
+                                     fires: [FirePosition]) -> Bool {
+        fires.contains { hypot(playerX - $0.x, playerZ - $0.z) < fireWarmthRadius }
     }
 
     /// **Exclusive: standing exactly at sea level is dry**, the same side

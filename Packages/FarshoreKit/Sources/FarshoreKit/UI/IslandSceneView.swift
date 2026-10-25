@@ -207,7 +207,10 @@ struct IslandSceneView: UIViewRepresentable {
                                             springs: ForageField.springsPerIsland)
             campfire = CampfireNode(x: middle.x, z: middle.z, on: terrain)
             forageNodes = ForageNodes(points: forage, on: terrain)
-            driver = SurvivalDriver(fire: middle, points: forage,
+            // The spawn fire is not a store row yet, so there is no id to
+            // give it: nothing on the warmth path reads `FirePosition.id`.
+            driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: middle.x, z: middle.z)],
+                                    points: forage,
                                     seaLevel: terrain.definition.seaLevel)
 
             super.init()

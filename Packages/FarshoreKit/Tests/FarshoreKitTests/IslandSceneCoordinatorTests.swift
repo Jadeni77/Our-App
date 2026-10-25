@@ -331,6 +331,36 @@ struct IslandSceneCoordinatorTests {
         #expect(coordinator.player.worldX == coordinator.campfire.worldX)
     }
 
+    /// **The fire at spawn has to reach the driver.** `ProximityRules` and
+    /// `SurvivalDriver` each have their own suite and both are correct in
+    /// isolation; what only a real coordinator can get wrong is the list of
+    /// fires it builds its driver from. Hand it none — or put the fire
+    /// anywhere but where the campfire is drawn — and every other suite stays
+    /// green while the player can never warm up at the one fire on the
+    /// island.
+    ///
+    /// The player is placed at the DRAWN campfire, not at `terrain.centre`,
+    /// so this ties the rules' fire to the one on screen rather than to a
+    /// second copy of where the middle is. Cooled off first, through the
+    /// driver's own `step`, so there is room to warm back up. Two frames,
+    /// because the first has no previous timestamp and charges for no time.
+    @Test func theFireAtSpawnWarmsYouThroughARealCoordinator() throws {
+        let terrain = try island()
+        let coordinator = makeCoordinator(terrain)
+        let renderer = frames()
+
+        coordinator.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100,
+                                dt: 600, isNight: false, now: Date())
+        let cooled = coordinator.driver.state.warmth
+        #expect(cooled < 1)
+
+        coordinator.player.place(x: coordinator.campfire.worldX,
+                                 z: coordinator.campfire.worldZ, on: terrain)
+        coordinator.renderer(renderer, updateAtTime: 1)
+        coordinator.renderer(renderer, updateAtTime: 2)
+        #expect(coordinator.driver.state.warmth > cooled)
+    }
+
     /// One tap is one take, however many frames pass afterwards. The
     /// counter is compared rather than watched for a rising edge, and a
     /// request left sitting in the inbox must not be re-handled every

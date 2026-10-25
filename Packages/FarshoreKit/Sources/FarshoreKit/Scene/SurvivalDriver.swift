@@ -15,8 +15,13 @@ import Foundation
 /// already pin and have no tests of their own for exactly that reason; this
 /// file is where the wiring itself is the risk.
 public final class SurvivalDriver {
-    private let fireX: Double
-    private let fireZ: Double
+    /// The fires currently alight, **as the world store last reported them**:
+    /// a copy of what is live, never the authority on it. `WorldStore` is the
+    /// only thing that knows what "live" means (a put-out fire is tombstoned,
+    /// not deleted), so the driver neither filters nor orders what it is
+    /// handed. It keeps the set itself rather than any count of it, so there
+    /// is no total here that could drift from the store's answer.
+    private var fires: [FirePosition]
     private let seaLevel: Double
 
     /// The full set the island can offer, fixed for the session. Nothing in
@@ -39,11 +44,29 @@ public final class SurvivalDriver {
     /// here always means "a bush, and it may still be regrowing."
     public private(set) var pickedAt: [Int: Date] = [:]
 
-    public init(fire: (x: Double, z: Double), points: [ForagePoint], seaLevel: Double) {
-        fireX = fire.x
-        fireZ = fire.z
+    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double) {
+        self.fires = fires
         self.points = points
         self.seaLevel = seaLevel
+    }
+
+    /// Replaces the fires warmth is measured against — the whole set, not a
+    /// delta. This is what makes warmth follow placement: a fire built
+    /// mid-session warms you on the very next `step`, and one put out stops
+    /// doing so on the very next `step`. **Replaces, never adds**: a set that
+    /// only accumulated would keep every fire the player ever lit burning in
+    /// the rules long after its placement was tombstoned.
+    ///
+    /// Cheap enough to call every frame, so a caller need not diff first: it
+    /// is one array assignment — a reference-count bump on the array's
+    /// buffer, no copy and no comparison. Building the array is the caller's
+    /// cost, not this one's.
+    ///
+    /// Like everything else on this class it is **not thread-safe**. Call it
+    /// from wherever `step` is called, so that one thread owns every mutation
+    /// of the driver (see `IslandSceneView.Coordinator.Inbox`).
+    public func setFires(_ fires: [FirePosition]) {
+        self.fires = fires
     }
 
     /// Called once per rendered frame. Asks `ProximityRules` the two
@@ -53,8 +76,8 @@ public final class SurvivalDriver {
     /// and available at `now`.
     public func step(playerX: Double, playerZ: Double, playerHeight: Double,
                      dt: Double, isNight: Bool, now: Date) {
-        let nearFire = ProximityRules.isNearFire(playerX: playerX, playerZ: playerZ,
-                                                 fireX: fireX, fireZ: fireZ)
+        let nearFire = ProximityRules.isNearAnyFire(playerX: playerX, playerZ: playerZ,
+                                                    fires: fires)
         let inSea = ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel)
         state = SurvivalRules.step(state, dt: dt, isNight: isNight, nearFire: nearFire, inSea: inSea)
 

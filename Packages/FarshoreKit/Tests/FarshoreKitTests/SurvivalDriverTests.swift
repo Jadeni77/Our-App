@@ -12,8 +12,79 @@ import Testing
 struct SurvivalDriverTests {
     private let farAway = (x: 5_000.0, z: 5_000.0)
 
+    /// A second fire genuinely extends where you can survive — the entire
+    /// reason placing one is worth doing.
+    @Test func aSecondFireWarmsYouWhereTheFirstCannot() {
+        let home = FirePosition(id: UUID(), x: 0, z: 0)
+        let outpost = FirePosition(id: UUID(), x: 400, z: 0)
+        let driver = SurvivalDriver(fires: [home, outpost], points: [], seaLevel: 0)
+        let now = Date()
+
+        driver.step(playerX: 400, playerZ: 0, playerHeight: 10, dt: 10_000,
+                    isNight: true, now: now)
+        let atTheOutpost = driver.state.warmth
+
+        let without = SurvivalDriver(fires: [home], points: [], seaLevel: 0)
+        without.step(playerX: 400, playerZ: 0, playerHeight: 10, dt: 10_000,
+                     isNight: true, now: now)
+
+        #expect(atTheOutpost > without.state.warmth)
+    }
+
+    /// **`setFires` is the whole of "warmth follows placement".** A fire built
+    /// mid-session has to warm you on the very next `step`, not on the next
+    /// launch — otherwise a player builds a camp, stands in it, and freezes
+    /// beside a fire the rules have never heard of. Cooled off first, at the
+    /// site, so there is room to warm back up and the assertion is not
+    /// testing a value already pinned at 1.
+    @Test func aFireBuiltMidSessionWarmsYouOnTheNextStep() {
+        let home = FirePosition(id: UUID(), x: 0, z: 0)
+        let outpost = FirePosition(id: UUID(), x: 400, z: 0)
+        let driver = SurvivalDriver(fires: [home], points: [], seaLevel: 0)
+        let now = Date()
+
+        driver.step(playerX: 400, playerZ: 0, playerHeight: 10, dt: 600,
+                    isNight: true, now: now)
+        let cooled = driver.state.warmth
+        #expect(cooled < 1)
+
+        driver.setFires([home, outpost])
+        driver.step(playerX: 400, playerZ: 0, playerHeight: 10, dt: 30,
+                    isNight: true, now: now)
+        #expect(driver.state.warmth > cooled)
+    }
+
+    /// The other half, and the one an accumulating `setFires` would fail: it
+    /// REPLACES what the driver holds. A fire put out has to stop warming you
+    /// on the very next `step`; a driver that only ever added to its set
+    /// would keep every fire the player ever lit burning in the rules long
+    /// after its placement was tombstoned.
+    ///
+    /// The outpost is proven to be warming BEFORE it is removed. Without
+    /// that, "warmth fell after the removal" is equally true of a driver that
+    /// never heard of the outpost at all, and the test could not fail.
+    @Test func aFirePutOutStopsWarmingYouOnTheNextStep() {
+        let home = FirePosition(id: UUID(), x: 0, z: 0)
+        let outpost = FirePosition(id: UUID(), x: 400, z: 0)
+        let driver = SurvivalDriver(fires: [home, outpost], points: [], seaLevel: 0)
+        let now = Date()
+
+        driver.step(playerX: farAway.x, playerZ: farAway.z, playerHeight: 10,
+                    dt: 600, isNight: true, now: now)
+        let cooled = driver.state.warmth
+        driver.step(playerX: 400, playerZ: 0, playerHeight: 10, dt: 30,
+                    isNight: true, now: now)
+        let whileLit = driver.state.warmth
+        #expect(whileLit > cooled)
+
+        driver.setFires([home])
+        driver.step(playerX: 400, playerZ: 0, playerHeight: 10, dt: 30,
+                    isNight: true, now: now)
+        #expect(driver.state.warmth < whileLit)
+    }
+
     @Test func steppingDrainsAllThreeNeeds() {
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [], seaLevel: 0)
         driver.step(playerX: farAway.x, playerZ: farAway.z, playerHeight: 10,
                    dt: 60, isNight: false, now: Date())
         #expect(driver.state.water < 1)
@@ -27,7 +98,7 @@ struct SurvivalDriverTests {
     /// its own, since it calls `SurvivalRules.step` directly with `nearFire`
     /// already decided.
     @Test func standingAtTheFireWarmsYouBackUp() {
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [], seaLevel: 0)
         let now = Date()
         // Cool off first, well away from the fire, so there is room to warm
         // back up and the assertion below is not testing a value already
@@ -47,11 +118,11 @@ struct SurvivalDriverTests {
     /// equal on both sides so a driver that ignored height entirely, or that
     /// mixed the two flags up, cannot pass by accident.
     @Test func enteringTheSeaDrainsWarmthFasterThanDryLand() {
-        let onLand = SurvivalDriver(fire: (x: 0, z: 0), points: [], seaLevel: 3)
+        let onLand = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [], seaLevel: 3)
         onLand.step(playerX: farAway.x, playerZ: farAway.z, playerHeight: 10,
                    dt: 60, isNight: false, now: Date())
 
-        let inSea = SurvivalDriver(fire: (x: 0, z: 0), points: [], seaLevel: 3)
+        let inSea = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [], seaLevel: 3)
         inSea.step(playerX: farAway.x, playerZ: farAway.z, playerHeight: 1,
                   dt: 60, isNight: false, now: Date())
 
@@ -60,7 +131,7 @@ struct SurvivalDriverTests {
 
     @Test func theOfferAppearsInReachAndClearsWhenYouWalkAway() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [berries], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)
         let now = Date()
 
         driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)
@@ -73,7 +144,7 @@ struct SurvivalDriverTests {
 
     @Test func aPickedBushStopsBeingOffered() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [berries], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)
         let now = Date()
 
         driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)
@@ -92,7 +163,7 @@ struct SurvivalDriverTests {
     /// `ActionButton` (Task 6) would produce before the next frame runs.
     @Test func takingAnUnavailableBushFailsAndChangesNothing() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [berries], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)
         let now = Date()
 
         driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)
@@ -113,7 +184,7 @@ struct SurvivalDriverTests {
     /// never-picked bush is available by `ForageField`'s own rule.
     @Test func takingSomethingNeverOfferedFailsAndChangesNothing() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [berries], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)
         let now = Date()
         let before = driver.state
 
@@ -124,7 +195,7 @@ struct SurvivalDriverTests {
 
     @Test func takingBerriesRaisesFoodOnly() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [berries], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)
         let now = Date()
         driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)
         let before = driver.state
@@ -142,7 +213,7 @@ struct SurvivalDriverTests {
     /// is genuinely recomputed rather than merely stale.
     @Test func takingASpringNeverExhaustsIt() {
         let spring = ForagePoint(id: 0, x: 10, z: 0, kind: .spring)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [spring], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [spring], seaLevel: 0)
         let now = Date()
 
         driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)
@@ -161,7 +232,7 @@ struct SurvivalDriverTests {
     /// that death costs you something.
     @Test func reviveResetsStateButLeavesPickedBushesPicked() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
-        let driver = SurvivalDriver(fire: (x: 0, z: 0), points: [berries], seaLevel: 0)
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)
         let now = Date()
 
         driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)

@@ -43,11 +43,12 @@ public enum PlacementRules {
     /// mean something rather than being an arbitrary distance. A literal here
     /// would be the seventh duplicated-decision defect on this project.
     ///
-    /// **Deliberately the complementary boundary to `isNearFire`.** Slice 2's
-    /// `isNearFire` is exclusive (`<` — at exactly one radius you are NOT
-    /// warm); this spacing check is inclusive (`>=` — at exactly one radius
-    /// you MAY build). Together the two fires' warm areas touch without
-    /// overlapping. Do not change either to match the other.
+    /// **Deliberately the complementary boundary to `isNearAnyFire`.** Warmth
+    /// is exclusive (`<` — at exactly one radius from a fire, it does NOT warm
+    /// you; slice 2 settled that and `isNearAnyFire` keeps it); this spacing
+    /// check is inclusive (`>=` — at exactly one radius you MAY build).
+    /// Together they let a fire be built exactly on another's warmth boundary
+    /// but never inside it. Do not change either to match the other.
     public static var minimumFireSpacing: Double { ProximityRules.fireWarmthRadius }
 
     /// Whether a fire may be built at `(x, z)`: below the cap, on dry ground,

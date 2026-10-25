@@ -6,17 +6,19 @@ import Testing
 /// answers can be pinned without a scene.
 struct ProximityRulesTests {
     @Test func standingAtTheFireIsNearIt() {
-        #expect(ProximityRules.isNearFire(playerX: 100, playerZ: 100, fireX: 100, fireZ: 100))
+        let fire = FirePosition(id: UUID(), x: 100, z: 100)
+        #expect(ProximityRules.isNearAnyFire(playerX: 100, playerZ: 100, fires: [fire]))
     }
 
     @Test func acrossTheIslandIsNotNearTheFire() {
-        #expect(ProximityRules.isNearFire(playerX: 400, playerZ: 400, fireX: 100, fireZ: 100) == false)
+        let fire = FirePosition(id: UUID(), x: 100, z: 100)
+        #expect(ProximityRules.isNearAnyFire(playerX: 400, playerZ: 400, fires: [fire]) == false)
     }
 
     /// The boundary itself, because "near the fire" is the difference between
     /// surviving a night and not, and an off-by-one here is a death the player
     /// cannot account for. The circle is **exclusive**: at exactly
-    /// `distance == fireWarmthRadius` you are not near the fire (`isNearFire`
+    /// `distance == fireWarmthRadius` you are not near the fire (`isNearAnyFire`
     /// uses a strict `<`). The `r - 0.01` / `r + 0.01` probes only bracket
     /// the boundary — they pass identically whether the implementation uses
     /// `<` or `<=`, so on their own they are blind to the one distinction
@@ -24,9 +26,40 @@ struct ProximityRulesTests {
     /// distinguishes the two.
     @Test func theWarmthRadiusIsAnExclusiveCircle() {
         let r = ProximityRules.fireWarmthRadius
-        #expect(ProximityRules.isNearFire(playerX: r - 0.01, playerZ: 0, fireX: 0, fireZ: 0))
-        #expect(ProximityRules.isNearFire(playerX: r + 0.01, playerZ: 0, fireX: 0, fireZ: 0) == false)
-        #expect(ProximityRules.isNearFire(playerX: r, playerZ: 0, fireX: 0, fireZ: 0) == false)
+        let fire = FirePosition(id: UUID(), x: 0, z: 0)
+        #expect(ProximityRules.isNearAnyFire(playerX: r - 0.01, playerZ: 0, fires: [fire]))
+        #expect(ProximityRules.isNearAnyFire(playerX: r + 0.01, playerZ: 0, fires: [fire]) == false)
+        #expect(ProximityRules.isNearAnyFire(playerX: r, playerZ: 0, fires: [fire]) == false)
+    }
+
+    /// Warmth comes from the NEAREST fire, not the first one in the array —
+    /// with three fires on the island, "whichever the store happened to
+    /// return first" would let a player freeze while standing in one.
+    ///
+    /// The in-range fire is probed in BOTH positions. `[far, near]` alone
+    /// fails a read of `fires.first` but passes a read of `fires.last`, and
+    /// "the newest fire only" is as wrong as "the oldest fire only".
+    @Test func anyFireInRangeKeepsYouWarm() {
+        let far = FirePosition(id: UUID(), x: 5_000, z: 0)
+        let near = FirePosition(id: UUID(), x: 1, z: 0)
+        #expect(ProximityRules.isNearAnyFire(playerX: 0, playerZ: 0, fires: [far, near]))
+        #expect(ProximityRules.isNearAnyFire(playerX: 0, playerZ: 0, fires: [near, far]))
+        #expect(ProximityRules.isNearAnyFire(playerX: 0, playerZ: 0, fires: [far]) == false)
+    }
+
+    @Test func withNoFiresAtAllNothingKeepsYouWarm() {
+        #expect(ProximityRules.isNearAnyFire(playerX: 0, playerZ: 0, fires: []) == false)
+    }
+
+    /// A fire's `x` and `z` are not interchangeable. Every other fire in this
+    /// file sits on `z == 0` or on `x == z`, which cannot tell `$0.x` from
+    /// `$0.z` — so a copy-paste slip in the distance would leave a fire whose
+    /// `z` offset is ignored, and nothing here would notice. Standing ON the
+    /// fire is near; standing at its transpose is not.
+    @Test func aFiresXAndZAreNotInterchangeable() {
+        let fire = FirePosition(id: UUID(), x: 40, z: 90)
+        #expect(ProximityRules.isNearAnyFire(playerX: 40, playerZ: 90, fires: [fire]))
+        #expect(ProximityRules.isNearAnyFire(playerX: 90, playerZ: 40, fires: [fire]) == false)
     }
 
     /// The boundary itself, for the same reason the fire's is pinned: this
