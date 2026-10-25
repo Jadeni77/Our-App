@@ -37,9 +37,11 @@ struct PlacementRulesTests {
 
     // MARK: - Spacing
 
-    /// Two fires closer than one warmth radius would overlap the areas they
-    /// exist to create, which makes the second one free real estate rather
-    /// than a decision.
+    /// A fire closer than one warmth radius would sit INSIDE the area the
+    /// first one already keeps warm, which makes the second one free real
+    /// estate rather than a decision. (Note: their warm discs still overlap
+    /// heavily at this spacing, 39% of each disc; they merely touch at TWO
+    /// radii. The rule is "not inside", not "not overlapping".)
     @Test func youMayNotBuildInsideAnotherFiresWarmth() {
         let existing = [fire(0, 0)]
         let inside = ProximityRules.fireWarmthRadius - 0.01

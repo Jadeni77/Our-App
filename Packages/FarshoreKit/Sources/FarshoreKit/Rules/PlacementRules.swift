@@ -34,8 +34,10 @@ public enum PlacementRules {
     /// either way the build in between was never broken.
     public static let maxCampfires = 3
 
-    /// Fires must sit at least one warmth radius apart, so their useful areas
-    /// do not overlap.
+    /// Fires must sit at least one warmth radius apart, so no fire is ever
+    /// placed inside another's warm area. (Their discs still overlap at this
+    /// distance, by 39% of each disc, and only touch at two radii; the rule
+    /// is "not inside", not "not overlapping".)
     ///
     /// **Referenced, never restated.** `ProximityRules.fireWarmthRadius` is
     /// already the boundary between "this fire keeps you alive" and "it does
@@ -60,7 +62,8 @@ public enum PlacementRules {
         guard !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else {
             return false
         }
-        // Inclusive at exactly one radius: the areas touch but do not overlap.
+        // Inclusive at exactly one radius: a fire may sit exactly ON another's
+        // warmth boundary, never inside it.
         return fires.allSatisfy { hypot(x - $0.x, z - $0.z) >= minimumFireSpacing }
     }
 
