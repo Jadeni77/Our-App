@@ -8,10 +8,34 @@ import Testing
 /// callers do that independently one of them will forget.
 struct WorldStoreTests {
     private func store() throws -> WorldStore {
+        try storeAndContainer().store
+    }
+
+    /// The container as well, for a test that has to see past `WorldStore`'s
+    /// live filter: the store will not show a tombstone, so "marked, not
+    /// deleted" can only be read by a context of its own.
+    private func storeAndContainer() throws -> (store: WorldStore, container: ModelContainer) {
         let container = try ModelContainer(
             for: Schema(FarshoreStore.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
-        return WorldStore(context: ModelContext(container))
+        return (store: WorldStore(context: ModelContext(container)), container: container)
+    }
+
+    /// A row as a device would hold it, unattached to any store: which of
+    /// several rows wins is a function of the rows, not of what SQLite does.
+    private func row(_ id: UUID, x: Double, z: Double = 0, yaw: Double = 0,
+                     at created: TimeInterval) -> FarshorePlacement {
+        FarshorePlacement(id: id, worldID: UUID(), kind: .campfire, x: x, z: z, yaw: yaw,
+                          createdAt: Date(timeIntervalSince1970: created))
+    }
+
+    private func permutations<T>(_ items: [T]) -> [[T]] {
+        guard items.count > 1 else { return [items] }
+        return items.indices.flatMap { index -> [[T]] in
+            var rest = items
+            let head = rest.remove(at: index)
+            return permutations(rest).map { [head] + $0 }
+        }
     }
 
     /// **Idempotent, and it has to be.** `world(islandAsset:)` runs on every
@@ -83,6 +107,149 @@ struct WorldStoreTests {
 
         let live = try store.livePlacements(worldID: world.id)
         #expect(live.map(\.x) == [1, 2, 9])
+    }
+
+    // MARK: - Ids, and rows that share one
+
+    /// The id a placement is written with is the one it is given — which is
+    /// all the spawn fire's convergence rests on.
+    @Test func placingWithAnIdWritesThatId() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        let id = UUID()
+
+        let placed = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id,
+                                     id: id, now: Date())
+
+        #expect(placed.id == id)
+        #expect(try store.livePlacements(worldID: world.id).map(\.id) == [id])
+    }
+
+    /// **And with none given, every placement is its own.** The same world,
+    /// the same spot and the same instant, twice: two ids. This is what a
+    /// built fire gets, and the reason it must not be derived is in
+    /// `FarshorePlacement.spawnFireID`.
+    @Test func placingWithoutAnIdWritesAFreshOneEachTime() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        let moment = Date(timeIntervalSince1970: 1_000)
+
+        let first = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id, now: moment)
+        let second = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id, now: moment)
+
+        #expect(first.id != second.id)
+        #expect(try store.livePlacements(worldID: world.id).count == 2)
+    }
+
+    /// **Removing a placement removes every row that is that placement.** Put
+    /// out a fire that two devices both wrote and tombstone one copy, and the
+    /// next read finds the other: the fire is burning still.
+    ///
+    /// Both stay in the store, marked — a tombstone, not a delete (P21) — and a
+    /// row with a different id is none of its business.
+    @Test func removingTombstonesEveryRowThatSharesTheId() throws {
+        let (store, container) = try storeAndContainer()
+        let world = try store.world(islandAsset: "farshore-01")
+        let shared = UUID()
+        let bystander = try store.place(kind: .campfire, x: 50, z: 50, worldID: world.id,
+                                        now: Date(timeIntervalSince1970: 1_000))
+        let first = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                                    id: shared, now: Date(timeIntervalSince1970: 2_000))
+        _ = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                            id: shared, now: Date(timeIntervalSince1970: 3_000))
+        let bystanderID = bystander.id
+
+        try store.remove(first, now: Date(timeIntervalSince1970: 4_000))
+
+        #expect(try store.livePlacements(worldID: world.id).map(\.id) == [bystanderID])
+        let copies = try ModelContext(container).fetch(
+            FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == shared }))
+        #expect(copies.count == 2)
+        #expect(copies.allSatisfy { $0.deletedAt != nil })
+    }
+
+    /// A copy that was already torn down keeps the moment it was torn down. A
+    /// fire put out, written again under the same id and put out once more has
+    /// two tombstones, and the second does not rewrite the first — which, on a
+    /// mirrored row, would also be a needless write to someone's iCloud.
+    @Test func removingLeavesAnAlreadyTombstonedRowAsItWas() throws {
+        let (store, container) = try storeAndContainer()
+        let world = try store.world(islandAsset: "farshore-01")
+        let id = UUID()
+        let earlier = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                                      id: id, now: Date(timeIntervalSince1970: 1_000))
+        try store.remove(earlier, now: Date(timeIntervalSince1970: 2_000))
+        let later = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                                    id: id, now: Date(timeIntervalSince1970: 3_000))
+
+        try store.remove(later, now: Date(timeIntervalSince1970: 4_000))
+
+        let rows = try ModelContext(container).fetch(FetchDescriptor<FarshorePlacement>(
+            predicate: #Predicate { $0.id == id }, sortBy: [SortDescriptor(\.createdAt)]))
+        #expect(rows.map(\.deletedAt) == [Date(timeIntervalSince1970: 2_000),
+                                          Date(timeIntervalSince1970: 4_000)])
+    }
+
+    /// **Oldest wins** — and by `createdAt`, not by anything the row says
+    /// about itself: the oldest here has the *larger* `x`, so a rule that
+    /// looked at content first would pick the other.
+    @Test func collapsingKeepsTheOldestRowOfEachId() {
+        let id = UUID()
+        let newest = row(id, x: 1, at: 3_000)
+        let oldest = row(id, x: 9, at: 1_000)
+        let middle = row(id, x: 5, at: 2_000)
+
+        // Handed over in no particular order.
+        let kept = WorldStore.collapsingDuplicates([newest, oldest, middle])
+
+        #expect(kept.count == 1)
+        #expect(kept.first === oldest)
+    }
+
+    /// **It only removes.** Rows with different ids are never touched, and
+    /// what is left stays in the order it came in — `homeFire` is the first of
+    /// it, and "you wake at your camp" depends on that order surviving.
+    @Test func collapsingNeitherReordersNorTouchesRowsWithDifferentIds() {
+        let first = row(UUID(), x: 1, at: 1_000)
+        let second = row(UUID(), x: 2, at: 2_000)
+        let third = row(UUID(), x: 3, at: 3_000)
+        #expect(WorldStore.collapsingDuplicates([first, second, third]).map(\.x) == [1, 2, 3])
+
+        // A fire stored twice, the older copy first and the newer one in the
+        // middle of everything else: the older copy stays where it was, and
+        // the newer one simply goes.
+        let spawn = UUID()
+        let spawnOlder = row(spawn, x: 10, at: 500)
+        let spawnNewer = row(spawn, x: 10, at: 4_000)
+        let mixed = WorldStore.collapsingDuplicates([spawnOlder, first, second, spawnNewer, third])
+        #expect(mixed.map(\.x) == [10, 1, 2, 3])
+        #expect(mixed.first === spawnOlder)
+    }
+
+    /// **Both devices keep the same row.** Each collapses on its own, from the
+    /// same rows, handed over in whatever order its own store happens to
+    /// return them — so the answer may not depend on that order, including
+    /// when `createdAt` cannot decide. Four rows made at the same instant that
+    /// differ only in position and facing, in all twenty-four orders: one
+    /// winner, always the same row.
+    @Test func collapsingPicksTheSameRowWhateverOrderTheRowsArriveIn() {
+        let id = UUID()
+        let rows = [
+            row(id, x: 2, z: 0, at: 1_000),
+            row(id, x: 1, z: 9, at: 1_000),
+            row(id, x: 1, z: 3, yaw: 0.5, at: 1_000),
+            row(id, x: 1, z: 3, yaw: 0, at: 1_000),
+        ]
+
+        let outcomes = permutations(rows).map { WorldStore.collapsingDuplicates($0) }
+
+        #expect(outcomes.count == 24)
+        #expect(outcomes.allSatisfy { $0.count == 1 })
+        let winner = outcomes[0][0]
+        #expect(outcomes.allSatisfy { $0[0] === winner })
+        // And it is the one the rule names, which is pinned on purpose: two
+        // devices on different builds must still agree.
+        #expect(winner.x == 1 && winner.z == 3 && winner.yaw == 0)
     }
 }
 

@@ -72,4 +72,66 @@ struct FarshoreModelsTests {
         #expect(placement.deletedAt == nil)
         #expect(placement.authorID == nil)
     }
+
+    // MARK: - The spawn fire's id
+
+    /// **The same bug one level down, in one assertion.** The world id converges
+    /// the two devices' worlds; the placements under it still have to converge,
+    /// and the spawn fire is the one that both devices write on their own. Its
+    /// id is a function of the world and of nothing else — not a clock, not a
+    /// device, not a random number.
+    @Test func theSpawnFireIdIsTheSameOnEveryDeviceThatWritesIt() {
+        let world = FarshoreWorld.derivedID(islandAsset: "farshore-01")
+        let first = FarshorePlacement.spawnFireID(worldID: world)
+        let second = FarshorePlacement.spawnFireID(worldID: world)
+        #expect(first == second)
+    }
+
+    /// And it is *this world's* fire: two worlds' spawn fires must not collide,
+    /// or the day there is a second world its fire would be mistaken for this
+    /// one's.
+    @Test func differentWorldsGetDifferentSpawnFireIds() {
+        #expect(FarshorePlacement.spawnFireID(worldID: FarshoreWorld.derivedID(islandAsset: "farshore-01"))
+                != FarshorePlacement.spawnFireID(worldID: FarshoreWorld.derivedID(islandAsset: "farshore-02")))
+    }
+
+    /// A spawn fire is never mistaken for the world it is in. That is what the
+    /// namespace of its own is for.
+    @Test func aSpawnFireIdIsNeverTheWorldId() {
+        let world = FarshoreWorld.derivedID(islandAsset: "farshore-01")
+        #expect(FarshorePlacement.spawnFireID(worldID: world) != world)
+    }
+
+    /// **Pinned, because a derived id is frozen the moment a row carries it.**
+    /// Every other test here compares a derivation with itself, which a changed
+    /// namespace, a different name encoding or a swapped hash would all pass.
+    /// These two literals were computed by a different implementation entirely,
+    /// Python's `uuid.uuid5` (RFC 4122 §4.3), with the namespaces in
+    /// `FarshoreWorld.derivedID` and `FarshorePlacement.spawnFireID`:
+    ///
+    ///     uuid5(F0A25000-0000-4000-8000-000000000001, "farshore-01")
+    ///     uuid5(F0A25000-0000-4000-8000-000000000002, <that world id, uppercase>)
+    ///
+    /// If this fails, do not update the literals: a row already written under
+    /// the old id can never be converged with one written under the new.
+    @Test func theDerivedIdsAreExactlyWhatRFC4122SaysTheyAre() throws {
+        let world = FarshoreWorld.derivedID(islandAsset: "farshore-01")
+        #expect(world == UUID(uuidString: "157BC339-F56B-5B46-82D1-01BB3CBED99D"))
+        #expect(FarshorePlacement.spawnFireID(worldID: world)
+                == UUID(uuidString: "C9B61D79-CCF8-5769-890E-919EBFD4C462"))
+    }
+
+    /// **A placement is random unless it is told otherwise**, so a fire built
+    /// anywhere is its own fire: the same world, the same spot and the same
+    /// instant still make two ids.
+    @Test func aPlacementIsGivenARandomIdUnlessToldOtherwise() {
+        let world = FarshoreWorld.derivedID(islandAsset: "farshore-01")
+        let moment = Date(timeIntervalSince1970: 1_000)
+        let first = FarshorePlacement(worldID: world, kind: .campfire, x: 1, z: 2, createdAt: moment)
+        let second = FarshorePlacement(worldID: world, kind: .campfire, x: 1, z: 2, createdAt: moment)
+        #expect(first.id != second.id)
+
+        let given = UUID()
+        #expect(FarshorePlacement(id: given, worldID: world, kind: .campfire, x: 1, z: 2).id == given)
+    }
 }

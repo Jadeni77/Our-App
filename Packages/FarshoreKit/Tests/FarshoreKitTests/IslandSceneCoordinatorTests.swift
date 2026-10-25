@@ -47,6 +47,7 @@ struct IslandSceneCoordinatorTests {
             let kind: PlacementKind
             let x: Double
             let z: Double
+            let createdAt: Date
             let deletedAt: Date?
         }
 
@@ -56,7 +57,7 @@ struct IslandSceneCoordinatorTests {
             return try audit
                 .fetch(FetchDescriptor<FarshorePlacement>(sortBy: [SortDescriptor(\.createdAt)]))
                 .map { Row(id: $0.id, kind: $0.placementKind, x: $0.x, z: $0.z,
-                           deletedAt: $0.deletedAt) }
+                           createdAt: $0.createdAt, deletedAt: $0.deletedAt) }
         }
 
         /// The live set as the store gives it: oldest first, tombstones left
@@ -1079,5 +1080,357 @@ struct IslandSceneCoordinatorTests {
         let nightLight = try #require(atNight.first ?? nil)
         let dayLight = try #require(lightIntensity(of: dayFire))
         #expect(nightLight > dayLight)
+    }
+
+    // MARK: - Two devices, one fire
+
+    // Why this section exists. These rows mirror to the player's own
+    // CloudKit database, so one person's phone and iPad can both launch for
+    // the first time before either has heard from the other. Each finds an
+    // empty world and writes a spawn fire; CloudKit then merges the two rows
+    // and, because `id` cannot be unique, keeps both. Everything below is
+    // about that pair being *one fire* to every reader — and about a fire the
+    // player builds *not* being treated the same way.
+
+    /// Two devices: two stores that have never heard of each other, over the
+    /// same world — which they are, because a world's id is derived from its
+    /// island.
+    private func twoDevices() throws -> (phone: Camp, tablet: Camp) {
+        let phone = try camp()
+        let tablet = try camp()
+        #expect(phone.worldID == tablet.worldID)
+        return (phone: phone, tablet: tablet)
+    }
+
+    /// A fire as some device wrote it, with an id and a moment of the test's
+    /// choosing.
+    private func seedFire(in camp: Camp, id: UUID, at spot: (x: Double, z: Double),
+                          createdAt: Date) throws {
+        try camp.store.place(kind: .campfire, x: spot.x, z: spot.z, worldID: camp.worldID,
+                             id: id, now: createdAt)
+    }
+
+    /// What two first launches leave behind once sync has delivered each row to
+    /// the other store: the spawn fire, twice. Same id, the middle of the
+    /// island, written a few seconds apart.
+    @discardableResult
+    private func seedSpawnTwins(in camp: Camp, on terrain: Terrain) throws -> UUID {
+        let id = FarshorePlacement.spawnFireID(worldID: camp.worldID)
+        try seedFire(in: camp, id: id, at: terrain.centre,
+                     createdAt: Date(timeIntervalSince1970: 1_000))
+        try seedFire(in: camp, id: id, at: terrain.centre,
+                     createdAt: Date(timeIntervalSince1970: 1_005))
+        return id
+    }
+
+    /// **Two first launches converge on one spawn fire.** Mirrors
+    /// `theWorldIdIsTheSameOnEveryDeviceThatCreatesIt`, one level down: that
+    /// test is why both devices agree which world they are in; this is why
+    /// they agree which fire is the spawn fire.
+    ///
+    /// Each device wrote a row of its own — asserted, because two coordinators
+    /// over one store would also "agree", and prove nothing — and the rows
+    /// carry one id, derived from the world.
+    @Test func twoIndependentFirstLaunchesWriteTheSameSpawnFire() throws {
+        let terrain = try island()
+        let (phone, tablet) = try twoDevices()
+
+        _ = makeCoordinator(terrain, camp: phone)
+        _ = makeCoordinator(terrain, camp: tablet)
+
+        let onPhone = try #require(try phone.rows().first)
+        let onTablet = try #require(try tablet.rows().first)
+        #expect(try phone.rows().count == 1)
+        #expect(try tablet.rows().count == 1)
+        #expect(onPhone.createdAt != onTablet.createdAt)
+
+        #expect(onPhone.id == onTablet.id)
+        #expect(onPhone.id == FarshorePlacement.spawnFireID(worldID: phone.worldID))
+    }
+
+    /// **The whole bug, end to end**, with no row seeded by hand: two first
+    /// launches, then the merge as CloudKit does it — each device's row handed
+    /// to a store that keeps both — and what a launch over the merged store
+    /// finds. One fire, not two, and nothing was written to make it so.
+    @Test func twoDevicesThatBothWroteTheSpawnFireShowOneFireOnceTheyMerge() throws {
+        let terrain = try island()
+        let (phone, tablet) = try twoDevices()
+        _ = makeCoordinator(terrain, camp: phone)
+        _ = makeCoordinator(terrain, camp: tablet)
+
+        let merged = try camp()
+        for row in try phone.rows() + tablet.rows() {
+            try merged.store.place(kind: row.kind, x: row.x, z: row.z, worldID: merged.worldID,
+                                   id: row.id, now: row.createdAt)
+        }
+        // The merge kept both: that is the premise, and what the rest answers.
+        #expect(try merged.live().count == 2)
+
+        let coordinator = makeCoordinator(terrain, camp: merged)
+
+        let spawnID = FarshorePlacement.spawnFireID(worldID: merged.worldID)
+        #expect(coordinator.fires.map(\.id) == [spawnID])
+        #expect(coordinator.placementNodes.childNodes.count == 1)
+        #expect(try merged.rows().count == 2)
+    }
+
+    /// **A fire the player builds does not converge.** Two people each build a
+    /// fire at the same spot on their own device, and those are two fires: the
+    /// spot, the world and the moment are all the same and the ids still
+    /// differ.
+    ///
+    /// This is the test that stops the spawn fire's fix being "improved" by
+    /// deriving *every* placement's id. A derived id for a built fire would
+    /// fold the second into the first; and one derived from the spot would also
+    /// hand a fire rebuilt where one was put out the id of its own tombstone —
+    /// see `aFireRebuiltWhereOneWasPutOutIsANewRow`.
+    @Test func aBuiltFireDoesNotConvergeAcrossDevices() throws {
+        let terrain = try island()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let (phone, tablet) = try twoDevices()
+        let onPhone = makeCoordinator(terrain, camp: phone)
+        let onTablet = makeCoordinator(terrain, camp: tablet)
+
+        tapBuild(onPhone, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        tapBuild(onTablet, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+
+        // The built fire is the one standing at the spot. Found by where it
+        // stands, not by "the row that is not the spawn fire", so that this
+        // test says nothing about how the spawn fire is named.
+        let builtOnPhone = try phone.rows().filter { $0.x == spot.x && $0.z == spot.z }
+        let builtOnTablet = try tablet.rows().filter { $0.x == spot.x && $0.z == spot.z }
+        // Each really built one, at the very same place…
+        #expect(builtOnPhone.count == 1)
+        #expect(builtOnTablet.count == 1)
+        // …and they are two fires.
+        #expect(builtOnPhone.first?.id != builtOnTablet.first?.id)
+    }
+
+    /// **A fire rebuilt where one was put out is a new row** (P21). What was
+    /// torn down stays torn down, and rebuilding costs nothing because it is a
+    /// new id. An id derived from where a fire stands would give the new fire
+    /// the tombstone's own.
+    @Test func aFireRebuiltWhereOneWasPutOutIsANewRow() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let coordinator = makeCoordinator(terrain, camp: camp)
+
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let firstID = try #require(try camp.live().last).id
+        tapPutOut(coordinator, request: putOutRequest(firstID),
+                  at: spot, on: terrain, renderer: renderer, frame: 10)
+        #expect(coordinator.placementNodes.isPresent(id: firstID) == false)
+
+        tapBuild(coordinator, at: spot, on: terrain, request: 2, renderer: renderer, frame: 20)
+        let secondID = try #require(try camp.live().last).id
+
+        #expect(secondID != firstID)
+        // The spawn fire, the one put out, and the one built after it.
+        #expect(Set(try camp.rows().map(\.id)).count == 3)
+        #expect(coordinator.placementNodes.isPresent(id: secondID))
+    }
+
+    /// **Rows that share an id collapse on read, to the oldest — on every
+    /// device.** Each store holds both rows; each island has one fire, and it
+    /// is the older copy. That is read off the list the rules are handed,
+    /// because the nodes dedupe by id and home is only ever the first fire, so
+    /// with two rows for one fire both of those look right with no collapse at
+    /// all.
+    ///
+    /// The copies differ in position so the winner can be told apart. The phone
+    /// received the older one first and the tablet the newer one, so neither
+    /// insertion order nor fetch order is what picks the winner. Reading
+    /// repairs nothing: both rows are still there afterwards.
+    @Test func rowsSharingAnIdCollapseToTheOldestOnRead() throws {
+        let terrain = try island()
+        let middle = terrain.centre
+        let (phone, tablet) = try twoDevices()
+        let id = FarshorePlacement.spawnFireID(worldID: phone.worldID)
+        let oldest = (x: middle.x + 4, z: middle.z)
+        let newest = (x: middle.x + 8, z: middle.z)
+        let earlier = Date(timeIntervalSince1970: 1_000)
+        let later = Date(timeIntervalSince1970: 2_000)
+        try seedFire(in: phone, id: id, at: oldest, createdAt: earlier)
+        try seedFire(in: phone, id: id, at: newest, createdAt: later)
+        try seedFire(in: tablet, id: id, at: newest, createdAt: later)
+        try seedFire(in: tablet, id: id, at: oldest, createdAt: earlier)
+        #expect(try phone.live().count == 2)
+        #expect(try tablet.live().count == 2)
+
+        let onPhone = makeCoordinator(terrain, camp: phone)
+        let onTablet = makeCoordinator(terrain, camp: tablet)
+
+        let theOldest = [FirePosition(id: id, x: oldest.x, z: oldest.z)]
+        #expect(onPhone.fires == theOldest)
+        #expect(onTablet.fires == theOldest)
+        #expect(onPhone.placementNodes.isPresent(id: id))
+        #expect(onTablet.placementNodes.isPresent(id: id))
+        #expect(onPhone.player.worldX == oldest.x)
+        #expect(onTablet.player.worldX == oldest.x)
+        #expect(try phone.rows().count == 2)
+        #expect(try tablet.rows().count == 2)
+    }
+
+    /// **Both devices keep the same copy.** Each collapses on its own, from
+    /// the same two rows, handed over in whatever order its own store returns
+    /// them — and when `createdAt` cannot choose (the same instant), only what
+    /// the rows say may. The phone received the rows west-then-east and the
+    /// tablet east-then-west; a rule that kept "whichever came first" would
+    /// give each its own fire.
+    @Test func bothDevicesKeepTheSameCopyWhateverOrderTheirStoresHoldThem() throws {
+        let terrain = try island()
+        let middle = terrain.centre
+        let (phone, tablet) = try twoDevices()
+        let id = FarshorePlacement.spawnFireID(worldID: phone.worldID)
+        let west = (x: middle.x - 4, z: middle.z)
+        let east = (x: middle.x + 4, z: middle.z)
+        let instant = Date(timeIntervalSince1970: 1_000)
+        try seedFire(in: phone, id: id, at: west, createdAt: instant)
+        try seedFire(in: phone, id: id, at: east, createdAt: instant)
+        try seedFire(in: tablet, id: id, at: east, createdAt: instant)
+        try seedFire(in: tablet, id: id, at: west, createdAt: instant)
+
+        let onPhone = makeCoordinator(terrain, camp: phone)
+        let onTablet = makeCoordinator(terrain, camp: tablet)
+
+        #expect(onPhone.fires.count == 1)
+        #expect(onPhone.fires == onTablet.fires)
+        // Which one is pinned, on purpose: devices on different builds must agree too.
+        #expect(onPhone.fires == [FirePosition(id: id, x: west.x, z: west.z)])
+    }
+
+    /// **A fire stored twice counts once against the cap.** The spawn fire is
+    /// the first of three, so two builds are what the cap allows — with the
+    /// duplicate counted, the second would be refused on perfectly good ground
+    /// and the player would be told "no" by a fire they cannot see twice.
+    ///
+    /// The third is refused too, by the real cap, and the spots are the ones
+    /// `spots` guarantees are good ground.
+    @Test func aDuplicatedSpawnRowCountsOnceAgainstTheCap() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spots = spots(on: terrain)
+        let spawnID = try seedSpawnTwins(in: camp, on: terrain)
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        #expect(coordinator.fires.map(\.id) == [spawnID])
+
+        tapBuild(coordinator, at: spots[0], on: terrain, request: 1, renderer: renderer, frame: 1)
+        tapBuild(coordinator, at: spots[1], on: terrain, request: 2, renderer: renderer, frame: 10)
+
+        // Three fires — the cap — in four rows.
+        #expect(coordinator.fires.count == PlacementRules.maxCampfires)
+        #expect(Set(coordinator.fires.map(\.id)).count == PlacementRules.maxCampfires)
+        #expect(coordinator.placementNodes.childNodes.count == PlacementRules.maxCampfires)
+        #expect(try camp.live().count == PlacementRules.maxCampfires + 1)
+
+        tapBuild(coordinator, at: spots[2], on: terrain, request: 3, renderer: renderer, frame: 20)
+
+        #expect(try camp.live().count == PlacementRules.maxCampfires + 1)
+        #expect(coordinator.fires.count == PlacementRules.maxCampfires)
+    }
+
+    /// **A fire stored twice goes out when it is put out.** Tombstone one copy
+    /// and the other is still live, so the fire stays on the island, in the
+    /// picture and in the rules, while the player is told it is out.
+    ///
+    /// There is a second fire to keep burning, because the last one cannot be
+    /// put out. Both copies end up marked rather than deleted.
+    @Test func puttingOutAFireStoredTwiceTombstonesEveryCopyAndTheNodeGoes() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spot = spots(on: terrain)[0]
+        let spawnID = try seedSpawnTwins(in: camp, on: terrain)
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        tapBuild(coordinator, at: spot, on: terrain, request: 1, renderer: renderer, frame: 1)
+        let builtID = try #require(try camp.live().last).id
+        #expect(builtID != spawnID)
+        #expect(coordinator.placementNodes.isPresent(id: spawnID))
+
+        tapPutOut(coordinator, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 10)
+
+        #expect(coordinator.placementNodes.isPresent(id: spawnID) == false)
+        #expect(try camp.live().contains { $0.id == spawnID } == false)
+        #expect(try camp.live().map(\.id) == [builtID])
+        #expect(coordinator.fires.map(\.id) == [builtID])
+        #expect(coordinator.placementNodes.isPresent(id: builtID))
+        // Marked, not deleted: both copies are still in the store.
+        let copies = try camp.rows().filter { $0.id == spawnID }
+        #expect(copies.count == 2)
+        #expect(copies.allSatisfy { $0.deletedAt != nil })
+    }
+
+    /// **A fire stored twice is still the last fire.** `fireToPutOut` never
+    /// offers the last one because death needs somewhere to wake; counted by
+    /// row, a lone fire that two devices both wrote is "two", gets offered, and
+    /// putting it out would leave an island with nothing burning at all.
+    @Test func aFireStoredTwiceIsStillTheLastFireAndCannotBePutOut() async throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let pushed = Pushed()
+        let spawnID = try seedSpawnTwins(in: camp, on: terrain)
+        let coordinator = makeCoordinator(terrain, camp: camp,
+                                          survivalState: pushed.stateBinding,
+                                          action: pushed.actionBinding)
+
+        // At the fire, nothing is offered: nothing to put out, and too close to build.
+        coordinator.renderer(renderer, updateAtTime: 1)
+        await landed()
+        #expect(pushed.action == nil)
+
+        // And a stale tap changes nothing.
+        tapPutOut(coordinator, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 10)
+        #expect(try camp.rows().allSatisfy { $0.deletedAt == nil })
+        #expect(coordinator.placementNodes.isPresent(id: spawnID))
+    }
+
+    /// **A spawn fire written again is a fire like any other** — the edge
+    /// `FarshorePlacement.spawnFireID` owns up to. Put the spawn fire out, then
+    /// lose the second fire as well (from the other device, while this one was
+    /// away: the store has no rule against it, only the button does). The next
+    /// launch finds nothing burning and writes the spawn fire again, under the
+    /// id it has always had, beside the row that is its own tombstone.
+    ///
+    /// That has to work: be drawn, be counted once, and — with a second fire
+    /// beside it — go out when put out. Put out by looking up *one* row by id,
+    /// it would find the tombstone first and leave the live one burning.
+    @Test func aSpawnFireWrittenAgainAfterItWasPutOutIsAFireLikeAnyOther() throws {
+        let terrain = try island()
+        let camp = try camp()
+        let renderer = frames()
+        let spots = spots(on: terrain)
+        let coordinator = makeCoordinator(terrain, camp: camp)
+        let spawnID = FarshorePlacement.spawnFireID(worldID: camp.worldID)
+
+        // Move camp: build a second fire, put the spawn fire out.
+        tapBuild(coordinator, at: spots[0], on: terrain, request: 1, renderer: renderer, frame: 1)
+        let built = try #require(try camp.live().last)
+        let builtID = built.id
+        tapPutOut(coordinator, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 10)
+        #expect(try camp.live().map(\.id) == [builtID])
+
+        // The second fire goes too, and nothing is burning.
+        try camp.store.remove(built, now: Date())
+        #expect(try camp.live().isEmpty)
+
+        let relaunched = makeCoordinator(terrain, camp: camp)
+        #expect(relaunched.fires.map(\.id) == [spawnID])
+        #expect(relaunched.placementNodes.isPresent(id: spawnID))
+        #expect(try camp.rows().filter { $0.id == spawnID }.count == 2)
+
+        tapBuild(relaunched, at: spots[1], on: terrain, request: 1, renderer: renderer, frame: 20)
+        tapPutOut(relaunched, request: putOutRequest(spawnID),
+                  at: terrain.centre, on: terrain, renderer: renderer, frame: 30)
+
+        #expect(relaunched.placementNodes.isPresent(id: spawnID) == false)
+        #expect(try camp.live().contains { $0.id == spawnID } == false)
     }
 }

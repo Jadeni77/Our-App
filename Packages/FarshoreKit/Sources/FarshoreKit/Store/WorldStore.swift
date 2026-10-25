@@ -84,6 +84,10 @@ public final class WorldStore {
     /// Oldest first. `PlacementRules.homeFire` takes the first element, and
     /// "you wake at your camp" must not depend on whatever order the store
     /// happened to hand back.
+    ///
+    /// **Rows, not placements.** A placement two devices wrote is two rows
+    /// here, and this returns both. Anything that counts, offers or draws
+    /// placements reads them through `collapsingDuplicates`.
     public func livePlacements(worldID: UUID) throws -> [FarshorePlacement] {
         let descriptor = FetchDescriptor<FarshorePlacement>(
             predicate: #Predicate { $0.worldID == worldID && $0.deletedAt == nil },
@@ -91,10 +95,45 @@ public final class WorldStore {
         return try context.fetch(descriptor)
     }
 
+    /// **One row per id: the oldest.**
+    ///
+    /// What sync does to a placement that two devices wrote before either had
+    /// heard of the other — the spawn fire, whose id is derived so that they
+    /// agree on it — is keep both rows, because `id` cannot be unique (see
+    /// `FarshorePlacement.id`). Read as they are, one fire is two: it counts
+    /// twice against the cap, and a put-out that tombstones one copy leaves
+    /// the other burning.
+    ///
+    /// **Both devices must keep the same row**, because each does this alone,
+    /// from the same rows, with no one to ask. The oldest `createdAt` wins; a
+    /// tie, two rows made at the same instant, is settled by what the rows say
+    /// (`isOlder`) and never by anything local to one store, such as the order
+    /// a fetch happened to return them in.
+    ///
+    /// **Only removes; never reorders.** What is left comes back in the order
+    /// it was handed, so the oldest-first guarantee of `livePlacements` — the
+    /// thing that makes `PlacementRules.homeFire` mean "your own camp" —
+    /// still holds for the result.
+    static func collapsingDuplicates(_ rows: [FarshorePlacement]) -> [FarshorePlacement] {
+        var oldest: [UUID: FarshorePlacement] = [:]
+        for row in rows {
+            if let held = oldest[row.id], !row.isOlder(than: held) { continue }
+            oldest[row.id] = row
+        }
+        return rows.filter { oldest[$0.id] === $0 }
+    }
+
+    /// `id` is a fresh random one unless given, and **only the spawn fire is
+    /// given one** (`FarshorePlacement.spawnFireID(worldID:)`): everything a
+    /// player builds takes the default, because two builds are two fires.
+    ///
+    /// Nothing checks for a row that already has the id. Rows that share one
+    /// are expected — see `collapsingDuplicates`.
     @discardableResult
     public func place(kind: PlacementKind, x: Double, z: Double,
-                      worldID: UUID, now: Date) throws -> FarshorePlacement {
-        let placement = FarshorePlacement(worldID: worldID, kind: kind, x: x, z: z, createdAt: now)
+                      worldID: UUID, id: UUID = UUID(), now: Date) throws -> FarshorePlacement {
+        let placement = FarshorePlacement(id: id, worldID: worldID, kind: kind, x: x, z: z,
+                                          createdAt: now)
         context.insert(placement)
         try commit()
         return placement
@@ -102,20 +141,26 @@ public final class WorldStore {
 
     /// Tombstones, never deletes.
     ///
-    /// Looks the row up by id in **this store's current context** instead of
+    /// Looks the rows up by id in **this store's current context** instead of
     /// trusting the object it was handed. After a failed save the context is
     /// replaced (see `commit()`), and an object fetched before that belongs to
     /// the one that was thrown away: tombstoning *it* and then saving the new,
     /// untouched context would succeed, and write nothing.
+    ///
+    /// **Every row that carries the id, not one of them.** A placement is its
+    /// id, and sync can leave several rows with it (`collapsingDuplicates`):
+    /// tombstone one and the next read finds another, so the fire that was put
+    /// out is burning still. A row already tombstoned is left as it is, so the
+    /// moment a thing was torn down stays the moment it was torn down.
     public func remove(_ placement: FarshorePlacement, now: Date) throws {
         let id = placement.id
-        var descriptor = FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == id })
-        descriptor.fetchLimit = 1
-        guard let row = try context.fetch(descriptor).first else {
-            throw WorldStoreError.placementNotFound(id)
+        let rows = try context.fetch(
+            FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == id }))
+        guard !rows.isEmpty else { throw WorldStoreError.placementNotFound(id) }
+        for row in rows where row.deletedAt == nil {
+            row.deletedAt = now
+            row.updatedAt = now
         }
-        row.deletedAt = now
-        row.updatedAt = now
         try commit()
     }
 
@@ -149,4 +194,22 @@ public final class WorldStore {
 enum WorldStoreError: Error, Equatable {
     /// `remove` was handed a placement this store has no row for.
     case placementNotFound(UUID)
+}
+
+private extension FarshorePlacement {
+    /// The order in which rows that share an id compete, for
+    /// `WorldStore.collapsingDuplicates`.
+    ///
+    /// `createdAt` decides. Everything after it exists only so that two rows
+    /// made at the same instant still have one answer, and the same one on
+    /// every device — so it is all *content*, and nothing that belongs to a
+    /// single store (fetch order, `persistentModelID`), because those differ
+    /// from device to device and that is exactly what this must not do.
+    ///
+    /// Not `authorID`: it is nil until slice 6, which owns what it means for
+    /// two rows to disagree about who wrote them.
+    func isOlder(than other: FarshorePlacement) -> Bool {
+        (createdAt, updatedAt, x, z, yaw, kind)
+            < (other.createdAt, other.updatedAt, other.x, other.z, other.yaw, other.kind)
+    }
 }

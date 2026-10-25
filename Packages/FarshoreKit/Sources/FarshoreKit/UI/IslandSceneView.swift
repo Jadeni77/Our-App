@@ -208,14 +208,21 @@ struct IslandSceneView: UIViewRepresentable {
         /// `PlacementRules.homeFire` is `fires.first`, and "you wake at your
         /// camp" holds only because `WorldStore.livePlacements` guarantees
         /// oldest-first — so nothing between the store and `driver` may sort,
-        /// reverse, or pass them through a `Set`.
+        /// reverse, or pass them through a `Set`. (`read` does drop the extra
+        /// copies of a fire two devices both wrote, and only drops: what is
+        /// left keeps the order it came in.)
         ///
         /// A copy of what the store last said, so the rules and the button
         /// can be asked every frame without a fetch every frame. It is
         /// replaced whole by `refresh()` whenever the answer can have changed,
         /// and handed to `driver` in the same breath, so warmth can never
         /// follow a different set of fires than the button does.
-        private var fires: [FirePosition]
+        ///
+        /// Readable from outside, for the reason `driver` is: `placementNodes`
+        /// dedupes by id and `homeFire` is only ever the first, so on an island
+        /// holding two rows for one fire both look right — only this list can
+        /// say how many fires the rules were handed.
+        private(set) var fires: [FirePosition]
 
         /// Resolved once and held for the session. `SkyController.apply` needs
         /// the daylight sky to put back at dawn, and it runs every frame — a
@@ -411,10 +418,19 @@ struct IslandSceneView: UIViewRepresentable {
         /// What the store says is live, oldest first — or `nil` when there is
         /// no store or it cannot be read, which callers must not mistake for
         /// "nothing is live".
+        ///
+        /// **One placement per id, because the store may hold two rows for
+        /// one.** Two devices that each wrote the spawn fire before syncing
+        /// leave both rows behind, and CloudKit cannot be told they are the
+        /// same. This is the one read the cap, the button, the warmth, the
+        /// nodes and the "is a fire burning?" question all go through, so
+        /// collapsing here is what makes them agree on how many fires there
+        /// are — see `WorldStore.collapsingDuplicates` for which copy is kept.
         private static func read(_ kept: (store: WorldStore, worldID: UUID)?) -> [Placed]? {
             guard let kept else { return nil }
             do {
-                return try kept.store.livePlacements(worldID: kept.worldID)
+                let rows = try kept.store.livePlacements(worldID: kept.worldID)
+                return WorldStore.collapsingDuplicates(rows)
                     .map { Placed(id: $0.id, kind: $0.placementKind, x: $0.x, z: $0.z) }
             } catch {
                 log.error("could not read the world's placements: \(error.localizedDescription)")
@@ -447,6 +463,13 @@ struct IslandSceneView: UIViewRepresentable {
         /// or a second coordinator over the same store, writes nothing, and
         /// there is one code path for every fire.
         ///
+        /// **Its id is derived from the world; every other fire's is random.**
+        /// This is the one placement that every device writes for itself, and a
+        /// second device that launches before sync arrives finds the same empty
+        /// world and writes it again — so the two must come out as the same
+        /// fire. See `FarshorePlacement.spawnFireID` for why a fire the player
+        /// *builds* must not be treated the same way.
+        ///
         /// Three ways it falls short, and none is a crash:
         /// - **No store.** The fire is a plain value with no row, because
         ///   there is nowhere to keep one. The island is slice 2's island,
@@ -467,7 +490,9 @@ struct IslandSceneView: UIViewRepresentable {
             guard campfires(in: live).isEmpty else { return live }
             do {
                 try kept.store.place(kind: .campfire, x: middle.x, z: middle.z,
-                                     worldID: kept.worldID, now: Date())
+                                     worldID: kept.worldID,
+                                     id: FarshorePlacement.spawnFireID(worldID: kept.worldID),
+                                     now: Date())
             } catch {
                 log.error("could not save the spawn fire: \(error.localizedDescription)")
                 return live
@@ -512,6 +537,10 @@ struct IslandSceneView: UIViewRepresentable {
                                           seaLevel: terrain.definition.seaLevel,
                                           fires: fires) else { return }
             do {
+                // No `id:` — on purpose. A built fire gets a fresh random id
+                // because building is a choice, and two fires built by two
+                // hands are two fires: deriving this id would make them one.
+                // Only the spawn fire is derived (`openingPlacements`).
                 try kept.store.place(kind: .campfire, x: player.worldX, z: player.worldZ,
                                      worldID: kept.worldID, now: now)
             } catch {
@@ -531,6 +560,9 @@ struct IslandSceneView: UIViewRepresentable {
                   PlacementRules.fireToPutOut(atX: player.worldX, z: player.worldZ,
                                               fires: fires) == tapped else { return }
             do {
+                // Any copy will do as the handle: `remove` tombstones every row
+                // that carries the id, which is what makes a fire that two
+                // devices both wrote actually go out.
                 if let row = try kept.store.livePlacements(worldID: kept.worldID)
                     .first(where: { $0.id == tapped }) {
                     try kept.store.remove(row, now: now)
