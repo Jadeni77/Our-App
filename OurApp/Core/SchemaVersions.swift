@@ -141,8 +141,8 @@ enum SchemaV6: VersionedSchema {
     }
 }
 
-/// Current. Adds `Album.caption`: the couple's own line about the album,
-/// alongside its cover and name.
+/// Adds `Album.caption`: the couple's own line about the album, alongside its
+/// cover and name.
 ///
 /// No new entry in `models` beyond swapping the pinned V6 `Album` back for the
 /// live one — `Album` itself already carries the shape this version wants,
@@ -168,16 +168,32 @@ enum SchemaV7: VersionedSchema {
 ///
 /// Bumping the schema now means adding `SchemaVn+1` and moving this line;
 /// there is nowhere else that needs to change.
-typealias CurrentSchema = SchemaV7
+///
+/// **V8 is not in this file.** `SchemaV8` brings Farshore's models across a
+/// package boundary, and declaring it here would make Core import a game
+/// package. It lives in `OurApp/Modules/Farshore/FarshoreSchema.swift`, which
+/// says why; this alias and `AppMigrationPlan` below name it as the same-target
+/// symbol it is.
+typealias CurrentSchema = SchemaV8
 
 enum AppMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
         [SchemaV1.self, SchemaV2.self, SchemaV3.self, SchemaV4.self, SchemaV5.self, SchemaV6.self,
-         SchemaV7.self]
+         SchemaV7.self, SchemaV8.self]
     }
     static var stages: [MigrationStage] {
-        [dropRetiredEmoji, addCoop, addCoopLedger, addProfiles, addAlbums, addAlbumCaption]
+        [dropRetiredEmoji, addCoop, addCoopLedger, addProfiles, addAlbums, addAlbumCaption,
+         addFarshoreWorld]
     }
+
+    /// Lightweight: two new models, every property defaulted, nothing taken
+    /// away from what is already stored.
+    ///
+    /// Declared rather than left implicit, like every stage below: a plan that
+    /// doesn't name a version refuses any store carrying it (P30), and the
+    /// next build would refuse a store that had already reached V8.
+    static let addFarshoreWorld = MigrationStage.lightweight(fromVersion: SchemaV7.self,
+                                                             toVersion: SchemaV8.self)
 
     /// Lightweight: one new property, defaulted, on a model that already
     /// exists. Nothing taken away from what is already stored.

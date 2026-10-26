@@ -8,8 +8,9 @@ import FarshoreKit
 /// is the translation layer, and extraction is deleting it: point a new app at
 /// the same package and `FarshoreRootView` is unchanged.
 ///
-/// Two more adapter files are coming and are deliberately NOT here yet:
-/// `FarshoreSchema` in slice 3, `FarshoreSyncAdapter` in slice 6.
+/// This is the first of three adapter files. `FarshoreSchema.swift` is the
+/// second: it brings the package's models into the app's container. The third,
+/// `FarshoreSyncAdapter`, is slice 6's and is deliberately NOT here yet.
 enum FarshoreModule {
     @MainActor static var descriptor: ModuleDescriptor {
         ModuleDescriptor(

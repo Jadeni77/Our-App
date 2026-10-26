@@ -1433,4 +1433,282 @@ struct IslandSceneCoordinatorTests {
         #expect(relaunched.placementNodes.isPresent(id: spawnID) == false)
         #expect(try camp.live().contains { $0.id == spawnID } == false)
     }
+
+    // MARK: - The render thread
+
+    // Everything above drives frames from the main thread. SceneKit does not: it
+    // calls `renderer(_:updateAtTime:)` on a thread of its own, so the store the
+    // coordinator was handed — opened and first used on the main thread — is used
+    // from there on by a thread that did not open it. That is serial, and it is
+    // not confined to one thread, and SwiftData says of `ModelContext` only that
+    // it "cannot be shared across concurrency contexts". These two tests are the
+    // ones that hand the store over the way the app does.
+
+    /// The container, store and coordinator the way the app builds them, all on
+    /// the main thread: the container on disk with its own main context alive,
+    /// `WorldStore.resolve` as `FarshoreRootView`'s `.task` calls it, and the
+    /// coordinator as `makeCoordinator()` builds it — which reads the store and,
+    /// on a first launch, writes the spawn fire.
+    ///
+    /// On disk because that is the store the app has: an in-memory store never
+    /// reaches SQLite, and these runs set `SQLITE_ENABLE_THREAD_ASSERTIONS`.
+    private func handedOver() throws -> (camp: Camp, coordinator: IslandSceneView.Coordinator) {
+        let schema = Schema(FarshoreStore.models)
+        let container = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: try TemporaryStores.newStoreURL(),
+                               cloudKitDatabase: .none)])
+        _ = container.mainContext
+        let opened = try #require(
+            WorldStore.resolve(in: container, islandAsset: IslandDefinition.farshore01.assetName))
+        let coordinator = IslandSceneView.Coordinator(
+            terrain: try island(), survivalState: .constant(.rested), action: .constant(nil),
+            store: opened.store, worldID: opened.worldID)
+        return (camp: Camp(container: container, store: opened.store, worldID: opened.worldID),
+                coordinator: coordinator)
+    }
+
+    /// **A store the main thread opened keeps working once only the render
+    /// thread uses it.**
+    ///
+    /// A short session — walk, stand on good ground, build a fire, put it out —
+    /// played entirely off the main thread, over a store whose spawn fire the
+    /// main thread wrote. Then read back from the main thread through a context
+    /// of its own, because the store will not show a tombstone.
+    ///
+    /// Run both ways `OffMainFrames` can be somewhere else: on one serial queue,
+    /// and on a new thread for every frame, which is the worst a serial queue
+    /// is allowed to do.
+    ///
+    /// **What passing establishes, and what it does not.** On an ordinary run:
+    /// that the session works from another thread, one thread at a time. It
+    /// cannot see a violation that corrupts rarely, so it was also run under the
+    /// instruments — Core Data's `-com.apple.CoreData.ConcurrencyDebug 1`, which
+    /// has to be a *launch argument* (it is read before the first container
+    /// exists; set as a default from inside a test it arrives too late and
+    /// proves nothing), and Thread Sanitizer. Both stayed silent, and **neither
+    /// silence says the hand-off is safe**, because neither can see inside
+    /// SwiftData. Measured (Xcode 26.2, iOS 26.2 simulator), each against a
+    /// control that deliberately broke the rule:
+    ///
+    /// - Both were armed, and both spoke for what they know: ConcurrencyDebug
+    ///   trapped a private-queue `NSManagedObjectContext` fetched off its queue
+    ///   (the same control passes unarmed), and TSan reported races on this
+    ///   package's own state.
+    /// - Neither spoke for SwiftData. A `mainContext` fetched from a background
+    ///   queue, and a model read on another thread, did not trap. One context
+    ///   used by two queues at once, the violation that matters, killed the
+    ///   process (heap corruption, or SwiftData's own "Duplicate registration
+    ///   attempt" check) with both instruments silent.
+    /// - TSan's catch rate on a read racing a few writes was one run in five
+    ///   (`Coordinator.fires`, one write); amplified to a 120-cycle session it
+    ///   was five in five. A single clean run is weak evidence.
+    ///
+    /// What does notice the hand-off is SwiftData. The first time the render
+    /// thread uses a context the main thread made, it logs `Unbinding from the
+    /// main queue. This context was instantiated on the main queue but is being
+    /// used off it. ModelContexts are not Sendable, consider using a ModelActor.`
+    /// Every run of this test prints it, once per store. It is handled: the
+    /// context is unbound (its autosave is switched off) and carries on. So the
+    /// rule is a hard one — one thread at a time, and nothing else holds the
+    /// store. These tests never use it from two threads at once, and say nothing
+    /// about what happens if something does.
+    @Test(arguments: OffMainFrames.Kind.allCases)
+    func aStoreTheMainThreadOpenedKeepsWorkingOnTheRenderThread(_ kind: OffMainFrames.Kind)
+        async throws {
+        let terrain = try island()
+        let spot = spots(on: terrain)[0]
+        let (camp, handed) = try handedOver()
+        nonisolated(unsafe) let coordinator = handed
+        let spawnID = FarshorePlacement.spawnFireID(worldID: camp.worldID)
+
+        // Written by the main thread, in `Coordinator.init`.
+        #expect(try camp.rows().map(\.id) == [spawnID])
+
+        let frames = OffMainFrames(kind)
+        var clock: TimeInterval = 0
+        /// One frame, on the render side. Reports the fires the coordinator
+        /// holds afterwards, read there too: nothing is read from the main
+        /// thread while a frame might be running.
+        func frame(_ prepare: @escaping @Sendable () -> Void = {}) async -> [UUID] {
+            clock += 0.1
+            let now = clock
+            return await frames.run {
+                prepare()
+                coordinator.renderer(SCNRenderer(device: nil, options: nil), updateAtTime: now)
+                return coordinator.fires.map(\.id)
+            }
+        }
+
+        // Ordinary frames first: nothing asked of the store.
+        for _ in 0..<3 { _ = await frame { coordinator.write { $0.input = SIMD2(0, 1) } } }
+
+        // Stand somewhere a fire may go — put there from the main thread, between
+        // frames, because scene-graph methods are main-actor isolated and it is
+        // the store that is under test, not the player — and ask for a fire. The
+        // write, an insert and a save, happens on the render side, into a store
+        // that thread did not open.
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        _ = await frame()
+        let built = await frame { coordinator.write { $0.build = 1 } }
+        #expect(built.count == 2)
+        #expect(built.first == spawnID)
+        let builtID = try #require(built.last)
+
+        // Put it out: a fetch, a tombstone and a save, then the read-back that
+        // `refresh()` does.
+        var request = IslandSceneView.PutOutRequest()
+        request.tap(builtID)
+        let tap = request
+        let putOut = await frame { coordinator.write { $0.putOut = tap } }
+        #expect(putOut == [spawnID])
+
+        // From the main thread, between frames: the scene agrees with the store,
+        // and the store — read past its live filter, through a context of its
+        // own — has the spawn fire burning and the built one marked, not
+        // deleted.
+        #expect(coordinator.placementNodes.isPresent(id: spawnID))
+        #expect(coordinator.placementNodes.isPresent(id: builtID) == false)
+        let rows = try camp.rows()
+        #expect(rows.map(\.id) == [spawnID, builtID])
+        #expect(rows[0].deletedAt == nil)
+        #expect(rows[1].deletedAt != nil)
+
+        // The frames really did run somewhere else — and for the second kind,
+        // every one of them on a thread that had not touched the store before.
+        let ran = frames.summary
+        #expect(ran.onMain == false)
+        switch kind {
+        case .serialQueue: #expect(ran.threads >= 1)
+        case .aNewThreadEveryFrame: #expect(ran.threads == ran.turns)
+        }
+    }
+
+    /// **A save refused on the render thread leaves the store as it found it —
+    /// and the context that replaces the one that failed is made there.**
+    ///
+    /// `WorldStore.commit` answers a failed save by replacing its context, and
+    /// from the render loop that means a new `ModelContext` created on a thread
+    /// that is not the one that opened the store, while the old one — made on
+    /// the main thread — is dropped on that thread. Twice, because the clean-ups
+    /// tried first for a refused write worked once and then stopped.
+    @Test(arguments: OffMainFrames.Kind.allCases)
+    func aSaveRefusedOnTheRenderThreadLeavesTheStoreAsItFoundIt(_ kind: OffMainFrames.Kind)
+        async throws {
+        let terrain = try island()
+        let spot = spots(on: terrain)[0]
+        let camp = try UnwritableStore(fireAtX: terrain.centre.x, z: terrain.centre.z)
+        nonisolated(unsafe) let store = camp.store
+        let worldID = camp.worldID
+        nonisolated(unsafe) let coordinator = IslandSceneView.Coordinator(
+            terrain: terrain, survivalState: .constant(.rested), action: .constant(nil),
+            store: camp.store, worldID: camp.worldID)
+
+        let frames = OffMainFrames(kind)
+        var clock: TimeInterval = 0
+        func frame(_ prepare: @escaping @Sendable () -> Void = {}) async
+            -> (fires: [UUID], drawn: Int, stored: [UUID]) {
+            clock += 0.1
+            let now = clock
+            return await frames.run {
+                prepare()
+                coordinator.renderer(SCNRenderer(device: nil, options: nil), updateAtTime: now)
+                return (fires: coordinator.fires.map(\.id),
+                        drawn: coordinator.placementNodes.childNodes.count,
+                        stored: ((try? store.livePlacements(worldID: worldID)) ?? []).map(\.id))
+            }
+        }
+
+        coordinator.player.place(x: spot.x, z: spot.z, on: terrain)
+        _ = await frame()
+        for attempt in 1...2 {
+            let seen = await frame { coordinator.write { $0.build = attempt } }
+            // Nothing drawn, nothing counted, nothing waiting to be written:
+            // the fire that was already there, and only that.
+            #expect(seen.fires == [camp.seededID])
+            #expect(seen.drawn == 1)
+            #expect(seen.stored == [camp.seededID])
+        }
+
+        let ran = frames.summary
+        #expect(ran.onMain == false)
+        if kind == .aNewThreadEveryFrame { #expect(ran.threads == ran.turns) }
+    }
+}
+
+/// A render loop that is not on the main thread — the thing every other test in
+/// `IslandSceneCoordinatorTests` lacks.
+///
+/// **Two ways to be somewhere else, because a serial queue promises an order and
+/// not a thread.** GCD may run successive blocks of one serial queue on
+/// different threads, so "the render thread" is not necessarily one thread, and
+/// a store shown to survive one other thread has not been shown to survive the
+/// real thing. `.serialQueue` is what a delegate callback looks like;
+/// `.aNewThreadEveryFrame` is the worst case that allows.
+///
+/// **Frames never overlap, here or in the app.** `run` is `async` and the main
+/// thread is *free* while one is in flight, as it is in the app — it is not
+/// parked in a wait, which would also hide a store that needed the main thread
+/// to make progress. Anything a frame reads is read inside it and handed back
+/// by value; the caller does not touch what the frame touches until `run`
+/// returns, and the hand-offs in both directions are plain GCD, which Thread
+/// Sanitizer models.
+final class OffMainFrames: @unchecked Sendable {
+    enum Kind: CaseIterable, CustomStringConvertible {
+        case serialQueue
+        case aNewThreadEveryFrame
+
+        var description: String {
+            switch self {
+            case .serialQueue: "frames on one serial queue"
+            case .aNewThreadEveryFrame: "frames on a new thread each"
+            }
+        }
+    }
+
+    private let kind: Kind
+    private let queue = DispatchQueue(label: "farshore.test.render")
+    private let lock = NSLock()
+    private var turnCount = 0
+    private var onMain = false
+    /// Held, not just counted: a finished thread's identity can be reused, and
+    /// a count of distinct threads is only honest while they are all alive.
+    private var threads: [Thread] = []
+
+    init(_ kind: Kind) { self.kind = kind }
+
+    /// Runs `work` on the render side and returns what it returned, once it has
+    /// finished.
+    func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
+            let turn: @Sendable () -> Void = { [self] in
+                note()
+                let result = work()
+                DispatchQueue.main.async { continuation.resume(returning: result) }
+            }
+            switch kind {
+            case .serialQueue:
+                queue.async(execute: turn)
+            case .aNewThreadEveryFrame:
+                let thread = Thread(block: turn)
+                thread.stackSize = 4 << 20
+                thread.start()
+            }
+        }
+    }
+
+    private func note() {
+        lock.lock()
+        defer { lock.unlock() }
+        turnCount += 1
+        if Thread.isMainThread { onMain = true }
+        if !threads.contains(where: { $0 === Thread.current }) { threads.append(Thread.current) }
+    }
+
+    /// Where the frames ran: how many there were, whether any was on the main
+    /// thread, and on how many distinct threads.
+    var summary: (turns: Int, onMain: Bool, threads: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (turns: turnCount, onMain: onMain, threads: threads.count)
+    }
 }
