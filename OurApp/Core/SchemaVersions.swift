@@ -62,7 +62,7 @@ enum SchemaV2: VersionedSchema {
     }
 }
 
-/// Current. Adds co-op: `CoopMatch` and `CoopTurn`.
+/// Adds co-op: `CoopMatch` and `CoopTurn`.
 ///
 /// Purely additive, so the stage is lightweight — but it is declared rather
 /// than left implicit, because a plan that doesn't name a version refuses any

@@ -21,8 +21,8 @@ import FarshoreKit
 /// Core, and Core importing a game package is the coupling P39 exists to
 /// prevent, pointed the other way. Declared here it is an ordinary same-target
 /// symbol: `CurrentSchema` and `AppMigrationPlan` name it and need no import.
-/// This file and `FarshoreModule.swift` are the only two in the app that
-/// import `FarshoreKit`.
+/// This file and `FarshoreModule.swift` are the only two in the app target
+/// that import `FarshoreKit`.
 ///
 /// **It references the package's list; it must never restate it.** Two lists
 /// of the same models, one per target, is the duplicated-decision defect this
@@ -33,9 +33,14 @@ import FarshoreKit
 /// but that is the net and not the plan.
 ///
 /// **The cost this defers.** `models` follows the package's live types. The
-/// first slice to change a Farshore model in a way a lightweight stage cannot
-/// express will need V8 to carry a pinned copy of the old shape (the trick
-/// `SchemaV1.SpecialDate` plays), with the original living in another target.
+/// first slice to change a Farshore model at all, even adding a defaulted
+/// property that a lightweight stage handles, needs V8 to carry a pinned copy
+/// of the old shape: otherwise V8 and the next version resolve to the same
+/// shape and SwiftData refuses the plan outright ("Duplicate version checksums
+/// detected", uncaught, so `Persistence.makeContainer`'s fallback never sees
+/// it). `SchemaV6.Album` is the additive case, `SchemaV1.SpecialDate` the
+/// destructive one. Skip the bump and the plan quietly stops recognising
+/// stores written under the old V8.
 ///
 /// **Extraction.** A standalone Farshore app needs none of this: a fresh `App`
 /// with `.modelContainer(for: FarshoreStore.models)`, and the package does not

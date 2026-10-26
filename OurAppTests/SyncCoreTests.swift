@@ -1126,7 +1126,7 @@ struct SyncCoverageTests {
         var unclassified: [String] = []
         // `CurrentSchema`, not a literal `SchemaVn`: a hardcoded version stops
         // covering models the moment a later schema adds them, and this guard
-        // would then certify nothing about whatever V7 brings.
+        // would then certify nothing about whatever the next schema brings.
         for model in CurrentSchema.models {
             let name = String(describing: model)
             let syncs = model is any SyncableRecord.Type

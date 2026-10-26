@@ -1450,8 +1450,7 @@ struct IslandSceneCoordinatorTests {
     /// coordinator as `makeCoordinator()` builds it — which reads the store and,
     /// on a first launch, writes the spawn fire.
     ///
-    /// On disk because that is the store the app has: an in-memory store never
-    /// reaches SQLite, and these runs set `SQLITE_ENABLE_THREAD_ASSERTIONS`.
+    /// On disk because that is the store the app has.
     private func handedOver() throws -> (camp: Camp, coordinator: IslandSceneView.Coordinator) {
         let schema = Schema(FarshoreStore.models)
         let container = try ModelContainer(for: schema, configurations: [
@@ -1512,6 +1511,13 @@ struct IslandSceneCoordinatorTests {
     /// rule is a hard one — one thread at a time, and nothing else holds the
     /// store. These tests never use it from two threads at once, and say nothing
     /// about what happens if something does.
+    ///
+    /// **Measured on iOS 26.2 only**, the one simulator runtime installed where
+    /// this was measured, while the deployment floor is iOS 17.0 (the app project
+    /// and `Package.swift` alike). The case for the hand-off leans on SwiftData
+    /// tolerating serial use from several threads once it has unbound the
+    /// context, which is undocumented and may differ by OS: re-measure on other
+    /// versions, and treat these tests as the tripwire.
     @Test(arguments: OffMainFrames.Kind.allCases)
     func aStoreTheMainThreadOpenedKeepsWorkingOnTheRenderThread(_ kind: OffMainFrames.Kind)
         async throws {
