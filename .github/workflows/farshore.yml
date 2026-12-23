@@ -1,0 +1,27 @@
+# Farshore is its own app, so it gets its own job: it runs only when the game
+# changes, and Our-App's suite cannot stop it from running.
+name: Farshore
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - "Farshore/**"
+      - "Packages/FarshoreKit/**"
+      - "scripts/farshore-*.sh"
+      - ".github/workflows/farshore.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: farshore-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Build the app, run the game's tests
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check
+        run: ./scripts/farshore-check.sh

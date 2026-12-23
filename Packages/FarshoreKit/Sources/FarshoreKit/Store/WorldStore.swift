@@ -1,0 +1,222 @@
+import Foundation
+import os
+import SwiftData
+
+/// Everything this package does to its store.
+///
+/// **The one place that knows a live placement is one with `deletedAt == nil`.**
+/// Tombstones exist so a torn-down thing stays torn down (P21), which only
+/// works if every reader honours them — and a rule enforced at three call
+/// sites is a rule that will be missed at the fourth.
+///
+/// **It does not collapse duplicates, and a reader that counts must.** Two
+/// devices can each write a row for the same placement, and `livePlacements`
+/// returns both. `collapsingDuplicates` is the second half of "what is really
+/// there"; today its one caller is the coordinator's `read`.
+///
+/// **Not thread-safe, because the `ModelContext` under it is not.** Give it a
+/// context nobody else touches and use it from one thread at a time:
+/// `resolve(in:islandAsset:)` makes one that way, and is how the render loop
+/// gets its store. The app's own main context is the wrong thing to hand it —
+/// SceneKit runs the render loop on a thread of its own, and a context shared
+/// between two threads fails rarely and never in a test.
+public final class WorldStore {
+    private static let log = Logger(subsystem: "FarshoreKit", category: "WorldStore")
+
+    private let container: ModelContainer
+    /// A `var`, and only ever replaced by `commit()` — see there.
+    private var context: ModelContext
+
+    public init(context: ModelContext) {
+        self.container = context.container
+        self.context = context
+    }
+
+    /// The store this island is kept in and the world it is kept under — or
+    /// `nil`, which is the answer for every way this can go wrong, and which
+    /// callers treat as "playable, not placeable" (spec §8, principle 7).
+    ///
+    /// **There are two ways to go wrong, and only one of them throws.** The
+    /// environment never hands over a nil context: with no container attached,
+    /// `@Environment(\.modelContext)` is a context whose container holds no
+    /// models at all. Ask a container like that for a world and it gives you
+    /// one; place a fire in it and that succeeds too; read the fire back and it
+    /// is not there. So the container is asked up front whether it knows this
+    /// package's models. The same check catches a host whose schema forgot
+    /// them — `FarshoreStore.models` exists so that cannot happen, and this is
+    /// the runtime half of that promise.
+    ///
+    /// **Opens a context of its own** rather than using the caller's. The
+    /// environment's context is the app's main one, which belongs to the main
+    /// thread; this store is handed to the render loop, which does not run
+    /// there. A context of its own also means that when `commit()` abandons it
+    /// after a failed save, what it was holding goes with it, instead of
+    /// staying behind in a context that autosaves.
+    static func resolve(in container: ModelContainer, islandAsset: String)
+        -> (store: WorldStore, worldID: UUID)? {
+        let known = Set(container.schema.entitiesByName.keys)
+        guard FarshoreStore.models.allSatisfy({ known.contains(String(describing: $0)) }) else {
+            log.error("container does not hold Farshore's models; playable, not placeable")
+            return nil
+        }
+        let store = WorldStore(context: ModelContext(container))
+        do {
+            // Not folded into the return: a `try` inside a tuple being returned
+            // as a labelled optional tuple crashes this toolchain's compiler.
+            let world = try store.world(islandAsset: islandAsset)
+            return (store: store, worldID: world.id)
+        } catch {
+            log.error("world could not be opened: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// Finds this island's world, or creates it. Runs on every launch, so it
+    /// must be idempotent — see the derived id on `FarshoreWorld`, which is
+    /// what makes it idempotent across *devices* as well as across launches.
+    public func world(islandAsset: String) throws -> FarshoreWorld {
+        let id = FarshoreWorld.derivedID(islandAsset: islandAsset)
+        var descriptor = FetchDescriptor<FarshoreWorld>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        if let existing = try context.fetch(descriptor).first { return existing }
+
+        let world = FarshoreWorld(islandAsset: islandAsset)
+        context.insert(world)
+        try commit()
+        return world
+    }
+
+    /// Oldest first. `PlacementRules.homeFire` takes the first element, and
+    /// "you wake at your camp" must not depend on whatever order the store
+    /// happened to hand back.
+    ///
+    /// **Rows, not placements.** A placement two devices wrote is two rows
+    /// here, and this returns both. Anything that counts, offers or draws
+    /// placements reads them through `collapsingDuplicates`.
+    public func livePlacements(worldID: UUID) throws -> [FarshorePlacement] {
+        let descriptor = FetchDescriptor<FarshorePlacement>(
+            predicate: #Predicate { $0.worldID == worldID && $0.deletedAt == nil },
+            sortBy: [SortDescriptor(\.createdAt, order: .forward)])
+        return try context.fetch(descriptor)
+    }
+
+    /// **One row per id: the oldest.**
+    ///
+    /// What sync does to a placement that two devices wrote before either had
+    /// heard of the other — the spawn fire, whose id is derived so that they
+    /// agree on it — is keep both rows, because `id` cannot be unique (see
+    /// `FarshorePlacement.id`). Read as they are, one fire is two: it counts
+    /// twice against the cap, and a put-out that tombstones one copy leaves
+    /// the other burning.
+    ///
+    /// **Both devices must keep the same row**, because each does this alone,
+    /// from the same rows, with no one to ask. The oldest `createdAt` wins; a
+    /// tie, two rows made at the same instant, is settled by what the rows say
+    /// (`isOlder`) and never by anything local to one store, such as the order
+    /// a fetch happened to return them in.
+    ///
+    /// **Only removes; never reorders.** What is left comes back in the order
+    /// it was handed, so the oldest-first guarantee of `livePlacements` — the
+    /// thing that makes `PlacementRules.homeFire` mean "your own camp" —
+    /// still holds for the result.
+    static func collapsingDuplicates(_ rows: [FarshorePlacement]) -> [FarshorePlacement] {
+        var oldest: [UUID: FarshorePlacement] = [:]
+        for row in rows {
+            if let held = oldest[row.id], !row.isOlder(than: held) { continue }
+            oldest[row.id] = row
+        }
+        return rows.filter { oldest[$0.id] === $0 }
+    }
+
+    /// `id` is a fresh random one unless given, and **only the spawn fire is
+    /// given one** (`FarshorePlacement.spawnFireID(worldID:)`): everything a
+    /// player builds takes the default, because two builds are two fires.
+    ///
+    /// Nothing checks for a row that already has the id. Rows that share one
+    /// are expected — see `collapsingDuplicates`.
+    @discardableResult
+    public func place(kind: PlacementKind, x: Double, z: Double,
+                      worldID: UUID, id: UUID = UUID(), now: Date) throws -> FarshorePlacement {
+        let placement = FarshorePlacement(id: id, worldID: worldID, kind: kind, x: x, z: z,
+                                          createdAt: now)
+        context.insert(placement)
+        try commit()
+        return placement
+    }
+
+    /// Tombstones, never deletes.
+    ///
+    /// Looks the rows up by id in **this store's current context** instead of
+    /// trusting the object it was handed. After a failed save the context is
+    /// replaced (see `commit()`), and an object fetched before that belongs to
+    /// the one that was thrown away: tombstoning *it* and then saving the new,
+    /// untouched context would succeed, and write nothing.
+    ///
+    /// **Every row that carries the id, not one of them.** A placement is its
+    /// id, and sync can leave several rows with it (`collapsingDuplicates`):
+    /// tombstone one and the next read finds another, so the fire that was put
+    /// out is burning still. A row already tombstoned is left as it is, so the
+    /// moment a thing was torn down stays the moment it was torn down.
+    public func remove(_ placement: FarshorePlacement, now: Date) throws {
+        let id = placement.id
+        let rows = try context.fetch(
+            FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == id }))
+        guard !rows.isEmpty else { throw WorldStoreError.placementNotFound(id) }
+        for row in rows where row.deletedAt == nil {
+            row.deletedAt = now
+            row.updatedAt = now
+        }
+        try commit()
+    }
+
+    /// Saves — and when that fails, replaces the context before rethrowing.
+    ///
+    /// **A failed save is not a no-op.** It leaves the context holding exactly
+    /// what it was asked to write, which is wrong in two different ways. A row
+    /// that never reached disk stays *pending*: every fetch returns it as
+    /// though it were a real fire (twice, as measured), and the next save to
+    /// succeed would write it — one failed tap and one good one, two fires. A
+    /// tombstone that never reached disk does the opposite: the row vanishes
+    /// from every fetch while the store still has it live, and comes back on
+    /// the next launch.
+    ///
+    /// The gentle ways of putting a context back were each tried against a
+    /// store that refuses writes, and none held: `delete` on the failed insert
+    /// worked once and not twice, and `rollback()` and `processPendingChanges()`
+    /// left the phantom where it was. Replacing the context is the one that
+    /// does, and it is cheap — which is why this store owns its context
+    /// instead of borrowing a shared one it could not replace.
+    private func commit() throws {
+        do {
+            try context.save()
+        } catch {
+            context = ModelContext(container)
+            throw error
+        }
+    }
+}
+
+public enum WorldStoreError: Error, Equatable {
+    /// `remove` was handed a placement this store has no row for.
+    case placementNotFound(UUID)
+}
+
+private extension FarshorePlacement {
+    /// The order in which rows that share an id compete, for
+    /// `WorldStore.collapsingDuplicates`.
+    ///
+    /// `createdAt` decides. Everything after it exists only so that two rows
+    /// made at the same instant still have one answer, and the same one on
+    /// every device — so it is all *content*, and nothing that belongs to a
+    /// single store (fetch order, `persistentModelID`), because those differ
+    /// from device to device and that is exactly what this must not do. Two rows
+    /// equal in all of these are the same fire in the same place, so which
+    /// copy is kept cannot be told apart.
+    ///
+    /// Not `authorID`: it is nil until slice 6, which owns what it means for
+    /// two rows to disagree about who wrote them.
+    func isOlder(than other: FarshorePlacement) -> Bool {
+        (createdAt, updatedAt, x, z, yaw, kind)
+            < (other.createdAt, other.updatedAt, other.x, other.z, other.yaw, other.kind)
+    }
+}

@@ -1,0 +1,387 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import FarshoreKit
+
+/// The only place that knows what "live" means. Everything above it asks;
+/// nothing above it filters `deletedAt` for itself, because the moment two
+/// callers do that independently one of them will forget.
+struct WorldStoreTests {
+    private func store() throws -> WorldStore {
+        try storeAndContainer().store
+    }
+
+    /// The container as well, for a test that has to see past `WorldStore`'s
+    /// live filter: the store will not show a tombstone, so "marked, not
+    /// deleted" can only be read by a context of its own.
+    private func storeAndContainer() throws -> (store: WorldStore, container: ModelContainer) {
+        let container = try ModelContainer(
+            for: Schema(FarshoreStore.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        return (store: WorldStore(context: ModelContext(container)), container: container)
+    }
+
+    /// A row as a device would hold it, unattached to any store: which of
+    /// several rows wins is a function of the rows, not of what SQLite does.
+    private func row(_ id: UUID, x: Double, z: Double = 0, yaw: Double = 0,
+                     at created: TimeInterval) -> FarshorePlacement {
+        FarshorePlacement(id: id, worldID: UUID(), kind: .campfire, x: x, z: z, yaw: yaw,
+                          createdAt: Date(timeIntervalSince1970: created))
+    }
+
+    private func permutations<T>(_ items: [T]) -> [[T]] {
+        guard items.count > 1 else { return [items] }
+        return items.indices.flatMap { index -> [[T]] in
+            var rest = items
+            let head = rest.remove(at: index)
+            return permutations(rest).map { [head] + $0 }
+        }
+    }
+
+    /// **Idempotent, and it has to be.** `world(islandAsset:)` runs on every
+    /// launch. If it wrote a row each time, a week of play would leave seven
+    /// worlds and six of them holding placements nobody can see.
+    @Test func theWorldIsCreatedOnceAndFoundThereafter() throws {
+        let store = try store()
+        let first = try store.world(islandAsset: "farshore-01")
+        let second = try store.world(islandAsset: "farshore-01")
+        #expect(first.id == second.id)
+        #expect(first.persistentModelID == second.persistentModelID)
+    }
+
+    @Test func placingWritesALiveRow() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        _ = try store.place(kind: .campfire, x: 10, z: 20, worldID: world.id, now: Date())
+
+        let live = try store.livePlacements(worldID: world.id)
+        #expect(live.count == 1)
+        #expect(live.first?.placementKind == .campfire)
+        #expect(live.first?.x == 10)
+    }
+
+    /// **Removal is a tombstone, not a delete** (P21). The row stays so that
+    /// slice 6 can tell "I tore this down" apart from "I have never heard of
+    /// this", which is the difference between a shelter staying gone and a
+    /// shelter coming back from a device that was offline.
+    @Test func removingTombstonesTheRowRatherThanDeletingIt() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id, now: Date())
+
+        try store.remove(fire, now: Date())
+
+        #expect(try store.livePlacements(worldID: world.id).isEmpty)
+        #expect(fire.deletedAt != nil)
+    }
+
+    /// Placements belong to their world. Trivially true with one world, and
+    /// the filter is what stops it becoming false the day there are two.
+    @Test func placementsFromAnotherWorldAreNotReturned() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        _ = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id, now: Date())
+        _ = try store.place(kind: .campfire, x: 3, z: 4, worldID: UUID(), now: Date())
+
+        #expect(try store.livePlacements(worldID: world.id).count == 1)
+    }
+
+    /// Oldest first, because `PlacementRules.homeFire` reads position zero and
+    /// "you wake at your camp" must not depend on fetch order.
+    ///
+    /// Three placements, inserted out of `createdAt` order and in a sequence
+    /// that does not match insertion order either (middle, newest, oldest) —
+    /// two placements left this discriminating only against a sort that
+    /// happened to reverse insertion order; three in a shuffled order rules
+    /// out every accidental order (insertion order, reverse insertion order,
+    /// primary-key order) which two data points cannot.
+    @Test func livePlacementsComeBackOldestFirst() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        let old = Date(timeIntervalSince1970: 1_000)
+        let middle = Date(timeIntervalSince1970: 2_000)
+        let new = Date(timeIntervalSince1970: 3_000)
+        _ = try store.place(kind: .campfire, x: 2, z: 2, worldID: world.id, now: middle)
+        _ = try store.place(kind: .campfire, x: 9, z: 9, worldID: world.id, now: new)
+        _ = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id, now: old)
+
+        let live = try store.livePlacements(worldID: world.id)
+        #expect(live.map(\.x) == [1, 2, 9])
+    }
+
+    // MARK: - Ids, and rows that share one
+
+    /// The id a placement is written with is the one it is given — which is
+    /// all the spawn fire's convergence rests on.
+    @Test func placingWithAnIdWritesThatId() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        let id = UUID()
+
+        let placed = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id,
+                                     id: id, now: Date())
+
+        #expect(placed.id == id)
+        #expect(try store.livePlacements(worldID: world.id).map(\.id) == [id])
+    }
+
+    /// **And with none given, every placement is its own.** The same world,
+    /// the same spot and the same instant, twice: two ids. This is what a
+    /// built fire gets, and the reason it must not be derived is in
+    /// `FarshorePlacement.spawnFireID`.
+    @Test func placingWithoutAnIdWritesAFreshOneEachTime() throws {
+        let store = try store()
+        let world = try store.world(islandAsset: "farshore-01")
+        let moment = Date(timeIntervalSince1970: 1_000)
+
+        let first = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id, now: moment)
+        let second = try store.place(kind: .campfire, x: 1, z: 2, worldID: world.id, now: moment)
+
+        #expect(first.id != second.id)
+        #expect(try store.livePlacements(worldID: world.id).count == 2)
+    }
+
+    /// **Removing a placement removes every row that is that placement.** Put
+    /// out a fire that two devices both wrote and tombstone one copy, and the
+    /// next read finds the other: the fire is burning still.
+    ///
+    /// Both stay in the store, marked — a tombstone, not a delete (P21) — and a
+    /// row with a different id is none of its business.
+    @Test func removingTombstonesEveryRowThatSharesTheId() throws {
+        let (store, container) = try storeAndContainer()
+        let world = try store.world(islandAsset: "farshore-01")
+        let shared = UUID()
+        let bystander = try store.place(kind: .campfire, x: 50, z: 50, worldID: world.id,
+                                        now: Date(timeIntervalSince1970: 1_000))
+        let first = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                                    id: shared, now: Date(timeIntervalSince1970: 2_000))
+        _ = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                            id: shared, now: Date(timeIntervalSince1970: 3_000))
+        let bystanderID = bystander.id
+
+        try store.remove(first, now: Date(timeIntervalSince1970: 4_000))
+
+        #expect(try store.livePlacements(worldID: world.id).map(\.id) == [bystanderID])
+        let copies = try ModelContext(container).fetch(
+            FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == shared }))
+        #expect(copies.count == 2)
+        #expect(copies.allSatisfy { $0.deletedAt != nil })
+    }
+
+    /// A copy that was already torn down keeps the moment it was torn down. A
+    /// fire put out, written again under the same id and put out once more has
+    /// two tombstones, and the second does not rewrite the first — which, on a
+    /// mirrored row, would also be a needless write to someone's iCloud.
+    @Test func removingLeavesAnAlreadyTombstonedRowAsItWas() throws {
+        let (store, container) = try storeAndContainer()
+        let world = try store.world(islandAsset: "farshore-01")
+        let id = UUID()
+        let earlier = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                                      id: id, now: Date(timeIntervalSince1970: 1_000))
+        try store.remove(earlier, now: Date(timeIntervalSince1970: 2_000))
+        let later = try store.place(kind: .campfire, x: 1, z: 1, worldID: world.id,
+                                    id: id, now: Date(timeIntervalSince1970: 3_000))
+
+        try store.remove(later, now: Date(timeIntervalSince1970: 4_000))
+
+        let rows = try ModelContext(container).fetch(FetchDescriptor<FarshorePlacement>(
+            predicate: #Predicate { $0.id == id }, sortBy: [SortDescriptor(\.createdAt)]))
+        #expect(rows.map(\.deletedAt) == [Date(timeIntervalSince1970: 2_000),
+                                          Date(timeIntervalSince1970: 4_000)])
+    }
+
+    /// **Oldest wins** — and by `createdAt`, not by anything the row says
+    /// about itself: the oldest here has the *larger* `x`, so a rule that
+    /// looked at content first would pick the other.
+    @Test func collapsingKeepsTheOldestRowOfEachId() {
+        let id = UUID()
+        let newest = row(id, x: 1, at: 3_000)
+        let oldest = row(id, x: 9, at: 1_000)
+        let middle = row(id, x: 5, at: 2_000)
+
+        // Handed over in no particular order.
+        let kept = WorldStore.collapsingDuplicates([newest, oldest, middle])
+
+        #expect(kept.count == 1)
+        #expect(kept.first === oldest)
+    }
+
+    /// **It only removes.** Rows with different ids are never touched, and
+    /// what is left stays in the order it came in — `homeFire` is the first of
+    /// it, and "you wake at your camp" depends on that order surviving.
+    @Test func collapsingNeitherReordersNorTouchesRowsWithDifferentIds() {
+        let first = row(UUID(), x: 1, at: 1_000)
+        let second = row(UUID(), x: 2, at: 2_000)
+        let third = row(UUID(), x: 3, at: 3_000)
+        #expect(WorldStore.collapsingDuplicates([first, second, third]).map(\.x) == [1, 2, 3])
+
+        // A fire stored twice, the older copy first and the newer one in the
+        // middle of everything else: the older copy stays where it was, and
+        // the newer one simply goes.
+        let spawn = UUID()
+        let spawnOlder = row(spawn, x: 10, at: 500)
+        let spawnNewer = row(spawn, x: 10, at: 4_000)
+        let mixed = WorldStore.collapsingDuplicates([spawnOlder, first, second, spawnNewer, third])
+        #expect(mixed.map(\.x) == [10, 1, 2, 3])
+        #expect(mixed.first === spawnOlder)
+    }
+
+    /// **Both devices keep the same row.** Each collapses on its own, from the
+    /// same rows, handed over in whatever order its own store happens to
+    /// return them — so the answer may not depend on that order, including
+    /// when `createdAt` cannot decide. Four rows made at the same instant that
+    /// differ only in position and facing, in all twenty-four orders: one
+    /// winner, always the same row.
+    @Test func collapsingPicksTheSameRowWhateverOrderTheRowsArriveIn() {
+        let id = UUID()
+        let rows = [
+            row(id, x: 2, z: 0, at: 1_000),
+            row(id, x: 1, z: 9, at: 1_000),
+            row(id, x: 1, z: 3, yaw: 0.5, at: 1_000),
+            row(id, x: 1, z: 3, yaw: 0, at: 1_000),
+        ]
+
+        let outcomes = permutations(rows).map { WorldStore.collapsingDuplicates($0) }
+
+        #expect(outcomes.count == 24)
+        #expect(outcomes.allSatisfy { $0.count == 1 })
+        let winner = outcomes[0][0]
+        #expect(outcomes.allSatisfy { $0[0] === winner })
+        // And it is the one the rule names, which is pinned on purpose: two
+        // devices on different builds must still agree.
+        #expect(winner.x == 1 && winner.z == 3 && winner.yaw == 0)
+    }
+}
+
+/// A model this package has never heard of, standing in for the rest of the
+/// app's schema — so a container can be one that holds *other* things and
+/// not Farshore's.
+@Model private final class Unrelated {
+    var name: String = ""
+    init() {}
+}
+
+/// **What a failed save leaves behind.**
+///
+/// `save()` throwing is not the end of the story, because the context it threw
+/// from still holds what it was asked to write. Slice 2's hardest-won lesson
+/// is that a picture disagreeing with the rules is worse than a visible
+/// failure, and on an island with no meters the player cannot find out — so a
+/// fire that was never saved must not be drawn, must not be counted, and must
+/// not be quietly written by the next save that happens to work.
+struct WorldStoreSaveFailureTests {
+    /// One fire in the store, and then no more writes — see `UnwritableStore`.
+    private func unwritable() throws -> UnwritableStore {
+        try UnwritableStore(fireAtX: 1, z: 1)
+    }
+
+    /// The row that was refused must not be in the live set afterwards — not
+    /// after the first failure, and not after the second either: the gentle
+    /// clean-ups that were tried first worked once and then stopped.
+    @Test func aFailedPlaceLeavesNothingBehind() throws {
+        let camp = try unwritable()
+
+        #expect(throws: (any Error).self) {
+            try camp.store.place(kind: .campfire, x: 99, z: 99, worldID: camp.worldID, now: Date())
+        }
+        #expect(try camp.store.livePlacements(worldID: camp.worldID).map(\.id) == [camp.seededID])
+
+        #expect(throws: (any Error).self) {
+            try camp.store.place(kind: .campfire, x: 98, z: 98, worldID: camp.worldID, now: Date())
+        }
+        #expect(try camp.store.livePlacements(worldID: camp.worldID).map(\.id) == [camp.seededID])
+    }
+
+    /// The mirror image: a tombstone that was refused must not hide a fire
+    /// that the store still has — which is a fire that would vanish from the
+    /// island and come back on the next launch.
+    @Test func aFailedRemoveLeavesTheRowLive() throws {
+        let camp = try unwritable()
+        let row = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
+
+        #expect(throws: (any Error).self) { try camp.store.remove(row, now: Date()) }
+
+        #expect(try camp.store.livePlacements(worldID: camp.worldID).map(\.id) == [camp.seededID])
+    }
+
+    /// **Trying again must not succeed by accident.** A failed save replaces
+    /// the context, so the object the caller is still holding belongs to the
+    /// one that was thrown away. If `remove` tombstoned that object and saved
+    /// the fresh context, the second attempt would find nothing to write, "save"
+    /// it, and return as though the fire were out.
+    @Test func aRetriedRemoveDoesNotSucceedWhereTheFirstFailed() throws {
+        let camp = try unwritable()
+        let row = try #require(try camp.store.livePlacements(worldID: camp.worldID).first)
+
+        #expect(throws: (any Error).self) { try camp.store.remove(row, now: Date()) }
+        #expect(throws: (any Error).self) { try camp.store.remove(row, now: Date()) }
+
+        #expect(try camp.store.livePlacements(worldID: camp.worldID).map(\.id) == [camp.seededID])
+    }
+
+    /// `remove` is asked about a row by id, so a placement this store has never
+    /// held is an error rather than a silent success.
+    @Test func removingAPlacementTheStoreDoesNotHaveIsAnError() throws {
+        let container = try ModelContainer(
+            for: Schema(FarshoreStore.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+        let store = WorldStore(context: ModelContext(container))
+        let stranger = FarshorePlacement(worldID: UUID(), kind: .campfire, x: 0, z: 0)
+
+        #expect(throws: WorldStoreError.placementNotFound(stranger.id)) {
+            try store.remove(stranger, now: Date())
+        }
+    }
+
+    // MARK: - resolve
+
+    @Test func resolveOpensTheIslandsWorld() throws {
+        let container = try ModelContainer(
+            for: Schema(FarshoreStore.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+
+        let opened = try #require(WorldStore.resolve(in: container, islandAsset: "farshore-01"))
+
+        #expect(opened.worldID == FarshoreWorld.derivedID(islandAsset: "farshore-01"))
+        // And it is a working store, not merely a non-nil one.
+        _ = try opened.store.place(kind: .campfire, x: 1, z: 2,
+                                   worldID: opened.worldID, now: Date())
+        #expect(try opened.store.livePlacements(worldID: opened.worldID).count == 1)
+    }
+
+    /// A host's container holds the whole app's models, ours among them — the
+    /// check is "does it know these", not "is it exactly these".
+    @Test func resolveAcceptsAContainerThatHoldsOtherModelsToo() throws {
+        let container = try ModelContainer(
+            for: Schema([Unrelated.self] + FarshoreStore.models),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+
+        #expect(WorldStore.resolve(in: container, islandAsset: "farshore-01") != nil)
+    }
+
+    /// **The case that does not throw.** Ask a container that has never heard
+    /// of `FarshoreWorld` for a world and it hands one back and saves it —
+    /// into nothing. The player would build a fire, see it, quit, and find it
+    /// gone. Refusing up front is what turns that into "playable, not
+    /// placeable", which is the fail-soft the spec asks for.
+    @Test func resolveRefusesAContainerThatDoesNotKnowOurModels() throws {
+        let container = try ModelContainer(
+            for: Schema([Unrelated.self]),
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+
+        #expect(WorldStore.resolve(in: container, islandAsset: "farshore-01") == nil)
+    }
+
+    /// The world row cannot be created: not a crash, not a half-open store.
+    @Test func resolveGivesUpWhenTheWorldCannotBeWritten() throws {
+        let url = try TemporaryStores.newStoreURL()
+        let schema = Schema(FarshoreStore.models)
+        // Created once so the file exists, then reopened unwritable and empty.
+        _ = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+        let readOnly = try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
+
+        #expect(WorldStore.resolve(in: readOnly, islandAsset: "farshore-01") == nil)
+    }
+}
