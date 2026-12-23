@@ -1,4 +1,3 @@
-import FarshoreKit
 import Foundation
 import SwiftData
 import Testing
@@ -1115,8 +1114,6 @@ struct SyncCoverageTests {
         "MoonshotCoachSeen",       // whether *this* phone has shown a hint
         "MoonshotCosmeticSetting", // your own equipped trail and skin
         "MoonshotMoondustEntry",   // your own wallet; solo play does not pool
-        "FarshoreWorld",           // your island; two people sharing one is slice 6's decision
-        "FarshorePlacement",       // what you put down on it, on the same terms
     ]
 
     /// **Adding a model must be a decision, not an omission.** A new type that
@@ -1126,7 +1123,7 @@ struct SyncCoverageTests {
         var unclassified: [String] = []
         // `CurrentSchema`, not a literal `SchemaVn`: a hardcoded version stops
         // covering models the moment a later schema adds them, and this guard
-        // would then certify nothing about whatever the next schema brings.
+        // would then certify nothing about whatever V7 brings.
         for model in CurrentSchema.models {
             let name = String(describing: model)
             let syncs = model is any SyncableRecord.Type
@@ -1140,22 +1137,6 @@ struct SyncCoverageTests {
                 deliberately local. Conform it to SyncableRecord and wire it into \
                 SyncEngine and SyncApply, or add it to the list here with the reason.
                 """)
-    }
-
-    /// **The seam is on.** `SchemaV8` takes Farshore's models from the package's
-    /// own list instead of naming them, and the package declines — quietly, into
-    /// "playable, not placeable" — to place anything in a container that does not
-    /// know them (`WorldStore.resolve`). Nothing else in this suite would notice
-    /// the app's real container losing them, a later schema that forgot to carry
-    /// the list forward, say. So this asks the container the app really builds
-    /// the same question the package asks it.
-    @Test func theAppsContainerKnowsEveryModelFarshorePersists() throws {
-        let container = try Persistence.makeContainer(inMemory: true)
-        let known = Set(container.schema.entitiesByName.keys)
-        let missing = FarshoreStore.models.map { String(describing: $0) }
-            .filter { !known.contains($0) }
-        #expect(missing.isEmpty,
-                "\(missing.joined(separator: ", ")) is not in the app's container")
     }
 
     /// Conforming is not enough: a type the engine never collects, or the

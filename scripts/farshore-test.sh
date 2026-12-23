@@ -1,5 +1,6 @@
 #!/bin/bash
-# FarshoreKit's own tests, on an iOS Simulator.
+# FarshoreKit's own tests, on an iOS Simulator. `farshore-check.sh` runs these
+# and builds the app; this is the quick one for a single suite.
 #
 # **Deliberately not `swift test`.** SwiftPM builds for the host, and this
 # package imports UIKit — so `swift test` compiles for macOS and fails the

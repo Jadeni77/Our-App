@@ -1,16 +1,15 @@
 import SwiftUI
 import SwiftData
 
-/// The package's entry point. **The only public view.** A host mounts this and
-/// needs to know nothing else — which is what makes the standalone app a
-/// different `App` around the same view rather than a rewrite (P39).
+/// The whole game, as one view. The app mounts this and needs to know nothing
+/// else.
 public struct FarshoreRootView: View {
-    /// Read for its **container**, and for nothing else. This is the app's
-    /// main context, which belongs to the main thread; fires are written from
-    /// the render loop, which does not run there. `WorldStore.resolve` opens
-    /// a context of its own on the same container instead of borrowing this
-    /// one.
-    @Environment(\.modelContext) private var modelContext
+    /// Where the island is kept, or `nil` when it could not be opened. Handed
+    /// in rather than read from the environment, because the environment
+    /// offers a *context*, and its context belongs to the main thread. Fires
+    /// are written from the render loop, which does not run there, so
+    /// `WorldStore.resolve` opens one of its own on this container.
+    private let container: ModelContainer?
     @State private var terrain: Terrain?
     /// Where fires are kept: the store, and the world they are kept under.
     /// Settled before the island is shown and **`nil` is a legitimate answer**
@@ -70,7 +69,9 @@ public struct FarshoreRootView: View {
     /// `turnGesture` so it can be tested — see the note there.
     @State private var turn = TurnTracker()
 
-    public init() {}
+    public init(container: ModelContainer?) {
+        self.container = container
+    }
 
     public var body: some View {
         ZStack {
@@ -180,8 +181,9 @@ public struct FarshoreRootView: View {
                 // it would arrive in a coordinator that has already been made
                 // without one. The world is named by the same definition the
                 // terrain came from: one island, one decision.
-                kept = WorldStore.resolve(in: modelContext.container,
-                                          islandAsset: island.assetName)
+                kept = container.flatMap {
+                    WorldStore.resolve(in: $0, islandAsset: island.assetName)
+                }
                 terrain = loaded
             } catch {
                 failed = true
