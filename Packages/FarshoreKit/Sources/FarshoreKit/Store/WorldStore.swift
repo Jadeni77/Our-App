@@ -9,6 +9,11 @@ import SwiftData
 /// works if every reader honours them — and a rule enforced at three call
 /// sites is a rule that will be missed at the fourth.
 ///
+/// **It does not collapse duplicates, and a reader that counts must.** Two
+/// devices can each write a row for the same placement, and `livePlacements`
+/// returns both. `collapsingDuplicates` is the second half of "what is really
+/// there"; today its one caller is the coordinator's `read`.
+///
 /// **Not thread-safe, because the `ModelContext` under it is not.** Give it a
 /// context nobody else touches and use it from one thread at a time:
 /// `resolve(in:islandAsset:)` makes one that way, and is how the render loop
@@ -191,7 +196,7 @@ public final class WorldStore {
     }
 }
 
-enum WorldStoreError: Error, Equatable {
+public enum WorldStoreError: Error, Equatable {
     /// `remove` was handed a placement this store has no row for.
     case placementNotFound(UUID)
 }
@@ -204,7 +209,9 @@ private extension FarshorePlacement {
     /// made at the same instant still have one answer, and the same one on
     /// every device — so it is all *content*, and nothing that belongs to a
     /// single store (fetch order, `persistentModelID`), because those differ
-    /// from device to device and that is exactly what this must not do.
+    /// from device to device and that is exactly what this must not do. Two rows
+    /// equal in all of these are the same fire in the same place, so which
+    /// copy is kept cannot be told apart.
     ///
     /// Not `authorID`: it is nil until slice 6, which owns what it means for
     /// two rows to disagree about who wrote them.

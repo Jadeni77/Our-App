@@ -56,13 +56,25 @@ public enum ProximityRules {
         playerHeight < seaLevel
     }
 
-    /// The **nearest** point in reach, not the first one found — with bushes
-    /// clustered, "whichever the array happened to list first" produces an
-    /// offer that flickers between two bushes as you turn on the spot.
     public static func reachable(from player: (x: Double, z: Double),
                                  among points: [ForagePoint]) -> ForagePoint? {
-        points
-            .map { ($0, hypot(player.x - $0.x, player.z - $0.z)) }
+        nearestInReach(from: player, among: points) { (x: $0.x, z: $0.z) }
+    }
+
+    /// What "you can reach it from here" means, for a bush, a spring or a fire.
+    ///
+    /// The **nearest** one, not the first one found — with things clustered,
+    /// "whichever the array happened to list first" produces an offer that
+    /// flickers between two of them as you turn on the spot. Inclusive at
+    /// exactly `reachDistance`.
+    static func nearestInReach<Thing>(from player: (x: Double, z: Double),
+                                      among things: [Thing],
+                                      at position: (Thing) -> (x: Double, z: Double)) -> Thing? {
+        things
+            .map { thing -> (Thing, Double) in
+                let at = position(thing)
+                return (thing, hypot(player.x - at.x, player.z - at.z))
+            }
             .filter { $0.1 <= reachDistance }
             .min { $0.1 < $1.1 }?
             .0

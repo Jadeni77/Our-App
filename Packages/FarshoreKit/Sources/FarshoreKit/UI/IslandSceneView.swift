@@ -685,8 +685,10 @@ struct IslandSceneView: UIViewRepresentable {
             // callback cannot afford to block on the main run loop scheduling
             // it back in — the next frame is due in 1/30 s regardless.
             let state = driver.state
-            // After the requests above, so the button never offers a verb
-            // that the frame has just made untrue.
+            // After the requests above, so a fire built or put out this frame
+            // is already reflected. (A bush taken this frame stays offered
+            // for one more: `driver.offer` is only recomputed by `step`, and
+            // a second tap on it is refused.)
             let currentAction = contextualAction(playerHeight: height)
             DispatchQueue.main.async { [survivalState, action] in
                 survivalState.wrappedValue = state

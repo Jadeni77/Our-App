@@ -83,8 +83,30 @@ struct PlacementRulesTests {
         #expect(PlacementRules.fireToPutOut(atX: 0.5, z: 0, fires: fires) == id)
     }
 
+    /// **Two fires, because with one the answer is `nil` before distance is
+    /// ever looked at** — the last fire can never be put out. Written with one
+    /// fire this passed with the reach rule deleted, which would have offered
+    /// "put it out" everywhere on the island.
     @Test func standingNowhereNearAFireOffersNothing() {
-        #expect(PlacementRules.fireToPutOut(atX: 9_000, z: 9_000, fires: [fire(0, 0)]) == nil)
+        #expect(PlacementRules.fireToPutOut(atX: 9_000, z: 9_000,
+                                            fires: [fire(0, 0), fire(5_000, 0)]) == nil)
+    }
+
+    /// The boundary itself, not only either side of it: inclusive, the same as
+    /// a bush or a spring, because it is the same rule.
+    @Test func theReachForPuttingAFireOutIsInclusive() {
+        let id = UUID()
+        let fires = [fire(0, 0, id: id), fire(5_000, 0)]
+        let reach = ProximityRules.reachDistance
+        #expect(PlacementRules.fireToPutOut(atX: reach, z: 0, fires: fires) == id)
+        #expect(PlacementRules.fireToPutOut(atX: reach + 0.01, z: 0, fires: fires) == nil)
+    }
+
+    /// Nearest, not first in the list.
+    @Test func theNearerOfTwoFiresInReachIsTheOnePutOut() {
+        let near = UUID()
+        let fires = [fire(2, 0), fire(-1, 0, id: near)]
+        #expect(PlacementRules.fireToPutOut(atX: 0, z: 0, fires: fires) == near)
     }
 
     /// **You cannot put out your last fire.** Death wakes you at a fire; with

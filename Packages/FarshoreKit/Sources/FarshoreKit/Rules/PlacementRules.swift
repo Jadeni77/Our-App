@@ -75,11 +75,9 @@ public enum PlacementRules {
     public static func fireToPutOut(atX x: Double, z: Double,
                                     fires: [FirePosition]) -> UUID? {
         guard fires.count > 1 else { return nil }
-        return fires
-            .map { ($0, hypot(x - $0.x, z - $0.z)) }
-            .filter { $0.1 <= ProximityRules.reachDistance }
-            .min { $0.1 < $1.1 }?
-            .0.id
+        return ProximityRules.nearestInReach(from: (x: x, z: z), among: fires) {
+            (x: $0.x, z: $0.z)
+        }?.id
     }
 
     /// Where death returns you: the oldest surviving fire.
