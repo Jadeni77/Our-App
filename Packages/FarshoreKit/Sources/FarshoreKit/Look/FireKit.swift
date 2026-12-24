@@ -64,7 +64,8 @@ final class FireKit {
         let dark = Self.darkness(sky)
         let clock = SCNVector4(Float(seconds), 1, simd_mix(1.20, 0.34, dark), 1)
         // Smoke is seen by whatever light there is, and there is always a little.
-        let air = sky.ambient * (sky.ambientIntensity / 1000) + sky.keyColor * (sky.keyIntensity / 1000 * max(sky.key.y, 0.12) * 0.16) + sky.horizon * 0.22
+        let around = sky.ambient * (sky.ambientIntensity / 1000), sun = sky.keyColor * (sky.keyIntensity / 1000 * max(sky.key.y, 0.12) * 0.16)
+        let air: SIMD3<Float> = around + sun + sky.horizon * 0.22
         for material in burning {
             material.setValue(NSValue(scnVector4: clock), forKey: "fireClock")
             material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(eye, dark))), forKey: "fireEye")

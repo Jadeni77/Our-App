@@ -61,8 +61,12 @@ struct IslandLookTests {
         let answers = UnsafeBufferPointer(start: answered.contents().bindMemory(to: Float.self, capacity: spots.count), count: spots.count)
         // A graphics chip counts in two hundred and fifty-sixths between one point and
         // the next, which on a cliff is a few centimetres.
-        let worst = zip(spots, answers).map { spot, answer in (off: abs(Double(answer) - terrain.height(atX: Double(spot.x), z: Double(spot.y))), at: spot) }.max { $0.off < $1.off }
-        #expect(try #require(worst).off < 0.05, "\(String(describing: worst))")
+        var worst = (off: 0.0, at: SIMD2<Float>.zero)
+        for (spot, answer) in zip(spots, answers) {
+            let off = abs(Double(answer) - terrain.height(atX: Double(spot.x), z: Double(spot.y)))
+            if off > worst.off { worst = (off, spot) }
+        }
+        #expect(worst.off < 0.05, "\(worst)")
     }
 
     /// And none of them has a reading of its own beside that one.

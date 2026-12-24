@@ -105,7 +105,10 @@ struct TerrainNodeTests {
         for hole in missing {
             // All of it, because a rock can stand up out of the deep.
             let half = ChunkGrid.cellsPerChunk / 2, middle = hole.simdPosition
-            let highest = (-half...half).flatMap { x in (-half...half).map { z in terrain.height(atX: Double(middle.x) + Double(x), z: Double(middle.z) + Double(z)) } }.max() ?? 0
+            var highest = 0.0
+            for x in -half...half {
+                for z in -half...half { highest = max(highest, terrain.height(atX: Double(middle.x) + Double(x), z: Double(middle.z) + Double(z))) }
+            }
             #expect(highest <= terrain.definition.seaLevel - 7, "\(highest) m high at \(middle)")
         }
         for piece in pieces {

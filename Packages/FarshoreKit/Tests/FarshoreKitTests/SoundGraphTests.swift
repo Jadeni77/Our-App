@@ -1,4 +1,5 @@
 import AVFoundation
+import os
 import Testing
 @testable import FarshoreKit
 
@@ -349,6 +350,29 @@ import Testing
         // Far more than there could be, and all of it in the same instant.
         for _ in 0..<8 { graph.play(.hiss) }
         #expect(try listen(graph, for: 2, ear).peak < most)
+    }
+
+    /// **The sound does not bring the game down.** What a filter is told by way of its
+    /// `bands` is looked up in a list, and once its type has been set the system makes that
+    /// list again, on a thread of its own. Twice, in the simulator, it was swapping the two
+    /// just as the next line was reading, and the game was gone.
+    ///
+    /// That cannot be waited for here. So this counts how often anybody goes that way.
+    @Test func noFilterIsToldByWayOfItsBands() throws {
+        let asking = #selector(getter: AVAudioUnitEQ.bands), way = try #require(class_getInstanceMethod(AVAudioUnitEQ.self, asking))
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        typealias Bands = @convention(c) (AVAudioUnitEQ, Selector) -> NSArray
+        let before = method_getImplementation(way), bands = unsafeBitCast(before, to: Bands.self)
+        let counted: @convention(block) (AVAudioUnitEQ) -> NSArray = { filter in
+            asked.withLock { $0 += 1 }
+            return bands(filter, asking)
+        }
+        method_setImplementation(way, imp_implementationWithBlock(counted))
+        defer { method_setImplementation(way, before) }
+        try listen(graph(), for: 1, SoundMix.Ear(hour: 0.4, sea: .init(away: 20)))
+        #expect(asked.withLock { $0 } == 0)
+        _ = AVAudioUnitEQ(numberOfBands: 1).bands
+        #expect(asked.withLock { $0 } == 1, "or it does not count at all")
     }
 
     /// Stopped in the middle of everything and started again, it begins from

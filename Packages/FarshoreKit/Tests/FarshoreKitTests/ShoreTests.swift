@@ -121,7 +121,10 @@ struct ShoreTests {
     /// from one into the other every hand's breadth, even when there is most of it.
     @Test func foamIsANetAndNotASheet() throws {
         let edge = try edge(seconds: Self.rising)
-        let changes = (10..<90).map { x in (1..<edge.count).count { isFoam(edge[$0][x]) != isFoam(edge[$0 - 1][x]) } }.reduce(0, +)
+        var changes = 0
+        for x in 10..<90 {
+            for row in 1..<edge.count where isFoam(edge[row][x]) != isFoam(edge[row - 1][x]) { changes += 1 }
+        }
         let metres = 80 * Double(edge.count) * 0.02
         #expect(Double(changes) / metres > 4, "\(Double(changes) / metres) a metre")
     }
