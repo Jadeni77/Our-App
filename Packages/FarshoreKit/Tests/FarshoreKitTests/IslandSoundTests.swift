@@ -19,7 +19,7 @@ struct IslandSoundTests {
 
         init(opening framing: Cinema.Framing = .follow, isKept: Bool = true) throws {
             terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
-            let container = try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
             engine = IslandEngine(terrain: terrain, store: isKept ? store : nil, worldID: isKept ? world.id : nil, isDressed: false, opening: framing, sound: sound)
             engine.wallClock = { [unowned self] in now }

@@ -15,9 +15,9 @@ struct WorldStoreTests {
     /// live filter: the store will not show a tombstone, so "marked, not
     /// deleted" can only be read by a context of its own.
     private func storeAndContainer() throws -> (store: WorldStore, container: ModelContainer) {
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
         return (store: WorldStore(context: ModelContext(container)), container: container)
     }
 
@@ -322,9 +322,9 @@ struct WorldStoreSaveFailureTests {
     /// `remove` is asked about a row by id, so a placement this store has never
     /// held is an error rather than a silent success.
     @Test func removingAPlacementTheStoreDoesNotHaveIsAnError() throws {
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
         let store = WorldStore(context: ModelContext(container))
         let stranger = FarshorePlacement(worldID: UUID(), kind: .campfire, x: 0, z: 0)
 
@@ -336,9 +336,9 @@ struct WorldStoreSaveFailureTests {
     // MARK: - resolve
 
     @Test func resolveOpensTheIslandsWorld() throws {
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
 
         let opened = try #require(WorldStore.resolve(in: container, islandAsset: "farshore-01"))
 
@@ -352,9 +352,9 @@ struct WorldStoreSaveFailureTests {
     /// A host's container holds the whole app's models, ours among them — the
     /// check is "does it know these", not "is it exactly these".
     @Test func resolveAcceptsAContainerThatHoldsOtherModelsToo() throws {
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema([Unrelated.self] + FarshoreStore.models),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
 
         #expect(WorldStore.resolve(in: container, islandAsset: "farshore-01") != nil)
     }
@@ -365,9 +365,9 @@ struct WorldStoreSaveFailureTests {
     /// gone. Refusing up front is what turns that into "playable, not
     /// placeable", which is the fail-soft the spec asks for.
     @Test func resolveRefusesAContainerThatDoesNotKnowOurModels() throws {
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema([Unrelated.self]),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
 
         #expect(WorldStore.resolve(in: container, islandAsset: "farshore-01") == nil)
     }
@@ -377,10 +377,10 @@ struct WorldStoreSaveFailureTests {
         let url = try TemporaryStores.newStoreURL()
         let schema = Schema(FarshoreStore.models)
         // Created once so the file exists, then reopened unwritable and empty.
-        _ = try ModelContainer(for: schema, configurations: [
-            ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
-        let readOnly = try ModelContainer(for: schema, configurations: [
-            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
+        _ = try oneAtATime { try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)]) }
+        let readOnly = try oneAtATime { try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)]) }
 
         #expect(WorldStore.resolve(in: readOnly, islandAsset: "farshore-01") == nil)
     }

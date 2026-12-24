@@ -37,17 +37,15 @@ struct TerrainMeshBuilderTests {
     /// exactly the kind of wrong that looks almost right.
     @Test func neighbouringChunksShareTheirSeam() {
         let terrain = flatTerrain()
-        let left = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: terrain)
-        let right = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 1, z: 0), in: terrain)
-        let leftBox = left.boundingBox
-        let rightBox = right.boundingBox
-        #expect(abs(leftBox.max.x - rightBox.min.x) < 0.0001)
+        let left = Self.placed(TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: terrain), ChunkIndex(x: 0, z: 0), terrain)
+        let right = Self.placed(TerrainMeshBuilder.geometry(for: ChunkIndex(x: 1, z: 0), in: terrain), ChunkIndex(x: 1, z: 0), terrain)
+        #expect(left.map(\.x).max() == 32 && right.map(\.x).min() == 32)
     }
 
     @Test func aFlatFieldMeshesAtItsScaledHeight() {
-        let geometry = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: flatTerrain())
+        let points = Self.placed(TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: flatTerrain()), ChunkIndex(x: 0, z: 0), flatTerrain())
         // 128/255 × 100 m ≈ 50.2 m
-        #expect(abs(Double(geometry.boundingBox.min.y) - 50.196) < 0.01)
+        #expect(points.allSatisfy { abs($0.y - 50.196) < 0.01 })
     }
 
     /// **Which way the ground faces was, until the final branch review,
@@ -122,7 +120,7 @@ struct TerrainMeshBuilderTests {
     @Test(arguments: [2, 4])
     func aCoarserChunkIsTheSameGround(step: Int) {
         let terrain = hills(), chunk = ChunkIndex(x: 1, z: 0)
-        let coarse = Self.vectors(from: TerrainMeshBuilder.geometry(for: chunk, in: terrain, everyNth: step, skirt: 0).sources(for: .vertex).first)
+        let coarse = Self.placed(TerrainMeshBuilder.geometry(for: chunk, in: terrain, everyNth: step, skirt: 0), chunk, terrain)
         #expect(coarse.map(\.x).min() == 32 && coarse.map(\.x).max() == 64)
         #expect(coarse.map(\.z).min() == 0 && coarse.map(\.z).max() == 32)
         #expect(coarse.allSatisfy { abs(Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z))) < 0.001 })
@@ -138,11 +136,10 @@ struct TerrainMeshBuilderTests {
         let inner = Self.vectors(from: plain.sources(for: .vertex).first).count, faces = Self.indices(from: plain.elements.first).count
         #expect(points.count == inner + 9 * 4)
         #expect(indices.count == faces + 8 * 4 * 6)
-        let middle = SIMD2<Float>(16, 16)
         for face in stride(from: faces, to: indices.count, by: 3) {
             let corners = (0..<3).map { SIMD3<Float>(points[indices[face + $0]]) }
             let normal = simd_cross(corners[1] - corners[0], corners[2] - corners[0])
-            let out = SIMD2(corners[0].x + corners[1].x + corners[2].x, corners[0].z + corners[1].z + corners[2].z) / 3 - middle
+            let out = SIMD2(corners[0].x + corners[1].x + corners[2].x, corners[0].z + corners[1].z + corners[2].z) / 3
             #expect(abs(normal.y) < 0.001)
             #expect(simd_dot(SIMD2(normal.x, normal.z), out) > 0)
         }
@@ -162,7 +159,24 @@ struct TerrainMeshBuilderTests {
         #expect(TerrainMeshBuilder.lost(from: ChunkIndex(x: 1, z: 1), in: rock, everyNth: 4) < 0.01)
     }
 
+    /// A chunk is drawn as finely as its node is near, so that has to stand in it.
+    /// All four of its corners are equally far from there.
+    @Test func aChunkIsMeasuredFromItsOwnMiddle() {
+        let terrain = hills(), chunk = ChunkIndex(x: 1, z: 0), middle = TerrainMeshBuilder.middle(of: chunk, in: terrain)
+        #expect(middle.x == 48 && middle.z == 16)
+        #expect(abs(Double(middle.y) - terrain.height(atX: 48, z: 16)) < 0.001)
+        let box = TerrainMeshBuilder.geometry(for: chunk, in: terrain).boundingBox
+        #expect(box.min.x == -16 && box.max.x == 16 && box.min.z == -16 && box.max.z == 16)
+        #expect(box.min.y < 0 && box.max.y > 0)
+    }
+
     // MARK: - Reading geometry back
+
+    /// The points of a chunk where they are in the world.
+    private static func placed(_ geometry: SCNGeometry, _ chunk: ChunkIndex, _ terrain: Terrain) -> [SIMD3<Float>] {
+        let middle = TerrainMeshBuilder.middle(of: chunk, in: terrain)
+        return vectors(from: geometry.sources(for: .vertex).first).map { SIMD3($0) + middle }
+    }
 
     /// `SCNGeometrySource` has no accessor for its values, so unpack the raw
     /// buffer. Asserting the layout first rather than assuming it: if SceneKit
