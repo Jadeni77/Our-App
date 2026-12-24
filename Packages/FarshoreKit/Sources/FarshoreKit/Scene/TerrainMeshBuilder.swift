@@ -3,10 +3,29 @@ import SceneKit
 
 /// One chunk of terrain as `SCNGeometry`.
 public enum TerrainMeshBuilder {
+    /// Where a chunk's node has to stand, in the world: in the middle of its own
+    /// ground. Every point of it is measured from there.
+    ///
+    /// **Not in the corner of the island with all the others**, although every one
+    /// of them would look right there. SceneKit picks how finely to draw a chunk by
+    /// how far ahead of the camera its *node* is, and never asks where the shape
+    /// that hangs on it is. From the corner that came out as the far side of the
+    /// island for the ground under your feet, or right beside you for the mountain,
+    /// depending on which way you looked.
+    static func middle(of chunk: ChunkIndex, in terrain: Terrain) -> SIMD3<Float> {
+        let size = Double(ChunkGrid.cellsPerChunk) * terrain.definition.cellSize
+        let x = (Double(chunk.x) + 0.5) * size, z = (Double(chunk.z) + 0.5) * size
+        return SIMD3(Float(x), Float(terrain.height(atX: x, z: z)), Float(z))
+    }
+
     /// Builds the chunk **inclusive of its far edge**: a 32-cell chunk is 33
-    /// vertices across, and its last column is its neighbour's first. Sharing
-    /// the seam is what keeps the island watertight; dropping it leaves a
-    /// hairline crack visible only at chunk boundaries.
+    /// vertices across, and its last column is its neighbour's first. Its points
+    /// are measured from the `middle` of it, which is where its node has to stand.
+    ///
+    /// Sharing the seam closes the island all but for the last digit. Two
+    /// neighbours measured from two middles do not always round to the same dot,
+    /// and a pinhole of sky shows between them. That is why even the finest
+    /// version of the ground is drawn with a skirt (`TerrainNode`).
     ///
     /// The ground is painted by where it is in the world (`Shaders.ground`),
     /// which is why it never shows a seam. The texture coordinates are here
@@ -16,10 +35,10 @@ public enum TerrainMeshBuilder {
         geometry(for: chunk, in: terrain, everyNth: 1, skirt: 0)
     }
 
-    /// The same chunk from further off: every `everyNth` vertex, with a skirt
-    /// of `skirt` metres hanging from its rim. Two neighbours drawn at
-    /// different detail do not quite meet, and the skirt is what you see
-    /// through the gap in place of the sky.
+    /// The same chunk from every `everyNth` vertex, with a skirt of `skirt`
+    /// metres hanging from its rim. Two neighbours do not quite meet, and at
+    /// different detail not nearly; the skirt is what you see through the gap in
+    /// place of the sky.
     static func geometry(for chunk: ChunkIndex, in terrain: Terrain, everyNth step: Int, skirt: Float) -> SCNGeometry {
         let cells = ChunkGrid.cellsPerChunk / step
         let side = cells + 1
@@ -28,6 +47,7 @@ public enum TerrainMeshBuilder {
         let tall = Float(terrain.definition.heightScale) / Float(UInt16.max)
         let originX = chunk.x * ChunkGrid.cellsPerChunk
         let originZ = chunk.z * ChunkGrid.cellsPerChunk
+        let middle = middle(of: chunk, in: terrain)
 
         func height(_ x: Int, _ z: Int) -> Float { Float(field.sample(x: x, z: z)) * tall }
 
@@ -38,7 +58,7 @@ public enum TerrainMeshBuilder {
         for i in 0..<side {
             for j in 0..<side {
                 let x = originX + j * step, z = originZ + i * step
-                points.append(SIMD3(Float(x) * cellSize, height(x, z), Float(z) * cellSize))
+                points.append(SIMD3(Float(x) * cellSize, height(x, z), Float(z) * cellSize) - middle)
                 // Central differences over one cell. Cheaper and steadier than
                 // averaging face normals, and it reads the same surface the
                 // player actually walks on.

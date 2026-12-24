@@ -56,7 +56,7 @@ struct CloudKitHygieneTests {
         // any attribute is marked unique. The container name is fictitious
         // and reachability/sign-in status is irrelevant here — see the type
         // doc comment for why that doesn't matter for this assertion.
-        let container = try ModelContainer(for: schema, configurations: [configuration])
+        let container = try oneAtATime { try ModelContainer(for: schema, configurations: [configuration]) }
         #expect(container.schema.entities.isEmpty == false)
     }
 
@@ -73,20 +73,20 @@ struct CloudKitHygieneTests {
 
         let worldID = FarshoreWorld.derivedID(islandAsset: "farshore-01")
         do {
-            let container = try ModelContainer(
+            let container = try oneAtATime { try ModelContainer(
                 for: Schema(FarshoreStore.models),
                 configurations: [ModelConfiguration(schema: Schema(FarshoreStore.models),
-                                                    url: url, cloudKitDatabase: .none)])
+                                                    url: url, cloudKitDatabase: .none)]) }
             let context = ModelContext(container)
             context.insert(FarshoreWorld(islandAsset: "farshore-01"))
             context.insert(FarshorePlacement(worldID: worldID, kind: .campfire, x: 12, z: 34))
             try context.save()
         }
 
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
             configurations: [ModelConfiguration(schema: Schema(FarshoreStore.models),
-                                                url: url, cloudKitDatabase: .none)])
+                                                url: url, cloudKitDatabase: .none)]) }
         let context = ModelContext(container)
         let placements = try context.fetch(FetchDescriptor<FarshorePlacement>())
         #expect(placements.count == 1)

@@ -61,8 +61,8 @@ struct UnwritableStore {
         var worldID = UUID()
         var seededID = UUID()
         do {
-            let writable = try ModelContainer(for: schema, configurations: [
-                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+            let writable = try oneAtATime { try ModelContainer(for: schema, configurations: [
+                ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)]) }
             let seeding = WorldStore(context: ModelContext(writable))
             let world = try seeding.world(islandAsset: IslandDefinition.farshore02.assetName)
             worldID = world.id
@@ -70,8 +70,8 @@ struct UnwritableStore {
                                          worldID: world.id, now: Date()).id
         }
 
-        let readOnly = try ModelContainer(for: schema, configurations: [
-            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)])
+        let readOnly = try oneAtATime { try ModelContainer(for: schema, configurations: [
+            ModelConfiguration(schema: schema, url: url, allowsSave: false, cloudKitDatabase: .none)]) }
         self.store = WorldStore(context: ModelContext(readOnly))
         self.worldID = worldID
         self.seededID = seededID

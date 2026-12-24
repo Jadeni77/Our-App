@@ -67,9 +67,9 @@ struct IslandEngineTests {
     }
 
     private func camp() throws -> Camp {
-        let container = try ModelContainer(
+        let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
         let store = WorldStore(context: ModelContext(container))
         let world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
         return Camp(container: container, store: store, worldID: world.id)
@@ -1525,9 +1525,9 @@ struct IslandEngineTests {
     /// first launch, writes the spawn fire.
     private func handedOver() async throws -> (camp: Camp, engine: IslandEngine) {
         let schema = Schema(FarshoreStore.models)
-        let container = try ModelContainer(for: schema, configurations: [
+        let container = try oneAtATime { try ModelContainer(for: schema, configurations: [
             ModelConfiguration(schema: schema, url: try TemporaryStores.newStoreURL(),
-                               cloudKitDatabase: .none)])
+                               cloudKitDatabase: .none)]) }
         _ = container.mainContext
         struct Built: @unchecked Sendable {
             let camp: Camp

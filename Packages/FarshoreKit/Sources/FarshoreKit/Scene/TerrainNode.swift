@@ -44,20 +44,24 @@ public final class TerrainNode: SCNNode {
             nonisolated(unsafe) let slots = slots
             DispatchQueue.concurrentPerform(iterations: wanted.count) { slots[$0] = self.build(wanted[$0]) }
         }
-        for (index, geometry) in zip(wanted, built) { chunkNodes[index]?.geometry = geometry }
+        for (index, geometry) in zip(wanted, built) {
+            chunkNodes[index]?.simdPosition = TerrainMeshBuilder.middle(of: index, in: terrain)
+            chunkNodes[index]?.geometry = geometry
+        }
     }
 
-    /// Metres from the camera at which a chunk is drawn from every second
-    /// vertex, and from every fourth — at the earliest. Where that would shave
-    /// something off (a cliff, a rock standing in the sea) it waits until the
-    /// loss is too small to see: `patience` metres for every metre lost.
-    private static let coarser: [(everyNth: Int, from: Double)] = [(2, 80), (4, 165)]
+    /// How many metres ahead of the camera the middle of a chunk is when it is
+    /// drawn from every second vertex, and from every fourth — at the earliest.
+    /// The near side of it is some twenty-five metres closer than that. Where it
+    /// would shave something off (a cliff, a rock standing in the sea) it waits
+    /// until the loss is too small to see: `patience` metres for every metre lost.
+    static let coarser: [(everyNth: Int, from: Double)] = [(2, 80), (4, 165)]
     private static let patience = 300.0
 
     /// `nil` for seabed too deep to be seen through the water.
     private func build(_ index: ChunkIndex) -> SCNGeometry? {
         let full = TerrainMeshBuilder.geometry(for: index, in: terrain, everyNth: 1, skirt: 0.6)
-        guard Double(full.boundingBox.max.y) > terrain.definition.seaLevel - 7 else { return nil }
+        guard Double(TerrainMeshBuilder.middle(of: index, in: terrain).y + full.boundingBox.max.y) > terrain.definition.seaLevel - 7 else { return nil }
         full.materials = [material]
         full.levelsOfDetail = Self.coarser.map { level in
             let geometry = TerrainMeshBuilder.geometry(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth))
