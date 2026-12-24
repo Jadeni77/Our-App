@@ -131,7 +131,7 @@ struct PersonTests {
     @Test(arguments: Person.Who.allCases) func theLastFootComesDownToo(who: Person.Who) throws {
         let person = try #require(Person(who, in: .module))
         var stops = 0
-        for frames in 40..<112 {
+        for frames in 40..<148 {
             let (_, up) = try went(person, Array(repeating: 1, count: frames) + Array(repeating: 0, count: 1))
             let height = up[up.count - 1], isMidStep = max(height.x, height.y) > 0.05
             let (heard, after) = try went(person, Array(repeating: 0, count: 60))

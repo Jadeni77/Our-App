@@ -84,6 +84,47 @@ for v in m.vertices:
     for g in v.groups:
         if groups[g.group] in fold: W[v.index, fold[groups[g.group]]] += g.weight
 W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
+if WHO == "f":
+    # **Boots to cross an island in.** Hers come with pointed toes, on heels a centimetre across.
+    # The toes are let out. By how far ahead of the middle of the foot: how far they go to either
+    # side of theirs, how high the sole is over the ground (both as they came, and as they are to
+    # be), and how much taller the boot gets over its sole.
+    AHEAD = [0.045, 0.065, 0.080, 0.100, 0.113, 0.123]; TALLER = [1, 1.15, 1.25, 1.30, 1.30, 1.25]
+    WIDE = [0.0420, 0.0367, 0.0312, 0.0228, 0.0140, 0.0036], [0.0420, 0.0412, 0.0388, 0.0328, 0.0245, 0.0115]
+    SOLE = [0, 0, 0.003, 0.008, 0.012, 0.014], [0, 0, 0.002, 0.005, 0.008, 0.010]
+    def let_out(p):
+        (wide, wider), (sole, lower), (taller,) = ([np.interp(p[:, 2], AHEAD, row) for row in rows] for rows in (WIDE, SOLE, [TALLER]))
+        middle = np.sign(p[:, 0]) * 0.141
+        return np.column_stack([middle + (p[:, 0] - middle) * wider / wide, lower + (p[:, 1] - sole) * taller, p[:, 2]])
+    whose = np.empty(len(m.loops), np.int32); m.loops.foreach_get("vertex_index", whose)
+    toes = (co[:, 2] > AHEAD[0]) & (co[:, 1] < 0.1); lit = np.where(toes[whose])[0]; at = co[whose[lit]].astype(float)
+    stretch = np.stack([(let_out(at + e) - let_out(at - e)) / 2e-4 for e in np.eye(3) * 1e-4], 2)       # and stretched, a surface faces another way
+    faces = np.linalg.solve(stretch.transpose(0, 2, 1), nor[lit][:, :, None])[:, :, 0]
+    nor[lit] = faces / np.linalg.norm(faces, axis=1, keepdims=True); co[toes] = let_out(co[toes].astype(float))
+    # Each heel makes way for a block: from the edge it hung on straight down to the ground, no
+    # higher and no lower than it was, so that every move still fits.
+    for side in (-1, 1):
+        thin = (co[:, 1] < 0.030) & (co[:, 2] < -0.075) & (co[:, 0] * side > 0)
+        corners, loops = tri.reshape(-1, 3), loop.reshape(-1, 3); gone = thin[corners].any(1)
+        painted = {(t[i], t[j]): uv[l[[i, j]]] for t, l in zip(corners[gone], loops[gone]) for i in range(3) for j in range(3)}
+        tip = uv[loops[gone][co[corners[gone], 1] < 0.005]].mean(0)
+        edge = np.setdiff1d(corners[gone], np.where(thin)[0]); seat = co[edge].mean(0)
+        edge = edge[np.argsort(np.arctan2(co[edge, 0] - seat[0], co[edge, 2] - seat[2]))]; k = len(edge)
+        low = np.arange(k) + len(co); co = np.vstack([co, (seat + (co[edge] - seat) * 0.95) * [1, 0, 1]]).astype(np.float32)
+        # Its lower end hangs on the foot alone. The edge above hangs on the leg as well, here
+        # and there, and a block that did would fold and come open whenever she kneels.
+        W = np.vstack([W, np.eye(len(bones))[[index["Bip01 L Foot" if side > 0 else "Bip01 R Foot"]] * k]])
+        out = np.cross(co[low] - co[edge], co[np.roll(edge, -1)] - co[edge]); out /= np.linalg.norm(out, axis=1, keepdims=True)
+        both = out + np.roll(out, 1, 0); is_round = np.linalg.norm(both, axis=1) > 1.8; both /= np.linalg.norm(both, axis=1, keepdims=True)
+        made = []                                              # point, light and paint of every corner
+        for i in range(k):
+            j = (i + 1) % k; a, b = painted[edge[i], edge[j]]; left, right = (both[e] if is_round[e] else out[i] for e in (i, j))
+            quad = (low[i], left, tip + (a - tip) * 0.4), (low[j], right, tip + (b - tip) * 0.4), (edge[j], right, b), (edge[i], left, a)
+            made += [quad[c] for c in (0, 1, 2, 0, 2, 3)]
+        made += [(low[c], [0, -1, 0], tip) for i in range(1, k - 1) for c in (0, i + 1, i)]
+        points, lights, paints = zip(*made); stay = np.repeat(~gone, 3)
+        tri, loop = np.append(tri[stay], points), np.append(loop[stay], np.arange(len(made)) + len(nor)); mat = np.append(mat[~gone], np.full(len(made) // 3, mat[gone][0])); n = len(mat)
+        nor, uv = np.vstack([nor, lights]), np.vstack([uv, paints])
 four = np.argsort(-W, 1)[:, :4]; w4 = np.take_along_axis(W, four, 1); w4 /= np.maximum(w4.sum(1, keepdims=True), 1e-9)
 skull, hair = (next(k for k in range(len(m.materials)) if m.materials[k].name.endswith(part)) for part in ("head", "opacity"))
 if WHO == "f":                                                 # earrings: the one ring drawn on the hair sheet

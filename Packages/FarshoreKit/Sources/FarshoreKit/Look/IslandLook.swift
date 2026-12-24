@@ -92,8 +92,17 @@ public enum IslandLook {
         light.shadowMode = .forward
         light.automaticallyAdjustsShadowProjection = true
         light.maximumShadowDistance = 90
-        light.shadowCascadeCount = 3
-        light.shadowCascadeSplittingFactor = 0.12
+        // SceneKit draws the shadows in zones, one behind the other. To make an edge soft it
+        // asks about every spot eight times, sometimes a little nearer the light than the
+        // spot is, and in the nearest zone that is up to sixty centimetres: it goes by how
+        // deep the map of shadows is, which is the whole island. Whatever is closer to its
+        // shadow than that throws only a part of it. So with a low sun the nearest zone has
+        // to end in front of whoever is playing, or their shadow begins well behind their
+        // feet. The factor says how far it reaches, and a small one brings it closer,
+        // whatever its description says. Four zones, because with three the far ones would
+        // be too big, and shade goes missing where they meet.
+        light.shadowCascadeCount = 4
+        light.shadowCascadeSplittingFactor = 0.05
         light.shadowMapSize = CGSize(width: 2048, height: 2048)
         light.shadowSampleCount = 8
         light.shadowRadius = 2.5

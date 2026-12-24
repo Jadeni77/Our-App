@@ -65,6 +65,143 @@ struct SunlightTests {
         }
     }
 
+    /// The whole island, through its own camera.
+    @MainActor private final class Outside {
+        let terrain: Terrain, island: IslandEngine, sun: SCNLight
+        /// How many dots the picture has across and down.
+        let across: Int, down: Int
+        private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        private var time: TimeInterval = 100
+        /// What time it is. It stays that: a slow machine must not move the sun.
+        private let now = Date()
+
+        /// With as many dots as on a phone, or only a part of them.
+        init(_ who: Person.Who = .woman, part: Int = 1) throws {
+            (across, down) = (2622 / part, 1206 / part)
+            terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+            island = IslandEngine(terrain: terrain, store: nil, worldID: nil, who: who)
+            island.wallClock = { [now] in now }
+            sun = try #require(island.scene.rootNode.childNodes { node, _ in node.light?.type == .directional }.first?.light)
+            renderer.scene = island.scene
+            renderer.pointOfView = island.camera
+            run(frames: IslandEngine.framesUnseen + 1)
+        }
+
+        private func run(frames: Int) {
+            for _ in 0..<frames {
+                time += 1.0 / 30
+                island.renderer(renderer, updateAtTime: time)
+            }
+        }
+
+        /// Puts them there at that hour, with the camera that far behind them.
+        func stand(x: Double, z: Double, facing way: Double, at hour: Double, pitch: Double, from away: Double = FollowCamera.distance) {
+            // In this order: whoever wakes does so beside the fire.
+            island.wake(now: now.addingTimeInterval(-hour * SessionClock.dayLength), heading: way)
+            island.player.place(x: x, z: z, facing: way, on: terrain)
+            island.camera.distance = away
+            island.write { $0.heading = way; $0.pitch = pitch }
+            run(frames: 40)
+        }
+
+        /// How bright every dot of the picture is.
+        func light() throws -> [Double] {
+            let size = CGSize(width: across, height: down)
+            let image = try #require(renderer.snapshot(atTime: time, with: size, antialiasingMode: .multisampling4X).cgImage)
+            var bytes = [UInt8](repeating: 0, count: across * down * 4)
+            CGContext(data: &bytes, width: across, height: down, bitsPerComponent: 8, bytesPerRow: across * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(origin: .zero, size: size))
+            return (0..<across * down).map { Double(bytes[$0 * 4 + 1]) / 255 }
+        }
+    }
+
+    /// **A shadow begins at the heels.** SceneKit draws the sun's shadows in zones, one
+    /// behind the other, and in the nearest of them whatever is closer to its shadow than
+    /// sixty centimetres throws only a part of it. That zone once reached past whoever is
+    /// playing, and when the sun was low their shadow only began a foot's length behind
+    /// their boots. On the whole island, because those centimetres come from its size:
+    /// somebody on their own, with nothing round them, gets a perfect shadow either way.
+    /// From where the camera usually hangs, and from close by, as when a rock pushes it in.
+    @Test(arguments: Person.Who.allCases) func aShadowBeginsAtTheHeels(_ who: Person.Who) throws {
+        let outside = try Outside(who), across = outside.across, down = outside.down, eye = outside.island.camera
+        let body = try #require(outside.island.player.person?.node), lens = try #require(eye.camera)
+        // On the beach and towards the sun, so that the shadow falls towards the camera.
+        let hour = 0.655, key = SkyState(timeOfDay: hour).key, way = Double(atan2(key.x, key.z))
+        for (away, pitch) in [(FollowCamera.distance, 0.3), (1.9, FollowCamera.pitchRange.upperBound)] {
+            outside.stand(x: 210.5, z: 256, facing: way, at: hour, pitch: pitch, from: away)
+            let seen = try outside.light(), bright = outside.sun.intensity
+            body.isHidden = true
+            let sunny = try outside.light()
+            outside.sun.intensity = 0
+            let dark = try outside.light()
+            body.isHidden = false
+            let there = zip(try outside.light(), dark).map { abs($0 - $1) > 0.03 }
+            outside.sun.intensity = bright
+
+            /// How far behind their feet the ground is that is seen in that row of the picture.
+            let feet = outside.island.player.simdWorldPosition, ahead = SIMD3(Float(sin(way)), 0, Float(cos(way)))
+            let half = tan(Float(lens.fieldOfView) / 2 * .pi / 180)
+            func behind(_ row: Int) -> Float {
+                let up = 1 - (2 * Float(row) + 1) / Float(down)
+                let look = eye.simdWorldOrientation.act(SIMD3(0, up * half, -1))
+                let spot = eye.simdWorldPosition + look * ((feet.y - eye.simdWorldPosition.y) / look.y)
+                return -simd_dot(spot - feet, ahead)
+            }
+
+            // How much of the sunlight is gone: right behind the heels, and a little way off.
+            var near: [Double] = [], far: [Double] = []
+            for x in 0..<across {
+                guard let heel = (0..<down).last(where: { there[$0 * across + x] }), (-0.1...0.25).contains(behind(heel)) else { continue }
+                for y in heel + 1..<down {
+                    let at = y * across + x, all = sunny[at] - dark[at]
+                    guard all > 0.02 else { continue }
+                    switch behind(y) - behind(heel) {
+                    case 0.01..<0.2: near.append((sunny[at] - seen[at]) / all)
+                    case 0.3..<0.45: far.append((sunny[at] - seen[at]) / all)
+                    default: break
+                    }
+                }
+            }
+            try #require(near.count > 1_000 && far.count > 1_000)
+            let start = near.reduce(0, +) / Double(near.count), rest = far.reduce(0, +) / Double(far.count)
+            #expect(rest > 0.2 && start > rest * 0.7, "\(start) behind the heels, \(rest) further off, from \(away) m")
+        }
+    }
+
+    /// **Shade has no holes in it.** At the edges of the picture, where one zone of shadow
+    /// ends and the next begins, SceneKit lets some of the sun through, and the fewer zones
+    /// there are the more it is: with three, a piece was missing from the shadow of a tree.
+    /// So: a wall before the sun as big as the island, and how much of the ground still has
+    /// the sun on it, at two places where three zones let plenty through.
+    @Test func shadeHasNoHolesInIt() throws {
+        let outside = try Outside(part: 3), root = outside.island.scene.rootNode
+        for node in root.childNodes where !(node is TerrainNode) && node.childNodes(passingTest: { inside, _ in inside.light != nil }).isEmpty { node.isHidden = true }
+        let wall = SCNNode(geometry: SCNPlane(width: 600, height: 600))
+        wall.geometry?.firstMaterial?.isDoubleSided = true
+        root.addChildNode(wall)
+
+        var lit = 0, ground = 0
+        for (x, z, way, hour, pitch) in [(280, 236, 2.2, 0.10, 0.14), (292, 250, 0.85, 0.36, 0.2)] as [(Double, Double, Double, Double, Double)] {
+            outside.stand(x: x, z: z, facing: way, at: hour, pitch: pitch)
+            let feet = outside.island.player.simdWorldPosition, bright = outside.sun.intensity
+            wall.simdPosition = feet + SkyState(timeOfDay: hour).key * 60
+            wall.simdLook(at: feet, up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, 1))
+            wall.isHidden = false
+            let shaded = try outside.light()
+            wall.isHidden = true
+            let sunny = try outside.light()
+            outside.sun.intensity = 0
+            let dark = try outside.light()
+            outside.sun.intensity = bright
+            for (at, all) in zip(sunny, dark).map({ $0 - $1 }).enumerated() where all > 0.05 {
+                ground += 1
+                if shaded[at] - dark[at] > all * 0.6 { lit += 1 }
+            }
+        }
+        let share = Double(lit) / Double(ground)
+        #expect(ground > 400_000 && share < 0.014, "\(share) of \(ground) dots")
+    }
+
     /// **The sun does not come through anybody.** A shadow with a soft edge has holes in
     /// it where a surface is edge-on, and there the hem of a hood was a bright line
     /// across a dark back, for as long as they walked towards the sun. From close by and
