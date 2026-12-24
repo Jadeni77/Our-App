@@ -1,0 +1,57 @@
+#if DEBUG
+import Foundation
+import os
+
+/// Posed shots, for looking at the game without playing it.
+///
+/// `scripts/farshore-shot.sh` runs the app on a simulator with no window and
+/// nobody to tap it, so these stand in for the player: what time it is, where
+/// they are, which way they face. One launch can hold several, and the script
+/// calls for the next with a notification. Not in the build that ships.
+///
+///     -stage "time 0.3 heading -1.57; time 0.68 x 230 z 250 pitch 0.3"
+///
+/// time, x, z, heading, pitch, facing, near (metres to the camera), walk (how
+/// far the stick is pushed), who (0 or 1), act (1 gathers, 2 tends a fire),
+/// forage (stand at that bush or spring), hold (lean on the button), left (1 for
+/// left-handed mode, 0 for the other, and it stays as it is set), stats. water,
+/// food and warmth say how much of each is left. screen is what is over it —
+/// see `Game.show`, where "bare" is the title with no title on it; hint and
+/// moment are the line of text. ef, er, eu, af, ar, au and fov move the title's
+/// camera — see `Staging` — and hour is what time it is there. clearing leaves
+/// out everything that grows within that many metres of the landing, and only
+/// works in the first pose, because that is when the island is planted.
+struct Stage: Sendable {
+    /// 1 for the first pose, so that 0 can mean "none yet".
+    let number: Int
+    private let words: [String: String]
+
+    subscript(_ key: String) -> Double? { words[key].flatMap(Double.init) }
+    func word(_ key: String) -> String? { words[key] }
+
+    static var current: Stage? {
+        guard !poses.isEmpty else { return nil }
+        return poses[min(index.withLock { $0 }, poses.count - 1)]
+    }
+
+    /// Tells the script that the pose is on the screen.
+    static func sayReady() {
+        CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName("farshore.stage.ready" as CFString), nil, nil, true)
+    }
+
+    private static let index = OSAllocatedUnfairLock(initialState: 0)
+
+    private static let poses: [Stage] = {
+        guard let script = UserDefaults.standard.string(forKey: "stage") else { return [] }
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in
+            Stage.index.withLock { $0 += 1 }
+        }, "farshore.stage.next" as CFString, nil, .deliverImmediately)
+        return script.split(separator: ";").enumerated().map { number, line in
+            let words = line.split(separator: " ")
+            var said: [String: String] = [:]
+            for i in stride(from: 0, to: words.count - 1, by: 2) { said[String(words[i])] = String(words[i + 1]) }
+            return Stage(number: number + 1, words: said)
+        }
+    }()
+}
+#endif

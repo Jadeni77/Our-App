@@ -28,6 +28,24 @@ public enum LocomotionRules {
         return SIMD2(worldX * walkSpeed * dt, worldZ * walkSpeed * dt)
     }
 
+    /// How quickly a body answers the thumb. A tenth of a second or so: long
+    /// enough that starting and stopping have some weight to them, short enough
+    /// that nobody ever feels they are waiting.
+    public static func velocity(_ current: SIMD2<Double>, toward wanted: SIMD2<Double>, dt: Double) -> SIMD2<Double> {
+        let next = current + (wanted - current) * (1 - exp(-dt / 0.085))
+        let isStopping = wanted == .zero && (next.x * next.x + next.y * next.y).squareRoot() < 0.05
+        return isStopping ? .zero : next
+    }
+
+    /// Metres of water you will walk into. Chest-deep: this is a survival game
+    /// about an island, and there is nothing out there yet to swim to.
+    public static let wadingDepth: Double = 1.15
+
+    /// Water is slow, and slower the more of you is in it.
+    public static func wadingFactor(depth: Double) -> Double {
+        1 - 0.55 * min(max(depth / wadingDepth, 0), 1)
+    }
+
     /// Uphill costs speed; downhill is free but never a bonus.
     ///
     /// Downhill deliberately does not speed you up: it would make the fastest

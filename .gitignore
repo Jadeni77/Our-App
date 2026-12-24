@@ -8,3 +8,4 @@ build*/
 .superpowers/
 .claude/
 docs/
+__pycache__/

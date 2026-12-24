@@ -3,82 +3,107 @@ import SceneKit
 
 /// One chunk of terrain as `SCNGeometry`.
 public enum TerrainMeshBuilder {
-    /// Metres per texture repeat, for the ground's UVs below. Declared once,
-    /// here, because the mesh's UV computation and the ground material's
-    /// texture tiling have to agree exactly — two files each hardcoding their
-    /// own `4.0` would drift the moment either changed without the other.
-    /// `IslandLook.groundMaterial(in:)` names this constant explicitly in its
-    /// own doc comment rather than redeclaring the number — there is no code
-    /// reference because the material has nothing to read it *into*: the
-    /// tiling is baked entirely into these UVs, not reapplied later via
-    /// `contentsTransform`. If you change this number, that comment is the
-    /// other half of the decision.
-    public static let textureScale: Double = 4.0
-
     /// Builds the chunk **inclusive of its far edge**: a 32-cell chunk is 33
     /// vertices across, and its last column is its neighbour's first. Sharing
     /// the seam is what keeps the island watertight; dropping it leaves a
     /// hairline crack visible only at chunk boundaries.
+    ///
+    /// The ground is painted by where it is in the world (`Shaders.ground`),
+    /// which is why it never shows a seam. The texture coordinates are here
+    /// only because SceneKit will not run a material with textures of its own
+    /// on a mesh without them.
     public static func geometry(for chunk: ChunkIndex, in terrain: Terrain) -> SCNGeometry {
-        let cells = ChunkGrid.cellsPerChunk
+        geometry(for: chunk, in: terrain, everyNth: 1, skirt: 0)
+    }
+
+    /// The same chunk from further off: every `everyNth` vertex, with a skirt
+    /// of `skirt` metres hanging from its rim. Two neighbours drawn at
+    /// different detail do not quite meet, and the skirt is what you see
+    /// through the gap in place of the sky.
+    static func geometry(for chunk: ChunkIndex, in terrain: Terrain, everyNth step: Int, skirt: Float) -> SCNGeometry {
+        let cells = ChunkGrid.cellsPerChunk / step
         let side = cells + 1
+        let field = terrain.field
         let cellSize = Float(terrain.definition.cellSize)
-        let originX = chunk.x * cells
-        let originZ = chunk.z * cells
+        let tall = Float(terrain.definition.heightScale) / Float(UInt16.max)
+        let originX = chunk.x * ChunkGrid.cellsPerChunk
+        let originZ = chunk.z * ChunkGrid.cellsPerChunk
 
-        var vertices: [SCNVector3] = []
-        var normals: [SCNVector3] = []
-        var uvs: [CGPoint] = []
-        vertices.reserveCapacity(side * side)
+        func height(_ x: Int, _ z: Int) -> Float { Float(field.sample(x: x, z: z)) * tall }
 
+        var points: [SIMD3<Float>] = []
+        var normals: [SIMD3<Float>] = []
+        points.reserveCapacity(side * side + (skirt > 0 ? side * 4 : 0))
+        normals.reserveCapacity(points.capacity)
         for i in 0..<side {
             for j in 0..<side {
-                let cellX = originX + j
-                let cellZ = originZ + i
-                let worldX = Double(cellX) * terrain.definition.cellSize
-                let worldZ = Double(cellZ) * terrain.definition.cellSize
-                let y = terrain.height(atX: worldX, z: worldZ)
-                vertices.append(SCNVector3(Float(worldX), Float(y), Float(worldZ)))
-
+                let x = originX + j * step, z = originZ + i * step
+                points.append(SIMD3(Float(x) * cellSize, height(x, z), Float(z) * cellSize))
                 // Central differences over one cell. Cheaper and steadier than
-                // averaging face normals, and it reads the same interpolated
-                // surface the player actually walks on.
-                let hx0 = terrain.height(atX: worldX - terrain.definition.cellSize, z: worldZ)
-                let hx1 = terrain.height(atX: worldX + terrain.definition.cellSize, z: worldZ)
-                let hz0 = terrain.height(atX: worldX, z: worldZ - terrain.definition.cellSize)
-                let hz1 = terrain.height(atX: worldX, z: worldZ + terrain.definition.cellSize)
-                var normal = SCNVector3(Float(hx0 - hx1), 2 * cellSize, Float(hz0 - hz1))
-                let length = sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z)
-                if length > 0 { normal = SCNVector3(normal.x / length, normal.y / length, normal.z / length) }
-                normals.append(normal)
-
-                // Tiled in world units so the material's scale is independent
-                // of chunk size — change `cellsPerChunk` and the ground does
-                // not suddenly look different.
-                uvs.append(CGPoint(x: worldX / textureScale, y: worldZ / textureScale))
+                // averaging face normals, and it reads the same surface the
+                // player actually walks on.
+                normals.append(simd_normalize(SIMD3(height(x - 1, z) - height(x + 1, z), 2 * cellSize,
+                                                    height(x, z - 1) - height(x, z + 1))))
             }
         }
 
-        var indices: [Int32] = []
-        indices.reserveCapacity(cells * cells * 6)
+        var indices: [UInt16] = []
+        indices.reserveCapacity(cells * cells * 6 + (skirt > 0 ? cells * 24 : 0))
         for i in 0..<cells {
             for j in 0..<cells {
-                let topLeft = Int32(i * side + j)
-                let topRight = topLeft + 1
-                let bottomLeft = Int32((i + 1) * side + j)
-                let bottomRight = bottomLeft + 1
-                indices += [topLeft, bottomLeft, topRight,
-                            topRight, bottomLeft, bottomRight]
+                let topLeft = UInt16(i * side + j), topRight = topLeft + 1
+                let bottomLeft = UInt16((i + 1) * side + j), bottomRight = bottomLeft + 1
+                // Split along the flatter diagonal, so a ridge is a ridge and
+                // not a row of teeth.
+                let a = points[Int(topLeft)].y, b = points[Int(topRight)].y
+                let c = points[Int(bottomLeft)].y, d = points[Int(bottomRight)].y
+                indices += abs(a - d) < abs(b - c)
+                    ? [topLeft, bottomLeft, bottomRight, topLeft, bottomRight, topRight]
+                    : [topLeft, bottomLeft, topRight, topRight, bottomLeft, bottomRight]
             }
         }
 
-        let geometry = SCNGeometry(
-            sources: [SCNGeometrySource(vertices: vertices),
-                      SCNGeometrySource(normals: normals),
-                      SCNGeometrySource(textureCoordinates: uvs)],
-            elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)]
-        )
+        if skirt > 0 {
+            // Round the rim the same way each time, so every face looks out.
+            let last = side - 1
+            let rims: [[Int]] = [(0...last).map { last - $0 }, (0...last).map { $0 * side },
+                                 (0...last).map { last * side + $0 }, (0...last).map { (last - $0) * side + last }]
+            for rim in rims {
+                let base = UInt16(points.count)
+                for i in rim {
+                    points.append(points[i] - SIMD3(0, skirt, 0))
+                    normals.append(normals[i])
+                }
+                for k in 0..<last {
+                    let a = UInt16(rim[k]), b = UInt16(rim[k + 1]), c = base + UInt16(k), d = c + 1
+                    indices += [a, c, b, b, c, d]
+                }
+            }
+        }
+
+        let geometry = SCNGeometry(sources: [.points(points), .normals(normals), .uvs(points.map { SIMD2($0.x, $0.z) })],
+                                   elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         geometry.name = "chunk-\(chunk.x)-\(chunk.z)"
         return geometry
+    }
+
+    /// The most the ground moves, in metres, when a chunk is drawn from every
+    /// `everyNth` vertex instead of from all of them.
+    static func lost(from chunk: ChunkIndex, in terrain: Terrain, everyNth step: Int) -> Double {
+        let field = terrain.field, tall = terrain.definition.heightScale / Double(UInt16.max)
+        let originX = chunk.x * ChunkGrid.cellsPerChunk, originZ = chunk.z * ChunkGrid.cellsPerChunk
+        var worst = 0.0
+        for z in 0...ChunkGrid.cellsPerChunk {
+            for x in 0...ChunkGrid.cellsPerChunk {
+                // The corners of the coarse square this vertex is inside.
+                let x0 = min(x / step * step, ChunkGrid.cellsPerChunk - step), z0 = min(z / step * step, ChunkGrid.cellsPerChunk - step)
+                let fx = Double(x - x0) / Double(step), fz = Double(z - z0) / Double(step)
+                func height(_ dx: Int, _ dz: Int) -> Double { Double(field.sample(x: originX + x0 + dx, z: originZ + z0 + dz)) }
+                let near = height(0, 0) + (height(step, 0) - height(0, 0)) * fx
+                let far = height(0, step) + (height(step, step) - height(0, step)) * fx
+                worst = max(worst, abs(near + (far - near) * fz - Double(field.sample(x: originX + x, z: originZ + z))))
+            }
+        }
+        return worst * tall
     }
 }

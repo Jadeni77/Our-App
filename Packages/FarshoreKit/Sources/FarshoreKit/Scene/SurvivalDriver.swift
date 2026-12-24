@@ -64,7 +64,7 @@ public final class SurvivalDriver {
     ///
     /// Like everything else on this class it is **not thread-safe**. Call it
     /// from wherever `step` is called, so that one thread owns every mutation
-    /// of the driver (see `IslandSceneView.Coordinator.Inbox`).
+    /// of the driver (see `IslandEngine.Inbox`).
     public func setFires(_ fires: [FirePosition]) {
         self.fires = fires
     }
@@ -90,7 +90,7 @@ public final class SurvivalDriver {
     /// of reach.
     ///
     /// **A refusal is a legitimate outcome here, not an error.** The caller
-    /// (eventually `ActionButton`, in Task 6) must not treat a tap as having
+    /// (`ActionButton`, by way of the engine) must not treat a tap as having
     /// worked just because it drew a button — this project already paid for
     /// that mistake once on game #1, where a silent no-op that looked
     /// exactly like success cost days. Moonshot M45's rule is the same one

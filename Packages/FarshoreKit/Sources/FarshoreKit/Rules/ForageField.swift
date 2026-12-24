@@ -35,7 +35,7 @@ public struct ForagePoint: Hashable, Sendable {
         }
     }
 
-    /// The verb `ActionButton` (Task 6) labels itself with. Switched on
+    /// The verb `ActionButton` labels itself with. Switched on
     /// `kind` rather than on `need`: `Kind` has exactly two cases and this
     /// switch is exhaustive over them, so a third forage kind added later is
     /// a compiler error here until it is given a verb, rather than silently
@@ -71,9 +71,33 @@ public enum ForageField {
     /// this were its own number.
     public static let regrowthSeconds: Double = SessionClock.dayLength * 0.75
 
-    /// Slope steep enough that nothing takes root — keeps bushes off cliff
-    /// faces where the player can see them and never reach them.
-    private static let maxSlope = 0.55
+    /// How each kind likes its ground: how steep it may be, how far above the
+    /// tide it must stand, and how much room it wants to itself.
+    private static func wants(_ kind: ForagePoint.Kind) -> (slope: Double, above: Double, room: Double) {
+        switch kind {
+        case .berries: return (slope: 0.45, above: 1.0, room: 0.9)
+        case .spring: return (slope: 0.13, above: 2.2, room: 2.1)
+        }
+    }
+
+    /// The first few of each are somewhere you will find them on the first
+    /// day, whatever the dice say: a handful of bushes inside a minute's walk
+    /// of where you wash up, and one spring a little farther. Metres from the
+    /// landing. A game nobody can start is not a hard game.
+    private static func welcome(_ kind: ForagePoint.Kind) -> (count: Int, within: ClosedRange<Double>) {
+        switch kind {
+        case .berries: return (count: 7, within: 12...46)
+        case .spring: return (count: 1, within: 26...60)
+        }
+    }
+
+    /// No two closer than this, or one press of the button is about to be
+    /// about the wrong bush.
+    private static let spacing = 3.5
+
+    /// Metres round the landing with nothing in them. Finding food is the first
+    /// thing you do, and a fire needs somewhere to go.
+    static let clearing = 11.0
 
     /// How much of each the island carries. Named here rather than passed
     /// as literals at the one call site, because **anything that derives
@@ -96,42 +120,97 @@ public enum ForageField {
     /// whole file exists to prevent (see the type's doc comment).
     private static let seed: UInt64 = 0xFA25_0FEE_D5EE_D000
 
-    public static func points(in terrain: Terrain, berries: Int, springs: Int) -> [ForagePoint] {
+    /// Everything there is to eat and drink on an island, given what else is
+    /// standing on it.
+    public static func points(in terrain: Terrain, clearOf obstacles: Obstacles = .none,
+                              berries: Int = berriesPerIsland, springs: Int = springsPerIsland) -> [ForagePoint] {
         var result: [ForagePoint] = []
         result.reserveCapacity(berries + springs)
         // Seeded and fixed. The determinism is load-bearing, not incidental:
         // it is what lets two devices agree without exchanging anything.
         var random = SeededRandom(seed: seed &+ UInt64(terrain.field.width))
-        appendPoints(kind: .berries, count: berries, in: terrain, using: &random, into: &result)
-        appendPoints(kind: .spring, count: springs, in: terrain, using: &random, into: &result)
+        append(.berries, berries, in: terrain, clearOf: obstacles, using: &random, into: &result)
+        append(.spring, springs, in: terrain, clearOf: obstacles, using: &random, into: &result)
         return result
     }
 
-    private static func appendPoints(kind: ForagePoint.Kind,
-                                     count: Int,
-                                     in terrain: Terrain,
-                                     using random: inout SeededRandom,
-                                     into result: inout [ForagePoint]) {
-        let extent = terrain.extent
-        var placed = 0
-        var attempts = 0
+    private static func append(_ kind: ForagePoint.Kind, _ count: Int, in terrain: Terrain, clearOf obstacles: Obstacles,
+                               using random: inout SeededRandom, into result: inout [ForagePoint]) {
+        let extent = terrain.extent, wants = wants(kind), welcome = welcome(kind), landing = terrain.landing
+        var placed = 0, attempts = 0, close = 0
         // Bounded so a pathological island cannot hang the loop. Falling short
         // is survivable; spinning forever is not.
-        while placed < count && attempts < count * 400 {
+        while placed < count && attempts < count * 600 {
             attempts += 1
-            let x = random.nextDouble() * extent
-            let z = random.nextDouble() * extent
-            let height = terrain.height(atX: x, z: z)
-            guard height > terrain.definition.seaLevel else { continue }
+            let x: Double, z: Double
+            // Near the landing if there is anywhere near it to be.
+            if placed < welcome.count, close < welcome.count * 300 {
+                close += 1
+                let away = welcome.within.lowerBound + random.nextDouble() * (welcome.within.upperBound - welcome.within.lowerBound)
+                let around = random.nextDouble() * 2 * .pi
+                x = landing.x + cos(around) * away
+                z = landing.z + sin(around) * away
+                guard (0...extent).contains(x), (0...extent).contains(z) else { continue }
+            } else {
+                x = random.nextDouble() * extent
+                z = random.nextDouble() * extent
+            }
+            guard terrain.height(atX: x, z: z) > terrain.definition.seaLevel + wants.above else { continue }
 
             let step = terrain.definition.cellSize
             let dx = terrain.height(atX: x + step, z: z) - terrain.height(atX: x - step, z: z)
             let dz = terrain.height(atX: x, z: z + step) - terrain.height(atX: x, z: z - step)
-            guard sqrt(dx * dx + dz * dz) / (2 * step) < maxSlope else { continue }
+            guard sqrt(dx * dx + dz * dz) / (2 * step) < wants.slope,
+                  hypot(x - landing.x, z - landing.z) > clearing,
+                  obstacles.isClear(x: x, z: z, radius: wants.room),
+                  result.allSatisfy({ hypot($0.x - x, $0.z - z) > spacing }) else { continue }
 
             result.append(ForagePoint(id: result.count, x: x, z: z, kind: kind))
             placed += 1
         }
+    }
+
+    /// Whatever was growing where a spring comes up, taken out.
+    public static func cleared(_ things: [IslandThing], for points: [ForagePoint]) -> [IslandThing] {
+        let springs = points.filter { $0.kind == .spring }
+        return things.filter { thing in !springs.contains { hypot($0.x - thing.x, $0.z - thing.z) < 2.6 } }
+    }
+
+    /// The island with its food and water put into it.
+    public static func dressed(_ things: [IslandThing], for points: [ForagePoint]) -> [IslandThing] {
+        cleared(things, for: points) + dressing(for: points)
+    }
+
+    /// What stands round each point to show it is there: the bush the berries
+    /// grow on, and the stones and ferns about a spring.
+    public static func dressing(for points: [ForagePoint]) -> [IslandThing] {
+        points.flatMap { point -> [IslandThing] in
+            var random = SeededRandom(seed: 0xD3E5_5EED &+ UInt64(point.id) &* 7919)
+            func roll(_ low: Double, _ high: Double) -> Double { low + random.nextDouble() * (high - low) }
+            guard point.kind == .spring else { return [bush(for: point)] }
+            var things: [IslandThing] = []
+            for i in 0..<9 {
+                // Gaps on one side, where you would kneel to drink.
+                guard i != 2, i != 3 else { continue }
+                let around = (Double(i) + roll(-0.3, 0.3)) / 9 * 2 * .pi, away = roll(1.22, 1.5)
+                things.append(IslandThing(kind: .rock, x: point.x + cos(around) * away, z: point.z + sin(around) * away,
+                                          turn: roll(0, 2 * .pi), scale: roll(0.17, 0.33), variant: Int(roll(0, 5.99))))
+            }
+            for _ in 0..<7 {
+                let around = roll(2.3, 6.9), away = roll(1.6, 2.4)
+                things.append(IslandThing(kind: .fern, x: point.x + cos(around) * away, z: point.z + sin(around) * away,
+                                          turn: roll(0, 2 * .pi), scale: roll(0.9, 1.6), variant: Int(roll(0, 3.99))))
+            }
+            return things
+        }
+    }
+
+    /// The bush these berries grow on. Asked by whoever draws the bush and by
+    /// whoever hangs the fruit in it, so the two cannot end up apart.
+    static func bush(for point: ForagePoint) -> IslandThing {
+        var random = SeededRandom(seed: 0xB0_5A &+ UInt64(point.id) &* 104_729)
+        return IslandThing(kind: .shrub, x: point.x, z: point.z, turn: random.nextDouble() * 2 * .pi,
+                           scale: 0.95 + random.nextDouble() * 0.3, variant: 0)
     }
 
     /// **Availability derives from a timestamp; nothing counts anything.**

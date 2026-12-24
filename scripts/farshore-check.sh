@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 LOGS="$(mktemp -d)"
 # Outside the repo on purpose: macOS tags files under ~/Desktop with metadata
 # that code signing refuses.
-BUILD="$HOME/Library/Caches/farshore-build"
+BUILD="${BUILD:-$HOME/Library/Caches/farshore-build}"
 
 xcodebuild build -project Farshore/Farshore.xcodeproj -scheme Farshore \
   -destination 'generic/platform=iOS Simulator' \

@@ -71,4 +71,45 @@ struct LocomotionRulesTests {
             #expect(dot > 0.999)
         }
     }
+
+    // MARK: - Weight
+
+    private func speed(after seconds: Double, every dt: Double, from start: Double, toward end: Double) -> Double {
+        var velocity = SIMD2(0, start)
+        for _ in 0..<Int((seconds / dt).rounded()) { velocity = LocomotionRules.velocity(velocity, toward: SIMD2(0, end), dt: dt) }
+        return velocity.y
+    }
+
+    /// Off the mark in a few frames: not in one, which has no weight, and not
+    /// in many, which is lag.
+    @Test func gettingGoingTakesAMomentAndNoMore() {
+        #expect(speed(after: 1.0 / 30, every: 1.0 / 30, from: 0, toward: 2.8) < 2.8 * 0.5)
+        #expect(speed(after: 0.3, every: 1.0 / 30, from: 0, toward: 2.8) > 2.8 * 0.95)
+    }
+
+    /// Stopping ends. An ease that never quite arrives has somebody creeping
+    /// across the island at a millimetre a second with their legs still.
+    @Test func stoppingEndsInBeingStopped() {
+        #expect(speed(after: 0.5, every: 1.0 / 30, from: 2.8, toward: 0) == 0)
+        // …but setting off slowly is not mistaken for stopping.
+        #expect(speed(after: 1.0 / 120, every: 1.0 / 120, from: 0, toward: 0.3) > 0)
+    }
+
+    /// The same at thirty frames a second and at a hundred and twenty.
+    @Test func howItFeelsDoesNotDependOnTheFrameRate() {
+        let slow = speed(after: 0.2, every: 1.0 / 30, from: 0, toward: 2.8)
+        let quick = speed(after: 0.2, every: 1.0 / 120, from: 0, toward: 2.8)
+        #expect(abs(slow - quick) < 0.0001)
+    }
+
+    // MARK: - Water
+
+    @Test func waterSlowsYouMoreTheDeeperItIs() {
+        #expect(LocomotionRules.wadingFactor(depth: -3) == 1)
+        #expect(LocomotionRules.wadingFactor(depth: 0) == 1)
+        let depths = stride(from: 0.0, through: LocomotionRules.wadingDepth, by: 0.1).map(LocomotionRules.wadingFactor)
+        #expect(zip(depths, depths.dropFirst()).allSatisfy { $0 > $1 })
+        // Slow, and never so slow that you could not walk back out.
+        #expect(LocomotionRules.wadingFactor(depth: 50) > 0.3)
+    }
 }

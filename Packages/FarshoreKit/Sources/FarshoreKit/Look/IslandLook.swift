@@ -1,0 +1,122 @@
+import Foundation
+import SceneKit
+import UIKit
+
+/// How the camera sees the island, and the materials the island is made of.
+///
+/// What *time of day* does to it is `SkyState`'s; this is everything that does
+/// not change with the hour.
+public enum IslandLook {
+    /// Laid over every solid material outdoors, so that distance fades into
+    /// the same sky the dome draws. See `Shaders.distance`.
+    static func outdoors(_ material: SCNMaterial, surface: String? = nil,
+                         geometry: String? = nil) -> SCNMaterial {
+        var parts: [SCNShaderModifierEntryPoint: String] = [.fragment: Shaders.distance]
+        parts[.surface] = surface
+        parts[.geometry] = geometry
+        material.shaderModifiers = parts
+        return material
+    }
+
+    /// The ground: sand, meadow, forest floor and rock, laid by height, slope
+    /// and the cover map, on one material for the whole island.
+    static func groundMaterial(for terrain: Terrain, in bundle: Bundle) -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .physicallyBased
+        material.name = "ground"
+        let layers = ["sand", "grass", "soil", "rock"].map { "ground-" + $0 }
+        material.setValue(Textures.property(Textures.layers(layers, isColor: true, in: bundle)), forKey: "gColors")
+        material.setValue(Textures.property(Textures.layers(layers.map { $0 + "-n" }, isColor: false, in: bundle)), forKey: "gShapes")
+        material.setValue(Textures.property(Textures.data("noise", "png", in: bundle)), forKey: "gNoise")
+        material.setValue(Textures.property(Textures.data(GroundCover.assetName(for: terrain.definition), "png",
+                                                          in: bundle)), forKey: "gCover")
+        return outdoors(material, surface: Shaders.ground)
+    }
+
+    /// A plain material for things built in code.
+    static func plain(_ color: UIColor, roughness: Double) -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .physicallyBased
+        material.diffuse.contents = color
+        material.roughness.contents = roughness
+        return outdoors(material)
+    }
+
+    /// Stops added to every hour of the day. The one dial for "the whole game
+    /// is too dark".
+    static let baseExposure: CGFloat = 0.0
+
+    private static let bloom: CGFloat = 0.38
+    private static let vignette: CGFloat = 0.55
+    private static let saturation: CGFloat = 1.06
+
+    /// Sees the island the way somebody in this state would.
+    static func see(_ sight: NeedSignalRules.Sight, through camera: SCNCamera) {
+        camera.saturation = saturation * sight.saturation
+        camera.exposureOffset += sight.glare
+        camera.bloomIntensity = bloom + sight.glare * 1.6
+        camera.whiteBalanceTemperature = sight.tint * 2.2
+        camera.colorFringeStrength = sight.swimming * 2.2
+        camera.colorFringeIntensity = sight.swimming > 0 ? 1 : 0
+    }
+
+    public static func configure(camera: SCNCamera) {
+        camera.projectionDirection = .vertical
+        camera.fieldOfView = Shot.playing
+        camera.zNear = 0.15
+        camera.zFar = 6000
+        camera.wantsHDR = true
+        // **The hour decides the exposure, not the picture.** Auto-exposure
+        // exists to cancel global changes in brightness, and nightfall is one:
+        // left on, it spends the next few seconds undoing the night. It also
+        // meters the sun when you look at it and turns the island black.
+        camera.wantsExposureAdaptation = false
+        camera.bloomIntensity = bloom
+        camera.bloomThreshold = 1.1
+        camera.bloomBlurRadius = 12
+        camera.vignettingIntensity = vignette
+        camera.vignettingPower = 0.75
+        camera.contrast = 0.06
+        camera.saturation = saturation
+        camera.wantsDepthOfField = false
+        camera.motionBlurIntensity = 0
+    }
+
+    /// The light that casts the shadows, sun or moon. Aimed, coloured and
+    /// dimmed by `Atmosphere`.
+    static func makeKeyLight() -> SCNNode {
+        let light = SCNLight()
+        light.type = .directional
+        light.castsShadow = true
+        light.shadowMode = .forward
+        light.automaticallyAdjustsShadowProjection = true
+        light.maximumShadowDistance = 90
+        light.shadowCascadeCount = 3
+        light.shadowCascadeSplittingFactor = 0.12
+        light.shadowMapSize = CGSize(width: 2048, height: 2048)
+        light.shadowSampleCount = 8
+        light.shadowRadius = 2.5
+        light.shadowBias = 2
+        light.shadowColor = UIColor(white: 0, alpha: 0.88)
+        let node = SCNNode()
+        node.light = light
+        return node
+    }
+
+    /// What surfaces reflect: a soft sky over a dim ground. Drawn here rather
+    /// than photographed, because it has to serve every hour of the day —
+    /// `SkyState.environment` turns it up and down and the ambient light tints
+    /// what it leaves.
+    static func surroundings() -> UIImage {
+        let size = CGSize(width: 256, height: 128)
+        return UIGraphicsImageRenderer(size: size, format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; f.opaque = true; return f }())
+            .image { context in
+                let colors = [UIColor(red: 0.42, green: 0.55, blue: 0.74, alpha: 1), UIColor(red: 0.66, green: 0.74, blue: 0.82, alpha: 1),
+                              UIColor(red: 0.80, green: 0.80, blue: 0.78, alpha: 1), UIColor(red: 0.34, green: 0.32, blue: 0.27, alpha: 1),
+                              UIColor(red: 0.17, green: 0.16, blue: 0.13, alpha: 1)].map(\.cgColor)
+                let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors as CFArray,
+                                          locations: [0, 0.36, 0.49, 0.54, 1])!
+                context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 0, y: size.height), options: [])
+            }
+    }
+}

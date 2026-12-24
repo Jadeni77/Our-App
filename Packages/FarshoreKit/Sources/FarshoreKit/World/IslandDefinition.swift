@@ -12,23 +12,41 @@ public struct IslandDefinition: Sendable, Equatable {
     public let assetName: String
     /// Metres between adjacent heightmap samples.
     public let cellSize: Double
-    /// Metres represented by a fully white sample (255).
+    /// Metres represented by a fully white sample.
     public let heightScale: Double
     /// Metres. Anything below this is under water.
     public let seaLevel: Double
+    /// Where you wash ashore, in metres `(x, z)`. `nil` for an island that has
+    /// no authored landing, which is every test island.
+    public let landing: SIMD2<Double>?
+    /// Which way you look when you first open your eyes there: a heading, as
+    /// `LocomotionRules` has them.
+    public let outlook: Double
 
-    public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double) {
+    public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double,
+                landing: SIMD2<Double>? = nil, outlook: Double = 0) {
         self.assetName = assetName
         self.cellSize = cellSize
         self.heightScale = heightScale
         self.seaLevel = seaLevel
+        self.landing = landing
+        self.outlook = outlook
     }
 
-    /// The one island slice 1 ships. 512 samples at 1 m = a ~512 m island,
-    /// crossable in a couple of minutes at walking pace, which is the size the
-    /// design asks for.
-    public static let farshore01 = IslandDefinition(assetName: "farshore-01",
+    /// A crescent bay that faces the sunset, a headland either side of it,
+    /// forest behind, and a mountain with cliffs at its back. About 350 m
+    /// across, so nowhere is more than a few minutes' walk from anywhere.
+    ///
+    /// These numbers and the picture are one decision: they are the constants
+    /// at the top of `Tools/farshore-assets/island.py`, which draws it.
+    ///
+    /// **The name is also what a player's fires are kept under.** Move the coast
+    /// and some of them are at sea, out of reach and still counted, so an island
+    /// that has been redrawn needs a name nobody has built on.
+    public static let farshore02 = IslandDefinition(assetName: "farshore-02",
                                                     cellSize: 1.0,
-                                                    heightScale: 42.0,
-                                                    seaLevel: 3.0)
+                                                    heightScale: 64.0,
+                                                    seaLevel: 12.0,
+                                                    landing: SIMD2(240, 262),
+                                                    outlook: -1.45)
 }

@@ -16,8 +16,32 @@ public struct FirePosition: Equatable, Sendable {
     }
 }
 
+/// A place a fire might go: a step ahead of you, where you can watch it being
+/// laid, and not under your own feet.
+public struct BuildSpot: Equatable, Sendable {
+    /// Metres ahead of the player.
+    public static let ahead: Double = 1.6
+    /// Rise over run. Steeper than this and the logs would roll out of it.
+    public static let steepest: Double = 0.42
+
+    public let x: Double
+    public let z: Double
+    /// Of the ground there, in metres.
+    public let height: Double
+    /// Whether there is room for it: no trunk or stone in the way, and level
+    /// enough to lay a fire on.
+    public let isOpen: Bool
+
+    public init(x: Double, z: Double, height: Double, isOpen: Bool = true) {
+        self.x = x
+        self.z = z
+        self.height = height
+        self.isOpen = isOpen
+    }
+}
+
 /// What the one button is offering right now.
-public enum ContextualAction: Equatable, Sendable {
+public enum ContextualAction: Hashable, Sendable {
     case take(ForagePoint)
     case buildFire
     case putOut(UUID)
@@ -53,18 +77,14 @@ public enum PlacementRules {
     /// but never inside it. Do not change either to match the other.
     public static var minimumFireSpacing: Double { ProximityRules.fireWarmthRadius }
 
-    /// Whether a fire may be built at `(x, z)`: below the cap, on dry ground,
+    /// Whether a fire may be built there: below the cap, on open dry ground,
     /// and no closer than `minimumFireSpacing` to any existing fire.
-    public static func canBuild(atX x: Double, z: Double,
-                                playerHeight: Double, seaLevel: Double,
-                                fires: [FirePosition]) -> Bool {
-        guard fires.count < maxCampfires else { return false }
-        guard !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else {
-            return false
-        }
+    public static func canBuild(at spot: BuildSpot, seaLevel: Double, fires: [FirePosition]) -> Bool {
+        guard spot.isOpen, fires.count < maxCampfires else { return false }
+        guard !ProximityRules.isInSea(playerHeight: spot.height, seaLevel: seaLevel) else { return false }
         // Inclusive at exactly one radius: a fire may sit exactly ON another's
         // warmth boundary, never inside it.
-        return fires.allSatisfy { hypot(x - $0.x, z - $0.z) >= minimumFireSpacing }
+        return fires.allSatisfy { hypot(spot.x - $0.x, spot.z - $0.z) >= minimumFireSpacing }
     }
 
     /// The fire the player is standing at, if putting it out is allowed.
@@ -83,10 +103,9 @@ public enum PlacementRules {
     /// Where death returns you: the oldest surviving fire.
     ///
     /// `fires.first` is correct only because `WorldStore.livePlacements`
-    /// guarantees oldest-first ordering — a guarantee Task 3 verified by
-    /// removing the sort and watching tests fail. Reorder that store without
-    /// preserving this and death silently starts returning the player
-    /// somewhere else.
+    /// guarantees oldest-first ordering, which its tests hold it to. Reorder
+    /// that store without preserving this and death silently starts returning
+    /// the player somewhere else.
     public static func homeFire(among fires: [FirePosition]) -> FirePosition? {
         fires.first
     }
@@ -98,14 +117,11 @@ public enum PlacementRules {
     /// out a fire nor building one gets to take that most obvious intent away
     /// from them. Checked in precedence order: `offer`, then `fireToPutOut`,
     /// then `canBuild`.
-    public static func action(offer: ForagePoint?,
-                              playerX: Double, playerZ: Double,
-                              playerHeight: Double, seaLevel: Double,
-                              fires: [FirePosition]) -> ContextualAction? {
+    public static func action(offer: ForagePoint?, playerX: Double, playerZ: Double, spot: BuildSpot,
+                              seaLevel: Double, fires: [FirePosition]) -> ContextualAction? {
         if let offer { return .take(offer) }
         if let id = fireToPutOut(atX: playerX, z: playerZ, fires: fires) { return .putOut(id) }
-        if canBuild(atX: playerX, z: playerZ, playerHeight: playerHeight,
-                    seaLevel: seaLevel, fires: fires) { return .buildFire }
+        if canBuild(at: spot, seaLevel: seaLevel, fires: fires) { return .buildFire }
         return nil
     }
 }

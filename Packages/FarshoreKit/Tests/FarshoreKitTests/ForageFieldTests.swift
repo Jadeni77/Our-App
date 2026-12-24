@@ -7,8 +7,8 @@ import Testing
 /// the same berry bushes, and nothing has to travel.
 struct ForageFieldTests {
     private func island() throws -> Terrain {
-        Terrain(field: try HeightFieldLoader.load(.farshore01, from: .module),
-                definition: .farshore01)
+        Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module),
+                definition: .farshore02)
     }
 
     /// **The property everything else rests on.** If this ever stops being
@@ -73,9 +73,7 @@ struct ForageFieldTests {
                                                  samples: [UInt8](repeating: 128, count: n * n)),
                               definition: IslandDefinition(assetName: "flat", cellSize: 1,
                                                            heightScale: 100, seaLevel: 0))
-        let points = ForageField.points(in: terrain,
-                                        berries: ForageField.berriesPerIsland,
-                                        springs: ForageField.springsPerIsland)
+        let points = ForageField.points(in: terrain)
         #expect(points.count == ForageField.berriesPerIsland + ForageField.springsPerIsland)
         for point in points {
             #expect(point.x >= 0 && point.x <= terrain.extent)
@@ -83,12 +81,110 @@ struct ForageFieldTests {
         }
     }
 
+    private func wooded() throws -> (terrain: Terrain, obstacles: Obstacles, points: [ForagePoint]) {
+        let terrain = try island()
+        let obstacles = Obstacles(IslandThings.load(.farshore02, from: .module).map(\.obstacle))
+        return (terrain, obstacles, ForageField.points(in: terrain, clearOf: obstacles))
+    }
+
+    /// **Something to eat and something to drink within a minute of where you
+    /// wake.** Before you know the island, "the nearest spring is behind the
+    /// mountain" is not a challenge, it is a dead end with no explanation.
+    @Test func theFirstMealAndTheFirstDrinkAreCloseToTheLanding() throws {
+        let (terrain, _, points) = try wooded()
+        let landing = terrain.landing
+        func away(_ point: ForagePoint) -> Double { hypot(point.x - landing.x, point.z - landing.z) }
+        #expect(points.filter { $0.kind == .berries && away($0) < 47 }.count >= 7)
+        #expect(points.contains { $0.kind == .spring && away($0) < 61 })
+        // …but not on top of it: finding them is the first thing you do.
+        #expect(points.allSatisfy { away($0) > ForageField.clearing })
+    }
+
+    /// Nothing to eat grows out of the middle of a tree.
+    @Test func everyPointHasRoomToItself() throws {
+        let (_, obstacles, points) = try wooded()
+        #expect(points.count == ForageField.berriesPerIsland + ForageField.springsPerIsland)
+        #expect(points.allSatisfy { obstacles.isClear(x: $0.x, z: $0.z, radius: 0.85) })
+        for (i, a) in points.enumerated() {
+            for b in points[(i + 1)...] { #expect(hypot(a.x - b.x, a.z - b.z) > ProximityRules.reachDistance) }
+        }
+    }
+
+    /// Water lies flat, so a spring has to be somewhere nearly flat to begin with.
+    @Test func springsAreOnGentleGroundAboveTheTide() throws {
+        let (terrain, _, points) = try wooded()
+        for spring in points where spring.kind == .spring {
+            #expect(terrain.height(atX: spring.x, z: spring.z) > terrain.definition.seaLevel + 2)
+            let slope = hypot(terrain.height(atX: spring.x + 1, z: spring.z) - terrain.height(atX: spring.x - 1, z: spring.z),
+                              terrain.height(atX: spring.x, z: spring.z + 1) - terrain.height(atX: spring.x, z: spring.z - 1)) / 2
+            #expect(slope < 0.14)
+        }
+    }
+
+    /// Every bush of berries is a bush, where the berries are; every spring has
+    /// stones round it, none of them so close you could not reach the water.
+    @Test func whatIsDrawnRoundAPointIsWhereThePointIs() throws {
+        let (_, _, points) = try wooded()
+        let things = ForageField.dressing(for: points)
+        for point in points {
+            let near = things.filter { hypot($0.x - point.x, $0.z - point.z) < 2.6 }
+            switch point.kind {
+            case .berries:
+                #expect(near.contains { $0.kind == .shrub && $0.x == point.x && $0.z == point.z })
+            case .spring:
+                #expect(near.filter { $0.kind == .rock }.count >= 6)
+                #expect(near.filter { $0.kind == .fern }.count >= 5)
+            }
+        }
+        // And none of it bars the way: you can still walk up to any of them.
+        let standing = Obstacles(things.map(\.obstacle))
+        #expect(points.allSatisfy { standing.isClear(x: $0.x, z: $0.z, radius: Obstacles.body) })
+    }
+
+    /// A spring does not come up through a bush, and the bushes elsewhere are
+    /// left where they were.
+    @Test func whatGrewWhereASpringIsIsTakenOut() {
+        let spring = ForagePoint(id: 40, x: 50, z: 50, kind: .spring), berries = ForagePoint(id: 0, x: 90, z: 90, kind: .berries)
+        func shrub(_ x: Double, _ z: Double) -> IslandThing { IslandThing(kind: .shrub, x: x, z: z, turn: 0, scale: 1, variant: 0) }
+        let dressed = ForageField.dressed([shrub(50.5, 51), shrub(60, 50), shrub(90.4, 90)], for: [spring, berries])
+        #expect(!dressed.contains(shrub(50.5, 51)))
+        #expect(dressed.contains(shrub(60, 50)))
+        #expect(dressed.contains(shrub(90.4, 90)))
+        #expect(dressed.count == 2 + ForageField.dressing(for: [spring, berries]).count)
+    }
+
+    /// **Everything can be walked to.** Not merely dry: a rock standing in the
+    /// sea is dry too, and a bush on top of one is a promise the island does
+    /// not keep. Spreads out from the landing over everywhere a person can wade.
+    @Test func everythingCanBeWalkedTo() throws {
+        let (terrain, _, points) = try wooded()
+        let side = terrain.field.width, sea = terrain.definition.seaLevel
+        var reached = [Bool](repeating: false, count: side * side)
+        var edge = [terrain.cell(atX: terrain.landing.x, z: terrain.landing.z)]
+        reached[edge[0].z * side + edge[0].x] = true
+        while let cell = edge.popLast() {
+            for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let x = cell.x + dx, z = cell.z + dz
+                guard (0..<side).contains(x), (0..<side).contains(z), !reached[z * side + x],
+                      Double(terrain.field.sample(x: x, z: z)) / 65_535 * terrain.definition.heightScale > sea - LocomotionRules.wadingDepth else { continue }
+                reached[z * side + x] = true
+                edge.append(CellIndex(x: x, z: z))
+            }
+        }
+        for point in points {
+            let cell = terrain.cell(atX: point.x, z: point.z)
+            #expect(reached[cell.z * side + cell.x], "\(point.kind) \(point.id) is out of reach")
+        }
+        // The sea stacks are not joined on, or this could not have failed.
+        #expect(!reached[170 * side + 70] && terrain.height(atX: 70, z: 170) > sea + 1)
+    }
+
     @Test func berriesFeedYouAndSpringsWaterYou() {
         #expect(ForagePoint(id: 0, x: 0, z: 0, kind: .berries).need == .food)
         #expect(ForagePoint(id: 1, x: 0, z: 0, kind: .spring).need == .water)
     }
 
-    /// `ActionButton` (Task 6) labels itself from this. Pinned as its own
+    /// `ActionButton` labels itself from this. Pinned as its own
     /// test rather than folded into `berriesFeedYouAndSpringsWaterYou`
     /// above: `need` and `action` are two separate switches over `kind`,
     /// and a future edit could get one right and the other wrong.

@@ -1,0 +1,435 @@
+import Foundation
+
+/// The Metal that SceneKit splices into its own shaders.
+///
+/// Everything outdoors shares `sky`: the dome draws it, the sea reflects it and
+/// distance fades into it, all by calling the same function with the same
+/// numbers. That is why there is no seam at the horizon to hide.
+enum Shaders {
+    /// The names of `skyUniforms`' arguments. One list, because the shader text
+    /// and the code that fills them in have to agree.
+    static let airArguments = """
+    float4 skySun;
+    float4 skyZenith;
+    float4 skyHorizon;
+    float4 skyGlow;
+    """
+
+    static let skyArguments = airArguments + """
+
+    float4 skyLit;
+    float4 skyShade;
+    float4 skyMoon;
+    texture2d<float> skyNoise;
+    """
+
+    /// skySun: toward the sun, and how bright its disc is.
+    /// skyZenith: colour overhead, and how starry.
+    /// skyHorizon: colour at the edge, and the time in seconds.
+    /// skyGlow: what the sun stains the sky, and sea level.
+    /// skyLit / skyShade: clouds in light and in shadow; skyLit.w is cover.
+    /// skyMoon: toward the moon, and how bright it is.
+    static let sky = """
+    constexpr sampler fsRepeat(filter::linear, mip_filter::linear, address::repeat);
+    constexpr sampler fsClamp(filter::linear, address::clamp_to_edge);
+
+    static float fsHash(float3 p) {
+        p = fract(p * 0.3183099 + float3(0.71, 0.113, 0.419));
+        p *= 17.0;
+        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+    }
+
+    static float3 fsAir(float3 d, float4 sun, float4 zenith, float4 horizon, float4 glow) {
+        float up = saturate(d.y);
+        float low = pow(1.0 - up, 5.5);
+        float3 c = mix(zenith.rgb, horizon.rgb, low);
+        c = mix(c, (zenith.rgb + horizon.rgb) * 0.5, 0.35 * pow(1.0 - up, 2.2) * (1.0 - low));
+        float toward = saturate(dot(d, sun.xyz));
+        float2 flatSun = normalize(sun.xz + 1e-5), flatDir = normalize(d.xz + 1e-5);
+        float side = saturate(dot(flatSun, flatDir) * 0.5 + 0.5);
+        c += glow.rgb * (0.17 * pow(toward, 6.0) + 0.30 * pow(toward, 40.0) + 0.55 * pow(toward, 420.0));
+        c += glow.rgb * 0.26 * pow(side, 4.0) * pow(1.0 - up, 9.0);
+        c *= 1.0 - 0.28 * (1.0 - side) * low;
+        return c;
+    }
+
+    static float4 fsClouds(float3 d, float4 sun, float4 horizon, float4 lit, float4 shade, float4 moon,
+                           texture2d<float> noise) {
+        float up = d.y + 0.045;
+        if (up <= 0.0) { return float4(0.0); }
+        float2 p = d.xz / (up + 0.10) * 0.115;
+        float t = horizon.w;
+        float2 drift = float2(0.0021, 0.0008) * t;
+        float base = noise.sample(fsRepeat, p + drift).r;
+        float fine = noise.sample(fsRepeat, p * 3.7 + drift * 2.6 + base * 0.07).r;
+        float shape = base * 0.74 + fine * 0.30;
+        float cover = lit.w;
+        float density = smoothstep(1.0 - cover, 1.0 - cover + 0.34, shape);
+        if (density <= 0.001) { return float4(0.0); }
+        float2 toLight = normalize(sun.xz + moon.xz * 0.001 + 1e-5) * 0.030;
+        float ahead = noise.sample(fsRepeat, p + drift + toLight).r * 0.74 + fine * 0.30;
+        float thick = saturate((ahead - (1.0 - cover)) * 2.4);
+        float3 c = mix(lit.rgb, shade.rgb, saturate(thick * 0.85 + density * 0.12));
+        c += lit.rgb * 0.55 * pow(saturate(dot(d, sun.xyz)), 14.0) * (1.0 - thick);
+        float fade = smoothstep(0.02, 0.24, up);
+        return float4(c, density * fade * 0.94);
+    }
+
+    static float3 fsNightLights(float3 d, float4 zenith, float4 horizon, float4 moon, texture2d<float> noise) {
+        float3 c = float3(0.0);
+        float stars = zenith.w;
+        if (stars > 0.01 && d.y > 0.0) {
+            for (int layer = 0; layer < 2; layer++) {
+                float scale = layer == 0 ? 92.0 : 170.0;
+                float3 p = d * scale;
+                float3 cell = floor(p);
+                float h = fsHash(cell);
+                float chance = layer == 0 ? 0.988 : 0.978;
+                if (h > chance) {
+                    float3 centre = cell + 0.5 + (float3(fsHash(cell + 3.1), fsHash(cell + 7.7), fsHash(cell + 1.9)) - 0.5) * 0.5;
+                    float r = length(p - centre);
+                    float bright = (h - chance) / (1.0 - chance);
+                    float twinkle = 0.72 + 0.28 * sin(horizon.w * (1.5 + bright * 3.0) + h * 900.0);
+                    float3 tint = mix(float3(0.75, 0.85, 1.0), float3(1.0, 0.88, 0.72), fsHash(cell + 5.3));
+                    c += tint * smoothstep(0.36, 0.0, r) * (0.18 + 1.5 * bright * bright) * twinkle;
+                }
+            }
+            float band = exp(-pow(dot(d, normalize(float3(0.52, 0.42, -0.74))) * 3.4, 2.0));
+            float dust = noise.sample(fsRepeat, d.xz * 0.9 + d.y * 0.4).r * noise.sample(fsRepeat, d.zx * 2.6).r;
+            c += float3(0.070, 0.082, 0.125) * band * dust * 1.7;
+            c *= stars * smoothstep(0.0, 0.16, d.y);
+        }
+        if (moon.w > 0.0) {
+            float m = dot(d, moon.xyz);
+            float disc = smoothstep(0.99955, 0.99965, m);
+            float mark = noise.sample(fsRepeat, (d.xy - moon.xy) * 9.0 + 0.35).r;
+            c = mix(c, float3(1.0, 0.97, 0.90) * (1.15 + 0.8 * mark), disc * moon.w);
+            c += float3(0.16, 0.20, 0.30) * moon.w * (0.50 * pow(saturate(m), 340.0) + 0.12 * pow(saturate(m), 26.0));
+        }
+        return c;
+    }
+
+    /// What distance does to a colour: it becomes the sky behind it.
+    static float3 fsDistance(float3 color, float3 world, float3 eye,
+                             float4 sun, float4 zenith, float4 horizon, float4 glow) {
+        float3 d = world - eye;
+        float away = length(d);
+        d /= max(away, 0.001);
+        float thin = exp(-max(max(world.y, eye.y) - glow.w - 4.0, 0.0) * 0.010);
+        float haze = 1.0 - exp(-pow(away / 560.0, 1.35) * thin);
+        float3 behind = fsAir(normalize(float3(d.x, 0.035, d.z)), sun, zenith, horizon, glow);
+        return mix(color, behind, haze * 0.94);
+    }
+    """
+
+    static let dome = """
+    #pragma arguments
+    \(skyArguments)
+    #pragma declaration
+    \(sky)
+    #pragma body
+    float3 d = normalize((scn_frame.inverseViewTransform * float4(_surface.position, 0.0)).xyz);
+    float3 c = fsAir(d, skySun, skyZenith, skyHorizon, skyGlow);
+    c += fsNightLights(d, skyZenith, skyHorizon, skyMoon, skyNoise);
+    float4 cloud = fsClouds(d, skySun, skyHorizon, skyLit, skyShade, skyMoon, skyNoise);
+    c = mix(c, cloud.rgb, cloud.a);
+    // Low down it is seen through more air, and is redder and easier to look at.
+    float disc = smoothstep(0.99986, 0.99993, dot(d, skySun.xyz)) * smoothstep(-0.006, 0.0, d.y);
+    float3 fire = mix(float3(3.6, 1.15, 0.28), float3(9.0, 8.0, 6.6), smoothstep(0.02, 0.35, skySun.y));
+    c = mix(c, c + fire, disc * skySun.w * (1.0 - 0.75 * cloud.a));
+    _output.color = float4(c, 1.0);
+    """
+
+    /// Laid over every solid thing outdoors, so that the far side of the bay
+    /// belongs to the same air as the sky above it.
+    static let distance = """
+    #pragma arguments
+    \(airArguments)
+    #pragma declaration
+    \(sky)
+    #pragma body
+    float3 fsWorld = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 fsEye = scn_frame.inverseViewTransform[3].xyz;
+    _output.color.rgb = fsDistance(_output.color.rgb, fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
+    """
+
+    /// Tilts a surface by what a normal map says, for meshes that carry no
+    /// tangents: which way the picture runs is read off the pixels themselves.
+    ///
+    /// Metal counts pixels *down* the screen, so the two steps turn the other
+    /// way round from the ones in the textbook, and taken as they come they
+    /// make a dent of every bump.
+    static let relief = """
+    static float3 fsRelief(float3 n, float3 at, float2 uv, float2 lean) {
+        float3 p1 = dfdx(at), p2 = dfdy(at);
+        float2 u1 = dfdx(uv), u2 = dfdy(uv);
+        float3 a = cross(p2, n), b = cross(n, p1);
+        float3 t = a * u1.x + b * u2.x, v = a * u1.y + b * u2.y;
+        float scale = rsqrt(max(max(dot(t, t), dot(v, v)), 1e-12)) * (dot(cross(p1, p2), n) < 0.0 ? -1.0 : 1.0);
+        return normalize(n + (t * lean.x - v * lean.y) * scale);
+    }
+    """
+
+    // MARK: - People
+
+    static let personShape = """
+    #pragma varyings
+    float2 fsSkinUV;
+    #pragma body
+    out.fsSkinUV = _geometry.texcoords[0];
+    """
+
+    /// personLook: x is 1 for hair, which is cut out of its picture; y how high
+    /// the water has been (in the world), and z how wet that still is.
+    static let person = """
+    #pragma arguments
+    texture2d<float> personColor;
+    texture2d<float> personShape;
+    float4 personLook;
+    #pragma declaration
+    \(relief)
+    #pragma body
+    constexpr sampler fsSkin(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+    float4 fsC = personColor.sample(fsSkin, in.fsSkinUV);
+    float fsRough = 0.62;
+    if (personLook.x > 0.5) {
+        if (fsC.a < 0.42) { discard_fragment(); }
+    } else {
+        float3 fsK = personShape.sample(fsSkin, in.fsSkinUV).rgb;
+        _surface.normal = fsRelief(normalize(_surface.normal), _surface.position, in.fsSkinUV, fsK.rg * 2.0 - 1.0);
+        fsRough = clamp(fsK.b, 0.30, 1.0);
+    }
+    float fsHigh = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).y;
+    float fsWet = smoothstep(personLook.y + 0.10, personLook.y - 0.06, fsHigh) * personLook.z;
+    _surface.diffuse = float4(fsC.rgb * mix(1.0, 0.55, fsWet), 1.0);
+    _surface.roughness = mix(fsRough, 0.25, fsWet * 0.8);
+    _surface.metalness = 0.0;
+    """
+
+    // MARK: - The sea
+
+    static let seaSwell = """
+    #pragma arguments
+    float4 swellShape;
+    texture2d<float> swellFloor;
+    #pragma varyings
+    float2 fsSlope;
+    float fsLift;
+    #pragma body
+    constexpr sampler fsBed(filter::linear, address::clamp_to_edge);
+    float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
+    float fsBottom = swellFloor.sample(fsBed, fsAt.xz / swellShape.x, level(0)).r * swellShape.y;
+    float fsDeep = saturate((swellShape.z - fsBottom) / 5.0);
+    float fsNear = saturate(1.0 - length(_geometry.position.xz) / 420.0);
+    float fsTime = swellShape.w;
+    float2 fsS = float2(0.0);
+    float fsY = 0.0;
+    const float4 fsWaves[4] = {
+        float4(0.94, 0.34, 31.0, 0.20), float4(0.80, -0.60, 19.0, 0.12),
+        float4(0.99, 0.12, 11.0, 0.065), float4(0.55, 0.83, 7.0, 0.035) };
+    for (int i = 0; i < 4; i++) {
+        float2 dir = normalize(fsWaves[i].xy);
+        float k = 6.28318 / fsWaves[i].z;
+        float phase = dot(dir, fsAt.xz) * k + fsTime * sqrt(9.8 * k) * 0.72;
+        float a = fsWaves[i].w * fsDeep * fsNear;
+        fsY += a * sin(phase);
+        fsS += dir * (a * k * cos(phase));
+    }
+    fsY += 0.05 * sin(fsTime * 0.55);
+    _geometry.position.y += fsY;
+    out.fsSlope = fsS;
+    out.fsLift = fsY;
+    """
+
+    static let sea = """
+    #pragma transparent
+    #pragma arguments
+    \(skyArguments)
+    float4 seaShape;
+    float4 seaLight;
+    float4 seaKey;
+    float4 seaKeyColor;
+    texture2d<float> seaFloor;
+    texture2d<float> seaRipples;
+    #pragma declaration
+    \(sky)
+    #pragma body
+    float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 eye = scn_frame.inverseViewTransform[3].xyz;
+    float3 toEye = eye - world;
+    float away = length(toEye);
+    float3 v = toEye / away;
+    float t = seaShape.w;
+    float2 p = world.xz;
+
+    float2 r1 = seaRipples.sample(fsRepeat, p * 0.105 + t * float2(0.013, 0.006)).xy * 2.0 - 1.0;
+    float2 r2 = seaRipples.sample(fsRepeat, p * 0.034 - t * float2(0.0042, -0.0035)).xy * 2.0 - 1.0;
+    float2 r3 = seaRipples.sample(fsRepeat, p * 0.360 + t * float2(-0.028, 0.021)).xy * 2.0 - 1.0;
+    float settle = 1.0 / (1.0 + away * 0.010);
+    float2 slope = in.fsSlope + (r1 * 0.20 + r2 * 0.17) * (0.35 + 0.65 * settle) + r3 * 0.11 * settle * settle;
+    float3 n = normalize(float3(-slope.x, 1.0, -slope.y));
+
+    float2 uv = p / seaShape.x;
+    float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+    float bottom = seaFloor.sample(fsClamp, uv).r * seaShape.y * inside;
+    float deep = max(world.y - bottom, 0.0);
+
+    // Looking down through it: light goes in, colour comes back out.
+    float3 shallow = float3(0.115, 0.560, 0.520), open = float3(0.006, 0.060, 0.105);
+    float3 body = mix(shallow, open, 1.0 - exp(-deep * 0.30)) * seaLight.rgb;
+    float lift = saturate(in.fsLift * 2.2 + 0.25);
+    body += shallow * seaLight.rgb * 0.22 * lift * saturate(dot(v, -float3(seaKey.x, 0.0, seaKey.z)) * 0.5 + 0.5) * saturate(deep * 0.4);
+
+    // Looking across it: it is a mirror of the sky.
+    float facing = saturate(dot(n, v));
+    float mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+    mirror = min(mirror, 0.90);
+    float3 r = reflect(-v, n);
+    r.y = abs(r.y) + 0.015;
+    r = normalize(r);
+    float3 above = fsAir(r, skySun, skyZenith, skyHorizon, skyGlow);
+    float4 cloud = fsClouds(r, skySun, skyHorizon, skyLit, skyShade, skyMoon, skyNoise);
+    above = mix(above, cloud.rgb, cloud.a * 0.8);
+    float sparkle = saturate(dot(r, seaKey.xyz));
+    float3 glint = seaKeyColor.rgb * (2.6 * pow(sparkle, 420.0) + 0.24 * pow(sparkle, 46.0) * (0.4 + 0.6 * settle));
+
+    // Where it meets the land.
+    float grain = skyNoise.sample(fsRepeat, p * 0.085 + t * 0.006).g;
+    float lace = skyNoise.sample(fsRepeat, p * 0.23 - t * 0.011).b;
+    float swash = deep - 0.10 - 0.09 * sin(t * 0.55 + grain * 3.0);
+    float edge = smoothstep(0.26, 0.02, swash);
+    float roll = fract(deep * 0.55 + t * 0.085 + grain * 0.35);
+    float line = smoothstep(0.80, 0.98, roll) * smoothstep(2.6, 0.5, deep) * smoothstep(0.03, 0.25, deep);
+    float foam = saturate(edge * (0.55 + 0.75 * lace) + line * smoothstep(0.30, 0.75, lace) * 0.9);
+    float caps = smoothstep(0.80, 0.96, r1.x * 0.5 + 0.5) * smoothstep(0.72, 0.92, lace) * saturate(deep * 0.2) * settle * 0.35;
+    foam = saturate(foam + caps);
+
+    // By how much water is looked through, and not by how deep it is: along
+    // the surface even the shallows are solid colour.
+    float clear = exp(-deep / max(v.y, 0.10) * 0.24);
+    float alpha = saturate(1.0 - clear * (1.0 - mirror));
+    float3 c = mix(body, above, mirror) + glint * smoothstep(0.02, 0.35, deep);
+    c = mix(c, float3(0.93, 0.97, 0.98) * (seaLight.rgb * 1.25 + 0.02), foam);
+    alpha = max(alpha, foam);
+    alpha *= smoothstep(0.0, 0.05, deep + 0.02);
+    c = fsDistance(c, world, eye, skySun, skyZenith, skyHorizon, skyGlow);
+    float far = smoothstep(600.0, 2400.0, away);
+    c = mix(c, fsAir(normalize(float3(-v.x, 0.004, -v.z)), skySun, skyZenith, skyHorizon, skyGlow), far * 0.75);
+    _output.color = float4(c * alpha, alpha);
+    """
+
+    // MARK: - The ground
+
+    static let ground = """
+    #pragma arguments
+    texture2d_array<float> gColors;
+    texture2d_array<float> gShapes;
+    texture2d<float> gCover;
+    texture2d<float> gNoise;
+    float4 gShape;
+    float4 gSun;
+    #pragma declaration
+    constexpr sampler gRepeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    constexpr sampler gClamp(filter::linear, address::clamp_to_edge);
+    struct FsLayer { float3 color; float3 normal; float rough; };
+    static FsLayer fsLayer(texture2d_array<float> colors, texture2d_array<float> shapes, uint which, float2 uv) {
+        FsLayer l;
+        l.color = colors.sample(gRepeat, uv, which).rgb;
+        float3 k = shapes.sample(gRepeat, uv, which).rgb;
+        l.normal = float3(k.rg * 2.0 - 1.0, 1.0);
+        l.rough = k.b;
+        return l;
+    }
+    #pragma body
+    float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float3 up = normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz);
+    float2 p = world.xz;
+    float above = world.y - gShape.y;
+    float t = gShape.w;
+    float3 cover = gCover.sample(gClamp, p / gShape.x).rgb;
+    float3 broad = gNoise.sample(gRepeat, p * 0.0113).rgb;
+    float3 mid = gNoise.sample(gRepeat, p * 0.071).rgb;
+    float steep = 1.0 - up.y;
+
+    float sand = smoothstep(3.0, 1.5, above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
+    float rock = smoothstep(0.20, 0.34, steep + (mid.g - 0.5) * 0.16 + (cover.g - 0.5) * 0.10);
+    float wood = smoothstep(0.30, 0.62, cover.r + (mid.r - 0.5) * 0.55) * (1.0 - sand);
+    sand *= 1.0 - rock;
+
+    float3 color = float3(0.0);
+    float2 lean = float2(0.0);
+    float rough = 0.0;
+    float grass = (1.0 - sand) * (1.0 - wood) * (1.0 - rock);
+    wood *= 1.0 - rock;
+
+    if (sand > 0.01) {
+        FsLayer l = fsLayer(gColors, gShapes, 0, p * 0.36);
+        float2 dune = gNoise.sample(gRepeat, p * 0.055 + 0.3).rg - 0.5;
+        float ripple = sin(p.x * 5.2 + p.y * 1.4 + dune.x * 14.0) * smoothstep(0.1, 0.5, above) * 0.035;
+        color += l.color * float3(1.04, 0.96, 0.84) * sand;
+        lean += (l.normal.xy * 0.55 + dune * 0.10 + float2(ripple, ripple * 0.27)) * sand;
+        rough += mix(l.rough, 0.95, 0.5) * sand;
+    }
+    if (grass > 0.01) {
+        FsLayer l = fsLayer(gColors, gShapes, 1, p * 0.30);
+        float3 far = gColors.sample(gRepeat, p * 0.047, 1).rgb;
+        float3 c = l.color * mix(float3(1.0), far * 2.3, 0.45);
+        c *= mix(float3(0.46, 0.68, 0.34), float3(0.80, 0.84, 0.44), broad.r);
+        color += c * grass;
+        lean += l.normal.xy * 0.9 * grass;
+        rough += mix(l.rough, 0.95, 0.4) * grass;
+    }
+    if (wood > 0.01) {
+        FsLayer l = fsLayer(gColors, gShapes, 2, p * 0.33);
+        float grey = dot(l.color, float3(0.3, 0.55, 0.15));
+        float3 litter = mix(l.color, float3(grey) * float3(1.12, 0.98, 0.74), 0.55);
+        litter *= mix(float3(0.58, 0.64, 0.46), float3(0.84, 0.80, 0.60), broad.g);
+        color += litter * mix(1.0, 0.80, smoothstep(0.45, 0.85, cover.r)) * wood;
+        lean += l.normal.xy * wood;
+        rough += l.rough * wood;
+    }
+    float3 side = float3(0.0);
+    if (rock > 0.01) {
+        // Cliffs are painted from the side; from above they would smear.
+        float3 w = pow(abs(up), float3(3.0));
+        w /= w.x + w.y + w.z;
+        FsLayer a = fsLayer(gColors, gShapes, 3, world.zy * float2(0.135, 0.135) + broad.r * 0.2);
+        FsLayer b = fsLayer(gColors, gShapes, 3, world.xy * float2(0.135, 0.135) + broad.g * 0.2);
+        FsLayer c = fsLayer(gColors, gShapes, 3, p * 0.16);
+        float3 stone = a.color * w.x + b.color * w.z + c.color * w.y;
+        float strata = 0.86 + 0.26 * gNoise.sample(gRepeat, float2(world.y * 0.13, p.x * 0.006 + p.y * 0.006)).r;
+        stone *= strata * mix(float3(0.60, 0.58, 0.56), float3(0.86, 0.80, 0.72), broad.b);
+        float moss = smoothstep(0.45, 0.75, up.y + (mid.r - 0.5) * 0.7) * smoothstep(2.0, 6.0, above);
+        stone = mix(stone, stone * float3(0.56, 0.66, 0.34), moss * 0.75);
+        float splash = smoothstep(2.4, 0.4, above + (mid.g - 0.5));
+        stone *= mix(1.0, 0.42, splash);
+        color += stone * rock;
+        // A picture's own up is against the way its texture coordinates run.
+        side = (float3(0.0, -a.normal.y, a.normal.x) * w.x + float3(b.normal.x, -b.normal.y, 0.0) * w.z
+                + float3(c.normal.x, 0.0, -c.normal.y) * w.y) * 0.95 * rock;
+        rough += mix(a.rough * w.x + b.rough * w.z + c.rough * w.y, 0.35, splash * 0.7) * rock;
+    }
+
+    color *= 0.84 + 0.34 * broad.r;
+    // Damp in the gullies, wet where the last wave reached.
+    float swash = smoothstep(0.62, 0.10, above + (mid.g - 0.5) * 0.25 - 0.06 * sin(t * 0.55));
+    float damp = max(swash, cover.b * 0.45 * (1.0 - sand));
+    color *= mix(1.0, 0.50, damp);
+    rough = mix(rough, 0.24, swash * 0.85);
+    if (above < 0.0) {
+        // Under water: colours go in order, red first, and light swims.
+        color *= exp(above * float3(0.42, 0.13, 0.10));
+        float w1 = gNoise.sample(gRepeat, p * 0.16 + t * float2(0.012, 0.008)).b;
+        float w2 = gNoise.sample(gRepeat, p * 0.19 - t * float2(0.009, 0.013)).b;
+        float net = pow(min(w1, w2), 5.0) * 2.6 * exp(above * 0.35) * smoothstep(0.0, -0.4, above);
+        color += color * net * gSun.w;
+        rough = 0.9;
+    }
+
+    float3 n = normalize(up + float3(lean.x, 0.0, -lean.y) + side);
+    _surface.diffuse = float4(color, 1.0);
+    _surface.roughness = clamp(rough, 0.06, 1.0);
+    _surface.metalness = 0.0;
+    _surface.normal = normalize((scn_frame.viewTransform * float4(n, 0.0)).xyz);
+    """
+}

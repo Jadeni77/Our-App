@@ -1,22 +1,16 @@
 import Foundation
 import SceneKit
+import simd
 import UIKit
 
-/// The rendered food and water: one child node per `ForagePoint`, placed on
-/// the terrain that produced them.
+/// The fruit on the bushes and the water in the springs.
 ///
-/// **No tests here**, for the same reason `CampfireNode` has none: this is a
-/// picture of a fact `ForageFieldTests` and `ProximityRulesTests` already
-/// pin (where the points are, which ones are available), and asserting on
-/// the node tree would only pin the picture-drawing code, not the survival
-/// behaviour it depicts.
+/// Only that: the bushes themselves, and the stones and ferns round a spring,
+/// are `ForageField.dressing`, and stand in the woods with everything else that
+/// grows. So picking a bush takes the berries off it and leaves the bush, which
+/// is also how you know tomorrow where to look.
 public final class ForageNodes: SCNNode {
-    /// Keyed by `ForagePoint.id` so `setAvailable(_:id:)` can hide exactly
-    /// the one bush that was just picked without a linear search through
-    /// every forage node in the scene — with dozens of points on the island,
-    /// "just walk the child list" is the kind of cost that is invisible in a
-    /// single call and expensive once `SurvivalDriver.take` is calling this
-    /// every time it succeeds.
+    /// Keyed by `ForagePoint.id`, so taking one is a look-up and not a search.
     private var nodesByID: [Int: SCNNode] = [:]
     /// What each id actually is, so `reconcile` can ask `ForageField` the
     /// right question without assuming that everything in a `pickedAt`
@@ -24,14 +18,31 @@ public final class ForageNodes: SCNNode {
     /// recorded there, but that is `SurvivalDriver.take`'s invariant to
     /// keep, not this file's to depend on.
     private var kindsByID: [Int: ForagePoint.Kind] = [:]
+    let fruit: SCNMaterial?
+    let water: SCNMaterial?
 
-    public init(points: [ForagePoint], on terrain: Terrain) {
+    /// Metres from the middle of a spring to its edge.
+    private static let pool: Float = 1.12
+
+    init(points: [ForagePoint], on terrain: Terrain, props: Props? = nil) {
+        fruit = props?.berries(reach: SIMD4(Greenery.far - 4, Greenery.far, 0, 0))
+        water = props.map(Self.wet)
         super.init()
+        let berries = props.flatMap { Self.berries($0.pack) }?.geometry(), pool = Self.disc()
+        berries?.materials = [fruit].compactMap { $0 }
+        pool.materials = [water].compactMap { $0 }
         for point in points {
-            let child = Self.makeNode(for: point)
-            child.position = SCNVector3(Float(point.x),
-                                        Float(terrain.height(atX: point.x, z: point.z)),
-                                        Float(point.z))
+            let child = SCNNode()
+            switch point.kind {
+            case .berries:
+                child.geometry = berries
+                child.simdTransform = ForageField.bush(for: point).stance(on: terrain)
+            case .spring:
+                child.geometry = props == nil ? nil : pool
+                child.renderingOrder = 40
+                child.simdPosition = SIMD3(Float(point.x), Float(terrain.height(atX: point.x, z: point.z)) + 0.045, Float(point.z))
+            }
+            child.castsShadow = false
             addChildNode(child)
             nodesByID[point.id] = child
             kindsByID[point.id] = point.kind
@@ -64,15 +75,23 @@ public final class ForageNodes: SCNNode {
         }
     }
 
-    /// Hides a picked bush, or shows a regrown one. A spring never calls this
-    /// with `false` — `ForageField.isAvailable` always says yes for one — so
-    /// the disc has no hidden state to reconcile; only berries actually pass
-    /// `false` through here.
+    /// Takes the fruit off a picked bush, or puts it back on a regrown one. A
+    /// spring never calls this with `false` — `ForageField.isAvailable` always
+    /// says yes for one.
     public func setAvailable(_ available: Bool, id: Int) {
-        nodesByID[id]?.isHidden = !available
+        guard let node = nodesByID[id], node.isHidden == available else { return }
+        node.isHidden = !available
+        guard !available else { return }
+        // What was there comes away in the hand rather than blinking out: the
+        // fruit is gone as far as the rules go, and this is its memory.
+        let going = SCNNode(geometry: node.geometry)
+        going.simdTransform = node.simdTransform
+        going.castsShadow = false
+        addChildNode(going)
+        going.runAction(.sequence([.wait(duration: 0.7), .fadeOut(duration: 0.01), .removeFromParentNode()]))
     }
 
-    /// Whether that point is currently out of sight. `nil` for an id this
+    /// Whether that point has nothing on it at the moment. `nil` for an id this
     /// island has no node for.
     ///
     /// The one query this class offers, and it exists so a test can check
@@ -83,70 +102,72 @@ public final class ForageNodes: SCNNode {
         nodesByID[id]?.isHidden
     }
 
-    private static func makeNode(for point: ForagePoint) -> SCNNode {
-        switch point.kind {
-        case .berries: return berriesNode()
-        case .spring: return springNode()
+    // MARK: - Shapes
+
+    /// Berries in small bunches out where the leaves are, in the bush's own
+    /// space and swaying exactly as far as the leaves they hang among.
+    private static func berries(_ pack: MeshPack) -> MeshPack.Mesh? {
+        guard let leaves = pack.mesh("shrub-leaves") else { return nil }
+        var random = SeededRandom(seed: 0xBE44)
+        func roll(_ low: Float, _ high: Float) -> Float { low + Float(random.nextDouble()) * (high - low) }
+        // Twelve points and twenty faces: at two centimetres, a sphere.
+        let g: Float = 1.618034
+        let ball = [SIMD3<Float>(-1, g, 0), SIMD3(1, g, 0), SIMD3(-1, -g, 0), SIMD3(1, -g, 0), SIMD3(0, -1, g), SIMD3(0, 1, g),
+                    SIMD3(0, -1, -g), SIMD3(0, 1, -g), SIMD3(g, 0, -1), SIMD3(g, 0, 1), SIMD3(-g, 0, -1), SIMD3(-g, 0, 1)].map(simd_normalize)
+        let faces: [UInt32] = [0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                               3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1]
+        // Among the leaves, and not merely near them: a corner of a leaf card is
+        // as often as not cut away, and fruit hung there hangs in the air. The
+        // middle of the longest side of a triangle is the middle of its card.
+        let middle = SIMD3<Float>(0, 0.8, 0)
+        let cards = stride(from: 0, to: leaves.indices.count - 2, by: 3).map { at -> (at: SIMD3<Float>, sway: Float) in
+            let corners = (0..<3).map { Int(leaves.indices[at + $0]) }
+            let sides = [(corners[0], corners[1]), (corners[1], corners[2]), (corners[2], corners[0])]
+            let long = sides.max { simd_distance(leaves.points[$0.0], leaves.points[$0.1]) < simd_distance(leaves.points[$1.0], leaves.points[$1.1]) }!
+            return ((leaves.points[long.0] + leaves.points[long.1]) / 2, (leaves.extras[long.0].y + leaves.extras[long.1].y) / 2)
         }
-    }
-
-    /// A small cluster of dark-green spheres, not one — a single sphere at
-    /// this scale reads as a rock or a ball, and berries are a cluster of
-    /// small round things, not one big round thing.
-    /// One sphere geometry and one material, shared by every berry on the
-    /// island.
-    ///
-    /// SceneKit can only batch nodes that share a geometry **and** a
-    /// material *instance*, so building these inside the loop — as this did
-    /// — produced 40 bushes × 5 spheres = 200 distinct geometries and 40
-    /// distinct materials, none of which could batch with any other. They
-    /// are identical objects; there was never a reason for more than one of
-    /// each. Same unmeasured-budget caution as the campfire's shadow: this
-    /// is a cost nobody has profiled on the device, so it is better not
-    /// spent than spent and explained.
-    private static let berrySphere: SCNSphere = {
-        let sphere = SCNSphere(radius: 0.08)
-        sphere.firstMaterial = material(color: UIColor(red: 0.14, green: 0.30, blue: 0.12, alpha: 1),
-                                        roughness: 0.8)
-        return sphere
-    }()
-
-    private static func berriesNode() -> SCNNode {
-        let node = SCNNode()
-        let offsets: [SCNVector3] = [
-            SCNVector3(0, 0.09, 0),
-            SCNVector3(0.06, 0.06, 0.05),
-            SCNVector3(-0.06, 0.06, -0.04),
-            SCNVector3(0.04, 0.06, -0.07),
-            SCNVector3(-0.05, 0.07, 0.06)
-        ]
-        for offset in offsets {
-            let sphereNode = SCNNode(geometry: berrySphere)
-            sphereNode.position = offset
-            node.addChildNode(sphereNode)
+        let outer = cards.filter { $0.at.y > 0.35 && simd_length(($0.at - middle) * SIMD3(1, 0.8, 1)) > 0.40 }
+        guard !outer.isEmpty else { return nil }
+        var mesh = MeshPack.Mesh()
+        for _ in 0..<17 {
+            let leaf = outer[Int(random.next() % UInt64(outer.count))]
+            let at = leaf.at + simd_normalize(leaf.at - middle) * 0.02
+            for _ in 0..<4 {
+                let centre = at + SIMD3(roll(-0.045, 0.045), roll(-0.055, 0.02), roll(-0.045, 0.045)), size = roll(0.017, 0.024)
+                let base = UInt32(mesh.points.count), hue = roll(0, 0.99)
+                mesh.points += ball.map { centre + $0 * size }
+                mesh.normals += ball
+                mesh.uvs += ball.map { SIMD2($0.x, $0.y) }
+                mesh.extras += ball.map { _ in SIMD2(hue, leaf.sway) }
+                mesh.indices += faces.map { $0 + base }
+            }
         }
-        return node
+        return mesh
     }
 
-    /// A flat, slightly reflective disc — low roughness rather than a
-    /// texture, since a spring is a small, mostly still puddle rather than a
-    /// body of water that needs its own shader.
-    private static func springNode() -> SCNNode {
-        let disc = SCNCylinder(radius: 0.85, height: 0.05)
-        disc.firstMaterial = material(color: UIColor(red: 0.18, green: 0.42, blue: 0.52, alpha: 0.9),
-                                      roughness: 0.08)
-        let node = SCNNode(geometry: disc)
-        node.position = SCNVector3(0, 0.025, 0)
-        return node
+    /// A round of water, and the wet earth about it.
+    private static func disc() -> SCNGeometry {
+        let around = 28, out: Float = 1.36
+        var points: [SIMD3<Float>] = [.zero], uvs: [SIMD2<Float>] = [.zero], indices: [UInt32] = []
+        for a in 0..<around {
+            let angle = Float(a) / Float(around) * 2 * .pi, at = SIMD2(cos(angle), sin(angle)) * out
+            points.append(SIMD3(at.x * pool, 0, at.y * pool))
+            uvs.append(at)
+            indices += [0, UInt32((a + 1) % around + 1), UInt32(a + 1)]
+        }
+        return SCNGeometry(sources: [.points(points), .normals(Array(repeating: SIMD3(0, 1, 0), count: points.count)), .uvs(uvs)],
+                           elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
     }
 
-    /// Same PBR lighting model as the ground, the mannequin and the campfire
-    /// — **not a second material style** (task brief).
-    private static func material(color: UIColor, roughness: Double) -> SCNMaterial {
+    private static func wet(_ props: Props) -> SCNMaterial {
         let material = SCNMaterial()
-        material.lightingModel = .physicallyBased
-        material.diffuse.contents = color
-        material.roughness.contents = roughness
+        material.lightingModel = .constant
+        material.isDoubleSided = true
+        material.blendMode = .alpha
+        material.writesToDepthBuffer = false
+        material.shaderModifiers = [.geometry: Shaders.poolShape, .fragment: Shaders.pool]
+        material.setValue(props.ripples, forKey: "poolRipples")
+        material.setValue(props.noise, forKey: "poolNoise")
         return material
     }
 }

@@ -64,7 +64,7 @@ struct UnwritableStore {
             let writable = try ModelContainer(for: schema, configurations: [
                 ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
             let seeding = WorldStore(context: ModelContext(writable))
-            let world = try seeding.world(islandAsset: IslandDefinition.farshore01.assetName)
+            let world = try seeding.world(islandAsset: IslandDefinition.farshore02.assetName)
             worldID = world.id
             seededID = try seeding.place(kind: .campfire, x: x, z: z,
                                          worldID: world.id, now: Date()).id

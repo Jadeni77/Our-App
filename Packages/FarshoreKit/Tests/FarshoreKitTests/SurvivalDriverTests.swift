@@ -157,10 +157,9 @@ struct SurvivalDriverTests {
         #expect(driver.offer == nil)
     }
 
-    /// The case the brief calls out by name: a bush that is not available
-    /// must refuse, and refusing must be inert. Two `take` calls with no
-    /// `step` in between, which is exactly what a fast double-tap on
-    /// `ActionButton` (Task 6) would produce before the next frame runs.
+    /// A bush that is not available must refuse, and refusing must be inert.
+    /// Two `take` calls with no `step` in between, which is exactly what a fast
+    /// double-tap on `ActionButton` would produce before the next frame runs.
     @Test func takingAnUnavailableBushFailsAndChangesNothing() {
         let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries)
         let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [berries], seaLevel: 0)

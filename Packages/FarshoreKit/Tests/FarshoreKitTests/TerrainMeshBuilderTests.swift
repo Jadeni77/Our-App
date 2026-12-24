@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 import Testing
 @testable import FarshoreKit
 
@@ -105,6 +106,62 @@ struct TerrainMeshBuilderTests {
         #expect(upwardFaces == indices.count / 3)
     }
 
+    // MARK: - From further off
+
+    private func hills() -> Terrain { Ground.drawn { x, z in 30 + sin(x * 0.21) * 6 + cos(z * 0.17) * 5 } }
+
+    /// Fewer triangles is the whole reason for it.
+    @Test(arguments: [2, 4])
+    func aCoarserChunkIsCheaper(step: Int) {
+        let coarse = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: step, skirt: 0)
+        #expect(coarse.elements.first?.primitiveCount == (32 / step) * (32 / step) * 2)
+    }
+
+    /// It covers the same ground, and where it has a vertex it agrees with the
+    /// fine one to the millimetre — or walking toward a hill moves the hill.
+    @Test(arguments: [2, 4])
+    func aCoarserChunkIsTheSameGround(step: Int) {
+        let terrain = hills(), chunk = ChunkIndex(x: 1, z: 0)
+        let coarse = Self.vectors(from: TerrainMeshBuilder.geometry(for: chunk, in: terrain, everyNth: step, skirt: 0).sources(for: .vertex).first)
+        #expect(coarse.map(\.x).min() == 32 && coarse.map(\.x).max() == 64)
+        #expect(coarse.map(\.z).min() == 0 && coarse.map(\.z).max() == 32)
+        #expect(coarse.allSatisfy { abs(Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z))) < 0.001 })
+    }
+
+    /// Two neighbours at different detail leave gaps along their seam. What
+    /// covers them hangs from the rim, straight down, and faces outward: the
+    /// only side it is ever seen from.
+    @Test func theSkirtHangsFromTheRimAndFacesOut() {
+        let plain = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: 4, skirt: 0)
+        let skirted = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: 4, skirt: 2)
+        let points = Self.vectors(from: skirted.sources(for: .vertex).first), indices = Self.indices(from: skirted.elements.first)
+        let inner = Self.vectors(from: plain.sources(for: .vertex).first).count, faces = Self.indices(from: plain.elements.first).count
+        #expect(points.count == inner + 9 * 4)
+        #expect(indices.count == faces + 8 * 4 * 6)
+        let middle = SIMD2<Float>(16, 16)
+        for face in stride(from: faces, to: indices.count, by: 3) {
+            let corners = (0..<3).map { SIMD3<Float>(points[indices[face + $0]]) }
+            let normal = simd_cross(corners[1] - corners[0], corners[2] - corners[0])
+            let out = SIMD2(corners[0].x + corners[1].x + corners[2].x, corners[0].z + corners[1].z + corners[2].z) / 3 - middle
+            #expect(abs(normal.y) < 0.001)
+            #expect(simd_dot(SIMD2(normal.x, normal.z), out) > 0)
+        }
+        for point in points[inner...] {
+            #expect(points[..<inner].contains { $0.x == point.x && $0.z == point.z && abs($0.y - 2 - point.y) < 0.001 })
+        }
+    }
+
+    /// What drawing it coarsely would cost, which decides how far away a chunk
+    /// has to be first: nothing on a plain slope, and most of its height for a
+    /// rock that stands between two vertices.
+    @Test func whatACoarseChunkLosesIsMeasured() {
+        let slope = Ground.drawn { x, z in 20 + x * 0.3 + z * 0.1 }
+        #expect(TerrainMeshBuilder.lost(from: ChunkIndex(x: 0, z: 0), in: slope, everyNth: 4) < 0.01)
+        let rock = Ground.drawn { x, z in x == 18 && z == 13 ? 29 : 20 }
+        #expect(abs(TerrainMeshBuilder.lost(from: ChunkIndex(x: 0, z: 0), in: rock, everyNth: 4) - 9) < 0.01)
+        #expect(TerrainMeshBuilder.lost(from: ChunkIndex(x: 1, z: 1), in: rock, everyNth: 4) < 0.01)
+    }
+
     // MARK: - Reading geometry back
 
     /// `SCNGeometrySource` has no accessor for its values, so unpack the raw
@@ -130,10 +187,12 @@ struct TerrainMeshBuilderTests {
     private static func indices(from element: SCNGeometryElement?) -> [Int] {
         guard let element else { return [] }
         #expect(element.primitiveType == .triangles)
-        #expect(element.bytesPerIndex == MemoryLayout<Int32>.size)
+        // Two bytes each: a chunk has a thousand corners, and a quarter of a
+        // million of these are in memory at once.
+        #expect(element.bytesPerIndex == MemoryLayout<UInt16>.size)
         let count = element.primitiveCount * 3
         return element.data.withUnsafeBytes { raw in
-            (0..<count).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 4, as: Int32.self)) }
+            (0..<count).map { Int(raw.loadUnaligned(fromByteOffset: $0 * 2, as: UInt16.self)) }
         }
     }
 }

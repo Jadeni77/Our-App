@@ -1,0 +1,57 @@
+import Foundation
+
+/// Something the game tells you once.
+///
+/// Kept on the phone and not with the island, because it is about the person
+/// holding the phone: on a shared island, whether *I* have been shown how to
+/// walk is mine. A CloudKit schema can only ever be added to, so it must not go
+/// on a record that every member shares.
+enum Lesson: String, Codable, CaseIterable, Sendable {
+    case walk, look, run
+    /// What each need feels like when it is running out, and what to do about it.
+    case water, food, warmth
+
+    init(_ need: Need) {
+        switch need {
+        case .water: self = .water
+        case .food: self = .food
+        case .warmth: self = .warmth
+        }
+    }
+}
+
+/// What the player has been seen to do so far this session.
+struct Practice: Equatable, Sendable {
+    /// Seconds spent walking, seconds spent running, and radians turned.
+    var walked = 0.0
+    var ran = 0.0
+    var turned = 0.0
+}
+
+/// Which lesson is due. **By doing, one at a time, and never again**: a hint
+/// goes away because you did what it says and not because you read it.
+enum LessonRules {
+    /// The controls, in the order anybody needs them.
+    private static let controls: [Lesson] = [.walk, .look, .run]
+
+    static func isLearned(_ lesson: Lesson, by practice: Practice) -> Bool {
+        switch lesson {
+        case .walk: return practice.walked + practice.ran > 1.2
+        case .look: return practice.turned > 0.7
+        case .run: return practice.ran > 1.5
+        // Those are read, on a card, and learned by being put away.
+        case .water, .food, .warmth: return false
+        }
+    }
+
+    /// What to show now, if anything. Somebody who does things out of order is
+    /// not told to do what they have just done.
+    static func hint(learned: Set<Lesson>, practice: Practice) -> Lesson? {
+        controls.first { !learned.contains($0) && !isLearned($0, by: practice) }
+    }
+
+    /// Everything the practice so far amounts to.
+    static func newlyLearned(_ practice: Practice, learned: Set<Lesson>) -> Set<Lesson> {
+        Set(controls.filter { isLearned($0, by: practice) }).subtracting(learned)
+    }
+}

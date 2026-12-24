@@ -10,21 +10,21 @@
     },
     "farshore.loading" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Making landfall…" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在登岛…" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在登島…" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Loading…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "加载中…" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "載入中…" } }
       }
     },
     "farshore.load.failed" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "The island could not be loaded." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "无法载入这座岛。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "無法載入這座島。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Couldn't load the game. Close it and open it again." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "游戏加载失败，请关闭后重新打开。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "遊戲載入失敗，請關閉後重新開啟。" } }
       }
     },
     "farshore.action.buildFire" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build a fire" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build fire" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "生火" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "生火" } }
       }
@@ -32,71 +32,589 @@
     "farshore.action.drink" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Drink" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "喝" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "喝" } }
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "喝水" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "喝水" } }
       }
     },
     "farshore.action.eat" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Eat" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "吃" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "吃" } }
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "食用" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "食用" } }
       }
     },
     "farshore.action.putOut" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Put it out" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "熄灭" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "熄滅" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Put out fire" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "灭火" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "滅火" } }
       }
     },
     "farshore.need.water.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your mouth is dry. Find fresh water — the sea will not do." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你的嘴巴很干。去找些淡水——海水不行。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你的嘴巴很乾。去找些淡水——海水不行。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You're thirsty. Drink from a spring. Seawater won't help." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你口渴了，去找泉水喝。海水不能喝。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你口渴了，去找泉水喝。海水不能喝。" } }
       }
     },
     "farshore.need.food.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your stomach is empty. Something to eat would help." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你的肚子空了。该找点吃的了。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你的肚子空了。該找點吃的了。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You're hungry. Find some red berries to eat." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你饿了，找些红色浆果吃。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你餓了，找些紅色漿果吃。" } }
       }
     },
     "farshore.need.warmth.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "You're freezing. Get back to the fire." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你冷得发抖。回到篝火旁去。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你冷得發抖。回到篝火旁去。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You're freezing. Build a fire or get back to one." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你快冻僵了。生一堆火，或者回到火边取暖。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你快凍僵了。生一堆火，或者回到火邊取暖。" } }
       }
     },
     "farshore.death.title" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Lights out." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "眼前一黑。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "眼前一黑。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You passed out" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你昏倒了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你昏倒了" } }
       }
     },
     "farshore.death.body" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "You went out. You woke at the fire, at dawn." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你昏了过去。醒来时天已破晓,你就在篝火旁。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你昏了過去。醒來時天已破曉,你就在篝火旁。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You wake up by the fire at dawn." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天亮时，你在篝火旁醒来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天亮時，你在營火旁醒來。" } }
       }
     },
     "farshore.death.continue" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tap to wake" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "轻触醒来" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "輕觸醒來" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tap to continue" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "点击继续" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "點擊繼續" } }
       }
     },
     "farshore.card.dismiss" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Got it" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "OK" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "知道了" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "知道了" } }
+      }
+    },
+    "farshore.title.other" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "远岸" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "FARSHORE" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "FARSHORE" } }
+      }
+    },
+    "farshore.title.begin" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Play" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开始游戏" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開始遊戲" } }
+      }
+    },
+    "farshore.title.continue" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Continue" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "继续游戏" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "繼續遊戲" } }
+      }
+    },
+    "farshore.menu.settings" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Settings" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "设置" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "設定" } }
+      }
+    },
+    "farshore.menu.guide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "How to Play" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "玩法说明" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "玩法說明" } }
+      }
+    },
+    "farshore.menu.back" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Back" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "返回" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "返回" } }
+      }
+    },
+    "farshore.menu.close" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Close" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "关闭" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "關閉" } }
+      }
+    },
+    "farshore.who.title" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Create your character" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "创建角色" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "建立角色" } }
+      }
+    },
+    "farshore.who.woman" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Female" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "女性" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "女性" } }
+      }
+    },
+    "farshore.who.man" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Male" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "男性" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "男性" } }
+      }
+    },
+    "farshore.who.confirm" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Start" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开始" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開始" } }
+      }
+    },
+    "farshore.pause" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pause" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂停" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "暫停" } }
+      }
+    },
+    "farshore.pause.resume" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Resume" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "继续游戏" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "繼續遊戲" } }
+      }
+    },
+    "farshore.pause.leave" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Quit to Menu" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "返回主菜单" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "返回主選單" } }
+      }
+    },
+    "farshore.hour.dawn" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dawn" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "黎明" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "黎明" } }
+      }
+    },
+    "farshore.hour.morning" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Morning" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "上午" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "上午" } }
+      }
+    },
+    "farshore.hour.midday" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Noon" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正午" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正午" } }
+      }
+    },
+    "farshore.hour.afternoon" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Afternoon" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "下午" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "下午" } }
+      }
+    },
+    "farshore.hour.evening" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Evening" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "傍晚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "傍晚" } }
+      }
+    },
+    "farshore.hour.dusk" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nightfall" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "入夜" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "入夜" } }
+      }
+    },
+    "farshore.hour.night" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Night" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "夜晚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "夜晚" } }
+      }
+    },
+    "farshore.hour.small" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Late night" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "凌晨" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "凌晨" } }
+      }
+    },
+    "farshore.feeling.water.good" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hydrated" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不渴" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "不渴" } }
+      }
+    },
+    "farshore.feeling.water.fair" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A little thirsty" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "有点渴" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "有點渴" } }
+      }
+    },
+    "farshore.feeling.water.low" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Thirsty" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "口渴" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "口渴" } }
+      }
+    },
+    "farshore.feeling.water.desperate" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dehydrated" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "严重脱水" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "嚴重脫水" } }
+      }
+    },
+    "farshore.feeling.food.good" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Full" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "不饿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "不餓" } }
+      }
+    },
+    "farshore.feeling.food.fair" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A little hungry" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "有点饿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "有點餓" } }
+      }
+    },
+    "farshore.feeling.food.low" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hungry" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "饥饿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "飢餓" } }
+      }
+    },
+    "farshore.feeling.food.desperate" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Starving" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "极度饥饿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "極度飢餓" } }
+      }
+    },
+    "farshore.feeling.warmth.good" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Warm" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "温暖" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "溫暖" } }
+      }
+    },
+    "farshore.feeling.warmth.fair" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A little cold" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "有点冷" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "有點冷" } }
+      }
+    },
+    "farshore.feeling.warmth.low" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cold" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "寒冷" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "寒冷" } }
+      }
+    },
+    "farshore.feeling.warmth.desperate" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Freezing" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "快冻僵了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "快凍僵了" } }
+      }
+    },
+    "farshore.settings.you" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Character" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "角色" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "角色" } }
+      }
+    },
+    "farshore.settings.controls" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Controls" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "操作" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "操作" } }
+      }
+    },
+    "farshore.settings.sound" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sound" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "声音" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "聲音" } }
+      }
+    },
+    "farshore.settings.picture" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Graphics" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "画面" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "畫面" } }
+      }
+    },
+    "farshore.settings.more" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Other" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "其他" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "其他" } }
+      }
+    },
+    "farshore.settings.look" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Look sensitivity" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "视角灵敏度" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "視角靈敏度" } }
+      }
+    },
+    "farshore.settings.invert" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Invert vertical look" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "反转上下视角" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "反轉上下視角" } }
+      }
+    },
+    "farshore.settings.left" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Left-handed mode" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "左手模式" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "左手模式" } }
+      }
+    },
+    "farshore.settings.haptics" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Vibration" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "震动" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "震動" } }
+      }
+    },
+    "farshore.settings.volume" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Volume" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "音量" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "音量" } }
+      }
+    },
+    "farshore.settings.hints" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Show hints again" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "重新显示提示" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "重新顯示提示" } }
+      }
+    },
+    "farshore.settings.credits" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Credits" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "致谢" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "致謝" } }
+      }
+    },
+    "farshore.picture.automatic" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Auto" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "自动" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "自動" } }
+      }
+    },
+    "farshore.picture.automatic.note" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Adjusts quality to suit your device." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "根据设备自动调整画质。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "依裝置自動調整畫質。" } }
+      }
+    },
+    "farshore.picture.smooth" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Performance" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "流畅" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "流暢" } }
+      }
+    },
+    "farshore.picture.smooth.note" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Smoother motion. Uses more battery." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "画面更流畅，也更耗电。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "畫面更流暢，也更耗電。" } }
+      }
+    },
+    "farshore.picture.sharp" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Quality" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "高清" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "高畫質" } }
+      }
+    },
+    "farshore.picture.sharp.note" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The sharpest picture." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "画面最清晰。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "畫面最清晰。" } }
+      }
+    },
+    "farshore.credits.nature" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Environment" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "环境" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "環境" } }
+      }
+    },
+    "farshore.credits.people" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Characters" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "角色" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "角色" } }
+      }
+    },
+    "farshore.credits.type" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Font" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "字体" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "字體" } }
+      }
+    },
+    "farshore.credits.licences" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Licenses" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "许可协议" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "授權條款" } }
+      }
+    },
+    "farshore.guide.walk" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide on the left side to move. Slide further to run." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在屏幕左侧滑动来移动，推到底可以奔跑。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在螢幕左側滑動來移動，推到底可以奔跑。" } }
+      }
+    },
+    "farshore.guide.look" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide on the right side to look around." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在屏幕右侧滑动来转动视角。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在螢幕右側滑動來轉動視角。" } }
+      }
+    },
+    "farshore.guide.walk.mirrored" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide on the right side to move. Slide further to run." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在屏幕右侧滑动来移动，推到底可以奔跑。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在螢幕右側滑動來移動，推到底可以奔跑。" } }
+      }
+    },
+    "farshore.guide.look.mirrored" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide on the left side to look around." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "在屏幕左侧滑动来转动视角。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "在螢幕左側滑動來轉動視角。" } }
+      }
+    },
+    "farshore.guide.water" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Drink from springs. You can't drink seawater." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "泉水可以喝，海水不能喝。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "泉水可以喝，海水不能喝。" } }
+      }
+    },
+    "farshore.guide.food" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Eat red berries. Picked bushes grow back after a while." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "红色浆果可以吃，采完后过一段时间会再长出来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "紅色漿果可以吃，採完後過一段時間會再長出來。" } }
+      }
+    },
+    "farshore.guide.fire" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold the button to build a fire. You can have up to three. Hold it next to a fire to put it out." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按按钮生火，最多可以有三堆。在火旁长按可以灭火。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按按鈕生火，最多可以有三堆。在火旁長按可以滅火。" } }
+      }
+    },
+    "farshore.guide.night" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nights are cold, and the sea is colder. Stay near a fire to keep warm." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "夜里很冷，海水更冷。待在火边可以取暖。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "夜裡很冷，海水更冷。待在火邊可以取暖。" } }
+      }
+    },
+    "farshore.guide.out" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "If you pass out, you wake up at your oldest fire. You keep everything you built." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "昏倒后会在最早生的那堆火旁醒来，已经建好的东西都会保留。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "昏倒後會在最早生的那堆火旁醒來，已經建好的東西都會保留。" } }
+      }
+    },
+    "farshore.hint.walk" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide to move" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "滑动屏幕移动" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "滑動螢幕移動" } }
+      }
+    },
+    "farshore.hint.look" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide to look around" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "滑动屏幕转动视角" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "滑動螢幕轉動視角" } }
+      }
+    },
+    "farshore.hint.run" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slide further to run" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "推到底可以奔跑" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "推到底可以奔跑" } }
+      }
+    },
+    "farshore.action.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按" } }
+      }
+    },
+    "farshore.moment.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Explore the island. Get back to a fire before dark." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "探索小岛，天黑前回到火边。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "探索小島，天黑前回到火邊。" } }
+      }
+    },
+    "farshore.moment.morning" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Morning" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天亮了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天亮了" } }
+      }
+    },
+    "farshore.moment.lowSun" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The sun will set soon" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太阳快下山了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太陽快下山了" } }
+      }
+    },
+    "farshore.moment.nightfall" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Night is falling. Stay near a fire." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天黑了，待在火边。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天黑了，待在火邊。" } }
+      }
+    },
+    "farshore.moment.survived" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You survived the night" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你撑过了一夜" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你撐過了一夜" } }
       }
     }
   },

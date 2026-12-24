@@ -2,10 +2,9 @@ import Foundation
 import Testing
 @testable import FarshoreKit
 
-/// The pure decisions behind "no meters": how strongly a need's screen
-/// effect should show, and which need's first-time card is due. Kept
-/// separate from `NeedsFeedback`/`FirstTimeCard` themselves so the actual
-/// logic can be pinned in a test instead of judged by eye on a device.
+/// The pure decisions behind "no meters": how strongly a need shows in the
+/// picture, and which need's first-time card is due. Kept apart from whatever
+/// draws them so that they can be pinned in a test instead of judged by eye.
 struct NeedSignalRulesTests {
     private let threshold = SurvivalRules.criticalThreshold
 
@@ -43,12 +42,38 @@ struct NeedSignalRulesTests {
         #expect(NeedSignalRules.intensity(-5) == 1)
     }
 
-    /// Hunger has to read weaker than thirst at the owner's own request —
-    /// pinned as a ratio strictly less than 1 so a future restyle cannot
-    /// silently invert it without a test noticing.
-    @Test func hungerIsWeakerThanThirst() {
-        #expect(NeedSignalRules.hungerStrengthRelativeToThirst > 0)
-        #expect(NeedSignalRules.hungerStrengthRelativeToThirst < 1)
+    // MARK: - In the picture
+
+    /// The owner's ruling, in its strictest form: while nothing is wrong there is
+    /// nothing whatever on the screen about it. Down to the very threshold.
+    @Test func thePictureIsPlainUntilSomethingIsWrong() {
+        #expect(NeedSignalRules.sight(.rested) == NeedSignalRules.Sight())
+        #expect(NeedSignalRules.sight(SurvivalState(warmth: threshold, water: threshold, food: threshold)) == NeedSignalRules.Sight())
+    }
+
+    /// Each need has a look of its own. With no meters, two of them looking alike
+    /// would be two of them that cannot be told apart.
+    @Test func eachNeedLooksLikeItself() {
+        let cold = NeedSignalRules.sight(SurvivalState(warmth: 0.12, water: 1, food: 1))
+        let thirsty = NeedSignalRules.sight(SurvivalState(warmth: 1, water: 0.12, food: 1))
+        let hungry = NeedSignalRules.sight(SurvivalState(warmth: 1, water: 1, food: 0.12))
+
+        #expect(cold.frost > 0 && cold.tint < 0 && cold.saturation < 0.8)
+        #expect(cold.glare == 0 && cold.dark == 0)
+        #expect(thirsty.glare > 0 && thirsty.tint > 0)
+        #expect(thirsty.frost == 0 && thirsty.dark == 0)
+        #expect(hungry.dark > 0)
+        #expect(hungry.frost == 0 && hungry.glare == 0)
+    }
+
+    /// The world swims only when there is next to nothing left, and that is the
+    /// same for all three: it is the last warning.
+    @Test func thePictureSwimsOnlyAtTheVeryEnd() {
+        let faint = NeedSignalRules.faint
+        #expect(faint < threshold)
+        #expect(NeedSignalRules.sight(SurvivalState(warmth: 1, water: faint, food: 1)).swimming == 0)
+        #expect(NeedSignalRules.sight(SurvivalState(warmth: 1, water: 1, food: faint / 2)).swimming > 0.4)
+        #expect(NeedSignalRules.sight(SurvivalState(warmth: 0, water: 1, food: 1)).swimming == 1)
     }
 
     @Test func nothingIsDueWhenEveryNeedIsFine() {
@@ -87,5 +112,18 @@ struct NeedSignalRulesTests {
     @Test func aNeedAboveTheThresholdIsNeverDueEvenIfUntaught() {
         let state = SurvivalState(warmth: 1, water: threshold + 0.01, food: 1)
         #expect(NeedSignalRules.needForFirstTimeCard(state: state, taught: []) == nil)
+    }
+
+    // MARK: - In the body
+
+    /// Any one of the three is enough to slow somebody down, and none of them
+    /// is until it is actually running out.
+    @Test func theBodyShowsItWhenAnyNeedIsRunningOut() {
+        #expect(!NeedSignalRules.isFailing(.rested))
+        let brink = SurvivalRules.criticalThreshold
+        #expect(!NeedSignalRules.isFailing(SurvivalState(warmth: brink, water: brink, food: brink)))
+        #expect(NeedSignalRules.isFailing(SurvivalState(warmth: brink - 0.01, water: 1, food: 1)))
+        #expect(NeedSignalRules.isFailing(SurvivalState(warmth: 1, water: brink - 0.01, food: 1)))
+        #expect(NeedSignalRules.isFailing(SurvivalState(warmth: 1, water: 1, food: brink - 0.01)))
     }
 }
