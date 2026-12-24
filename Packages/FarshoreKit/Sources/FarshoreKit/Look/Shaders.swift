@@ -31,7 +31,6 @@ enum Shaders {
     /// skyMoon: toward the moon, and how bright it is.
     static let sky = """
     constexpr sampler fsRepeat(filter::linear, mip_filter::linear, address::repeat);
-    constexpr sampler fsClamp(filter::linear, address::clamp_to_edge);
 
     static float fsHash(float3 p) {
         p = fract(p * 0.3183099 + float3(0.71, 0.113, 0.419));
@@ -243,6 +242,34 @@ enum Shaders {
 
     // MARK: - The sea
 
+    /// How high the ground is there, in metres, as `Terrain.height` has it. `reach` is
+    /// how many metres it is across the island, `tall` what white in the picture is.
+    ///
+    /// The picture has a dot for every point the ground is made of, and a dot has a
+    /// width: half of the first one lies outside the island, and half of the last.
+    /// Read from edge to edge, as it was, it is right in the middle and half a metre
+    /// out at the rim. On the hillsides there the grass stood up to a metre too high.
+    ///
+    /// The sea asks as it moves its surface and again as it paints it. SceneKit makes
+    /// one program of the two, and there it may only be said once.
+    static let heights = """
+    #ifndef FS_HEIGHT
+    #define FS_HEIGHT
+    static float fsHeight(texture2d<float> heights, float2 p, float reach, float tall) {
+        constexpr sampler fsLevel(filter::linear, address::clamp_to_edge);
+        float dots = heights.get_width();
+        return heights.sample(fsLevel, (p / reach * (dots - 1.0) + 0.5) / dots, level(0)).r * tall;
+    }
+    #endif
+    """
+
+    /// The whole sea rises and falls by a hand's breadth, once in eleven seconds. Up the
+    /// sand and back: the foam and the wet sand keep the same time.
+    static let breath = 0.55
+    /// How far it stands above its level at this moment, as a shader works it out from
+    /// what it calls the time.
+    private static func tide(_ time: String) -> String { "0.05 * sin(\(time) * \(breath))" }
+
     static let seaSwell = """
     #pragma arguments
     float4 swellShape;
@@ -250,10 +277,11 @@ enum Shaders {
     #pragma varyings
     float2 fsSlope;
     float fsLift;
+    #pragma declaration
+    \(heights)
     #pragma body
-    constexpr sampler fsBed(filter::linear, address::clamp_to_edge);
     float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
-    float fsBottom = swellFloor.sample(fsBed, fsAt.xz / swellShape.x, level(0)).r * swellShape.y;
+    float fsBottom = fsHeight(swellFloor, fsAt.xz, swellShape.x, swellShape.y);
     float fsDeep = saturate((swellShape.z - fsBottom) / 5.0);
     float fsNear = saturate(1.0 - length(_geometry.position.xz) / 420.0);
     float fsTime = swellShape.w;
@@ -270,7 +298,7 @@ enum Shaders {
         fsY += a * sin(phase);
         fsS += dir * (a * k * cos(phase));
     }
-    fsY += 0.05 * sin(fsTime * 0.55);
+    fsY += \(tide("fsTime"));
     _geometry.position.y += fsY;
     out.fsSlope = fsS;
     out.fsLift = fsY;
@@ -289,6 +317,7 @@ enum Shaders {
     texture2d<float> seaRipples;
     #pragma declaration
     \(sky)
+    \(heights)
     \(firelight)
     #pragma body
     float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
@@ -308,8 +337,10 @@ enum Shaders {
 
     float2 uv = p / seaShape.x;
     float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
-    float bottom = seaFloor.sample(fsClamp, uv).r * seaShape.y * inside;
+    float bottom = fsHeight(seaFloor, p, seaShape.x, seaShape.y) * inside;
     float deep = max(world.y - bottom, 0.0);
+    // By how much that changes from one dot of the picture to the next.
+    float fall = length(float2(dfdx(world.y - bottom), dfdy(world.y - bottom)));
 
     // Looking down through it: light goes in, colour comes back out.
     float3 shallow = float3(0.115, 0.560, 0.520), open = float3(0.006, 0.060, 0.105);
@@ -330,24 +361,51 @@ enum Shaders {
     float sparkle = saturate(dot(r, seaKey.xyz));
     float3 glint = seaKeyColor.rgb * (2.6 * pow(sparkle, 420.0) + 0.24 * pow(sparkle, 46.0) * (0.4 + 0.6 * settle));
 
-    // Where it meets the land.
-    float grain = skyNoise.sample(fsRepeat, p * 0.085 + t * 0.006).g;
-    float lace = skyNoise.sample(fsRepeat, p * 0.23 - t * 0.011).b;
-    float swash = deep - 0.10 - 0.09 * sin(t * 0.55 + grain * 3.0);
-    float edge = smoothstep(0.26, 0.02, swash);
-    float roll = fract(deep * 0.55 + t * 0.085 + grain * 0.35);
-    float line = smoothstep(0.80, 0.98, roll) * smoothstep(2.6, 0.5, deep) * smoothstep(0.03, 0.25, deep);
-    float foam = saturate(edge * (0.55 + 0.75 * lace) + line * smoothstep(0.30, 0.75, lace) * 0.9);
-    float caps = smoothstep(0.80, 0.96, r1.x * 0.5 + 0.5) * smoothstep(0.72, 0.92, lace) * saturate(deep * 0.2) * settle * 0.35;
-    foam = saturate(foam + caps);
+    // Foam is a net of bubbles: thick where the water runs up the sand or a wave
+    // breaks, torn into threads behind that. `cover` is how much of the water is
+    // under it. Out at sea only the tips of the waves are white.
+    //
+    // From afar none of that can be seen, and foam is a white line along the shore.
+    float afar = smoothstep(4.0, 20.0, away);
+    float cover = smoothstep(0.80, 0.96, r1.x * 0.5 + 0.5) * saturate(deep * 0.2) * settle * 0.30;
+    if (deep < 2.3) {
+        float bend = skyNoise.sample(fsRepeat, p * 0.011 + t * 0.0006, level(3.0)).r;
+        float grain = skyNoise.sample(fsRepeat, p * 0.085 + t * 0.006, level(2.0)).g;
+        float rush = 0.5 + 0.5 * cos(t * \(breath) + (bend - 0.5) * 2.4);
+        float wash = exp(-deep / mix(0.06, 0.16, rush)) * mix(0.62, 0.90, rush);
+        // At the very edge it is a lip without holes. Close by that is a few centimetres
+        // of water; the further off the wider, in tongues, and never less than a dot.
+        float tongue = smoothstep(0.30, 0.70, skyNoise.sample(fsRepeat, p * 0.13 - t * 0.004, level(1.0)).g);
+        float wide = max(1.0 + clamp((away - 4.0) * 0.12, 0.0, 5.0) * (0.2 + 1.6 * tongue), min(fall * 22.0, 40.0));
+        float lip = (1.0 - smoothstep(0.02, 0.06, deep / wide)) * mix(0.70, 1.0, max(rush, afar));
+        cover = max(cover, max(wash, lip) * smoothstep(0.0, 0.03, deep));
+        // Waves come in one behind the other, each with its front to the beach: white
+        // there, and a trail of threads after it.
+        float roll = fract(deep * 0.55 + t * 0.085 + bend * 0.45 + grain * 0.025);
+        float breaks = (1.0 - smoothstep(0.9, 2.3, deep)) * smoothstep(0.02, 0.22, deep)
+            * smoothstep(0.16, 0.46, skyNoise.sample(fsRepeat, p * 0.019 - t * 0.0021, level(2.0)).g);
+        cover = max(cover, smoothstep(0.0, 0.012, roll) * max(exp(-roll * 18.0), 0.62 * exp(-roll * 7.0)) * breaks);
+    }
+    float foam = 0.0, froth = 0.0;
+    float2 q = (p + r1 * 0.16) * 0.42 + t * float2(0.007, -0.004), qx = dfdx(q), qy = dfdy(q);
+    if (cover > 0.01) {
+        float net = seaRipples.sample(fsRepeat, q, gradient2d(qx, qy)).b;
+        net = mix(net, seaRipples.sample(fsRepeat, q * 3.7, gradient2d(qx * 3.7, qy * 3.7)).b, 0.22 * (1.0 - smoothstep(3.0, 9.0, away)));
+        // Far off the net is finer than a dot, and what is left is how much of it there is.
+        foam = saturate(0.5 + (net + cover - 1.0) / mix(0.34, 1.0, smoothstep(5.0, 70.0, away))) * saturate(cover * 7.0);
+        // It has a thickness: lighter on the side of it that is turned to the sun. From
+        // afar you see the tops of it, and they are all in the light.
+        float relief = net - seaRipples.sample(fsRepeat, q + seaKey.xz * 0.008, gradient2d(qx, qy)).b;
+        froth = mix((0.52 + 0.24 * net) * (1.0 + clamp(relief, -0.3, 0.3)), 0.92, afar);
+    }
 
     // By how much water is looked through, and not by how deep it is: along
     // the surface even the shallows are solid colour.
     float clear = exp(-deep / max(v.y, 0.10) * 0.24);
     float alpha = saturate(1.0 - clear * (1.0 - mirror));
     float3 c = mix(body, above, mirror) + glint * smoothstep(0.02, 0.35, deep);
-    float3 white = float3(0.93, 0.97, 0.98);
-    c = mix(c, white * (seaLight.rgb * 1.25 + 0.02), foam);
+    float3 white = float3(0.98, 0.97, 0.95);
+    c = mix(c, white * (seaLight.rgb * froth + 0.02), foam);
     // Foam is lit by a fire the way sand is. The rest of it is a mirror, in pieces.
     c = fsWithFire(c, fsByFire(world, n, v, mix(water * 0.3, white * 0.8, foam), mix(0.16, 0.7, foam), 0.0, fires), outdoorLook.x);
     alpha = max(alpha, foam);
@@ -452,18 +510,22 @@ enum Shaders {
 
     color *= 0.84 + 0.34 * broad.r;
     // Damp in the gullies, wet where the last wave reached.
-    float swash = smoothstep(0.62, 0.10, above + (mid.g - 0.5) * 0.25 - 0.06 * sin(t * 0.55));
+    float deep = \(tide("t")) - above;
+    float swash = 1.0 - smoothstep(0.10, 0.62, (mid.g - 0.5) * 0.25 - deep);
     float damp = max(swash, cover.b * 0.45 * (1.0 - sand));
     color *= mix(1.0, 0.50, damp);
     rough = mix(rough, 0.24, swash * 0.85);
-    if (above < 0.0) {
+    if (deep > 0.0) {
         // Under water: colours go in order, red first, and light swims.
-        color *= exp(above * float3(0.42, 0.13, 0.10));
+        color *= exp(-deep * float3(0.42, 0.13, 0.10));
         float w1 = gNoise.sample(gRepeat, p * 0.16 + t * float2(0.012, 0.008)).b;
         float w2 = gNoise.sample(gRepeat, p * 0.19 - t * float2(0.009, 0.013)).b;
-        float net = pow(min(w1, w2), 5.0) * 2.6 * exp(above * 0.35) * smoothstep(0.0, -0.4, above);
+        float net = pow(min(w1, w2), 5.0) * 2.2;
+        // However many of the lines meet in one place, it is sand with light on it.
+        net = net / (1.0 + net * 0.9) * exp(-deep * 0.35) * smoothstep(0.0, 0.5, deep);
         color += color * net * gSun.w;
-        rough = 0.9;
+        // From here on it is the water that shines and not the sand.
+        rough = mix(rough, 0.9, smoothstep(0.0, 0.06, deep));
     }
 
     float3 n = normalize(up + float3(lean.x, 0.0, -lean.y) + side);

@@ -81,4 +81,32 @@ struct IslandThingsTests {
         // A tree with no far picture is a gap in the hillside.
         for name in ["tall", "windbent", "bush", "shrub"] { #expect(pack.entries["\(name)-leaves-mid"]?.far?.count == 4) }
     }
+
+    /// A model arrives cut open wherever its picture has an edge. Made simpler as it
+    /// is, each side of a cut goes its own way, and the sand shines through the tree.
+    @Test func nothingSolidHasCracksInIt() throws {
+        let pack = try #require(MeshPack(in: .module))
+        let wood = ["tall", "windbent", "bush", "shrub"].flatMap { ["\($0)-wood", "\($0)-wood-mid"] }
+        let stone = (0..<6).flatMap { ["rock\($0)", "rock\($0)-mid"] }
+        for name in wood + stone + ["pit", "brancha", "branchb", "branchc", "log", "log-mid", "shell"] {
+            let mesh = try #require(pack.mesh(name), "\(name)")
+            // Two points in one place are one point, whichever part of the picture each is for.
+            let places = mesh.points.map { SIMD3<Int32>(($0 * 1000).rounded(.toNearestOrAwayFromZero)) }
+            var sharing: [Set<SIMD3<Int32>>: Int] = [:]
+            for corner in stride(from: 0, to: mesh.indices.count, by: 3) {
+                let sides = (0..<3).map { Set([places[Int(mesh.indices[corner + $0])], places[Int(mesh.indices[corner + ($0 + 1) % 3])]]) }
+                guard sides.allSatisfy({ $0.count == 2 }) else { continue }
+                for side in sides { sharing[side, default: 0] += 1 }
+            }
+            func metres(_ sides: [Set<SIMD3<Int32>>]) -> Float {
+                sides.reduce(0) { sum, side in
+                    let ends = side.map { SIMD3<Float>($0) / 1000 }
+                    return sum + simd_distance(ends[0], ends[1])
+                }
+            }
+            // What is left is where a branch really ends.
+            let open = metres(sharing.filter { $0.value == 1 }.map(\.key)) / metres(Array(sharing.keys))
+            #expect(open < 0.05, "\(name)")
+        }
+    }
 }

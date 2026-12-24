@@ -93,17 +93,18 @@ is ice, grown by `frost.py`. Nobody else's work is in any of the six.
 ## Making them again
 
 The scripts read the originals from a folder of downloads that is not in the
-repository, and each says at the top what it wants there.
+repository, and each says at the top what it wants there. They are written in
+Python, with `numpy`, `scipy` and `pillow`.
 
-| Script | Writes | Needs |
+| Script | Writes | Needs besides |
 |---|---|---|
-| `island.py` | the island | nothing |
+| `island.py` | the island | `numba` |
 | `textures.py` | the ground, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF; Blender's Python module (`bpy`) |
 | `people.py` | `person-*` | Rocketbox FBX and TGA; `bpy` |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
-| `sound.py` | `sound-*` | the recordings; `numpy`, `scipy`, `ffmpeg` and macOS's `afconvert` |
+| `sound.py` | `sound-*` | the recordings; `ffmpeg` and macOS's `afconvert` |
 
 Redrawing the island moves its trees, and the food and water find their own
 places among them again, so an island people have already played on should be
