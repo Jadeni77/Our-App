@@ -31,7 +31,7 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 
 | File | Made from | Licence |
 |---|---|---|
-| `person-f.body`, `person-f-*.jpg`, `person-f-opacity.png` | Microsoft Rocketbox — `Female_Adult_04`, and the motion clips `people.py` names | MIT |
+| `person-f.body`, `person-f-*.jpg`, `person-f-opacity.png` | Microsoft Rocketbox — `Female_Adult_04`, her boots with wider toes and solid heels, and the motion clips `people.py` names | MIT |
 | `person-m.body`, `person-m-*.jpg`, `person-m-opacity.png` | Microsoft Rocketbox — `Male_Adult_05`, and the motion clips `people.py` names | MIT |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 

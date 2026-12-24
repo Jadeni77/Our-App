@@ -32,6 +32,55 @@ struct FigureTests {
         #expect(figure.points.allSatisfy { $0.x.isFinite && $0.y.isFinite && $0.z.isFinite })
     }
 
+    /// **Shoes to cross an island in.** The woman this one is made from wears pointed boots,
+    /// on heels a centimetre across.
+    @Test(arguments: Person.Who.allCases, [-1, 1] as [Float])
+    func theyStandOnSolidHeelsWithRoomForTheirToes(who: Person.Who, side: Float) throws {
+        let foot = try figure(who).points.filter { $0.x * side > 0 && $0.y < 0.13 }
+        let back = try #require(foot.map(\.z).min()), front = try #require(foot.map(\.z).max())
+        /// From one end of them to the other, to the side and lengthways.
+        func size(_ points: [SIMD3<Float>]) throws -> SIMD2<Float> {
+            let xs = points.map(\.x).sorted(), zs = points.map(\.z).sorted()
+            return SIMD2(try #require(xs.last) - xs[0], try #require(zs.last) - zs[0])
+        }
+        let heel = try size(foot.filter { $0.y < 0.012 && $0.z < back + 0.09 })
+        #expect(heel.x > 0.045 && heel.y > 0.04, "\(heel)")
+        let toes = try size(foot.filter { $0.z > front - 0.02 })
+        #expect(toes.x > 0.045, "\(toes)")
+    }
+
+    /// **A heel is one solid piece.** The ankle over it bends, most of all when they kneel,
+    /// and whatever of the heel hangs on the leg as well as on the foot bends with it: then
+    /// its underside folds, and there is a hole in it.
+    @Test(arguments: Person.Who.allCases, [-1, 1] as [Float])
+    func aHeelDoesNotBend(who: Person.Who, side: Float) throws {
+        let figure = try figure(who), all = figure.points, bone = try #require(figure.bone(side > 0 ? "L Foot" : "R Foot"))
+        let foot = all.indices.filter { all[$0].x * side > 0 && all[$0].y < 0.13 }
+        let back = try #require(foot.map { all[$0].z }.min())
+        let under = foot.filter { all[$0].y < 0.012 && all[$0].z < back + 0.09 }
+        #expect(under.count > 3)
+        /// Where a point is as that bone sees it.
+        func within(_ bone: Int, _ point: Int) -> SIMD3<Float> {
+            let at = figure.unposed[bone] * SIMD4(all[point], 1)
+            return SIMD3(at.x, at.y, at.z)
+        }
+        var strayed: Float = 0
+        for clip in figure.clips.values {
+            for i in 0...40 {
+                let (turns, places) = figure.joints(of: clip.pose(through: Double(i) / 40))
+                for point in under {
+                    var now = SIMD3<Float>.zero
+                    for k in 0..<4 {
+                        let holder = Int(figure.holds[point][k])
+                        now += figure.weights[point][k] * (turns[holder].act(within(holder, point)) + places[holder])
+                    }
+                    strayed = max(strayed, simd_distance(now, turns[bone].act(within(bone, point)) + places[bone]))
+                }
+            }
+        }
+        #expect(strayed < 0.001, "\(strayed) m")
+    }
+
     /// Standing, walking or running, the lower foot is on the ground — which is
     /// at zero, because that is where the terrain puts it. The ankle is about
     /// ten centimetres up.
