@@ -49,11 +49,15 @@ final class Person {
     private var feet = GaitRules.Feet()
     private var clock = 0.0
     private var stillFor = 0.0
+    /// How they looked around when they last did, and how much of that is still in them.
+    private var glance: (pose: Figure.Pose, part: Float)?
     private var weariness: Float = 0
     private var gaze: Float = 0
     private var act: (what: Act, elapsed: Double)?
     private var isInPassing = false
     private var actWeight: Float = 0
+    /// How fast that is changing, a second.
+    private var actSpeed: Float = 0
     /// How the body was held when it was last asked for something, and how long
     /// ago that was.
     private var interrupted: (pose: Figure.Pose, elapsed: Double)?
@@ -89,10 +93,13 @@ final class Person {
     /// Asked while they are already down, they stay down and go on with it;
     /// asked on the way up, they go back down from there.
     func perform(_ what: Act) {
-        if actWeight > 0.01, let actPose { interrupted = (actPose, 0) }
-        guard let going = act, let times = times(of: going.what) else { return act = (what, 0) }
-        let risen = min(max(going.elapsed - times.down - times.busy, 0) / times.up, 1)
-        act = (what, min(going.elapsed, times.down) * (1 - risen))
+        guard actWeight > 0, let body, let kneel = figure.clips["kneel"] else { return act = (what, 0) }
+        // The way they are held now fades into going down, from the moment at which that is as low
+        // as they are. From its beginning, they came up again first.
+        interrupted = (body, 0)
+        (actWeight, actSpeed) = (1, 0)
+        let low = kneel.hips.firstIndex { $0.y <= body.hips.y } ?? kneel.frames - 1
+        act = (what, Double(low) / kneel.fps / Self.downRate(kneel))
     }
 
     /// Off again. What their hands had not got to yet is done in passing; and
@@ -101,6 +108,7 @@ final class Person {
         guard let going = act, going.what != .fall else { return }
         isInPassing = going.elapsed <= times(of: going.what)?.down ?? 0
         act = nil
+        interrupted = nil
     }
 
     /// On their feet and standing still, at once, whatever they were in the middle
@@ -108,6 +116,7 @@ final class Person {
     func getUp() {
         act = nil
         actWeight = 0
+        actSpeed = 0
         interrupted = nil
         pace = 0
         feet = GaitRules.Feet()
@@ -147,7 +156,7 @@ final class Person {
         stillFor = pace == 0 && act == nil ? stillFor + seconds : 0
         weariness += ((isWeary ? 1 : 0) - weariness) * Float(1 - exp(-seconds * 1.5))
 
-        var pose = standing()
+        var pose = standing(seconds)
         let walk = figure.clips["walk"]!, run = figure.clips["run"]!
         let gait = GaitRules.gait(speed: pace, walk: .init(speed: walk.speed, stride: walk.stride),
                                   run: .init(speed: run.speed, stride: run.stride))
@@ -177,16 +186,21 @@ final class Person {
 
     // MARK: - What the body does
 
-    private func standing() -> Figure.Pose {
+    private func standing(_ seconds: Double) -> Figure.Pose {
         var pose = figure.clips["idle"]!.pose(at: clock)
-        // Left alone long enough, anybody looks around.
-        if let look = figure.clips["look"], stillFor > 9 {
+        // Left alone long enough, anybody looks around. Off in the middle of it, they are done
+        // with it soon, but not from one picture to the next.
+        if let look = figure.clips["look"] {
             let into = (stillFor - 9).truncatingRemainder(dividingBy: 23)
-            if into < look.seconds {
+            if stillFor > 9, into < look.seconds {
                 let edge = min(into, look.seconds - into) / 0.5
-                pose = pose.toward(look.pose(at: into), Float(min(max(edge, 0), 1)))
+                glance = (look.pose(at: into), Float(min(max(edge, 0), 1)))
+            } else if let last = glance {
+                let part = last.part - Float(seconds) / 0.3
+                glance = part > 0 ? (last.pose, part) : nil
             }
         }
+        if let glance { pose = pose.toward(glance.pose, glance.part) }
         if weariness > 0.01, let breathe = figure.clips["breathe"] { pose = pose.toward(breathe.pose(at: clock), weariness) }
         return pose
     }
@@ -223,11 +237,21 @@ final class Person {
                 }
             }
         }
-        actWeight += (wanted - actWeight) * Float(1 - exp(-seconds * 12))
-        guard actWeight > 0.01, let actPose else { return pose }
-        return pose.toward(actPose, actWeight)
+        // From rest and back to rest, in about a quarter of a second. At full speed from the first
+        // picture on, whoever walked off from their knees jumped up.
+        let left = actWeight - wanted, push = actSpeed + 20 * left, fade = Float(exp(-20 * seconds))
+        actWeight = min(max(wanted + (left + push * Float(seconds)) * fade, 0), 1)
+        actSpeed = (actSpeed - 20 * push * Float(seconds)) * fade
+        // At a hundredth it is not over yet: a leg that is almost straight makes centimetres at the
+        // knee of millimetres at the hips. At a millionth it is. Left alone it would never quite be.
+        if wanted == 0, actWeight < 1e-6 { (actWeight, actSpeed) = (0, 0) }
+        let now = actPose.map { pose.toward($0, actWeight) } ?? pose
+        body = now
+        return now
     }
     private var actPose: Figure.Pose?
+    /// How they were held in the last picture, before the ground and the camera had their say.
+    private var body: Figure.Pose?
 
     /// Recorded at a studio's leisure; done here at the speed of somebody who
     /// is hungry.

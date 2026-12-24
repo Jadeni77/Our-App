@@ -19,10 +19,16 @@ struct Figure {
         let offset: SIMD3<Float>
     }
 
-    /// How each bone is turned within its parent, and where the hips are.
+    /// How each bone is turned within its parent, where the hips are, and where the ankles
+    /// belong.
     struct Pose {
         var hips: SIMD3<Float>
         var turns: [simd_quatf]
+        /// The left one and the right one, in the figure's own space. As recorded they are where
+        /// the turns put them. Half way to another pose they belong half way between, and
+        /// `Footing` bends the legs until they are there. By the turns alone the feet would slide,
+        /// and be up to 15 centimetres in the ground between two poses that are both on it.
+        var ankles: [SIMD3<Float>]
 
         /// On the way to another pose: 0 is here, 1 is there.
         func toward(_ other: Pose, _ t: Float) -> Pose {
@@ -30,6 +36,7 @@ struct Figure {
             if t >= 1 { return other }
             var mixed = self
             mixed.hips = simd_mix(hips, other.hips, SIMD3(repeating: t))
+            for i in ankles.indices { mixed.ankles[i] = simd_mix(ankles[i], other.ankles[i], SIMD3(repeating: t)) }
             for i in turns.indices { mixed.turns[i] = Figure.between(turns[i], other.turns[i], t) }
             return mixed
         }
@@ -44,6 +51,9 @@ struct Figure {
         let hips: [SIMD3<Float>]
         /// Frame by frame, every bone in order.
         let turns: [simd_quatf]
+        let bones: [Bone]
+        /// Which of the bones are the feet, left and right.
+        let feet: [Int]
 
         var seconds: Double { Double(loops ? frames : max(frames - 1, 1)) / fps }
         /// Metres from one left footfall to the next.
@@ -60,15 +70,19 @@ struct Figure {
             }
             let first = min(Int(at), frames - 1)
             let next = loops ? (first + 1) % frames : min(first + 1, frames - 1)
-            return frame(first).toward(frame(next), Float(at - Double(first)))
+            var pose = frame(first).toward(frame(next), Float(at - Double(first)))
+            // Out of the turns between two frames as well: a foot goes round its knee in an arc.
+            // The straight way is shorter, and running their knees would tremble.
+            let places = Figure.joints(of: pose, bones).places
+            pose.ankles = feet.map { places[$0] }
+            return pose
         }
 
         /// `through` is how far along it is, 0…1.
         func pose(through: Double) -> Pose { pose(at: through * seconds) }
 
         private func frame(_ n: Int) -> Pose {
-            let bones = turns.count / frames
-            return Pose(hips: hips[n], turns: Array(turns[(n * bones)..<((n + 1) * bones)]))
+            Pose(hips: hips[n], turns: Array(turns[(n * bones.count)..<((n + 1) * bones.count)]), ankles: [])
         }
     }
 
@@ -93,16 +107,36 @@ struct Figure {
     /// Undoes the pose the skin was modelled in, bone by bone.
     let unposed: [simd_float4x4]
 
-    func bone(_ name: String) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name } }
+    func bone(_ name: String) -> Int? { Self.bone(name, in: bones) }
+
+    private static func bone(_ name: String, in bones: [Bone]) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name } }
+
+    typealias Joints = (turns: [simd_quatf], places: [SIMD3<Float>])
 
     /// Every joint in the figure's own space.
-    func joints(of pose: Pose) -> (turns: [simd_quatf], places: [SIMD3<Float>]) {
+    func joints(of pose: Pose) -> Joints { Self.joints(of: pose, bones) }
+
+    private static func joints(of pose: Pose, _ bones: [Bone]) -> Joints {
         var turns = pose.turns, places = [SIMD3<Float>](repeating: pose.hips, count: bones.count)
         for (i, bone) in bones.enumerated() where bone.parent >= 0 {
             turns[i] = turns[bone.parent] * pose.turns[i]
             places[i] = places[bone.parent] + turns[bone.parent].act(bone.offset)
         }
         return (turns, places)
+    }
+
+    /// Where a point of the skin is, in the same space: every bone that holds it has its say.
+    func skin(_ point: Int, _ joints: Joints) -> SIMD3<Float> {
+        let says = weights[point], bones = holds[point]
+        var at = SIMD3<Float>.zero
+        for i in 0..<4 where says[i] > 0 { at += says[i] * carried(point, by: Int(bones[i]), joints) }
+        return at
+    }
+
+    /// Where it would be if that bone alone held it.
+    func carried(_ point: Int, by bone: Int, _ joints: Joints) -> SIMD3<Float> {
+        let at = unposed[bone] * SIMD4(points[point], 1)
+        return joints.turns[bone].act(SIMD3(at.x, at.y, at.z)) + joints.places[bone]
     }
 
     /// The short way round. Straight-line mixing and renormalising, which over
@@ -169,7 +203,8 @@ extension Figure {
               head.bones.enumerated().allSatisfy({ $0.element.offset.count == 3 && $0.element.parent < $0.offset }),
               head.clips.allSatisfy({ $0.frames > 0 && $0.at + $0.frames * (12 + count * 8) <= room }) else { return nil }
 
-        bones = head.bones.map { Bone(name: $0.name, parent: $0.parent, offset: SIMD3($0.offset[0], $0.offset[1], $0.offset[2])) }
+        let bones = head.bones.map { Bone(name: $0.name, parent: $0.parent, offset: SIMD3($0.offset[0], $0.offset[1], $0.offset[2])) }
+        self.bones = bones
         parts = head.parts
         height = head.height
 
@@ -195,6 +230,7 @@ extension Figure {
                 func column(_ c: Int) -> SIMD4<Float> { SIMD4(f32(at + c * 16), f32(at + c * 16 + 4), f32(at + c * 16 + 8), f32(at + c * 16 + 12)) }
                 return simd_float4x4(column(0), column(1), column(2), column(3))
             }
+            let feet = ["L Foot", "R Foot"].compactMap { Self.bone($0, in: bones) }
             for clip in head.clips {
                 let turnsAt = clip.at + clip.frames * 12
                 clips[clip.name] = Clip(
@@ -203,7 +239,8 @@ extension Figure {
                     turns: (0..<(clip.frames * count)).map { i in
                         let at = turnsAt + i * 8
                         return simd_quatf(vector: simd_normalize(SIMD4(i16(at), i16(at + 2), i16(at + 4), i16(at + 6))))
-                    })
+                    },
+                    bones: bones, feet: feet)
             }
         }
         self.points = points
