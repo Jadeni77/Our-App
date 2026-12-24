@@ -1,6 +1,7 @@
 """Turns film-grade plants and rocks into ones a phone can draw thousands of.
 
     python plants.py <models dir> <work dir> <species>      bake one species
+    python plants.py <models dir> <work dir> wood           only the wood of all of them again
     python plants.py <models dir> <work dir> pack <Resources>
 
 A tree arrives as one or two million triangles, nearly all of it leaves. What
@@ -16,12 +17,13 @@ import numpy as np
 
 RNG = np.random.default_rng(7)
 
-# name: model, which part, height in metres on the island, leaf cards, picture size
+# name: model, which part, height in metres on the island, leaf cards, picture size,
+# triangles for the trunk and for the branches
 TREES = {
-    "windbent": dict(model="island_tree_02", part=None, leaves="island_tree_02_leaves", trunk="island_tree_02", clumps=230, radius=0.30, wood=3600, tile=512),
-    "tall": dict(model="tree_small_02", part=None, leaves="tree_small_02_leaves", trunk="tree_small_02_trunk", clumps=230, radius=0.36, wood=3000, tile=512),
-    "bush": dict(model="searsia_lucida", part="searsia_lucida_a", leaves="searsia_lucida_leaves", trunk=None, clumps=120, radius=0.20, wood=900, tile=512),
-    "shrub": dict(model="searsia_lucida", part="searsia_lucida_d", leaves="searsia_lucida_leaves", trunk=None, clumps=64, radius=0.17, wood=500, tile=512),
+    "windbent": dict(model="island_tree_02", part=None, leaves="island_tree_02_leaves", trunk="island_tree_02", clumps=230, radius=0.30, wood=(2200, 2200), tile=512),
+    "tall": dict(model="tree_small_02", part=None, leaves="tree_small_02_leaves", trunk="tree_small_02_trunk", clumps=230, radius=0.36, wood=(1900, 1900), tile=512),
+    "bush": dict(model="searsia_lucida", part="searsia_lucida_a", leaves="searsia_lucida_leaves", trunk=None, clumps=120, radius=0.20, wood=(0, 1200), tile=512),
+    "shrub": dict(model="searsia_lucida", part="searsia_lucida_d", leaves="searsia_lucida_leaves", trunk=None, clumps=64, radius=0.17, wood=(0, 700), tile=512),
 }
 
 
@@ -169,8 +171,38 @@ def bleed(im):
     return Image.fromarray((np.dstack([np.clip(fill, 0, 1), hard]) * 255 + 0.5).astype(np.uint8), "RGBA")
 
 
+def sewn(v, tri, uv):
+    """The same surface with its cuts sewn up. A model arrives cut open wherever
+    its picture has an edge, and whatever makes it simpler takes the two sides of
+    a cut for two edges. Each goes its own way, and the gap between them shows
+    what is behind the tree. The picture does not mind: it is kept by corner."""
+    _, first, same = np.unique(np.round(v * 1e5).astype(np.int64), axis=0, return_index=True, return_inverse=True)
+    t = same.reshape(-1)[tri]
+    whole = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 2] != t[:, 0])
+    return v[first], t[whole], uv.reshape(-1, 3, 2)[whole].reshape(-1, 2)
+
+
+def boughs(v, tri, uv, count, leaves=None):
+    """The `count` branches with the most bark on them. A crown is thousands of
+    twigs. Shared out among all of them the triangles do not go round, and what is
+    left of each is a splinter.
+
+    With `leaves`, only branches from inside the crown. Out at its edge the
+    photographs of the leaves have twigs of their own, and a whole branch would
+    lie across them like a scratch."""
+    piece = pieces(tri, len(v)); c = v[tri]
+    bark = np.bincount(piece, np.linalg.norm(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]), axis=1))
+    if leaves is not None:
+        middle = np.stack([np.bincount(piece, c.mean(1)[:, i]) for i in range(3)], 1) / np.bincount(piece)[:, None]
+        low, high = leaves.min(0), leaves.max(0)
+        bark[np.linalg.norm((middle - (low + high) / 2) / ((high - low) / 2), axis=1) > 0.55] = 0
+    keep = np.isin(piece, [k for k in np.argsort(-bark)[:count] if bark[k] > 0])
+    return v, tri[keep], uv.reshape(-1, 3, 2)[keep].reshape(-1, 2)
+
+
 def simplify(v, tri, uv, target):
     """Fewer triangles for the same shape, texture coordinates kept."""
+    v, tri, uv = sewn(v, tri, uv)
     bpy = blender()
     me = bpy.data.meshes.new("w")
     me.from_pydata(v.tolist(), [], tri.tolist())
@@ -194,12 +226,43 @@ def simplify(v, tri, uv, target):
 def unit(v): return v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-9)
 
 
+def wooden(spec, parts, leaves):
+    """The trunk and the branches; and from a little way off only the trunk, which
+    is all that shows through the leaves."""
+    main, wood = spec["trunk"] or next(iter(parts)), []
+    def made(key, target):
+        """A bush has no trunk: it is branches down to the ground."""
+        p = parts[key]; q = p["v"], p["tri"], p["uv"]
+        if key != spec["trunk"]: q = boughs(*sewn(*q), max(target // 24, 1), leaves if spec["trunk"] else None)
+        q = simplify(*q, target); q["key"] = key
+        return q
+    for key in parts:
+        s = made(key, spec["wood"][0 if key == spec["trunk"] else 1]); wood.append(s)
+        if np.ptp(s["uv"]) == 0:                               # arrived unwrapped: wind the bark on by height
+            s["uv"] = np.stack([(s["p"][:, 0] + s["p"][:, 1]) * 2.2, s["p"][:, 2] * 1.4], 1).astype(np.float32)
+    return wood, [made(main, sum(spec["wood"]) * 9 // 100)]
+
+
+def taken_apart(models, spec):
+    """A tree's leaves, its twigs that are pictures rather than wood and go with the
+    leaves, and its wood."""
+    wood = load(models, spec["model"], spec["part"])
+    leaves = wood.pop(spec["leaves"])
+    return leaves, {k: wood.pop(k) for k in list(wood) if k.endswith("_twigs")}, wood
+
+
+def bake_wood(models, work):
+    """After a change to `wooden`: the photographs of the leaves can stay."""
+    for name, spec in TREES.items():
+        path = f"{work}/{name}.npy"; t = np.load(path, allow_pickle=True).item()
+        _, _, wood = taken_apart(models, spec)
+        t["wood"], t["thin"] = wooden(spec, wood, t["levels"]["near"]["p"]); np.save(path, t, allow_pickle=True)
+        print(name, "wood", [len(w["i"]) // 3 for w in t["wood"]], "thin", [len(w["i"]) // 3 for w in t["thin"]], flush=True)
+
+
 def bake_tree(models, work, name):
     spec = TREES[name]
-    parts = load(models, spec["model"], spec["part"])
-    leaves = parts.pop(spec["leaves"])
-    # Twigs that are pictures rather than wood go with the leaves.
-    twigs = {k: parts.pop(k) for k in list(parts) if k.endswith("_twigs")}
+    leaves, twigs, parts = taken_apart(models, spec)
     leaf = pieces(leaves["tri"], len(leaves["v"]))
     middle = leaves["v"][leaves["tri"]].mean(1)
     count = np.bincount(leaf); where = np.stack([np.bincount(leaf, middle[:, i]) for i in range(3)], 1) / count[:, None]
@@ -257,15 +320,6 @@ def bake_tree(models, work, name):
         studio.shoot([crown[0], crown[1], lo[2] + high / 2], [math.cos(a), math.sin(a), 0], [0, 0, 1], wide, high, 320, path); far.append(path)
     studio.clear()
 
-    wood = []
-    total = sum(len(p["tri"]) for p in parts.values())
-    for key, p in parts.items():
-        # The trunk is what you see; twigs under the leaves are what you pay for.
-        share = spec["wood"] * ((0.62 if key == spec["trunk"] else 0.38) if len(parts) > 1 else 1)
-        s = simplify(p["v"], p["tri"], p["uv"], int(share)); s["key"] = key; wood.append(s)
-        if np.ptp(s["uv"]) == 0:                               # arrived unwrapped: wind the bark on by height
-            s["uv"] = np.stack([(s["p"][:, 0] + s["p"][:, 1]) * 2.2, s["p"][:, 2] * 1.4], 1).astype(np.float32)
-
     # The cards: three to a clump, crossed, normals pointing out of the crown
     # so that it takes the light like one round thing and not like confetti.
     P, N, U, S, I = [], [], [], [], []
@@ -295,10 +349,7 @@ def bake_tree(models, work, name):
         n = len(P_) // 4
         idx = (np.arange(n)[:, None] * 4 + np.array([0, 1, 2, 0, 2, 3])).reshape(-1).astype(np.uint32)
         levels[level] = dict(p=np.array(P_), n=np.array(N_), uv=np.array(U_), s=np.array(S_), i=idx)
-    # From a little way off, only the trunk shows through the leaves.
-    main = spec["trunk"] or next(iter(parts))
-    thin = [simplify(parts[main]["v"], parts[main]["tri"], parts[main]["uv"], int(spec["wood"] * 0.09))]
-    thin[0]["key"] = main
+    wood, thin = wooden(spec, parts, levels["near"]["p"])
     np.save(f"{work}/{name}.npy", dict(levels=levels, wood=wood, thin=thin, lo=lo, hi=hi, crown=crown, wide=wide, high=high,
                                        tiles=tiles, far=far, base=lo[2]), allow_pickle=True)
     print(name, "wood", [len(w["i"]) // 3 for w in wood], "thin", [len(w["i"]) // 3 for w in thin],
@@ -479,4 +530,5 @@ if __name__ == "__main__":
     if what in TREES: bake_tree(models, work, what)
     elif what == "grass": bake_grass(models, work)
     elif what == "small": bake_small(models, work)
+    elif what == "wood": bake_wood(models, work)
     elif what == "pack": pack(models, work, sys.argv[4])

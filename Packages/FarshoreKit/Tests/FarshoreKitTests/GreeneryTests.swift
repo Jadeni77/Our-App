@@ -11,9 +11,9 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
 struct GreeneryTests {
-    /// Flat ground, what grows on it, and whatever was put there.
+    /// Ground, what grows on it, and whatever was put there.
     @MainActor private final class Field {
-        enum View { case above, farOff }
+        enum View { case above, farOff, beside }
         /// Whether there is anything to be seen at each dot of a picture.
         struct Seen {
             let isThere: [Bool]
@@ -30,17 +30,25 @@ struct GreeneryTests {
                 }
                 return Double(some) / Double(all)
             }
+
+            /// Where the lowest of it is, from the side: so many metres above the middle of
+            /// the picture, that many dots from its left edge.
+            func lowest(_ x: Int) -> Float? {
+                guard let row = (0..<Field.dots).last(where: { isThere[$0 * Field.dots + x] }) else { return nil }
+                return Field.wide / 2 - Float(row + 1) * (Field.wide / Float(Field.dots))
+            }
         }
 
         /// Metres from side to side of a picture, and how many dots that is.
         nonisolated static let wide: Float = 5, dots = 250
-        private let scene = SCNScene(), eye = SCNNode(), greenery: Greenery, atmosphere: Atmosphere, props: Props, high: Float
+        private let scene = SCNScene(), eye = SCNNode(), greenery: Greenery, atmosphere: Atmosphere, props: Props, terrain: Terrain
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
 
-        /// - Parameter high: metres above the sea. At half of one there is only sand.
-        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], high: Double = 50) throws {
-            let terrain = Ground.flat(at: high)
-            self.high = Float(high)
+        /// - Parameters:
+        ///   - high: metres above the sea. At half of one there is only sand.
+        ///   - rising: and how many more for every metre to the right.
+        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0) throws {
+            terrain = Ground.drawn { x, _ in high + x * rising }
             props = try #require(Props(terrain: terrain, in: .module))
             greenery = Greenery(things: things, springs: springs, terrain: terrain, props: props, in: .module)
             atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module)
@@ -63,10 +71,10 @@ struct GreeneryTests {
         }
 
         func look(_ view: View = .above, at spot: SIMD2<Float>, fires: [SIMD2<Float>] = []) throws -> Seen {
-            let ground = SIMD3(spot.x, high, spot.y)
+            let ground = SIMD3(spot.x, Float(terrain.height(atX: Double(spot.x), z: Double(spot.y))), spot.y)
             // Leaves part for the camera, and between it and whoever is playing: so it
             // is a good way off, and they are somewhere else.
-            eye.simdPosition = ground + (view == .above ? SIMD3(0, 8, 0) : SIMD3(0, 0.6, 58))
+            eye.simdPosition = ground + (view == .above ? SIMD3(0, 8, 0) : SIMD3(0, 0.6, view == .beside ? 12 : 58))
             eye.simdEulerAngles.x = view == .above ? -.pi / 2 : 0
             let player = ground + SIMD3(40, 0, 0)
             atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
@@ -97,6 +105,32 @@ struct GreeneryTests {
 
     /// In the middle of a drift of flowers.
     private static let meadow = SIMD2<Float>(28, 28)
+
+    /// Where nothing grows there is nothing, on the whole of a beach. The dice that a
+    /// tuft is thrown for come up nought once in two hundred and fifty times, and that
+    /// used to be good enough anywhere: there was grass in the sea.
+    @Test(arguments: Growing.allCases) func nothingGrowsOnBareSand(_ kind: Growing) throws {
+        let beach = try Field(high: 0.5), across = stride(from: Float(8), through: 56, by: 12)
+        beach.only(kind.shape)
+        let grown = try across.flatMap { x in across.map { SIMD2(x, $0) } }.filter { try beach.look(at: $0).covered(0..<2.5) > 0 }
+        #expect(grown.isEmpty, "at \(grown)")
+    }
+
+    /// It stands on the ground, by the rim of the island as well as in the middle. The
+    /// shader looks the ground up in a picture of it, and read that half a dot wrong: on a
+    /// hillside by the sea the grass was in the air, or up to its tips in the ground.
+    @Test(arguments: [Float(5), 32, 59]) func grassStandsOnTheGround(_ x: Float) throws {
+        let steep: Float = 0.5, hill = try Field(rising: Double(steep))
+        hill.only(Shaders.bladeShape)
+        let seen = try hill.look(.beside, at: SIMD2(x, 32))
+        // From the side, where the grass begins is a line, and it is the ground.
+        let over = (0..<Field.dots).compactMap { dot -> Float? in
+            let aside = (Float(dot) + 0.5) * (Field.wide / Float(Field.dots)) - Field.wide / 2
+            return seen.lowest(dot).map { $0 + 0.6 - aside * steep }
+        }.sorted()
+        #expect(over.count > Field.dots / 2)
+        #expect(abs(over[over.count / 2]) < 0.05, "\(over[over.count / 2]) m over the ground")
+    }
 
     /// Not a blade among the stones or in the flames. Past them, all of it.
     @Test(arguments: Growing.allCases) func nothingGrowsInAFire(_ kind: Growing) throws {

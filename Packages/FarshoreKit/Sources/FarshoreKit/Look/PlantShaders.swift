@@ -240,18 +240,17 @@ extension Shaders {
 
     private static let meadowGrowth = """
     \(wind)
+    \(Shaders.heights)
     constexpr sampler fsEdge(filter::linear, address::clamp_to_edge);
     constexpr sampler fsOver(filter::linear, address::repeat);
     struct FsSpot { float y; float3 up; float sand; float wood; float thick; float broad; float lush; };
     static FsSpot fsGrows(float2 spot, float4 isle, texture2d<float> ground, texture2d<float> cover, texture2d<float> noise) {
         FsSpot s;
-        float px = 1.0 / isle.x;
-        float2 map = spot * px;
-        s.y = ground.sample(fsEdge, map, level(0)).r * isle.y;
-        float yx = ground.sample(fsEdge, map + float2(px, 0.0), level(0)).r * isle.y;
-        float yz = ground.sample(fsEdge, map + float2(0.0, px), level(0)).r * isle.y;
+        s.y = fsHeight(ground, spot, isle.x, isle.y);
+        float yx = fsHeight(ground, spot + float2(1.0, 0.0), isle.x, isle.y);
+        float yz = fsHeight(ground, spot + float2(0.0, 1.0), isle.x, isle.y);
         s.up = normalize(float3(s.y - yx, 1.0, s.y - yz));
-        float3 kind = cover.sample(fsEdge, map, level(0)).rgb;
+        float3 kind = cover.sample(fsEdge, spot / isle.x, level(0)).rgb;
         float3 broad = noise.sample(fsOver, spot * 0.0113, level(0)).rgb;
         float3 mid = noise.sample(fsOver, spot * 0.071, level(0)).rgb;
         float above = s.y - isle.z;
@@ -298,7 +297,8 @@ extension Shaders {
     float2 fsSpot = fsTuft + (fsB.xy - 0.5) * meadow.x * mix(1.7, 0.42, fsS.sand);
     float fsGround = fsS.y - dot(fsS.up.xz, fsSpot - fsTuft) / fsS.up.y;
     float fsAway = distance(fsSpot, plantEye.xz);
-    float fsHere = step(fsRoll(fsCell + 41.9), fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
+    // Under it and not at it: the dice come up nought once in 256 times.
+    float fsHere = float(fsRoll(fsCell + 41.9) < fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
         * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
     float fsTall = meadow.z * (0.45 + 0.75 * fsB.z) * (0.62 + 0.75 * fsS.lush) * (0.35 + 0.65 * fsRim) * (1.0 + 0.85 * fsS.sand);
@@ -359,7 +359,7 @@ extension Shaders {
     float fsPick = fsDrift > 0.5 ? (fsH.w > 0.35 ? 6.0 : 4.0) : 5.0;
     float fsWanted = max(smoothstep(0.58, 0.74, fsDrift), smoothstep(0.36, 0.24, fsDrift) * 0.6) * fsS.thick * (1.0 - fsS.sand);
     float fsAway = distance(fsSpot, plantEye.xz);
-    float fsHere = step(fsH.z, fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare);
+    float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare);
     float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0);
     float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;
     float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));
