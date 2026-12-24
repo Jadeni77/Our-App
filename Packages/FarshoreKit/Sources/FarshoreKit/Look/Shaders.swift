@@ -184,7 +184,11 @@ enum Shaders {
     float3 fsEye = scn_frame.inverseViewTransform[3].xyz;
     float3 fsLit = fsByFire(fsWorld, normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz),
         normalize(fsEye - fsWorld), _surface.diffuse.rgb, _surface.roughness, outdoorLook.y, fires);
-    _output.color.rgb = fsDistance(fsWithFire(_output.color.rgb, fsLit, outdoorLook.x), fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
+    // Whatever is wet mirrors a low sun, many times as bright as white: a hole in the picture
+    // where there should be a gleam. A little brighter than white is as bright as it gets,
+    // and on the way there it keeps its colour. Sand at noon is not nearly that bright.
+    float3 fsSeen = fsFitted(_output.color.rgb, outdoorLook.x * 1.4);
+    _output.color.rgb = fsDistance(fsWithFire(fsSeen, fsLit, outdoorLook.x), fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
     """
 
     /// Tilts a surface by what a normal map says, for meshes that carry no
@@ -447,9 +451,11 @@ enum Shaders {
     texture2d_array<float> gShapes;
     texture2d<float> gCover;
     texture2d<float> gNoise;
+    texture2d<float> gHeights;
     float4 gShape;
     float4 gSun;
     #pragma declaration
+    \(heights)
     constexpr sampler gRepeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
     constexpr sampler gClamp(filter::linear, address::clamp_to_edge);
     struct FsLayer { float3 color; float3 normal; float rough; };
@@ -460,6 +466,12 @@ enum Shaders {
         l.normal = float3(k.rg * 2.0 - 1.0, 1.0);
         l.rough = k.b;
         return l;
+    }
+    // Seen along x, y or z: where on a picture a place is, and which way a dent in it leans.
+    // A picture's own up is against the way its texture coordinates run.
+    static float2 fsOnto(float3 p, int axis) { return axis == 0 ? p.zy : axis == 1 ? p.xz : p.xy; }
+    static float3 fsDent(float2 k, int axis) {
+        return axis == 0 ? float3(0.0, -k.y, k.x) : axis == 1 ? float3(k.x, 0.0, -k.y) : float3(k.x, -k.y, 0.0);
     }
     #pragma body
     float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
@@ -475,6 +487,8 @@ enum Shaders {
     float sand = smoothstep(\(GroundCover.sand.none), \(GroundCover.sand.all), above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
     float rock = smoothstep(\(GroundCover.rock.none), \(GroundCover.rock.all), steep + (mid.g - 0.5) * 0.16 + (cover.g - 0.5) * \(GroundCover.bare));
     float wood = smoothstep(\(GroundCover.wood.none), \(GroundCover.wood.all), cover.r + (mid.r - 0.5) * 0.55) * (1.0 - sand);
+    // Grass thins out into sand and into leaves. Rock ends.
+    rock = smoothstep(0.3, 0.7, rock);
     sand *= 1.0 - rock;
 
     float3 color = float3(0.0);
@@ -511,13 +525,53 @@ enum Shaders {
     }
     float3 side = float3(0.0);
     if (rock > 0.01) {
-        // Cliffs are painted from the side; from above they would smear.
-        float3 w = pow(abs(up), float3(3.0));
-        w /= w.x + w.y + w.z;
-        FsLayer a = fsLayer(gColors, gShapes, 3, world.zy * float2(0.135, 0.135) + broad.r * 0.2);
-        FsLayer b = fsLayer(gColors, gShapes, 3, world.xy * float2(0.135, 0.135) + broad.g * 0.2);
-        FsLayer c = fsLayer(gColors, gShapes, 3, p * 0.16);
-        float3 stone = a.color * w.x + b.color * w.z + c.color * w.y;
+        // Cliffs are painted from the side; from above they would smear. In between there are
+        // two or three sides to choose from, and every place takes one: all of them on top of
+        // each other are a smear as well. Where one gives way to the next is up to a noise and
+        // to whose stones are the brighter there, so that it is no line.
+        const float3 grey = float3(0.3, 0.55, 0.15);
+        const float size = 0.135;
+        // Which side it is on is how the ground lies within a step. `up` is smoothed over twice
+        // that, for the light, and by that the rock at the bottom of a gully is drawn out into
+        // stripes. By each flat piece of ground for itself, there are seams.
+        //
+        // How small a picture to read from, the chip works out from the dots beside this one.
+        // Some of them may not read it at all; but that is only where it no longer counts.
+        float2 east = float2(0.25, 0.0), south = east.yx;
+        float3 lie = float3(fsHeight(gHeights, p - east, gShape.x, gShape.z) - fsHeight(gHeights, p + east, gShape.x, gShape.z), 2.0 * east.x,
+                            fsHeight(gHeights, p - south, gShape.x, gShape.z) - fsHeight(gHeights, p + south, gShape.x, gShape.z));
+        float3 facing = pow(abs(normalize(lie)), float3(4.0));
+        facing /= facing.x + facing.y + facing.z;
+        float2 fine = gNoise.sample(gRepeat, (p + world.y * float2(0.73, 0.41)) * 0.31).rg - 0.5;
+        float3 tie = float3(fine.x, -fine.x, fine.y), tall = float3(-1.0);
+        float3 stones[3];
+        float2 at[3];
+        for (int i = 0; i < 3; i++) {
+            stones[i] = float3(0.0);
+            // Each from a place of its own, or two of them show the same stones back to front.
+            at[i] = fsOnto(world, i) * size + float2(0.31, 0.57) * float(i) + broad.r * 0.2;
+            if (facing[i] < 0.08) { continue; }
+            stones[i] = gColors.sample(gRepeat, at[i], 3).rgb;
+            tall[i] = facing[i] + (tie[i] * 0.6 + dot(stones[i], grey) * 0.7) * smoothstep(0.08, 0.3, facing[i]);
+        }
+        float3 share = max(tall - (max(tall.x, max(tall.y, tall.z)) - 0.12), 0.0);
+        share /= share.x + share.y + share.z;
+        float3 stone = stones[0] * share.x + stones[1] * share.y + stones[2] * share.z;
+        for (int i = 0; i < 3; i++) {
+            if (share[i] <= 0.0) { continue; }
+            side += fsDent(gShapes.sample(gRepeat, at[i], 3).rg * 2.0 - 1.0, i) * share[i];
+        }
+        // From close by there is grain in it: the same picture again, small, for how much
+        // lighter or darker it is than that picture usually is.
+        int face = share.x > share.y && share.x > share.z ? 0 : share.y > share.z ? 1 : 2;
+        float grain = smoothstep(14.0, 3.0, length(_surface.position)) * saturate(share[face] * 2.0 - 1.0);
+        if (grain > 0.01) {
+            const float small = 0.61, usual = 0.347;
+            float2 spot = fsOnto(world, face) * small + float2(0.17, 0.43) * float(face);
+            stone *= mix(1.0, dot(gColors.sample(gRepeat, spot, 3).rgb, grey) / usual, grain * 0.55);
+            side += fsDent(gShapes.sample(gRepeat, spot, 3).rg * 2.0 - 1.0, face) * grain * 0.7;
+        }
+        side *= 0.95 * rock;
         float strata = 0.86 + 0.26 * gNoise.sample(gRepeat, float2(world.y * 0.13, p.x * 0.006 + p.y * 0.006)).r;
         stone *= strata * mix(float3(0.60, 0.58, 0.56), float3(0.86, 0.80, 0.72), broad.b);
         float moss = smoothstep(0.45, 0.75, up.y + (mid.r - 0.5) * 0.7) * smoothstep(2.0, 6.0, above);
@@ -525,12 +579,9 @@ enum Shaders {
         float splash = smoothstep(2.4, 0.4, above + (mid.g - 0.5));
         stone *= mix(1.0, 0.42, splash);
         color += stone * rock;
-        // A picture's own up is against the way its texture coordinates run.
-        side = (float3(0.0, -a.normal.y, a.normal.x) * w.x + float3(b.normal.x, -b.normal.y, 0.0) * w.z
-                + float3(c.normal.x, 0.0, -c.normal.y) * w.y) * 0.95 * rock;
         // Dry, it does not shine. As smooth as its picture says, a whole slope of it was
         // plain white with the sun ahead.
-        rough += mix(1.0, 0.55, splash) * rock;
+        rough += mix(1.0, 0.70, splash) * rock;
     }
 
     color *= 0.84 + 0.34 * broad.r;
@@ -539,7 +590,7 @@ enum Shaders {
     float swash = 1.0 - smoothstep(0.10, 0.62, (mid.g - 0.5) * 0.25 - deep);
     float damp = max(swash, cover.b * 0.45 * (1.0 - sand));
     color *= mix(1.0, 0.50, damp);
-    rough = mix(rough, 0.24, swash * 0.85);
+    rough = mix(rough, 0.42, swash * 0.85);
     if (deep > 0.0) {
         // Under water: colours go in order, red first, and light swims.
         color *= exp(-deep * float3(0.42, 0.13, 0.10));

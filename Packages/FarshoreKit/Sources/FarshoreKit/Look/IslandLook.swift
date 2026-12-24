@@ -30,6 +30,7 @@ public enum IslandLook {
         material.setValue(Textures.property(Textures.data("noise", "png", in: bundle)), forKey: "gNoise")
         material.setValue(Textures.property(Textures.data(GroundCover.assetName(for: terrain.definition), "png",
                                                           in: bundle)), forKey: "gCover")
+        material.setValue(SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any), forKey: "gHeights")
         return outdoors(material, surface: Shaders.ground)
     }
 

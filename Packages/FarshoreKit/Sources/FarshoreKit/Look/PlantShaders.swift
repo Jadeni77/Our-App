@@ -26,7 +26,20 @@ extension Shaders {
         float3 shake = sin(float3(2.9, 2.3, 3.4) * t + at.yzx * float3(1.9, 1.3, 1.6) + root.x) * (0.040 * sway * clock.y * (0.4 + gust));
         return float3(clock.z * lean, -lean * 0.10, clock.w * lean) + shake;
     }
-    static float fsRoll(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    """
+
+    /// What is thrown for a place, to a tenth of whatever places are counted in: from 0 up to
+    /// but not quite 1, and the same on every graphics chip. So it is whole numbers that are
+    /// multiplied here. The last digits of a sine are quicker to write, and each kind of chip
+    /// has its own: every phone would have another meadow, and none of them the one that was
+    /// looked at while it was made.
+    static let dice = """
+    static float fsRoll(float2 p) {
+        uint2 at = uint2(int2(rint(p * 10.0)));
+        uint n = at.x * 374761393u + at.y * 668265263u;
+        n = (n ^ (n >> 13)) * 1274126177u;
+        return float((n ^ (n >> 16)) >> 8) / 16777216.0;
+    }
     """
 
     /// fsUV: texture coordinates and sheet. fsLook: shade, tint, how much of it
@@ -59,6 +72,7 @@ extension Shaders {
     #pragma varyings
     \(plantVaryings)
     #pragma declaration
+    \(dice)
     \(wind)
     #pragma body
     float2 fsPack = _geometry.texcoords[1];
@@ -85,7 +99,7 @@ extension Shaders {
     #pragma varyings
     \(plantVaryings)
     #pragma declaration
-    static float fsRoll(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    \(dice)
     #pragma body
     float3 fsBase = _geometry.position.xyz;
     float3 fsEye = plantEye.xyz;
@@ -194,12 +208,14 @@ extension Shaders {
     static let stillShape = """
     #pragma varyings
     \(plantVaryings)
+    #pragma declaration
+    \(dice)
     #pragma body
     float2 fsPack = _geometry.texcoords[1];
     float fsSheet = floor(fsPack.x * 0.5);
     float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
     out.fsUV = float3(_geometry.texcoords[0], fsSheet);
-    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fract(sin(dot(floor(fsAt.xz * 1.3), float2(127.1, 311.7))) * 43758.5453), 1.0, fsPack.y);
+    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fsRoll(floor(fsAt.xz * 1.3)), 1.0, fsPack.y);
     out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
     out.fsFrom = float4(0.0);
     out.fsLine = float3(0.0);
@@ -239,6 +255,7 @@ extension Shaders {
     """
 
     private static let meadowGrowth = """
+    \(dice)
     \(wind)
     \(Shaders.heights)
     constexpr sampler fsEdge(filter::linear, address::clamp_to_edge);
@@ -247,9 +264,11 @@ extension Shaders {
     static FsSpot fsGrows(float2 spot, float4 isle, texture2d<float> ground, texture2d<float> cover, texture2d<float> noise) {
         FsSpot s;
         s.y = fsHeight(ground, spot, isle.x, isle.y);
-        float yx = fsHeight(ground, spot + float2(1.0, 0.0), isle.x, isle.y);
-        float yz = fsHeight(ground, spot + float2(0.0, 1.0), isle.x, isle.y);
-        s.up = normalize(float3(s.y - yx, 1.0, s.y - yz));
+        // To both sides, like the ground's own: by one side alone, one edge of every cliff is
+        // steep a metre too soon and the other not at all.
+        float2 east = float2(1.0, 0.0), south = east.yx;
+        s.up = normalize(float3(fsHeight(ground, spot - east, isle.x, isle.y) - fsHeight(ground, spot + east, isle.x, isle.y), 2.0,
+                                fsHeight(ground, spot - south, isle.x, isle.y) - fsHeight(ground, spot + south, isle.x, isle.y)));
         float3 kind = cover.sample(fsEdge, spot / isle.x, level(0)).rgb;
         float3 broad = noise.sample(fsOver, spot * 0.0113, level(0)).rgb;
         float3 mid = noise.sample(fsOver, spot * 0.071, level(0)).rgb;
@@ -259,7 +278,7 @@ extension Shaders {
         float rock = smoothstep(0.17, 0.28, 1.0 - s.up.y + (mid.g - 0.5) * 0.16 + (kind.g - 0.5) * \(GroundCover.bare));
         s.wood = smoothstep(\(GroundCover.wood.none), \(GroundCover.wood.all), kind.r + (mid.r - 0.5) * 0.55);
         s.thick = (1.0 - s.sand) * (1.0 - rock) * (1.0 - s.wood * 0.72) * (0.55 + 0.75 * mid.g);
-        s.thick = max(s.thick, s.sand * smoothstep(0.95, 1.7, above) * smoothstep(0.50, 0.78, mid.b) * 0.75);
+        s.thick = max(s.thick, s.sand * (1.0 - rock) * smoothstep(0.95, 1.7, above) * smoothstep(0.50, 0.78, mid.b) * 0.75);
         s.broad = broad.r;
         s.lush = broad.g;
         return s;
@@ -307,7 +326,7 @@ extension Shaders {
     float2 fsSpot = fsTuft + (fsB.xy - 0.5) * meadow.x * mix(1.7, 0.42, fsS.sand);
     float fsGround = fsS.y - dot(fsS.up.xz, fsSpot - fsTuft) / fsS.up.y;
     float fsAway = distance(fsSpot, plantEye.xz);
-    // Under it and not at it: the dice come up nought once in 256 times.
+    // Under it and not at it: where nothing grows there is nothing, even for a nought.
     float fsHere = float(fsRoll(fsCell + 41.9) < fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
         * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
