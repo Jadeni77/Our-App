@@ -19,6 +19,9 @@ public final class PlayerNode: SCNNode {
 
     private(set) var person: Person?
     private(set) var velocity: SIMD2<Double> = .zero
+    /// How far the ground has turned them aside from the way they want to go. It follows the
+    /// steps slowly, because each of them finds its own way along a wall.
+    private var aside = 0.0
     /// What there was to hear of them in the last frame.
     private(set) var heard = Person.Sounds()
     /// What they are bent over, while they are.
@@ -48,6 +51,7 @@ public final class PlayerNode: SCNNode {
         worldX = x
         worldZ = z
         velocity = .zero
+        aside = 0
         attention = nil
         person?.getUp()
         if let facing { self.facing = facing }
@@ -77,16 +81,22 @@ public final class PlayerNode: SCNNode {
                      obstacles: Obstacles = .none) {
         let wanted = LocomotionRules.displacement(input: input, heading: heading, dt: 1)
         velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt)
-        // Turned by what is asked for, not by what is happening: somebody
-        // reversing looks where they mean to go before their weight follows.
-        if wanted != .zero || person?.isBusy != true { attention = nil }
-        let toward = attention.map { $0 - SIMD2(worldX, worldZ) } ?? wanted
-        facing = FacingRules.face(current: facing, towards: toward, dt: dt)
-
         let before = SIMD2(worldX, worldZ)
-        if velocity != .zero, dt > 0 { walk(dt, terrain, obstacles) }
+        // Only where a step ends is looked at. So a picture that took long is several short
+        // steps: in a single one they could go right over the last bit of a cliff.
+        let steps = max((dt * 30).rounded(.up), 0)
+        var turn = 0.0
+        if velocity != .zero { for _ in 0..<Int(steps) { turn = walk(dt / steps, terrain, obstacles) } }
         settle(on: terrain)
         soak(dt, terrain)
+
+        // Turned by what is asked for, not by what is happening: somebody
+        // reversing looks where they mean to go before their weight follows.
+        // Only where the ground turns them aside do they look along it.
+        if wanted != .zero || person?.isBusy != true { attention = nil }
+        aside += (turn - aside) * (1 - exp(-dt / 0.15))
+        let toward = attention.map { $0 - before } ?? LocomotionRules.turned(wanted, by: aside)
+        facing = FacingRules.face(current: facing, towards: toward, dt: dt)
 
         guard let person else { return heard = Person.Sounds() }
         // Meaning to go is walking off. Not having come to a stop yet is not.
@@ -104,22 +114,29 @@ public final class PlayerNode: SCNNode {
         }
     }
 
-    private func walk(_ dt: Double, _ terrain: Terrain, _ obstacles: Obstacles) {
-        let move = velocity * dt
-        let length = (move.x * move.x + move.y * move.y).squareRoot()
-        let here = terrain.height(atX: worldX, z: worldZ), sea = terrain.definition.seaLevel
-        let factor = LocomotionRules.slopeFactor(from: here, to: terrain.height(atX: worldX + move.x, z: worldZ + move.y), over: length)
-            * LocomotionRules.wadingFactor(depth: sea - here)
-        let start = SIMD2(worldX, worldZ)
-        // Out of your depth, you go along the shore instead of into the sea.
-        for way in [move, SIMD2(move.x, 0), SIMD2(0, move.y)] where way != .zero {
+    /// One step, and by how much it had to turn aside.
+    private func walk(_ dt: Double, _ terrain: Terrain, _ obstacles: Obstacles) -> Double {
+        let start = SIMD2(worldX, worldZ), here = terrain.height(atX: worldX, z: worldZ), sea = terrain.definition.seaLevel
+        let wading = LocomotionRules.wadingFactor(depth: sea - here)
+        // Nobody gets onto a cliff on foot. Whoever is on one all the same can go anywhere.
+        let isOnACliff = !LocomotionRules.canStand(atX: worldX, z: worldZ, on: terrain)
+        // Out of your depth, you go along the shore instead of into the sea; and at a cliff
+        // along the foot of it, or along the edge.
+        for (way, turn) in LocomotionRules.ways(round: velocity * dt) {
+            let length = (way.x * way.x + way.y * way.y).squareRoot()
+            let factor = wading * LocomotionRules.slopeFactor(from: here, to: terrain.height(atX: start.x + way.x, z: start.y + way.y), over: length)
             let end = obstacles.step(from: start, to: start + way * factor)
+            // Going round a trunk may bring them out behind where they are. They would only
+            // come back again, and so on for as long as anybody pushes.
+            guard simd_dot(end - start, velocity) > 0 else { continue }
             let there = terrain.height(atX: end.x, z: end.y)
-            guard sea - there <= LocomotionRules.wadingDepth || there >= here else { continue }
+            guard sea - there <= LocomotionRules.wadingDepth || there >= here,
+                  isOnACliff || LocomotionRules.canStand(atX: end.x, z: end.y, on: terrain) else { continue }
             worldX = end.x
             worldZ = end.y
-            return
+            return turn
         }
+        return 0
     }
 
     /// Clothes darken where the water has been, and take a minute to dry.

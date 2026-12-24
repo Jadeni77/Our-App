@@ -77,8 +77,7 @@ struct GroundCover: Sendable {
     func kind(atX x: Double, z: Double, on terrain: Terrain) -> Kind {
         let above = terrain.height(atX: x, z: z) - terrain.definition.seaLevel
         guard above > -Self.puddle else { return .water }
-        let along = SIMD2(terrain.height(atX: x + 1, z: z) - terrain.height(atX: x - 1, z: z), terrain.height(atX: x, z: z + 1) - terrain.height(atX: x, z: z - 1)) / 2
-        let steep = 1 - 1 / (1 + (along * along).sum()).squareRoot()
+        let rise = terrain.steepness(atX: x, z: z, within: 1), steep = 1 - 1 / (1 + rise * rise).squareRoot()
         func isMostly(_ edge: (none: Double, all: Double), _ value: Double) -> Bool { simd_smoothstep(edge.none, edge.all, value) > 0.5 }
         if isMostly(Self.rock, steep + (read(rock, x, z) - 0.5) * Self.bare) { return .rock }
         if isMostly(Self.sand, above) { return .sand }

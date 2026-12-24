@@ -47,8 +47,10 @@ struct LocomotionRulesTests {
         #expect(LocomotionRules.slopeFactor(from: 1, to: 0, over: 1) == 1.0)
     }
 
-    @Test func aCliffIsEffectivelyImpassable() {
-        #expect(LocomotionRules.slopeFactor(from: 0, to: 10, over: 1) < 0.2)
+    /// The steepest there is to climb takes its time, and it can be done.
+    @Test func theSteepestClimbIsSlow() {
+        let factor = LocomotionRules.slopeFactor(from: 0, to: LocomotionRules.steepest, over: 1)
+        #expect(factor < 0.2 && factor > 0)
     }
 
     /// Strafing must move the player along the camera's actual screen-right,

@@ -9,8 +9,19 @@ public final class FollowCamera: SCNNode {
     /// How far the camera stands off the player's shoulder. Just enough that
     /// the player is beside what they are looking at and not in front of it.
     static let shoulder: Double = 0.42
-    /// Metres kept between the lens and the ground, or the sea.
+    /// Metres kept between the lens and the ground below it, or the sea.
     static let clearance: Double = 0.45
+    /// And from the lens to the ground whichever way it is nearest, which beside a steep
+    /// slope is not straight down. What the lens sees begins as a small picture right in
+    /// front of it, and no corner of that may be in the ground. A corner is 21 centimetres
+    /// off; the rest is for ground that is not as even as this takes it to be.
+    private static let elbowRoom: Double = 0.36
+
+    /// How low the lens may be there.
+    static func lowest(atX x: Double, z: Double, over terrain: Terrain) -> Double {
+        let steep = terrain.steepness(atX: x, z: z, within: elbowRoom)
+        return max(terrain.surface(atX: x, z: z) + clearance, terrain.height(atX: x, z: z) + elbowRoom * (1 + steep * steep).squareRoot())
+    }
 
     /// Radians the view may tilt: up at the sky, and down at your feet.
     public static let pitchRange: ClosedRange<Double> = -0.42...1.05
@@ -66,7 +77,7 @@ public final class FollowCamera: SCNNode {
         if let terrain {
             func isFree(_ reach: Double) -> Bool {
                 let spot = aim + back * reach, ground = terrain.height(atX: spot.x, z: spot.z)
-                return spot.y > terrain.surface(atX: spot.x, z: spot.z) + Self.clearance
+                return spot.y > Self.lowest(atX: spot.x, z: spot.z, over: terrain)
                     && !obstacles.isInStone(x: spot.x, z: spot.z, above: spot.y - ground, margin: 0.3)
             }
             // From them outwards, as far as nothing is in the way.
@@ -76,7 +87,7 @@ public final class FollowCamera: SCNNode {
         reach = room < reach || dt == nil ? room : reach + (room - reach) * (1 - exp(-(dt ?? 0) * 3))
 
         var spot = aim + back * reach
-        if let terrain { spot.y = max(spot.y, terrain.surface(atX: spot.x, z: spot.z) + Self.clearance) }
+        if let terrain { spot.y = max(spot.y, Self.lowest(atX: spot.x, z: spot.z, over: terrain)) }
         shot = Shot(eye: spot, aim: aim)
         show(shot)
     }

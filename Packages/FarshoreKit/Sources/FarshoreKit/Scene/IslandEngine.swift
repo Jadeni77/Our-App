@@ -174,6 +174,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// in the same breath, so warmth can never follow a different set of fires
     /// than the button does.
     private(set) var fires: [FirePosition]
+    /// Where you wake: `home(among:on:)`, asked again whenever the fires change.
+    private var home: (x: Double, z: Double)
 
     /// The longest a single frame is allowed to charge for. Named because two
     /// separate decisions read it — how far the player moves and how much of a
@@ -245,6 +247,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let placed = Self.openingPlacements(terrain: terrain, kept: kept)
         let fires = Self.campfires(in: placed)
         self.fires = fires
+        home = Self.home(among: fires, on: terrain)
         let ground = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
         atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
         props = isDressed ? Props(terrain: terrain, in: .module) : nil
@@ -294,7 +297,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
         // You start the session at your own camp: the oldest fire still burning,
         // which is the one at the landing unless you moved it.
-        outlook = Outlook.best(from: homePosition, on: terrain)
+        outlook = Outlook.best(from: home, on: terrain)
         inbox.withLock { [outlook] in $0.heading = outlook }
         settleIn(heading: outlook)
         // Before there is a frame, because the shaders are made ready before
@@ -332,16 +335,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// beyond it.
     ///
     /// Beside, and never in: the first spot, going round the fire from
-    /// behind it, that is dry, level with it, and has nothing standing on it.
+    /// behind it, that is dry, level with it, not on a cliff, and has nothing
+    /// standing on it.
     private func settleIn(heading: Double) {
-        let home = homePosition, sea = terrain.definition.seaLevel
+        let sea = terrain.definition.seaLevel
         let level = terrain.height(atX: home.x, z: home.z)
         var chosen = home
         for around in [0.25, -0.25, 0.8, -0.8, 1.4, -1.4, 2.1, -2.1, 2.9] {
             let x = home.x - sin(heading + around) * 1.9, z = home.z - cos(heading + around) * 1.9
             let height = terrain.height(atX: x, z: z)
             let isLevel = height > sea + 0.2 && abs(height - level) < 0.9
-            guard isLevel, obstacles.isClear(x: x, z: z, radius: Obstacles.body) else { continue }
+            guard isLevel, LocomotionRules.canStand(atX: x, z: z, on: terrain),
+                  obstacles.isClear(x: x, z: z, radius: Obstacles.body) else { continue }
             chosen = (x: x, z: z)
             break
         }
@@ -392,11 +397,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// the spawn fire unless you deliberately moved it. The landing when no
     /// fire is burning at all, which only happens when the store would not
     /// save the spawn fire: a player has to be put somewhere.
-    private var homePosition: (x: Double, z: Double) {
-        if let home = PlacementRules.homeFire(among: fires) {
-            return (x: home.x, z: home.z)
-        }
-        return terrain.landing
+    ///
+    /// A fire on a ledge in the cliffs is not one of those. People could walk up
+    /// there once and there is no way off any more: whoever woke there would be
+    /// shut in for good.
+    private static func home(among fires: [FirePosition], on terrain: Terrain) -> (x: Double, z: Double) {
+        let camps = fires.filter { LocomotionRules.leadsAnywhere(fromX: $0.x, z: $0.z, on: terrain, trying: 0.5) }
+        guard let home = PlacementRules.homeFire(among: camps) else { return terrain.landing }
+        return (x: home.x, z: home.z)
     }
 
     /// A live placement as plain values. A fetched model is only good
@@ -507,6 +515,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func refresh() {
         guard let placed = Self.read(kept) else { return }
         fires = Self.campfires(in: placed)
+        home = Self.home(among: fires, on: terrain)
         obstacles.fires = Self.stones(of: fires)
         driver.setFires(fires)
         placementNodes.reconcile(Self.drawn(placed))
@@ -515,11 +524,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Where a fire would go if the player asked for one now.
     private var buildSpot: BuildSpot {
         let spot = player.ahead(BuildSpot.ahead)
-        func height(_ dx: Double, _ dz: Double) -> Double { terrain.height(atX: spot.x + dx, z: spot.z + dz) }
-        let r = FireKit.radius
-        let slope = hypot(height(r, 0) - height(-r, 0), height(0, r) - height(0, -r)) / (2 * r)
-        return BuildSpot(x: spot.x, z: spot.z, height: height(0, 0),
-                         isOpen: slope < BuildSpot.steepest && obstacles.isClear(x: spot.x, z: spot.z, radius: r + 0.1)
+        return BuildSpot(x: spot.x, z: spot.z, height: terrain.height(atX: spot.x, z: spot.z),
+                         isOpen: terrain.steepness(atX: spot.x, z: spot.z, within: FireKit.radius) < BuildSpot.steepest
+                             && obstacles.isClear(x: spot.x, z: spot.z, radius: FireKit.radius + 0.1)
                              && !forage.contains { $0.isUnder(fireAtX: spot.x, z: spot.z) })
     }
 
@@ -611,7 +618,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if wasPlaying {
                 // They may have moved camp, and there is another way to look
                 // from there.
-                outlook = Outlook.best(from: homePosition, on: terrain)
+                outlook = Outlook.best(from: home, on: terrain)
                 settleIn(heading: outlook)
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
@@ -662,7 +669,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #if DEBUG
         staging = staging.restaged(by: Stage.current)
         #endif
-        let home = homePosition
         return staging.shot(of: SIMD3(home.x, terrain.height(atX: home.x, z: home.z), home.z), looking: outlook, drifting: seconds)
     }
 

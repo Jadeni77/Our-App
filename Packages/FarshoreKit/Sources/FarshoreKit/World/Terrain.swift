@@ -78,6 +78,14 @@ public struct Terrain: Sendable {
     /// to stay above.
     public func surface(atX x: Double, z: Double) -> Double { max(height(atX: x, z: z), definition.seaLevel) }
 
+    /// Metres up for every one along, the steepest way there is, as the ground lies that far
+    /// to either side of a spot.
+    public func steepness(atX x: Double, z: Double, within reach: Double) -> Double {
+        let east = height(atX: x + reach, z: z) - height(atX: x - reach, z: z)
+        let south = height(atX: x, z: z + reach) - height(atX: x, z: z - reach)
+        return (east * east + south * south).squareRoot() / (2 * reach)
+    }
+
     /// The same island with the ground made level at each of these spots, and
     /// eased back into the slope around it. Water lies flat, and a spring on a
     /// hillside would otherwise stand out of the hill on one side of itself.

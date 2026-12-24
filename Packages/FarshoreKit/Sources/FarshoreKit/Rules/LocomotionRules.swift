@@ -46,6 +46,59 @@ public enum LocomotionRules {
         1 - 0.55 * min(max(depth / wadingDepth, 0), 1)
     }
 
+    /// The steepest ground anybody walks on, in metres up for every one along: fifty degrees.
+    /// About there it is bare rock and nothing else to look at (`GroundCover.rock`), so what
+    /// stops them can be seen.
+    public static let steepest: Double = 1.2
+
+    /// Whether somebody can stand there: not where any of the ground they take up is steeper
+    /// than that. So there is no wall in their legs, and nothing of them is over an edge.
+    static func canStand(atX x: Double, z: Double, on terrain: Terrain) -> Bool {
+        underThem.allSatisfy { terrain.steepness(atX: x + $0.x, z: z + $0.y, within: 0.5) <= steepest }
+    }
+
+    /// Their middle, and eight spots round it.
+    private static let underThem: [SIMD2<Double>] = [.zero] + (0..<8).map { spot in
+        let way = Double(spot) * .pi / 4
+        return SIMD2(sin(way), cos(way)) * Obstacles.body
+    }
+
+    /// Whether there is anywhere to go from there: two hundred square metres, wherever they are.
+    /// A ledge in the cliffs has a hundred at the most, and so has a rock in the sea.
+    ///
+    /// `apart`: how far apart the spots are that are tried. The closer, the longer it takes, and
+    /// the fewer narrow ways out are missed.
+    static func leadsAnywhere(fromX x: Double, z: Double, on terrain: Terrain, trying apart: Double) -> Bool {
+        let start = SIMD2(0, 0), deepest = terrain.definition.seaLevel - wadingDepth
+        var seen: Set = [start], edge = [start], been = 0.0
+        while let at = edge.popLast() {
+            let there = SIMD2(x, z) + SIMD2<Double>(at) * apart
+            guard at == start || terrain.height(atX: there.x, z: there.y) >= deepest && canStand(atX: there.x, z: there.y, on: terrain) else { continue }
+            been += apart * apart
+            if been > 200 { return true }
+            for way in [SIMD2(1, 0), SIMD2(-1, 0), SIMD2(0, 1), SIMD2(0, -1)] where seen.insert(at &+ way).inserted { edge.append(at &+ way) }
+        }
+        return false
+    }
+
+    /// Which ways are left to somebody when the way they want to go is barred: ever further to
+    /// either side of it, and as much of the step as goes that way.
+    static func ways(round move: SIMD2<Double>) -> some Sequence<(move: SIMD2<Double>, turn: Double)> {
+        turns.lazy.map { (turned(move, by: $0) * cos($0), $0) }
+    }
+
+    /// The same step, in a heading that much larger.
+    static func turned(_ move: SIMD2<Double>, by turn: Double) -> SIMD2<Double> {
+        let (sine, cosine) = (sin(turn), cos(turn))
+        return SIMD2(move.x * cosine + move.y * sine, move.y * cosine - move.x * sine)
+    }
+
+    /// Close together, or somebody going along a wall is seen to wobble.
+    private static let turns: [Double] = [0] + (1...25).flatMap { step in
+        let turn = Double(step) * 3 * .pi / 180
+        return [turn, -turn]
+    }
+
     /// Uphill costs speed; downhill is free but never a bonus.
     ///
     /// Downhill deliberately does not speed you up: it would make the fastest

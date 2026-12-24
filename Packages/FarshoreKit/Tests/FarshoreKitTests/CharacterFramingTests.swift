@@ -146,6 +146,73 @@ struct CharacterFramingTests {
         #expect(hidden.count * 1000 < views, "\(hidden.count) of \(views): \(hidden.prefix(5))")
     }
 
+    /// The spots as far from a lens as a corner of what it sees: a small picture right in
+    /// front of it, on the widest phone there is.
+    private func corners() throws -> [SIMD3<Double>] {
+        let lens = try #require(FollowCamera().camera), near = lens.zNear
+        let tall = near * tan(lens.fieldOfView * .pi / 360), wide = tall * 2.17
+        let corner = (near * near + tall * tall + wide * wide).squareRoot()
+        var around = [SIMD3<Double>(0, -corner, 0)]
+        for turn in 0..<16 {
+            for tilt in [-0.7, 0, 0.7] {
+                let way = Double(turn) * .pi / 8
+                around.append(SIMD3(sin(way) * cos(tilt), sin(tilt), cos(way) * cos(tilt)) * corner)
+            }
+        }
+        return around
+    }
+
+    /// **And you never look into the ground.** The lens is wider than a dot: what it sees
+    /// begins as a small picture right in front of it. Beside a steep slope the ground is
+    /// nearer sideways than it is straight down, a corner of that picture was inside it, and
+    /// through the corner there was sky. So the ground keeps farther off than a corner is,
+    /// whichever way it looks, everywhere somebody can stand.
+    @Test func theGroundKeepsAwayFromTheLens() throws {
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+        let player = PlayerNode(), camera = FollowCamera(), around = try corners()
+        var views = 0, tooNear: [String] = []
+        for x in stride(from: 30.0, through: 490, by: 4) {
+            for z in stride(from: 60.0, through: 470, by: 4) where terrain.height(atX: x, z: z) > terrain.definition.seaLevel {
+                // Where it is flat all round there is nothing to look into.
+                guard terrain.steepness(atX: x, z: z, within: 4) > 0.4, LocomotionRules.canStand(atX: x, z: z, on: terrain) else { continue }
+                player.place(x: x, z: z, on: terrain)
+                for turn in 0..<12 {
+                    let heading = Double(turn) * .pi / 6
+                    for pitch in [-0.2, FollowCamera.restingPitch, 0.5] {
+                        camera.follow(player, heading: heading, pitch: pitch, over: terrain)
+                        views += 1
+                        let eye = SIMD3<Double>(camera.simdPosition)
+                        let isNear = around.contains { let at = eye + $0; return at.y < terrain.height(atX: at.x, z: at.z) }
+                        if isNear { tooNear.append("(\(x), \(z)) looking \((heading * 100).rounded() / 100), \(pitch) down") }
+                    }
+                }
+            }
+        }
+        #expect(views > 20_000)
+        #expect(tooNear.isEmpty, "\(tooNear.count) of \(views): \(tooNear.prefix(5))")
+    }
+
+    /// Nor in the pictures that are taken of the camp, wherever it is and whichever way
+    /// it looks: the title, and whoever is being chosen.
+    @Test(arguments: [Staging.title, .portrait]) func theGroundKeepsAwayFromTheLensAtTheCamp(_ staging: Staging) throws {
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02), around = try corners()
+        var views = 0, tooNear: [String] = []
+        for x in stride(from: 30.0, through: 490, by: 4) {
+            for z in stride(from: 60.0, through: 470, by: 4) where terrain.height(atX: x, z: z) > terrain.definition.seaLevel {
+                guard terrain.steepness(atX: x, z: z, within: 4) > 0.4, LocomotionRules.canStand(atX: x, z: z, on: terrain) else { continue }
+                let fire = SIMD3(x, terrain.height(atX: x, z: z), z)
+                for turn in 0..<12 {
+                    let heading = Double(turn) * .pi / 6, eye = staging.shot(of: fire, looking: heading, drifting: 0).clear(of: terrain).eye
+                    views += 1
+                    let isNear = around.contains { let at = eye + $0; return at.y < terrain.height(atX: at.x, z: at.z) }
+                    if isNear { tooNear.append("(\(x), \(z)) looking \((heading * 100).rounded() / 100)") }
+                }
+            }
+        }
+        #expect(views > 7_000)
+        #expect(tooNear.isEmpty, "\(tooNear.count) of \(views): \(tooNear.prefix(5))")
+    }
+
     /// What is in the way brings it nearer, and what is not leaves it where it was.
     @Test(arguments: [(0.0, true), (0.16, true), (0.6, false)]) func theCameraComesToThisSideOfARidge(pitch: Double, isInTheWay: Bool) {
         let (camera, player, aim) = framed(on: Ground.drawn { _, z in z == 29 ? 22.6 : 20 }, heading: 0, pitch: pitch)
