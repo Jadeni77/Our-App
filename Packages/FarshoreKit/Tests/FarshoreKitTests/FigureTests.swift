@@ -84,6 +84,28 @@ struct FigureTests {
         #expect(lead(0.5) < -0.2)
     }
 
+    /// A footstep is heard when a foot is seen to land: it is down, and a moment
+    /// ago it was not. The two of them land half a stride apart.
+    @Test(arguments: Person.Who.allCases, ["walk", "run", "weary"])
+    func aFootLandsWhereItMeetsTheGround(who: Person.Who, move: String) throws {
+        let figure = try figure(who), clip = try #require(figure.clips[move])
+        let landing = figure.landing(of: clip)
+        for (side, lands) in [("L", landing.x), ("R", landing.y)] {
+            let joints = [try #require(figure.bone(side + " Foot")), try #require(figure.bone(side + " Toe0"))]
+            func height(_ through: Double) -> Float {
+                let places = figure.joints(of: clip.pose(through: through - floor(through))).places
+                return joints.map { joint in
+                    places[joint].y - (0..<50).map { figure.joints(of: clip.pose(through: Double($0) / 50)).places[joint].y }.min()!
+                }.min()!
+            }
+            #expect(height(lands) < 0.015, "\(side) is in the air at \(lands)")
+            #expect(height(lands - 0.06) > height(lands) + 0.004, "\(side) was down before \(lands)")
+            #expect(height(lands - 0.2) > 0.02, "\(side) never left the ground")
+        }
+        let apart = landing.y - landing.x
+        #expect(abs(apart - floor(apart) - 0.5) < 0.08)
+    }
+
     /// A clip that loops has no seam, or there is a hitch in every stride.
     @Test(arguments: Person.Who.allCases, ["idle", "walk", "run", "weary", "breathe"])
     func loopsHaveNoSeam(who: Person.Who, move: String) throws {

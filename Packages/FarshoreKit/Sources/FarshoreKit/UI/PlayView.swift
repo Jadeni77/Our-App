@@ -33,7 +33,10 @@ struct PlayView: View {
                 MomentView(moment: moment).transition(.opacity).allowsHitTesting(false)
             }
 
-            Button { game.pause() } label: {
+            Button {
+                game.tap()
+                game.pause()
+            } label: {
                 Image(systemName: "pause.fill").font(.footnote.weight(.semibold)).foregroundStyle(Theme.bone.opacity(0.85))
                     .frame(width: 34, height: 34).background(GlassDisc()).opacity(0.7)
                     .frame(width: 54, height: 54).contentShape(Rectangle())

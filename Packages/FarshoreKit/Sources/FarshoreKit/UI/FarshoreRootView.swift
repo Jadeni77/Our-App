@@ -10,8 +10,14 @@ public struct FarshoreRootView: View {
 
     /// `nil` is fine: the island can be walked but not built on, and nothing is
     /// kept.
-    public init(container: ModelContainer?) {
-        _game = State(initialValue: Game(container: container))
+    public init(container: ModelContainer?) { _game = State(initialValue: Self.game(keptIn: container)) }
+
+    static func game(keptIn container: ModelContainer?) -> Game {
+        #if DEBUG
+        // A script is taking pictures, and nobody asked to hear them.
+        if Stage.current != nil { return Game(container: container, sound: nil) }
+        #endif
+        return Game(container: container, sound: Soundscape())
     }
 
     public var body: some View {

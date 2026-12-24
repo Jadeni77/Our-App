@@ -44,4 +44,48 @@ public enum GaitRules {
         let next = phase + distance / stride
         return next - floor(next)
     }
+
+    /// Part of the way from one moment of the stride to another, the short way
+    /// round: from just before the end of it to just after the beginning is not by
+    /// way of the middle.
+    static func between(_ one: SIMD2<Double>, _ other: SIMD2<Double>, _ part: Double) -> SIMD2<Double> {
+        let apart = other - one
+        return one + (apart - apart.rounded(.toNearestOrEven)) * part
+    }
+
+    /// Two feet, and whether each of them is on the ground. It is how a footstep
+    /// is heard when a foot is seen to land.
+    ///
+    /// Running, a foot lands later in the stride than it does walking, so the
+    /// moment moves while somebody breaks into a run. That is why a foot that has
+    /// been heard is not listened for again until it is well up in the air.
+    struct Feet {
+        private var isDown = [true, true]
+
+        /// How many came down just now.
+        ///
+        /// - Parameter landing: when each does, left and then right, as a share of
+        ///   the stride.
+        mutating func move(to phase: Double, landing: SIMD2<Double>) -> Int {
+            var landed = 0
+            for foot in isDown.indices {
+                let since = phase - landing[foot] - floor(phase - landing[foot])
+                if !isDown[foot], since < 0.4 {
+                    isDown[foot] = true
+                    landed += 1
+                } else if (0.5..<0.85).contains(since) {
+                    isDown[foot] = false
+                }
+            }
+            return landed
+        }
+
+        /// Both on the ground, whatever they were in the middle of.
+        ///
+        /// - Returns: how many had to be put there.
+        mutating func stand() -> Int {
+            defer { isDown = [true, true] }
+            return isDown.filter { !$0 }.count
+        }
+    }
 }

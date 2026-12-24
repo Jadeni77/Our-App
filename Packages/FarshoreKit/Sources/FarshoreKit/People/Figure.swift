@@ -113,6 +113,27 @@ struct Figure {
     }
 }
 
+extension Figure {
+    /// When each foot comes down, left and then right, as a share of the stride.
+    ///
+    /// Read off the legs themselves: from the top of its swing, a foot has landed
+    /// once the heel or the toe is as low as it ever goes. No two people do it at
+    /// the same moment, nor one person walking and running.
+    func landing(of clip: Clip) -> SIMD2<Double> {
+        let frames = 60, poses = (0..<frames).map { joints(of: clip.pose(through: Double($0) / Double(frames))).places }
+        func lands(_ side: String) -> Double {
+            let joints = [bone(side + " Foot"), bone(side + " Toe0")].compactMap { $0 }
+            guard !joints.isEmpty else { return 0 }
+            let lowest = joints.map { joint in poses.map { $0[joint].y }.min()! }
+            let height = poses.map { places in zip(joints, lowest).map { places[$0].y - $1 }.min()! }
+            let top = height.indices.max { height[$0] < height[$1] }!
+            let down = (1...frames).first { height[(top + $0) % frames] < 0.012 } ?? 0
+            return Double((top + down) % frames) / Double(frames)
+        }
+        return SIMD2(lands("L"), lands("R"))
+    }
+}
+
 // MARK: - The file
 
 extension Figure {

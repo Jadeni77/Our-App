@@ -96,6 +96,18 @@ struct GameAndIslandTests {
         #expect(!both.engine.cinema.isPlaying)
     }
 
+    /// The one the player is shown is the one they hear, and from the first title on.
+    @Test func theIslandIsHeardFromTheFirstTitleOn() async throws {
+        let sound = Recorder(), game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), sound: sound)
+        #expect(!sound.hasBegun, "SwiftUI makes more of these than it keeps")
+        await game.load()
+        #expect(sound.hasBegun)
+        let engine = try #require(game.engine)
+        engine.renderer(SCNRenderer(device: nil, options: nil), updateAtTime: 1)
+        #expect(sound.ears.count == 1)
+        #expect(try #require(sound.ears.first).sea.away < 60)
+    }
+
     // MARK: - Thumbs
 
     @Test func aThumbWalksThem() async throws {

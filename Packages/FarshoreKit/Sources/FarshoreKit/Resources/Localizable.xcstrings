@@ -477,6 +477,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "角色" } }
       }
     },
+    "farshore.credits.sound" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sound" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "音效" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "音效" } }
+      }
+    },
     "farshore.credits.type" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Font" } },

@@ -21,8 +21,7 @@ public final class ForageNodes: SCNNode {
     let fruit: SCNMaterial?
     let water: SCNMaterial?
 
-    /// Metres from the middle of a spring to its edge.
-    private static let pool: Float = 1.12
+    private static let pool = Float(ForageField.pool)
 
     init(points: [ForagePoint], on terrain: Terrain, props: Props? = nil) {
         fruit = props?.berries(reach: SIMD4(Greenery.far - 4, Greenery.far, 0, 0))

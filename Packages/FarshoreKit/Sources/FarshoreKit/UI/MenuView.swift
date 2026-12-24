@@ -108,7 +108,7 @@ struct WhoView: View {
                     .padding(.bottom, 16)
                 choice(.woman, "farshore.who.woman")
                 choice(.man, "farshore.who.man")
-                Button { game.arrive() } label: { Text("farshore.who.confirm", bundle: .module) }
+                Button { game.choose() } label: { Text("farshore.who.confirm", bundle: .module) }
                     .buttonStyle(OutlinePress())
                     .padding(.top, 24)
             }
@@ -119,7 +119,7 @@ struct WhoView: View {
 
     private func choice(_ one: Person.Who, _ key: LocalizedStringKey) -> some View {
         MenuItem(key: key, isChosen: who == one) {
-            game.haptics.play(.light)
+            game.tap()
             game.settings.who = one
         }
         .accessibilityAddTraits(who == one ? .isSelected : [])
