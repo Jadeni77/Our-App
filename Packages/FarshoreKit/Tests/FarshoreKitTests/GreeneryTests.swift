@@ -49,10 +49,19 @@ struct GreeneryTests {
             /// How much of the ground is covered, that many metres from a spot that is
             /// so far from the middle of the picture.
             func covered(_ away: Range<Float>, of aside: SIMD2<Float> = .zero) -> Double {
+                covered { away.contains(simd_distance($0, aside)) }
+            }
+
+            /// And in a strip right across it, that many metres from the middle that way.
+            func covered(_ away: Range<Float>, towards way: SIMD2<Float>) -> Double {
+                covered { away.contains(simd_dot($0, way)) }
+            }
+
+            private func covered(where isMeant: (SIMD2<Float>) -> Bool) -> Double {
                 var (all, some) = (0, 0)
                 for (i, isThere) in isThere.enumerated() {
                     let at = (SIMD2(Float(i % Field.dots), Float(i / Field.dots)) + 0.5) * (Field.wide / Float(Field.dots)) - Field.wide / 2
-                    guard away.contains(simd_distance(at, aside)) else { continue }
+                    guard isMeant(at) else { continue }
                     all += 1
                     if isThere { some += 1 }
                 }
@@ -78,8 +87,10 @@ struct GreeneryTests {
         /// - Parameters:
         ///   - high: metres above the sea. At half of one there is only sand.
         ///   - rising: and how many more for every metre to the right.
-        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0) throws {
-            terrain = Ground.drawn { x, _ in high + x * rising }
+        ///   - ground: or how high it is everywhere, if it is not as simple as that.
+        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0,
+             ground: ((_ x: Double, _ z: Double) -> Double)? = nil) throws {
+            terrain = Ground.drawn(ground ?? { x, _ in high + x * rising })
             props = try #require(Props(terrain: terrain, in: .module))
             greenery = Greenery(things: things, springs: springs, terrain: terrain, props: props, in: .module)
             atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module)
@@ -141,17 +152,50 @@ struct GreeneryTests {
         var shape: String { self == .grass ? Shaders.bladeShape : Shaders.flowerShape }
     }
 
-    /// In the middle of a drift of flowers.
-    private static let meadow = SIMD2<Float>(28, 28)
+    /// In the middle of a drift of flowers. What stands here stands here on every device:
+    /// see `DiceTests`.
+    private static let meadow = SIMD2<Float>(26, 30)
 
-    /// Where nothing grows there is nothing, on the whole of a beach. The dice that a
-    /// tuft is thrown for come up nought once in two hundred and fifty times, and that
-    /// used to be good enough anywhere: there was grass in the sea.
+    /// Where nothing grows there is nothing, on the whole of a beach. There used to be grass
+    /// in the sea.
     @Test(arguments: Growing.allCases) func nothingGrowsOnBareSand(_ kind: Growing) throws {
         let beach = try Field(high: 0.5), across = stride(from: Float(8), through: 56, by: 12)
         beach.only(kind.shape)
         let grown = try across.flatMap { x in across.map { SIMD2(x, $0) } }.filter { try beach.look(at: $0).covered(0..<2.5) > 0 }
         #expect(grown.isEmpty, "at \(grown)")
+    }
+
+    /// Nor on a cliff, and at the foot of one no more than further up. What grows on sand did
+    /// not ask whether there was any: there was grass on the bare rock, and flowers hung down it.
+    @Test(arguments: Growing.allCases) func nothingGrowsOnBareRock(_ kind: Growing) throws {
+        // Out of the sea where the flowers are, and two metres up for every one to the right.
+        let cliff = try Field(high: 2.5 - Double(Self.meadow.x) * 2, rising: 2)
+        cliff.only(kind.shape)
+        let along = stride(from: Float(-8), through: 8, by: 2).map { Self.meadow + SIMD2(0, $0) }
+        let grown = try along.filter { try cliff.look(at: $0).covered(0..<2.5) > 0 }
+        #expect(grown.isEmpty, "at \(grown)")
+    }
+
+    /// Grass ends where rock begins, whichever way a cliff looks. It was asked to the east and
+    /// to the south only how steep the ground is. Above a drop to the west it stood on the bare
+    /// rock up to the edge, and above one to the east it left the ground bare long before.
+    @Test func grassEndsAtTheTopOfACliff() throws {
+        let level = try Field()
+        level.only(Shaders.bladeShape)
+        for inland in [SIMD2<Float>(1, 0), SIMD2(0, 1), SIMD2(-1, 0), SIMD2(0, -1)] {
+            // Level up to the middle of the picture, and three metres down for every one from there.
+            let cliff = try Field { x, z in 50 + 3 * min(Double(simd_dot(SIMD2(Float(x), Float(z)) - Self.meadow, inland)), 0) }
+            cliff.only(Shaders.bladeShape)
+            let along = SIMD2(-inland.y, inland.x), spots = [Float(-6), 0, 6].map { Self.meadow + along * $0 }
+            let there = try spots.map { try cliff.look(at: $0) }, usual = try spots.map { try level.look(at: $0) }
+            /// How much of the grass that would grow that far from the edge does.
+            func left(_ away: Range<Float>) -> Double {
+                let some = there.map { $0.covered(away, towards: inland) }.reduce(0, +), all = usual.map { $0.covered(away, towards: inland) }.reduce(0, +)
+                return some / all
+            }
+            #expect(left(0..<0.25) < 0.25, "\(left(0..<0.25)) of it on the rock, inland is \(inland)")
+            #expect(left(0.4..<0.8) > 0.37, "\(left(0.4..<0.8)) of it beside the rock, inland is \(inland)")
+        }
     }
 
     /// It stands on the ground, by the rim of the island as well as in the middle. The

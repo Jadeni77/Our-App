@@ -243,21 +243,30 @@ struct ShoreTests {
 
     // MARK: - Wet sand
 
+    /// The beach from where the sand mirrors the sun, which is where you see it shine: what
+    /// there is so far `above` the level of the sea, and so far to the side.
+    private func sunInTheSand(at hour: Double, above: Double, metresOff: Float) throws -> (Double, Double) -> SIMD3<Double> {
+        func place(_ above: Double, _ side: Double) -> SCNVector3 { SCNVector3(Self.edge - above / Self.slope, Self.sea + above, 32 + side) }
+        scene.rootNode.addChildNode(TerrainNode(terrain: beach, material: sand))
+        let sun = SkyState(timeOfDay: hour).key, spot = SIMD3<Float>(place(above, 0))
+        eye.simdPosition = spot - simd_reflect(sun, simd_normalize(SIMD3(Float(Self.slope), 1, 0))) * metresOff
+        eye.simdLook(at: spot, up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
+        let dots = try see(hour: hour, seconds: Self.lowest)
+        return { [renderer] above, side in
+            let at = renderer.projectPoint(place(above, side))
+            return dots[99 - min(max(Int(at.y), 0), 99)][min(max(Int(at.x), 0), 99)]
+        }
+    }
+
     /// Where the sea has only just drawn back the sand is as wet, and shines as much, as
     /// the sand above it. Taken for ground under water it was dull, and the line where
     /// the sea stands when it is level could be seen on the beach like a step.
     @Test func theSandTheSeaHasLeftStillShines() throws {
-        scene.rootNode.addChildNode(TerrainNode(terrain: beach, material: sand))
-        // Where the sand mirrors the sun, which is where you see it.
-        let sun = SkyState(timeOfDay: Self.noon).key, spot = SIMD3(Float(Self.edge), Float(Self.sea), 32)
-        eye.simdPosition = spot - simd_reflect(sun, simd_normalize(SIMD3(Float(Self.slope), 1, 0))) * 3
-        eye.simdLook(at: spot, up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
-        let dots = try see(hour: Self.noon, seconds: Self.lowest)
+        let dots = try sunInTheSand(at: Self.noon, above: 0, metresOff: 3)
         /// How bright the sand is that far above the level of the sea.
         func bright(above: Double) -> Double {
             let along = stride(from: -0.6, through: 0.6, by: 0.01).map { side -> Double in
-                let at = renderer.projectPoint(SCNVector3(Self.edge - above / Self.slope, Self.sea + above, 32 + side))
-                let dot = dots[99 - min(max(Int(at.y), 0), 99)][min(max(Int(at.x), 0), 99)]
+                let dot = dots(above, side)
                 return (dot.x + dot.y + dot.z) / 3
             }
             return along.reduce(0, +) / Double(along.count)
@@ -267,5 +276,19 @@ struct ShoreTests {
         let step = zip(way, way.dropFirst()).map { max($0, $1) / min($0, $1) }.max()!
         #expect(step < 1.2, "\(step) times as bright beside it: \(way)")
         #expect(way.min()! > 0.5, "or it does not shine at all")
+    }
+
+    /// With a low sun ahead there is nothing on the beach as bright as wet sand, and there is
+    /// still something to see in it. Half of it was as bright as the screen goes and more,
+    /// and every evening that was a hole in the picture.
+    @Test(arguments: [0.08, 0.10, 0.12]) func inALowSunWetSandIsBrightAndNotPlainWhite(_ hour: Double) throws {
+        let dots = try sunInTheSand(at: hour, above: 0.15, metresOff: 9)
+        var seen: [SIMD3<Double>] = []
+        for above in stride(from: 0.05, through: 0.35, by: 0.01) {
+            for side in stride(from: -1.5, through: 1.5, by: 0.1) { seen.append(dots(above, side)) }
+        }
+        let white = Double(seen.count { $0.min() > 0.96 }) / Double(seen.count), brightest = seen.map { $0.max() }.max()!
+        #expect(white < 0.12, "\(white) of it")
+        #expect(brightest > 0.9, "or it does not shine at all: \(brightest)")
     }
 }

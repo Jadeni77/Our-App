@@ -151,7 +151,7 @@ final class Atmosphere {
         for pool in pools { set(pool, "poolLight", SIMD4(light, clock)) }
         set(seaMaterial, "seaKey", SIMD4(state.key, 0))
         set(seaMaterial, "seaKeyColor", SIMD4(key, 0))
-        set(ground, "gShape", SIMD4(size.x, seaLevel, 0, clock))
+        set(ground, "gShape", SIMD4(size.x, seaLevel, size.y, clock))
         set(ground, "gSun", SIMD4(state.key, state.onTheGround))
         for id in playing {
             if let worn = outdoors[id]?.material { set(worn, "personSun", SIMD4(state.key, 0)) }
