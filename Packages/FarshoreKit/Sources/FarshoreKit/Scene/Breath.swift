@@ -65,7 +65,8 @@ final class Breath: SCNNode {
         }
         // Far brighter than the ground beside it: it is water, and what light
         // there is goes through it instead of stopping at it.
-        let light = (sky.ambient * (sky.ambientIntensity / 1000) + sky.keyColor * (sky.keyIntensity / 1000 * 0.12) + sky.horizon * 0.25) * 4
+        let around = sky.ambient * (sky.ambientIntensity / 1000), sun = sky.keyColor * (sky.keyIntensity / 1000 * 0.12)
+        let light: SIMD3<Float> = (around + sun + sky.horizon * 0.25) * 4
         paint.multiply.contents = UIColor(cgColor: CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
                                                            components: [CGFloat(light.x), CGFloat(light.y), CGFloat(light.z), 1])!)
         for i in puffs.indices {

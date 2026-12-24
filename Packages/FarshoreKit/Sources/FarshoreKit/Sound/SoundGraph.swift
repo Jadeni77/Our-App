@@ -81,9 +81,20 @@ final class SoundGraph {
     }
 
     fileprivate static func lowPass(_ filter: AVAudioUnitEQ) {
-        filter.bands[0].filterType = .lowPass
-        filter.bands[0].frequency = Float(SoundMix.everything)
-        filter.bands[0].bypass = false
+        tell(filter, kAUNBandEQParam_FilterType, Float(kAUNBandEQFilterType_2ndOrderButterworthLowPass))
+        lowPass(filter, over: SoundMix.everything)
+        tell(filter, kAUNBandEQParam_BypassBand, 0)
+    }
+
+    /// What is higher than so many hertz it keeps to itself.
+    fileprivate static func lowPass(_ filter: AVAudioUnitEQ, over top: Double) { tell(filter, kAUNBandEQParam_Frequency, Float(top)) }
+
+    /// Straight to the filter, and not by way of its `bands`. What is set there is looked
+    /// up in a list, and once a filter has been told its type the system makes that list
+    /// again, on a thread of its own. Twice it was swapping the two just as the next line
+    /// was reading, and that was the end of the game.
+    private static func tell(_ filter: AVAudioUnitEQ, _ what: AudioUnitParameterID, _ value: Float) {
+        AudioUnitSetParameter(filter.audioUnit, what, kAudioUnitScope_Global, 0, value, 0)
     }
 
     // MARK: - Starting and stopping
@@ -137,7 +148,7 @@ final class SoundGraph {
         // In octaves, not in hertz.
         top *= pow(wanted.top / top, part)
         island.outputVolume = Float(loud)
-        muffle.bands[0].frequency = Float(top)
+        Self.lowPass(muffle, over: top)
     }
 
     // MARK: - Things that happen
@@ -269,7 +280,7 @@ private final class Loop {
         guard isHeard else { return }
         player.volume = Float(level.loud)
         player.pan = Float(level.pan)
-        air?.filter.bands[0].frequency = Float(level.top)
+        if let air { SoundGraph.lowPass(air.filter, over: level.top) }
 
         // Always the whole of it again before the last of it has been played. Asked
         // about a moment it has not got to yet, a player brings the app down.

@@ -355,10 +355,11 @@ struct GameTests {
         #expect(game.isOut)
         #expect(await eventually { !game.isHeartFelt })
         let beats = sound.times(of: .heartOne)
-        #expect(beats.count == 2)
+        try #require(beats.count == 2)
         // It was one and a quarter seconds. A wait is never shorter than it was
         // meant to be, however busy everybody is, and that is all that can be asked.
-        #expect(try #require(beats.last) - (try #require(beats.first)) > .seconds(1.6 * pace))
+        let between: Duration = beats[1] - beats[0], least: Duration = .seconds(1.6 * pace)
+        #expect(between > least)
         #expect(sound.noises.last == .heartTwo)
         sound.rewind()
         try? await Task.sleep(for: .milliseconds(120))

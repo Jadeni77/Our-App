@@ -85,7 +85,11 @@ struct GreeneryTests {
             greenery.root.isHidden = true
             let without = try photograph()
             greenery.root.isHidden = false
-            return Seen(isThere: stride(from: 0, to: with.count, by: 4).map { dot in (0..<3).contains { abs(Int(with[dot + $0]) - Int(without[dot + $0])) > 3 } })
+            func isThere(_ dot: Int) -> Bool {
+                for i in dot..<dot + 3 where abs(Int(with[i]) - Int(without[i])) > 3 { return true }
+                return false
+            }
+            return Seen(isThere: stride(from: 0, to: with.count, by: 4).map(isThere))
         }
 
         private func photograph() throws -> [UInt8] {
