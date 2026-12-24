@@ -591,7 +591,7 @@
     },
     "farshore.moment.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Explore the island. Get back to a fire before dark." } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Explore the island.\nGet back to a fire before dark." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "探索小岛，天黑前回到火边。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "探索小島，天黑前回到火邊。" } }
       }

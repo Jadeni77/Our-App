@@ -129,7 +129,7 @@ public final class PlayerNode: SCNNode {
         if depth > 0.05 { tide = (max(depth, tide.wet > 0.2 ? tide.line : 0), 1) }
         guard tide.wet > 0 else { return }
         let look = SCNVector4(0, Float(Double(position.y) + tide.line), Float(tide.wet), 0)
-        for material in person?.materials ?? [] where material.name != "opacity" {
+        for material in person?.materials ?? [] where material.name != Person.hair {
             material.setValue(NSValue(scnVector4: look), forKey: "personLook")
         }
     }

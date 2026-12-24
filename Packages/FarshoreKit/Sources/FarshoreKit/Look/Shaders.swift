@@ -215,24 +215,47 @@ enum Shaders {
 
     /// personLook: x is 1 for hair, which is cut out of its picture; y how high
     /// the water has been (in the world), and z how wet that still is.
+    /// personSun: which way the sun is, or the moon.
     static let person = """
     #pragma arguments
     texture2d<float> personColor;
     texture2d<float> personShape;
     float4 personLook;
+    float4 personSun;
     #pragma declaration
     \(relief)
+    \(fold)
     #pragma body
     constexpr sampler fsSkin(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
     float4 fsC = personColor.sample(fsSkin, in.fsSkinUV);
-    float fsRough = 0.62;
+    float fsRough, fsHair;
     if (personLook.x > 0.5) {
         if (fsC.a < 0.42) { discard_fragment(); }
+        // It stands up in strips, and any shine at all shows them for what they are.
+        fsRough = fsHair = 1.0;
     } else {
         float3 fsK = personShape.sample(fsSkin, in.fsSkinUV).rgb;
+        float fsBend = length(fwidth(normalize(_surface.normal)));
         _surface.normal = fsRelief(normalize(_surface.normal), _surface.position, in.fsSkinUV, fsK.rg * 2.0 - 1.0);
         fsRough = clamp(fsK.b, 0.30, 1.0);
+        // The rest of it is painted on the head, and nothing else there is as matte.
+        fsHair = smoothstep(0.94, 0.98, fsK.b);
+        // On the dark back of somebody walking towards the sun, every hem was a bright
+        // line. A shadow with a soft edge has holes where a surface is edge-on, and the sun
+        // came through those. And a fold narrower than a dot of the picture is all sun in
+        // one dot and has none in the next. Both are lit as what faces the camera is, which
+        // is what the sun is behind. The top of a shoulder is edge-on as well, but it faces
+        // the sky, and there the sun belongs.
+        float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz, fsSky = scn_frame.viewTransform[1].xyz;
+        float fsHem = (1.0 - fsFold(_surface.normal, _surface.view, fsSun)) * (1.0 - smoothstep(0.2, 0.6, dot(_surface.normal, fsSky)));
+        float fsThin = smoothstep(0.5, 1.0, fsBend) * fsBehind(_surface.view, fsSun);
+        _surface.normal = normalize(mix(_surface.normal, _surface.view, max(fsHem, fsThin)));
     }
+    // From as low as a morning sun even the most matte of surfaces throws the light back, and
+    // as bright as it came. Hair as dark as his was grey with it. It is lit as if it looked
+    // a little more at whoever looks at it.
+    fsHair *= 1.0 - smoothstep(0.05, 0.2, dot(fsC.rgb, float3(0.30, 0.59, 0.11)));
+    _surface.normal = normalize(normalize(_surface.normal) + _surface.view * 0.5 * fsHair);
     float fsHigh = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).y;
     float fsWet = smoothstep(personLook.y + 0.10, personLook.y - 0.06, fsHigh) * personLook.z;
     _surface.diffuse = float4(fsC.rgb * mix(1.0, 0.55, fsWet), 1.0);
@@ -505,7 +528,9 @@ enum Shaders {
         // A picture's own up is against the way its texture coordinates run.
         side = (float3(0.0, -a.normal.y, a.normal.x) * w.x + float3(b.normal.x, -b.normal.y, 0.0) * w.z
                 + float3(c.normal.x, 0.0, -c.normal.y) * w.y) * 0.95 * rock;
-        rough += mix(a.rough * w.x + b.rough * w.z + c.rough * w.y, 0.35, splash * 0.7) * rock;
+        // Dry, it does not shine. As smooth as its picture says, a whole slope of it was
+        // plain white with the sun ahead.
+        rough += mix(1.0, 0.55, splash) * rock;
     }
 
     color *= 0.84 + 0.34 * broad.r;

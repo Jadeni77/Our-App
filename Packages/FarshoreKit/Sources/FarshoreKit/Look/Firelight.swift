@@ -57,7 +57,25 @@ struct Firelight {
 }
 
 extension Shaders {
+    /// How much light from `l` a surface keeps that is seen edge-on, with the light
+    /// behind it. There the top of a fold is less than a pixel wide, and what reaches it
+    /// is not to be trusted: by firelight it comes and goes along an edge as a row of
+    /// sparks, and the sun gets to it straight through whoever is in the way.
+    ///
+    /// Asked once as a surface is made and once as it is lit. SceneKit makes one program
+    /// of the two, and there it may only be said once.
+    static let fold = """
+    #ifndef FS_FOLD
+    #define FS_FOLD
+    static float fsBehind(float3 v, float3 l) { return smoothstep(0.1, 0.7, -dot(v, l)); }
+    static float fsFold(float3 n, float3 v, float3 l) {
+        return mix(1.0, smoothstep(0.0, 0.25, dot(n, v)), fsBehind(v, l));
+    }
+    #endif
+    """
+
     static let firelight = """
+    \(fold)
     /// How much of a fire can be seen from there, past whoever stands in between.
     /// They are as wide as people are at that height. A flame is not a point: the
     /// nearer to it they stand, the softer the edge of the shadow.
@@ -106,9 +124,7 @@ extension Shaders {
                 k *= k;
                 float q = shine * shine * (k - 1.0) + 1.00001;
                 got += 0.04 * min(k / (q * q * max(0.1, across * across) * (rough * 4.0 + 2.0)), 12.0) * saturate(facing * 4.0);
-                // With the fire behind it, the top of a fold is less than a pixel wide,
-                // and would come and go along the edge as a row of sparks.
-                got *= mix(1.0, smoothstep(0.0, 0.25, dot(n, v)), smoothstep(0.1, 0.7, -dot(v, l)));
+                got *= fsFold(n, v, l);
             }
             float3 hue = mix(float3(1.0, 0.37, 0.10), float3(1.0, 0.56, 0.24), saturate(blaze * 0.35));
             sum += got * hue * blaze * fsPast(at, fire.xyz, fires[\(Firelight.most)]);

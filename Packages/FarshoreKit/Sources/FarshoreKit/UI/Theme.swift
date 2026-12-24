@@ -92,16 +92,14 @@ struct Letters: View {
 }
 
 extension View {
-    /// For small letters over white sand at noon, which are the hardest thing on
-    /// this screen to read: dark close round each of them, and a breath of it
-    /// behind the whole, too wide and too faint to be seen for itself. On the
-    /// brightest sand there is, five times as dark as the letters are light.
-    func smoked() -> some View {
-        shadow(color: .black.opacity(0.75), radius: 1.3)
-            .shadow(color: .black.opacity(0.6), radius: 4)
-            .background {
-                Capsule().fill(.black.opacity(0.4)).padding(.horizontal, -16).padding(.vertical, -5).blur(radius: 20)
-            }
+    /// For light letters that stand on the picture itself: dark close round each of
+    /// them, and next to nothing taken from the rest, which is what the player is
+    /// looking at. Small ones have to be readable on dry sand at noon. Large ones can
+    /// do with less.
+    func smoked(_ strength: Double = 1) -> some View {
+        shadow(color: .black.opacity(strength), radius: 1.6)
+            .shadow(color: .black.opacity(strength), radius: 3)
+            .shadow(color: .black.opacity(strength * 0.9), radius: 6)
     }
 
     /// Keeps light type readable over a bright beach without a box behind it.

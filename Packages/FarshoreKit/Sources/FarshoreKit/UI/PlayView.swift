@@ -199,33 +199,37 @@ struct MomentView: View {
     @State private var isShown = false
 
     var body: some View {
-        VStack {
-            Text(named: "farshore.moment." + moment.rawValue)
-                .lettering(27, .light, relativeTo: .title)
-                .tracking(2)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.bone)
-                .liftedOffTheScene()
-                .blur(radius: isShown ? 0 : 6)
-                .scaleEffect(isShown ? 1 : 1.05)
-                .padding(.horizontal, 90)
-                .padding(.top, 54)
-            Spacer()
-        }
-        .frame(maxWidth: .infinity)
-        // The sky darkens behind it, so that it is read as easily over a beach.
-        .background(alignment: .top) {
-            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .black.opacity(0.4), location: 0.55), .init(color: .clear, location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .frame(height: 230)
-                .opacity(isShown ? 1 : 0)
-                .ignoresSafeArea()
-        }
-        .onAppear {
-            withAnimation(.easeOut(duration: 1.6)) { isShown = true }
-            // Gone again before anybody listening to the screen could have found it.
-            AccessibilityNotification.Announcement(Bundle.module.localizedString(forKey: "farshore.moment." + moment.rawValue, value: nil, table: nil)).post()
-        }
+        MomentLine(moment: moment, isShown: isShown)
+            .onAppear {
+                withAnimation(.easeOut(duration: 1.6)) { isShown = true }
+                // Gone again before anybody listening to the screen could have found it.
+                AccessibilityNotification.Announcement(Bundle.module.localizedString(forKey: "farshore.moment." + moment.rawValue, value: nil, table: nil)).post()
+            }
+    }
+}
+
+/// The line itself. It is as large as the longest of them can be on the smallest phone. A
+/// player who has asked for larger letters gets it no larger: it would break in the wrong
+/// place, and leave one word on a row of its own.
+struct MomentLine: View {
+    let moment: Moment
+    var isShown = true
+
+    var body: some View {
+        Text(named: "farshore.moment." + moment.rawValue)
+            .lettering(27, .medium, relativeTo: .title)
+            .tracking(2)
+            .dynamicTypeSize(...DynamicTypeSize.large)
+            .multilineTextAlignment(.center)
+            .foregroundStyle(Theme.bone)
+            .smoked(0.8)
+            .blur(radius: isShown ? 0 : 6)
+            .scaleEffect(isShown ? 1 : 1.05)
+            .opacity(isShown ? 1 : 0)
+            // There is a button up there.
+            .padding(.horizontal, 72)
+            .padding(.top, 54)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 

@@ -59,8 +59,9 @@ public final class FollowCamera: SCNNode {
         let back = SIMD3(-sin(heading) * cos(pitch), sin(pitch), -cos(heading) * cos(pitch))
 
         // A hill or a boulder behind the player pulls the camera in rather
-        // than swallowing it: at once, because the alternative is a frame from
-        // inside a rock, and back out again gently.
+        // than swallowing it, or standing between the two of them. At once,
+        // because the alternative is a frame from inside a rock, and back out
+        // again gently.
         var room = distance
         if let terrain {
             func isFree(_ reach: Double) -> Bool {
@@ -68,7 +69,9 @@ public final class FollowCamera: SCNNode {
                 return spot.y > terrain.surface(atX: spot.x, z: spot.z) + Self.clearance
                     && !obstacles.isInStone(x: spot.x, z: spot.z, above: spot.y - ground, margin: 0.3)
             }
-            while room > min(1.4, distance), !isFree(room) { room -= 0.15 }
+            // From them outwards, as far as nothing is in the way.
+            let nearest = min(1.4, distance), further = Array(stride(from: nearest + 0.15, to: distance, by: 0.15)) + [distance]
+            room = further.prefix(while: isFree).last ?? nearest
         }
         reach = room < reach || dt == nil ? room : reach + (room - reach) * (1 - exp(-(dt ?? 0) * 3))
 

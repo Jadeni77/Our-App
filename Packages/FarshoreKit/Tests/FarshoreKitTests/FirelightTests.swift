@@ -528,6 +528,24 @@ struct FirelightTests {
         #expect(abs(brightness(lit) - brightness(plain)) < 0.01, "\(lit) just inside it, \(plain) without a fire")
     }
 
+    /// Whatever is drawn outdoors knows all it needs to from the start: that there is no fire,
+    /// and how bright white is, which goes by the hour. It used to hear of both together with
+    /// the first fires, and was drawn without them until then.
+    @Test func aMaterialIsToldEverythingBeforeThereIsAFire() throws {
+        let scene = SCNScene(), eye = SCNNode(), wall = IslandLook.plain(.gray, roughness: 1)
+        let atmosphere = Atmosphere(scene: scene, terrain: Ground.flat(), ground: SCNMaterial(), in: .module)
+        func white() -> Float { (wall.value(forKey: "outdoorLook") as? NSValue)?.scnVector4Value.x ?? 0 }
+        eye.camera = SCNCamera()
+        atmosphere.dress(wall)
+        #expect(white() > 0)
+        #expect((wall.value(forKey: "fires") as? NSValue)?.scnMatrix4Value.m14 == 0)
+        for hour in [0.36, 0.86] {
+            atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
+            let open = try #require(eye.camera?.exposureOffset)
+            #expect(abs(white() - exp2(-Float(open))) < 1e-4, "\(white()) at \(hour), and the camera is open by \(open)")
+        }
+    }
+
     /// And what is far too bright for it is still the colour it is.
     @Test func whatDoesNotFitKeepsItsColour() throws {
         let clearing = Clearing(), spot = SIMD3<Float>(0, Firelight.height, 1)
