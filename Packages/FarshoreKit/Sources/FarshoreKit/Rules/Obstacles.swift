@@ -1,0 +1,84 @@
+import Foundation
+
+/// Something you cannot walk through: a trunk, a rock, a ring of hot stones.
+/// Round, because everything on the island that stops you more or less is.
+public struct Obstacle: Equatable, Sendable {
+    public let x: Double
+    public let z: Double
+    public let radius: Double
+    /// Metres from the ground to the top of it. Trunks are endless: the camera
+    /// never looks over one, and does not need to — leaves and bark thin out in
+    /// front of it instead.
+    public let top: Double
+
+    public init(x: Double, z: Double, radius: Double, top: Double = .infinity) {
+        self.x = x
+        self.z = z
+        self.radius = radius
+        self.top = top
+    }
+}
+
+/// Everything solid on the island, and where that leaves you.
+public struct Obstacles: Sendable {
+    public static let none = Obstacles([])
+    /// How much room somebody takes up, from the middle.
+    public static let body = 0.30
+
+    /// Metres to a side. Each obstacle is listed in every square it reaches
+    /// into, so finding out what is near a spot is one look-up.
+    private static let square = 4.0
+    private var standing: [SIMD2<Int>: [Obstacle]] = [:]
+    /// Fires come and go, and there are never more than three.
+    public var fires: [Obstacle] = []
+
+    public init(_ all: [Obstacle]) {
+        for obstacle in all where obstacle.radius > 0 {
+            let reach = obstacle.radius + Self.square / 2
+            let low = Self.cell(obstacle.x - reach, obstacle.z - reach), high = Self.cell(obstacle.x + reach, obstacle.z + reach)
+            for i in low.x...high.x { for j in low.y...high.y { standing[SIMD2(i, j), default: []].append(obstacle) } }
+        }
+    }
+
+    /// Where a step from one spot to another really ends: beside whatever was
+    /// in the way, having slid along it. Wedged between two things, you stay
+    /// where you were.
+    public func step(from start: SIMD2<Double>, to goal: SIMD2<Double>, body: Double = Obstacles.body) -> SIMD2<Double> {
+        var at = goal
+        for _ in 0..<4 {
+            guard let hit = blocking(at, body) else { return at }
+            let off = SIMD2(at.x - hit.x, at.y - hit.z)
+            let away = (off.x * off.x + off.y * off.y).squareRoot()
+            // Just past touching, or rounding would call it a hit again.
+            let clear = hit.radius + body + 1e-6
+            at = away > 1e-9 ? SIMD2(hit.x, hit.z) + off / away * clear : SIMD2(hit.x + clear, hit.z)
+        }
+        return blocking(at, body) == nil ? at : start
+    }
+
+    /// Whether there is room for something this wide.
+    public func isClear(x: Double, z: Double, radius: Double) -> Bool {
+        blocking(SIMD2(x, z), radius) == nil
+    }
+
+    /// Whether a camera `above` the ground here would be inside a stone.
+    public func isInStone(x: Double, z: Double, above: Double, margin: Double) -> Bool {
+        (standing[Self.cell(x, z)] ?? []).contains {
+            $0.top.isFinite && above < $0.top + margin && hypot(x - $0.x, z - $0.z) < $0.radius + margin
+        }
+    }
+
+    /// The one it is deepest inside, so that sorting out the worst of them
+    /// comes first.
+    private func blocking(_ at: SIMD2<Double>, _ body: Double) -> Obstacle? {
+        let near = (standing[Self.cell(at.x, at.y)] ?? []) + fires
+        return near
+            .map { ($0, $0.radius + body - hypot(at.x - $0.x, at.y - $0.z)) }
+            .filter { $0.1 > 0 }
+            .max { $0.1 < $1.1 }?.0
+    }
+
+    private static func cell(_ x: Double, _ z: Double) -> SIMD2<Int> {
+        SIMD2(Int((x / square).rounded(.down)), Int((z / square).rounded(.down)))
+    }
+}

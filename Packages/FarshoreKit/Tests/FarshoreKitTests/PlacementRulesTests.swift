@@ -21,18 +21,12 @@ struct PlacementRulesTests {
     @Test func youMayNotExceedTheCap() {
         let spread = (0..<PlacementRules.maxCampfires).map { fire(Double($0) * 1_000, 0) }
         #expect(spread.count == PlacementRules.maxCampfires)
-        #expect(PlacementRules.canBuild(atX: 50_000, z: 0,
-                                        playerHeight: dryLand.playerHeight,
-                                        seaLevel: dryLand.seaLevel,
-                                        fires: spread) == false)
+        #expect(PlacementRules.canBuild(at: BuildSpot(x: 50_000, z: 0, height: dryLand.playerHeight), seaLevel: dryLand.seaLevel, fires: spread) == false)
     }
 
     @Test func belowTheCapYouMayBuild() {
         let spread = (0..<(PlacementRules.maxCampfires - 1)).map { fire(Double($0) * 1_000, 0) }
-        #expect(PlacementRules.canBuild(atX: 50_000, z: 0,
-                                        playerHeight: dryLand.playerHeight,
-                                        seaLevel: dryLand.seaLevel,
-                                        fires: spread))
+        #expect(PlacementRules.canBuild(at: BuildSpot(x: 50_000, z: 0, height: dryLand.playerHeight), seaLevel: dryLand.seaLevel, fires: spread))
     }
 
     // MARK: - Spacing
@@ -45,10 +39,7 @@ struct PlacementRulesTests {
     @Test func youMayNotBuildInsideAnotherFiresWarmth() {
         let existing = [fire(0, 0)]
         let inside = ProximityRules.fireWarmthRadius - 0.01
-        #expect(PlacementRules.canBuild(atX: inside, z: 0,
-                                        playerHeight: dryLand.playerHeight,
-                                        seaLevel: dryLand.seaLevel,
-                                        fires: existing) == false)
+        #expect(PlacementRules.canBuild(at: BuildSpot(x: inside, z: 0, height: dryLand.playerHeight), seaLevel: dryLand.seaLevel, fires: existing) == false)
     }
 
     /// **The boundary itself.** Probing only either side of it passes
@@ -58,21 +49,20 @@ struct PlacementRulesTests {
     @Test func theSpacingBoundaryIsInclusive() {
         let existing = [fire(0, 0)]
         let r = ProximityRules.fireWarmthRadius
-        #expect(PlacementRules.canBuild(atX: r, z: 0,
-                                        playerHeight: dryLand.playerHeight,
-                                        seaLevel: dryLand.seaLevel,
-                                        fires: existing))
-        #expect(PlacementRules.canBuild(atX: r + 0.01, z: 0,
-                                        playerHeight: dryLand.playerHeight,
-                                        seaLevel: dryLand.seaLevel,
-                                        fires: existing))
+        #expect(PlacementRules.canBuild(at: BuildSpot(x: r, z: 0, height: dryLand.playerHeight), seaLevel: dryLand.seaLevel, fires: existing))
+        #expect(PlacementRules.canBuild(at: BuildSpot(x: r + 0.01, z: 0, height: dryLand.playerHeight), seaLevel: dryLand.seaLevel, fires: existing))
     }
 
     // MARK: - Ground
 
     @Test func youMayNotBuildAFireInTheSea() {
-        #expect(PlacementRules.canBuild(atX: 0, z: 0, playerHeight: -1, seaLevel: 0,
-                                        fires: []) == false)
+        #expect(PlacementRules.canBuild(at: BuildSpot(x: 0, z: 0, height: -1), seaLevel: 0, fires: []) == false)
+    }
+
+    /// A tree in the way, or a hillside too steep to lay a fire on.
+    @Test func youMayNotBuildWhereThereIsNoRoom() {
+        let spot = BuildSpot(x: 0, z: 0, height: 1, isOpen: false)
+        #expect(PlacementRules.canBuild(at: spot, seaLevel: 0, fires: []) == false)
     }
 
     // MARK: - Putting one out
@@ -142,14 +132,14 @@ struct PlacementRulesTests {
         let berries = ForagePoint(id: 3, x: 0, z: 0, kind: .berries)
         let fires = [fire(5_000, 0), fire(0, 0)]
         let action = PlacementRules.action(offer: berries, playerX: 5_000, playerZ: 0,
-                                           playerHeight: dryLand.playerHeight,
+                                           spot: BuildSpot(x: 5_000, z: 0 + BuildSpot.ahead, height: dryLand.playerHeight),
                                            seaLevel: dryLand.seaLevel, fires: fires)
         #expect(action == .take(berries))
     }
 
     @Test func withNothingInReachYouAreOfferedTheFire() {
         let action = PlacementRules.action(offer: nil, playerX: 5_000, playerZ: 0,
-                                           playerHeight: dryLand.playerHeight,
+                                           spot: BuildSpot(x: 5_000, z: 0 + BuildSpot.ahead, height: dryLand.playerHeight),
                                            seaLevel: dryLand.seaLevel, fires: [])
         #expect(action == .buildFire)
     }
@@ -158,14 +148,15 @@ struct PlacementRulesTests {
         let id = UUID()
         let fires = [fire(0, 0, id: id), fire(5_000, 0)]
         let action = PlacementRules.action(offer: nil, playerX: 0, playerZ: 0,
-                                           playerHeight: dryLand.playerHeight,
+                                           spot: BuildSpot(x: 0, z: 0 + BuildSpot.ahead, height: dryLand.playerHeight),
                                            seaLevel: dryLand.seaLevel, fires: fires)
         #expect(action == .putOut(id))
     }
 
     @Test func inTheSeaWithNothingInReachThereIsNoVerbAtAll() {
         let action = PlacementRules.action(offer: nil, playerX: 0, playerZ: 0,
-                                           playerHeight: -1, seaLevel: 0, fires: [])
+                                           spot: BuildSpot(x: 0, z: 0 + BuildSpot.ahead, height: -1),
+                                           seaLevel: 0, fires: [])
         #expect(action == nil)
     }
 }

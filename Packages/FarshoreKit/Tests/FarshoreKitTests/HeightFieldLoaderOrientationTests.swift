@@ -7,7 +7,7 @@ import Testing
 
 /// Regression coverage for the loader's CoreGraphics round trip.
 ///
-/// The shipped island (`farshore-01.png`) is radially symmetric — its falloff
+/// The shipped island (`farshore-02.png`) is radially symmetric — its falloff
 /// is a function of `hypot(nx, ny)` alone — so
 /// `theIslandIsHighInTheMiddleAndLowAtTheEdges` cannot tell a correct load
 /// from one flipped horizontally, flipped vertically, or transposed: all
@@ -62,7 +62,7 @@ struct HeightFieldLoaderOrientationTests {
         // The marker must land back at exactly (markerX, markerZ) — not at
         // its horizontal mirror, vertical mirror, or transpose. Any one of
         // those three going wrong flips a distinct pair of these assertions.
-        #expect(field.sample(x: markerX, z: markerZ) == 255)
+        #expect(field.sample(x: markerX, z: markerZ) == .max)
         #expect(field.sample(x: width - 1 - markerX, z: markerZ) == 0)   // would catch a horizontal flip
         #expect(field.sample(x: markerX, z: depth - 1 - markerZ) == 0)   // would catch a vertical flip
         #expect(field.sample(x: markerZ, z: markerX) == 0)               // would catch a transpose

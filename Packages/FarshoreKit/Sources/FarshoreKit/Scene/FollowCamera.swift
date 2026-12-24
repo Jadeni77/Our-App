@@ -1,46 +1,87 @@
 import Foundation
 import SceneKit
+import simd
 
 /// A third-person rig that trails the player.
 public final class FollowCamera: SCNNode {
-    public static let distance: Double = 5.0
-    public static let height: Double = 2.4
+    /// Metres from what it is looking at.
+    public static let distance: Double = 4.2
+    /// How far the camera stands off the player's shoulder. Just enough that
+    /// the player is beside what they are looking at and not in front of it.
+    static let shoulder: Double = 0.42
+    /// Metres kept between the lens and the ground, or the sea.
+    static let clearance: Double = 0.45
 
-    /// Where the camera aims vertically, relative to the character's feet:
-    /// **the middle of the chest**, at roughly 1.20 m on a 1.75 m body.
-    ///
-    /// This comment used to say "chest height" while the value was
-    /// `PlayerNode.eyeHeight` — 1.60 m, the centre of the head. The camera
-    /// stared at the character's forehead, which left the body occupying
-    /// about 30% of frame height with the top half of the shot almost
-    /// entirely empty sky. The comment described the framing that was wanted;
-    /// the number delivered a different one, and nobody re-derived it.
-    ///
-    /// Derived from `CharacterProportions` rather than restated here, so
-    /// retuning the body's height moves the aim point with it instead of
-    /// leaving this pointing at where the chest used to be. That is the same
-    /// "one decision, one place" lesson slice 1 paid for four times
-    /// (textureScale, sunPeakIntensity, duskFraction, dayFogColor).
-    public static let lookAtHeight: Double = CharacterProportions.chestHeight
+    /// Radians the view may tilt: up at the sky, and down at your feet.
+    public static let pitchRange: ClosedRange<Double> = -0.42...1.05
+    /// Where the view rests: slightly above, looking slightly down.
+    public static let restingPitch: Double = 0.16
+
+    /// Metres above the player's feet that the camera aims: the collarbone, so
+    /// that the body stands in the lower half of the picture and the island
+    /// gets the upper.
+    public static let lookAtHeight: Double = 1.42
+
+    /// Where it is aiming and how far back it stands, which trail what they
+    /// should be by a few frames. A camera nailed to the player reports every
+    /// pebble they step on.
+    private var aimHeight: Double?
+    private var reach = FollowCamera.distance
+    /// How far back it wants to stand.
+    var distance = FollowCamera.distance
+    /// What it sees from the player's shoulder, whether or not that is what it
+    /// is showing.
+    private(set) var shot = Shot(eye: .zero, aim: SIMD3(0, 0, 1))
 
     public override init() {
         super.init()
-        let cameraNode = SCNCamera()
-        IslandLook.configure(camera: cameraNode)
-        camera = cameraNode
+        let lens = SCNCamera()
+        IslandLook.configure(camera: lens)
+        camera = lens
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    public func follow(_ player: PlayerNode, heading: Double) {
-        let behindX = player.worldX - sin(heading) * Self.distance
-        let behindZ = player.worldZ - cos(heading) * Self.distance
-        position = SCNVector3(Float(behindX),
-                              player.position.y + Float(Self.height),
-                              Float(behindZ))
-        look(at: SCNVector3(Float(player.worldX),
-                            player.position.y + Float(Self.lookAtHeight),
-                            Float(player.worldZ)))
+    /// `pitch` is how far the camera looks *down*: 0 is level with the
+    /// horizon, positive is from above. With no `dt` it goes straight to where
+    /// it belongs, which is what a cut wants.
+    public func follow(_ player: PlayerNode, heading: Double, pitch: Double = FollowCamera.restingPitch,
+                       dt: Double? = nil, over terrain: Terrain? = nil, around obstacles: Obstacles = .none) {
+        let height = Double(player.position.y) + Self.lookAtHeight
+        let from = dt == nil ? height : aimHeight ?? height
+        let eased = from + (height - from) * (1 - exp(-(dt ?? 0) * 12))
+        aimHeight = eased
+        // Screen-right of the player's back, the same convention
+        // `LocomotionRules` strafes by.
+        let right = (x: -cos(heading), z: sin(heading))
+        let aim = SIMD3(player.worldX + right.x * Self.shoulder, eased, player.worldZ + right.z * Self.shoulder)
+        let back = SIMD3(-sin(heading) * cos(pitch), sin(pitch), -cos(heading) * cos(pitch))
+
+        // A hill or a boulder behind the player pulls the camera in rather
+        // than swallowing it: at once, because the alternative is a frame from
+        // inside a rock, and back out again gently.
+        var room = distance
+        if let terrain {
+            func isFree(_ reach: Double) -> Bool {
+                let spot = aim + back * reach, ground = terrain.height(atX: spot.x, z: spot.z)
+                return spot.y > terrain.surface(atX: spot.x, z: spot.z) + Self.clearance
+                    && !obstacles.isInStone(x: spot.x, z: spot.z, above: spot.y - ground, margin: 0.3)
+            }
+            while room > min(1.4, distance), !isFree(room) { room -= 0.15 }
+        }
+        reach = room < reach || dt == nil ? room : reach + (room - reach) * (1 - exp(-(dt ?? 0) * 3))
+
+        var spot = aim + back * reach
+        if let terrain { spot.y = max(spot.y, terrain.surface(atX: spot.x, z: spot.z) + Self.clearance) }
+        shot = Shot(eye: spot, aim: aim)
+        show(shot)
+    }
+
+    func show(_ shot: Shot) {
+        simdPosition = SIMD3<Float>(shot.eye)
+        simdLook(at: SIMD3<Float>(shot.aim), up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
+        if shot.roll != 0 { simdOrientation *= simd_quatf(angle: Float(shot.roll), axis: SIMD3(0, 0, 1)) }
+        camera?.fieldOfView = CGFloat(shot.fov)
     }
 }

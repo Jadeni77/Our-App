@@ -1,0 +1,577 @@
+import Observation
+import SceneKit
+import SwiftData
+import UIKit
+
+/// The game around the island: what is on the screen, what the player has
+/// decided, and the two threads' worth of news that go between a thumb and the
+/// engine.
+///
+/// Everything a view shows is read from here, and every button calls one thing
+/// here. The views hold no state that outlasts their own animation.
+@MainActor
+@Observable
+final class Game {
+    enum Phase: Equatable {
+        case loading
+        /// Fail soft, never a dead end (principle 7).
+        case failed
+        case title
+        /// The first time only: which of the two to play.
+        case choosing
+        /// The camera is on its way to the player's shoulder, by way of a night.
+        case arriving
+        case playing
+    }
+
+    /// Screens that lie over the game, and over each other. A stack and not a
+    /// set of flags: "back" is always the one underneath.
+    enum Page: Equatable { case pause, settings, guide, credits, licences }
+
+    private(set) var phase = Phase.loading
+    private(set) var engine: IslandEngine?
+    private(set) var island = IslandReport()
+    private(set) var pages: [Page] = []
+    /// The need whose card is on the screen, **latched**: the card that appears
+    /// is the card that gets put away. A second need running out while the first
+    /// is being read gets a card of its own afterwards.
+    private(set) var card: Need?
+    private(set) var hint: Lesson?
+    private(set) var moment: Moment?
+    /// Whether the player has gone out and not come round yet.
+    private(set) var isOut = false
+    /// Whether everything is dark, while the scene behind it is changed.
+    private(set) var isDark = false
+    /// Whether they are leaning on a button that has to be held.
+    private(set) var isHolding = false
+    /// Whether this island has been played before: the title offers to go on
+    /// with it, and nobody is told twice what the game is about.
+    private(set) var hasPlayed: Bool {
+        didSet { defaults.set(hasPlayed, forKey: Self.playedKey) }
+    }
+
+    var settings: Settings {
+        didSet {
+            guard settings != oldValue else { return }
+            settings.save(to: defaults)
+            haptics.isOn = settings.hasHaptics
+            if let who = settings.who, who != oldValue.who { engine?.become(who) }
+            passOn()
+        }
+    }
+
+    /// Whether the player has asked the phone to move nothing for the look of it.
+    @ObservationIgnored var isStill = false {
+        didSet { passOn() }
+    }
+
+    @ObservationIgnored let haptics = Haptics()
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let container: ModelContainer?
+    /// Times as long as everything takes. Only a test is in a hurry.
+    @ObservationIgnored private let pace: Double
+    @ObservationIgnored private var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
+    @ObservationIgnored private var practice = Practice()
+    @ObservationIgnored private var hintTask: Task<Void, Never>?
+    @ObservationIgnored private var momentTask: Task<Void, Never>?
+    @ObservationIgnored private var heartTask: Task<Void, Never>?
+    @ObservationIgnored private var holdTask: Task<Void, Never>?
+    /// Whether the app is the one in front, and not behind a call.
+    @ObservationIgnored private var isInFront = true
+    @ObservationIgnored private var pushed: (stick: SIMD2<Double>, since: Date)?
+    /// Whether a script is choosing what is on the screen (`Stage`), in which
+    /// case nothing else gets to.
+    @ObservationIgnored private var isRehearsing = false
+
+    private static let playedKey = "farshore.landed"
+
+    init(container: ModelContainer?, defaults: UserDefaults = .standard, pace: Double = 1) {
+        self.container = container
+        self.pace = pace
+        self.defaults = defaults
+        settings = Settings.load(from: defaults)
+        hasPlayed = defaults.bool(forKey: Self.playedKey)
+        haptics.isOn = settings.hasHaptics
+    }
+
+    // MARK: - Getting there
+
+    /// Reads and builds the island, which takes the better part of a second and
+    /// is therefore done somewhere the loading screen is not.
+    func load() async {
+        guard engine == nil, phase == .loading else { return }
+        let container = container, who = settings.who ?? .woman
+        let built = await Task.detached(priority: .userInitiated) { [weak self] () -> IslandEngine? in
+            let definition = IslandDefinition.farshore02
+            guard let field = try? HeightFieldLoader.load(definition, from: .module) else { return nil }
+            // One world, named by the same definition the ground came from. No
+            // store is not an error: the island can still be walked, there is
+            // just nowhere to keep what is built on it.
+            let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
+            return IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
+                                who: who, opening: .title) { news in self?.hear(news) }
+        }.value
+        guard let built else { phase = .failed; return }
+        heed(.default)
+        adopt(built)
+    }
+
+    /// The island is there.
+    func adopt(_ built: IslandEngine) {
+        engine = built
+        look = (built.outlook, FollowCamera.restingPitch)
+        passOn()
+        #if DEBUG
+        rehearse()
+        #endif
+    }
+
+    /// Whether the island should be moving. Everything that covers it stops it,
+    /// except on the way in, when it is the background.
+    var isRunning: Bool {
+        guard phase == .playing else { return true }
+        return pages.isEmpty && card == nil
+    }
+
+    /// Whether the phone has to stay awake for them. A night by the fire is five
+    /// minutes without a touch, which to a phone is nobody being there.
+    var isKeptAwake: Bool { phase == .playing && isRunning && !isOut }
+
+    /// A call, or a swipe down from the top of the screen. Coming back to a game
+    /// that has been running without you is how you find yourself dead.
+    func heed(_ center: NotificationCenter) {
+        for (name, isInFront) in [(UIApplication.willResignActiveNotification, false), (UIApplication.didBecomeActiveNotification, true)] {
+            center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isInFront = isInFront
+                    if !isInFront { self?.pause() }
+                }
+            }
+        }
+    }
+
+    /// The engine has news.
+    func hear(_ news: IslandReport) {
+        let before = island
+        island = news
+        if phase == .loading, news.isDrawn { phase = .title }
+        if phase == .arriving, news.isPlaying { settle() }
+        guard phase == .playing else { return }
+
+        if news.needs.isDead, !isOut {
+            isOut = true
+            // A card armed now would be waiting behind the blackout, telling a
+            // player who has just woken rested that their mouth is dry. Left
+            // untaught, so the need still gets a card the next time it bites.
+            card = nil
+            letGo()
+        }
+        if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying { say(passed) }
+        if card == nil, !isOut, !isRehearsing, let need = NeedSignalRules.needForFirstTimeCard(state: news.needs, taught: taught) {
+            card = need
+            letGo()
+        }
+        listenToHeart()
+    }
+
+    private var taught: Set<Need> { Set(Need.allCases.filter { settings.learned.contains(Lesson($0)) }) }
+
+    // MARK: - From the title to the island
+
+    func begin() {
+        guard phase == .title else { return }
+        haptics.play(.done)
+        // The settings can be open beside the button.
+        pages = []
+        guard settings.who != nil else {
+            phase = .choosing
+            frame(.portrait, over: Cinema.turn)
+            return
+        }
+        arrive()
+    }
+
+    /// The character is chosen, and the game begins.
+    func arrive() {
+        guard phase == .title || phase == .choosing else { return }
+        if settings.who == nil { settings.who = .woman }
+        phase = .arriving
+        frame(.follow, over: Cinema.arrival)
+    }
+
+    private func settle() {
+        phase = .playing
+        look = (engine?.outlook ?? 0, FollowCamera.restingPitch)
+        passOn()
+        say(hasPlayed ? .morning : .first)
+        hasPlayed = true
+        practice = Practice()
+        nextHint(after: 4)
+        // They were called away while the camera was on its way here.
+        if !isInFront { pause() }
+    }
+
+    /// Back to the title. The session is over, the way it is when the app is
+    /// closed: the next one begins at the fire, at dawn.
+    ///
+    /// By way of the dark, because it is another hour there and maybe another
+    /// place, and there is no way to walk from one to the other.
+    func leave() async {
+        guard phase == .playing, !isDark else { return }
+        letGo()
+        haptics.play(.light)
+        isDark = true
+        try? await Task.sleep(for: .seconds(Self.darkening * pace))
+        pages = []
+        card = nil
+        moment = nil
+        hint = nil
+        hintTask?.cancel()
+        momentTask?.cancel()
+        isOut = false
+        phase = .title
+        listenToHeart()
+        frame(.title, over: 0)
+        // Long enough for the island to have been drawn from over there.
+        try? await Task.sleep(for: .seconds(0.25 * pace))
+        isDark = false
+    }
+
+    /// Seconds.
+    static let darkening = 0.45
+
+    private func frame(_ framing: Cinema.Framing, over seconds: Double) {
+        let isStill = isStill
+        engine?.write {
+            $0.framing = framing
+            $0.glide = isStill ? 0 : seconds
+        }
+    }
+
+    // MARK: - Pages
+
+    func open(_ page: Page) {
+        guard pages.last != page else { return }
+        letGo()
+        haptics.play(.light)
+        pages.append(page)
+    }
+
+    func back() {
+        guard !pages.isEmpty else { return }
+        haptics.play(.light)
+        pages.removeLast()
+    }
+
+    /// The whole sheet away, however deep in it they were.
+    func putSheetAway() {
+        haptics.play(.light)
+        pages = pages.first == .pause ? [.pause] : []
+    }
+
+    /// Straight from whatever is open to whatever else: the menu stays where it
+    /// is, and only what is beside it changes.
+    func turn(to page: Page) {
+        haptics.play(.light)
+        pages = pages.first == .pause ? [.pause, page] : [page]
+    }
+
+    func pause() {
+        guard phase == .playing, pages.isEmpty, !isOut else { return }
+        letGo()
+        pages = [.pause]
+    }
+
+    func resume() {
+        haptics.play(.light)
+        pages = []
+    }
+
+    // MARK: - Thumbs
+
+    /// Where the walking thumb is. `(x: right, y: forward)`, each −1…1.
+    func push(_ stick: SIMD2<Double>) {
+        note(stick)
+        engine?.write { $0.input = stick }
+    }
+
+    /// The looking finger has moved this far, in points.
+    func turn(by moved: SIMD2<Double>) {
+        let turned = LookFinger.turn(moved, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
+        look.heading += turned.heading
+        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
+        practice.turned += abs(turned.heading) + abs(turned.pitch)
+        send(isLooking: true)
+        learn()
+    }
+
+    /// It has let go, at this many points a second. The view goes on turning for
+    /// a moment, the way anything with weight does.
+    func stopTurning(at speed: SIMD2<Double>) {
+        if !isStill {
+            let turned = LookFinger.turn(speed * 0.11, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
+            look.heading += min(max(turned.heading, -0.7), 0.7)
+            look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
+        }
+        send(isLooking: false)
+    }
+
+    private func send(isLooking: Bool) {
+        let look = look
+        engine?.write {
+            $0.heading = look.heading
+            $0.pitch = look.pitch
+            $0.isLooking = isLooking
+        }
+    }
+
+    /// Everything off the glass.
+    private func letGo() {
+        push(.zero)
+        letGoOfTheButton()
+    }
+
+    /// Seconds.
+    static let holding = 0.75
+
+    /// A finger comes down on the button. What is taken is taken at once; what
+    /// has to be meant has to be held for a moment — see `ContextualAction.isHeld`.
+    func lean(on action: ContextualAction) {
+        guard action.isHeld else { return press(action) }
+        haptics.play(.light)
+        hold(true)
+        holdTask = Task { [weak self, pace] in
+            try? await Task.sleep(for: .seconds(Self.holding * pace))
+            guard let self, !Task.isCancelled else { return }
+            holdTask = nil
+            press(action)
+            hold(false)
+        }
+    }
+
+    /// And off it again.
+    ///
+    /// - Returns: whether that was too soon for anything to have been done.
+    @discardableResult
+    func letGoOfTheButton() -> Bool {
+        guard let unfinished = holdTask else { return false }
+        unfinished.cancel()
+        holdTask = nil
+        hold(false)
+        return true
+    }
+
+    private func hold(_ isDown: Bool) {
+        isHolding = isDown
+        engine?.write { $0.isHolding = isDown }
+    }
+
+    /// The button. **What was on it goes with the press** — see
+    /// `IslandEngine.Request`.
+    func press(_ action: ContextualAction) {
+        switch action {
+        case .take(let point):
+            haptics.play(.done)
+            engine?.ask(.take(point))
+        case .buildFire:
+            haptics.play(.heavy)
+            engine?.ask(.build)
+        case .putOut(let fire):
+            haptics.play(.heavy)
+            engine?.ask(.putOut(fire))
+        }
+    }
+
+    // MARK: - Going out, and coming round
+
+    /// The eyes are shut. Everything the island does about it happens now, where
+    /// it cannot be seen.
+    func wake() {
+        look = (look.heading, FollowCamera.restingPitch)
+        send(isLooking: false)
+        engine?.ask(.wake)
+    }
+
+    /// And open again.
+    func cameRound() {
+        isOut = false
+        say(.morning)
+    }
+
+    // MARK: - Being told things
+
+    func putCardAway() {
+        guard let card else { return }
+        // Learned HERE and never when it appears: a lesson that was shown and
+        // not put away may not have been seen at all (Moonshot M38).
+        settings.learned.insert(Lesson(card))
+        haptics.play(.light)
+        self.card = nil
+    }
+
+    func forgetLessons() {
+        settings.learned = []
+        practice = Practice()
+        haptics.play(.done)
+        nextHint(after: 1)
+    }
+
+    private func note(_ stick: SIMD2<Double>) {
+        let now = Date()
+        if let last = pushed {
+            let spent = min(now.timeIntervalSince(last.since), 0.5), length = (last.stick * last.stick).sum().squareRoot()
+            if length >= ThumbStick.running { practice.ran += spent } else if length > 0 { practice.walked += spent }
+        }
+        pushed = stick == .zero ? nil : (stick, now)
+        learn()
+    }
+
+    private func learn() {
+        guard phase == .playing else { return }
+        let new = LessonRules.newlyLearned(practice, learned: settings.learned)
+        guard !new.isEmpty else { return }
+        settings.learned.formUnion(new)
+        if let shown = hint, settings.learned.contains(shown) {
+            hint = nil
+            nextHint(after: 1.6)
+        }
+    }
+
+    private func nextHint(after seconds: Double) {
+        hintTask?.cancel()
+        hintTask = Task { [weak self] in
+            await self?.wait(seconds)
+            guard let self, !Task.isCancelled, phase == .playing else { return }
+            hint = LessonRules.hint(learned: settings.learned, practice: practice)
+            // A thumb held perfectly still says nothing, and is walking all the
+            // same.
+            while hint != nil, !Task.isCancelled {
+                await wait(0.3)
+                if let pushed, !Task.isCancelled { note(pushed.stick) }
+            }
+        }
+    }
+
+    /// So many seconds of the game, and not of a menu lying over it: what is said
+    /// must not be over before there was anybody to read it.
+    private func wait(_ seconds: Double) async {
+        var left = seconds
+        while left > 0, !Task.isCancelled {
+            let part = min(left, 0.1)
+            try? await Task.sleep(for: .seconds(part * pace))
+            if isRunning { left -= part }
+        }
+    }
+
+    private func say(_ moment: Moment) {
+        momentTask?.cancel()
+        self.moment = moment
+        momentTask = Task { [weak self] in
+            await self?.wait(4.6)
+            guard !Task.isCancelled else { return }
+            self?.moment = nil
+        }
+    }
+
+    var isHeartFelt: Bool { heartTask != nil }
+
+    /// Near the end it can be felt.
+    private func listenToHeart() {
+        let isFailing = phase == .playing && !isOut && NeedSignalRules.sight(island.needs).swimming > 0
+        guard isFailing != isHeartFelt else { return }
+        guard isFailing else {
+            heartTask?.cancel()
+            heartTask = nil
+            return
+        }
+        heartTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                if isRunning {
+                    haptics.play(.beat)
+                    try? await Task.sleep(for: .milliseconds(190))
+                    haptics.play(.beat)
+                }
+                try? await Task.sleep(for: .milliseconds(1050))
+            }
+        }
+    }
+
+    private func passOn() {
+        let look = look, framesPerSecond = settings.picture.framesPerSecond, isStill = isStill
+        engine?.write {
+            $0.heading = look.heading
+            $0.pitch = look.pitch
+            $0.framesPerSecond = framesPerSecond
+            $0.isStill = isStill
+        }
+    }
+
+    #if DEBUG
+    /// Goes straight to whatever screen a script wants a picture of.
+    private func rehearse() {
+        guard Stage.current != nil else { return }
+        isRehearsing = true
+        Task { [weak self] in
+            // A pose at a time, for as long as the script goes on.
+            var shown = 0
+            while let self, let stage = Stage.current {
+                if stage.number != shown, island.isDrawn {
+                    shown = stage.number
+                    show(stage)
+                    // Long enough for whatever it brought up to have faded in.
+                    try? await Task.sleep(for: .seconds(stage["wait"] ?? (phase == .title ? 2.6 : 1.1)))
+                    Stage.sayReady()
+                }
+                try? await Task.sleep(for: .milliseconds(60))
+            }
+        }
+    }
+
+    private func show(_ stage: Stage) {
+        let screen = stage.word("screen") ?? "play"
+        if let left = stage["left"] { settings.isLeftHanded = left == 1 }
+        pages = []
+        card = nil
+        hint = nil
+        moment = nil
+        isOut = false
+        hintTask?.cancel()
+        momentTask?.cancel()
+        switch screen {
+        case "title", "choose", "titlesettings", "titlecredits", "titlelicences":
+            phase = screen == "choose" ? .choosing : .title
+            frame(screen == "choose" ? .portrait : .title, over: 0)
+            if screen == "titlesettings" { pages = [.settings] }
+            if screen == "titlecredits" { pages = [.settings, .credits] }
+            if screen == "titlelicences" { pages = [.settings, .credits, .licences] }
+        case "bare":
+            // On the way in there is nothing over the island at all.
+            phase = .arriving
+            frame(.title, over: 0)
+        case "arrive":
+            phase = .title
+            frame(.title, over: 0)
+            settings.who = settings.who ?? .woman
+            arrive()
+        default:
+            phase = .playing
+            frame(.follow, over: 0)
+            switch screen {
+            case "pause": pages = [.pause]
+            case "settings": pages = [.pause, .settings]
+            case "guide": pages = [.pause, .guide]
+            case "credits": pages = [.pause, .settings, .credits]
+            case "licences": pages = [.pause, .settings, .credits, .licences]
+            case "water": card = .water
+            case "food": card = .food
+            case "warmth": card = .warmth
+            case "out": isOut = true
+            default: break
+            }
+            hint = stage.word("hint").flatMap(Lesson.init)
+            moment = stage.word("moment").flatMap(Moment.init)
+        }
+    }
+    #endif
+}

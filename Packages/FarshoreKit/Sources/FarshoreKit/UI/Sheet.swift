@@ -1,0 +1,222 @@
+import SwiftUI
+
+/// What opens beside a menu.
+struct Sheet: View {
+    let game: Game
+    let page: Game.Page
+
+    static let width: CGFloat = 420
+
+    private var title: LocalizedStringKey {
+        switch page {
+        case .guide: return "farshore.menu.guide"
+        case .credits: return "farshore.settings.credits"
+        case .licences: return "farshore.credits.licences"
+        case .settings, .pause: return "farshore.menu.settings"
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                HStack(spacing: 4) {
+                    if game.pages.dropLast().contains(where: { $0 != .pause }) {
+                        button("chevron.left", "farshore.menu.back") { game.back() }.padding(.leading, -14)
+                    }
+                    Text(title, bundle: .module)
+                        .lettering(25, .light, relativeTo: .title)
+                        .tracking(3)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    button("xmark", "farshore.menu.close") { game.putSheetAway() }.padding(.trailing, -14)
+                }
+                switch page {
+                case .settings, .pause: SettingsList(game: game)
+                case .guide: GuideList(isLeftHanded: game.settings.isLeftHanded)
+                case .credits: CreditsList(game: game)
+                case .licences: LicencesList()
+                }
+            }
+            .foregroundStyle(Theme.bone)
+            .padding(.leading, 28)
+            .padding(.trailing, 24)
+            .padding(.vertical, 22)
+        }
+        .scrollIndicators(.hidden)
+        .frame(width: Self.width)
+        .background {
+            Rectangle().fill(.regularMaterial).overlay(Theme.ink.opacity(0.46))
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.bone.opacity(0.16)).frame(width: 0.7) }
+                .environment(\.colorScheme, .dark)
+                .ignoresSafeArea()
+        }
+        .id(page)
+        .transition(.opacity)
+    }
+
+    private func button(_ symbol: String, _ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.body.weight(.medium)).frame(width: Theme.touch, height: Theme.touch).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Theme.bone.opacity(0.8))
+        .accessibilityLabel(Text(label, bundle: .module))
+    }
+}
+
+struct SettingsList: View {
+    @Bindable var game: Game
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// The hints come back in the game and not on this page, so the row itself
+    /// has to say that it was heard.
+    @State private var hasForgotten = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            group("farshore.settings.you") {
+                choice("farshore.who.title", Binding(get: { game.settings.who ?? .woman }, set: { game.settings.who = $0 }),
+                       [(.woman, "farshore.who.woman"), (.man, "farshore.who.man")])
+            }
+            group("farshore.settings.controls") {
+                slider("farshore.settings.look", $game.settings.lookSpeed, Settings.lookSpeeds)
+                toggle("farshore.settings.invert", $game.settings.isLookInverted)
+                toggle("farshore.settings.left", $game.settings.isLeftHanded)
+                toggle("farshore.settings.haptics", $game.settings.hasHaptics)
+            }
+            group("farshore.settings.picture") {
+                choice("farshore.settings.picture", $game.settings.picture,
+                       [(.automatic, "farshore.picture.automatic"), (.smooth, "farshore.picture.smooth"), (.sharp, "farshore.picture.sharp")])
+                Text(named: "farshore.picture.\(game.settings.picture.rawValue).note")
+                    .font(.footnote).foregroundStyle(Theme.bone.opacity(0.62))
+            }
+            group("farshore.settings.more") {
+                SheetRow(key: "farshore.settings.hints", symbol: hasForgotten ? "checkmark" : "arrow.counterclockwise") {
+                    game.forgetLessons()
+                    hasForgotten = true
+                }
+                SheetRow(key: "farshore.settings.credits", symbol: "chevron.right") { game.open(.credits) }
+            }
+        }
+    }
+
+    private func group(_ key: LocalizedStringKey, @ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(key, bundle: .module).font(.footnote.weight(.semibold)).tracking(1).foregroundStyle(Theme.ember.opacity(0.95))
+                .accessibilityAddTraits(.isHeader)
+            rows()
+        }
+    }
+
+    private func toggle(_ key: LocalizedStringKey, _ value: Binding<Bool>) -> some View {
+        Toggle(isOn: value) { Text(key, bundle: .module).font(.body) }
+            .tint(Theme.ember.opacity(0.85)).frame(minHeight: 38)
+    }
+
+    private func slider(_ key: LocalizedStringKey, _ value: Binding<Double>, _ range: ClosedRange<Double>) -> some View {
+        // Side by side until the words leave the slider no room.
+        let row = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(spacing: 18))
+        return row {
+            Text(key, bundle: .module).font(.body).fixedSize()
+            Slider(value: value, in: range) { Text(key, bundle: .module) }.tint(Theme.ember.opacity(0.85))
+        }
+        .frame(minHeight: 38)
+    }
+
+    private func choice<Value: Hashable>(_ key: LocalizedStringKey, _ value: Binding<Value>, _ all: [(Value, LocalizedStringKey)]) -> some View {
+        Picker(selection: value) {
+            ForEach(all, id: \.0) { Text($0.1, bundle: .module).tag($0.0) }
+        } label: { Text(key, bundle: .module) }
+            .pickerStyle(.segmented)
+    }
+}
+
+/// How to play, on one page.
+struct GuideList: View {
+    let isLeftHanded: Bool
+
+    /// The first two say which side of the screen does what, so they are other
+    /// lines when the sides are the other way round.
+    nonisolated static func lines(isLeftHanded: Bool) -> [(symbol: String, key: String)] {
+        [("figure.walk", isLeftHanded ? "walk.mirrored" : "walk"), ("hand.draw", isLeftHanded ? "look.mirrored" : "look"),
+         ("drop.fill", "water"), ("leaf.fill", "food"), ("flame.fill", "fire"), ("moon.stars.fill", "night"), ("sunrise.fill", "out")]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(Self.lines(isLeftHanded: isLeftHanded), id: \.key) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 16) {
+                    Image(systemName: line.symbol).font(.body).foregroundStyle(Theme.ember).frame(width: 26)
+                    Text(named: "farshore.guide." + line.key).font(.body).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+}
+
+/// Whose work the game is made of.
+struct CreditsList: View {
+    let game: Game
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            credit("farshore.credits.nature", "Poly Haven", "polyhaven.com")
+            credit("farshore.credits.people", "Microsoft Rocketbox", "github.com/microsoft/Microsoft-Rocketbox")
+            credit("farshore.credits.type", "Noto Serif SC", "fonts.google.com/noto")
+            SheetRow(key: "farshore.credits.licences", symbol: "chevron.right") { game.open(.licences) }
+        }
+    }
+
+    private func credit(_ key: LocalizedStringKey, _ who: String, _ address: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(key, bundle: .module).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ember)
+            Text(verbatim: who).font(.body)
+            Text(verbatim: address).font(.footnote).foregroundStyle(Theme.bone.opacity(0.6))
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// MIT and the font's licence both ask for their own words to go wherever the
+/// work goes, so they are here in full — a page further in than anybody has to
+/// look.
+struct LicencesList: View {
+    static let texts = [(name: "Microsoft Rocketbox — MIT License", file: "Rocketbox-LICENSE"),
+                        (name: "Noto Serif SC — SIL Open Font License 1.1", file: "NotoSerif-LICENSE")]
+
+    nonisolated static func text(_ file: String) -> String? {
+        Bundle.module.url(forResource: file, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(Self.texts, id: \.file) { licence in
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(verbatim: licence.name).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ember)
+                    Text(verbatim: Self.text(licence.file) ?? "").font(.caption2.monospaced()).foregroundStyle(Theme.bone.opacity(0.6))
+                        .textSelection(.enabled)
+                }
+            }
+        }
+    }
+}
+
+/// A line of a sheet that leads somewhere or does something.
+struct SheetRow: View {
+    let key: LocalizedStringKey
+    let symbol: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(key, bundle: .module).font(.body)
+                Spacer()
+                Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(Theme.bone.opacity(0.5))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .frame(minHeight: 42).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}

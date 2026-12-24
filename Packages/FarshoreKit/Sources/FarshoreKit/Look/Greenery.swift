@@ -1,0 +1,375 @@
+import Foundation
+import SceneKit
+import simd
+import UIKit
+
+/// The woods, the undergrowth and the stones.
+///
+/// Three thousand plants are standing at once and a phone can draw a few
+/// hundred well, so each is three things: a full model near you, a plainer one
+/// a little way off, and past that a picture of itself. The pictures are one
+/// mesh for the whole island and cost one draw; the models are borrowed from a
+/// pool as you walk and given back behind you.
+final class Greenery {
+    let root = SCNNode()
+
+    /// Metres. Full model to here, plain model to `far`, picture beyond.
+    static let near: Float = 17
+    static let far: Float = 52
+    static let undergrowth: Float = 26
+
+    private struct Standing {
+        let thing: IslandThing
+        let transform: simd_float4x4
+        let at: SIMD3<Float>
+        var node: Model?
+        var isNear = false
+    }
+
+    /// A model on loan, near and mid.
+    private final class Model: SCNNode {
+        private let shapes: (near: [SCNGeometry], mid: [SCNGeometry])
+        private let isTree: Bool
+
+        init(_ shared: (near: [SCNGeometry], mid: [SCNGeometry]), isTree: Bool) {
+            shapes = (shared.near.map { $0.toItself() }, shared.mid.enumerated().map { isTree && $0 == 1 ? $1.toItself() : $1 })
+            self.isTree = isTree
+            super.init()
+            shared.near.forEach { _ in addChildNode(SCNNode()) }
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        func wear(isNear: Bool) {
+            for (part, (child, shape)) in zip(childNodes, isNear ? shapes.near : shapes.mid).enumerated() {
+                child.geometry = shape
+                // A little way off, only a crown throws a shadow worth drawing.
+                child.castsShadow = isNear || (isTree && part == 1)
+            }
+        }
+    }
+
+    private var plants: [Standing] = []
+    private var pool: [IslandThing.Kind: [Model]] = [:]
+    private var models: [IslandThing.Kind: (near: [SCNGeometry], mid: [SCNGeometry])] = [:]
+    private var ferns: [SIMD2<Int32>: [Standing]] = [:]
+    private var fernNodes: [SIMD2<Int32>: (node: SCNNode, isNear: Bool)] = [:]
+    private var fernMeshes: [(near: MeshPack.Mesh, mid: MeshPack.Mesh)] = []
+    private static let fernCell: Float = 9
+
+    private let leaves: SCNMaterial
+    private let undergrowthLeaves: SCNMaterial
+    private let pictures: SCNMaterial
+    private let wood: SCNMaterial
+    private let stone: SCNMaterial
+    private let meadow: Meadow
+    private var lastEye = SIMD3<Float>(repeating: .infinity)
+
+    /// Everything here that fades with distance.
+    var materials: [SCNMaterial] { [leaves, undergrowthLeaves, pictures, wood, stone] + meadow.materials }
+
+    init(things: [IslandThing], springs: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
+        leaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
+        undergrowthLeaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.undergrowth - 7, Self.undergrowth, 1, 0))
+        pictures = props.leafy(props.pictures, shape: Shaders.farShape, reach: SIMD4(Self.far - 6, Self.far - 3, 0, 0))
+        wood = props.solid(.wood, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
+        stone = props.solid(.stone, reach: SIMD4(230, 260, 0, 1))
+        meadow = Meadow(terrain: terrain, springs: springs, props: props, in: bundle)
+        root.addChildNode(meadow.root)
+
+        let pack = props.pack, geometry = props.geometry
+        for (kind, name) in [(IslandThing.Kind.tall, "tall"), (.windbent, "windbent"), (.bush, "bush"), (.shrub, "shrub")] {
+            models[kind] = ([geometry("\(name)-wood", wood), geometry("\(name)-leaves", leaves)].compactMap { $0 },
+                            [geometry("\(name)-wood-mid", wood), geometry("\(name)-leaves-mid", leaves)].compactMap { $0 })
+        }
+        fernMeshes = (0..<4).compactMap { k in
+            guard let near = pack.mesh("fern\(k)"), let mid = pack.mesh("fern\(k)-mid") else { return nil }
+            return (near, mid)
+        }
+
+        let stones = (0..<6).map { k in
+            (geometry("rock\(k)", stone), geometry("rock\(k)-mid", stone))
+        }
+        let sticks = ["a", "b", "c"].map { geometry("branch\($0)", wood) }
+        let log = (geometry("log", stone), geometry("log-mid", stone)), shell = geometry("shell", wood)
+
+        var far = Far()
+        for thing in things {
+            let stance = thing.stance(on: terrain), foot = stance.columns.3
+            let at = SIMD3(foot.x, foot.y, foot.z)
+            switch thing.kind {
+            case .tall, .windbent, .bush, .shrub:
+                let standing = Standing(thing: thing, transform: stance, at: at)
+                plants.append(standing)
+                far.add(standing, picture: pack.entries[Self.pictureName(thing.kind)]?.far)
+            case .fern:
+                let standing = Standing(thing: thing, transform: stance, at: at)
+                ferns[Self.cell(at), default: []].append(standing)
+            case .rock, .log, .driftwood, .shell:
+                let node = SCNNode(geometry: thing.kind == .shell ? shell : sticks[thing.variant % 3])
+                node.castsShadow = false
+                if thing.kind == .rock || thing.kind == .log {
+                    // Near and far, a shape of its own, because it casts a shadow
+                    // with either.
+                    let (near, mid) = thing.kind == .rock ? stones[thing.variant % 6] : log
+                    node.geometry = near?.toItself()
+                    node.geometry?.levelsOfDetail = [SCNLevelOfDetail(geometry: mid?.toItself(), worldSpaceDistance: 22)]
+                    node.castsShadow = true
+                }
+                node.simdTransform = stance
+                root.addChildNode(node)
+            }
+        }
+        let distance = SCNNode(geometry: far.geometry(pictures))
+        distance.castsShadow = false
+        root.addChildNode(distance)
+    }
+
+    /// `player` parts the grass; `eye` decides what is worth drawing.
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>) {
+        meadow.apply(eye: eye, player: player)
+        guard simd_distance(eye, lastEye) > 0.8 else { return }
+        lastEye = eye
+        for i in plants.indices { settle(&plants[i], eye: eye) }
+        settleFerns(eye: eye)
+    }
+
+    // MARK: - Lending out models
+
+    private func settle(_ plant: inout Standing, eye: SIMD3<Float>) {
+        let away = simd_distance(plant.at, eye)
+        guard away < Self.far + 1 else {
+            if let node = plant.node {
+                node.removeFromParentNode()
+                pool[plant.thing.kind, default: []].append(node)
+                plant.node = nil
+            }
+            return
+        }
+        // A step of slack, so standing on the line does not flicker.
+        let isNear = away < Self.near + (plant.isNear ? 1.5 : 0)
+        if plant.node == nil, let shapes = models[plant.thing.kind] {
+            let kind = plant.thing.kind
+            let node = pool[kind]?.popLast() ?? Model(shapes, isTree: kind == .tall || kind == .windbent)
+            node.simdTransform = plant.transform
+            root.addChildNode(node)
+            plant.node = node
+            node.wear(isNear: isNear)
+        } else if isNear != plant.isNear {
+            plant.node?.wear(isNear: isNear)
+        }
+        plant.isNear = isNear
+    }
+
+    private func settleFerns(eye: SIMD3<Float>) {
+        let here = Self.cell(eye), reach = Int32((Self.undergrowth / Self.fernCell).rounded(.up))
+        for (cell, held) in fernNodes where abs(cell.x - here.x) > reach || abs(cell.y - here.y) > reach {
+            held.node.removeFromParentNode()
+            fernNodes[cell] = nil
+        }
+        for x in (here.x - reach)...(here.x + reach) {
+            for z in (here.y - reach)...(here.y + reach) {
+                let cell = SIMD2(x, z)
+                guard let standing = ferns[cell], !fernMeshes.isEmpty else { continue }
+                let isNear = abs(x - here.x) <= 1 && abs(z - here.y) <= 1
+                guard fernNodes[cell]?.isNear != isNear else { continue }
+                var mesh = MeshPack.Mesh()
+                for fern in standing {
+                    let shape = fernMeshes[fern.thing.variant % fernMeshes.count]
+                    mesh.add(isNear ? shape.near : shape.mid, fern.transform)
+                }
+                let geometry = mesh.geometry()
+                geometry.materials = [undergrowthLeaves]
+                let node = fernNodes[cell]?.node ?? SCNNode()
+                node.geometry = geometry
+                node.castsShadow = false
+                if node.parent == nil { root.addChildNode(node) }
+                fernNodes[cell] = (node, isNear)
+            }
+        }
+    }
+
+    // MARK: - Pieces
+
+    private static func cell(_ at: SIMD3<Float>) -> SIMD2<Int32> {
+        SIMD2(Int32((at.x / fernCell).rounded(.down)), Int32((at.z / fernCell).rounded(.down)))
+    }
+
+    private static func pictureName(_ kind: IslandThing.Kind) -> String {
+        switch kind {
+        case .tall: return "tall-leaves-mid"
+        case .windbent: return "windbent-leaves-mid"
+        case .bush: return "bush-leaves-mid"
+        default: return "shrub-leaves-mid"
+        }
+    }
+
+    /// Which picture sheet, in the order the plant tool stacks them.
+    fileprivate static func sheet(_ kind: IslandThing.Kind) -> Float {
+        switch kind {
+        case .windbent: return 0
+        case .tall: return 1
+        case .bush: return 2
+        default: return 3
+        }
+    }
+
+    /// The pictures of trees, all of them, as one mesh.
+    private struct Far {
+        var mesh = MeshPack.Mesh()
+        var feet: [SIMD2<Float>] = []
+
+        mutating func add(_ plant: Standing, picture: [Float]?) {
+            guard let picture, picture.count == 4 else { return }
+            let s = Float(plant.thing.scale), turn = Float(plant.thing.turn)
+            let aside = SIMD2(picture[2] * cos(turn) + picture[3] * sin(turn), -picture[2] * sin(turn) + picture[3] * cos(turn)) * s
+            let base = UInt32(mesh.points.count)
+            for corner in [SIMD2<Float>(-0.5, 0), SIMD2(0.5, 0), SIMD2(0.5, 1), SIMD2(-0.5, 1)] {
+                mesh.points.append(plant.at + SIMD3(aside.x, 0, aside.y))
+                mesh.normals.append(SIMD3(picture[0] * s, picture[1] * s, 0))
+                mesh.uvs.append(corner)
+                mesh.extras.append(SIMD2(Greenery.sheet(plant.thing.kind) + min(turn / (2 * .pi), 0.9999), s))
+                feet.append(SIMD2(plant.at.x, plant.at.z))
+            }
+            mesh.indices += [base, base + 1, base + 2, base, base + 2, base + 3]
+        }
+
+        func geometry(_ material: SCNMaterial) -> SCNGeometry {
+            let geometry = SCNGeometry(sources: [.points(mesh.points), .normals(mesh.normals), .uvs(mesh.uvs), .uvs(mesh.extras), .uvs(feet)],
+                                       elements: [SCNGeometryElement(indices: mesh.indices, primitiveType: .triangles)])
+            geometry.materials = [material]
+            return geometry
+        }
+    }
+}
+
+/// Grass, underfoot and out to where the ground's own colour can stand for it,
+/// and flowers in it.
+///
+/// Two rings of blades: thick and fine near you, sparser and broader beyond, so
+/// the edge of one is hidden in the start of the next.
+final class Meadow {
+    let root = SCNNode()
+    private var rings: [(node: SCNNode, material: SCNMaterial, step: Float)] = []
+    private let springs: [SIMD2<Float>]
+    var materials: [SCNMaterial] { rings.map(\.material) }
+
+    /// Metres: between tufts, how far they reach, how tall, and where they start.
+    private static let near = SIMD4<Float>(0.29, 11.5, 0.40, 0)
+    private static let beyond = SIMD4<Float>(0.60, 38, 0.44, 10.5)
+    private static let flowers = SIMD4<Float>(0.62, 24, 0.34, 0)
+
+    init(terrain: Terrain, springs: [SIMD2<Float>] = [], props: Props, in bundle: Bundle) {
+        self.springs = springs
+        let heights = SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any)
+        let cover = Textures.property(Textures.data(GroundCover.assetName(for: terrain.definition), "png", in: bundle))
+        func plant(_ ring: SIMD4<Float>, _ material: SCNMaterial, _ geometry: SCNGeometry) {
+            material.setValue(heights, forKey: "meadowGround")
+            material.setValue(cover, forKey: "meadowCover")
+            material.setValue(props.noise, forKey: "meadowNoise")
+            material.setValue(NSValue(scnVector4: SCNVector4(ring.x, ring.y, ring.z, ring.w)), forKey: "meadow")
+            material.setValue(NSValue(scnVector4: SCNVector4(Float(terrain.extent), Float(terrain.definition.heightScale),
+                                                             Float(terrain.definition.seaLevel), 0)), forKey: "meadowIsle")
+            geometry.materials = [material]
+            let node = SCNNode(geometry: geometry)
+            node.castsShadow = false
+            // The plants are moved a long way from where the mesh says they are.
+            node.boundingBox = (SCNVector3(-ring.y, -80, -ring.y), SCNVector3(ring.y, 80, ring.y))
+            root.addChildNode(node)
+            rings.append((node, material, ring.x))
+        }
+        plant(Self.near, props.alive(Self.bladed(), .zero), Self.crowd(Self.near, of: Self.tuft(blades: 9, bends: true)))
+        plant(Self.beyond, props.alive(Self.bladed(), .zero), Self.crowd(Self.beyond, of: Self.tuft(blades: 6, bends: false)))
+        plant(Self.flowers, props.leafy(props.leaves, shape: Shaders.flowerShape, surface: Shaders.flowers, reach: .zero),
+              Self.crowd(Self.flowers, of: Self.crossedCards()))
+    }
+
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>) {
+        // The one spring near enough to be looked into; no two are this close.
+        let here = SIMD2(eye.x, eye.z)
+        let pool = springs.min { simd_distance_squared($0, here) < simd_distance_squared($1, here) } ?? SIMD2(repeating: -10_000)
+        for ring in rings {
+            ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)
+            ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, pool.x, pool.y)), forKey: "plantReach")
+        }
+    }
+
+    private static func bladed() -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .lambert
+        material.isDoubleSided = true
+        material.shaderModifiers = [.geometry: Shaders.bladeShape, .surface: Shaders.blade,
+                                    .lightingModel: Shaders.leafLight, .fragment: Shaders.distance]
+        return material
+    }
+
+    /// One plant's vertices as (across, up, which), and how they join.
+    private typealias Plant = (points: [SIMD3<Float>], indices: [UInt32])
+
+    private static func tuft(blades: Int, bends: Bool) -> Plant {
+        var plant: Plant = ([], [])
+        for blade in 0..<blades {
+            let k = Float(blade), base = UInt32(plant.points.count)
+            if bends {
+                plant.points += [SIMD3(-1, 0, k), SIMD3(1, 0, k), SIMD3(-1, 0.52, k), SIMD3(1, 0.52, k), SIMD3(0, 1, k)]
+                plant.indices += [0, 1, 3, 0, 3, 2, 2, 3, 4].map { base + $0 }
+            } else {
+                plant.points += [SIMD3(-1, 0, k), SIMD3(1, 0, k), SIMD3(0, 1, k)]
+                plant.indices += [base, base + 1, base + 2]
+            }
+        }
+        return plant
+    }
+
+    private static func crossedCards() -> Plant {
+        var plant: Plant = ([], [])
+        for card in 0..<3 {
+            let base = UInt32(plant.points.count)
+            plant.points += [SIMD2<Float>(-0.5, 0), SIMD2(0.5, 0), SIMD2(0.5, 1), SIMD2(-0.5, 1)].map { SIMD3($0.x, $0.y, Float(card)) }
+            plant.indices += [0, 1, 2, 0, 2, 3].map { base + $0 }
+        }
+        return plant
+    }
+
+    /// That plant, once for every cell of the grid within reach.
+    private static func crowd(_ ring: SIMD4<Float>, of plant: Plant) -> SCNGeometry {
+        var mesh = MeshPack.Mesh()
+        let n = Int(ring.y / ring.x) + 1
+        for i in -n...n {
+            for j in -n...n {
+                let away = Float(i * i + j * j).squareRoot() * ring.x
+                guard away < ring.y + ring.x, away > ring.w - ring.x * 2 else { continue }
+                let base = UInt32(mesh.points.count)
+                mesh.points += plant.points
+                mesh.extras += Array(repeating: SIMD2(Float(i), Float(j)), count: plant.points.count)
+                mesh.indices += plant.indices.map { base + $0 }
+            }
+        }
+        mesh.normals = Array(repeating: SIMD3(0, 1, 0), count: mesh.points.count)
+        mesh.uvs = Array(repeating: .zero, count: mesh.points.count)
+        return mesh.geometry()
+    }
+}
+
+extension IslandThing {
+    /// Where it stands and how. Trees grow upright and a little way into the
+    /// ground; stones and ferns lie with the slope.
+    func stance(on terrain: Terrain) -> simd_float4x4 {
+        var foot = SIMD3(Float(x), Float(terrain.height(atX: x, z: z)), Float(z)), up = SIMD3<Float>(0, 1, 0)
+        switch kind {
+        case .windbent: foot.y -= 0.17 * Float(scale)
+        case .tall, .bush, .shrub: foot.y -= 0.06 * Float(scale)
+        case .fern, .rock, .log, .driftwood, .shell:
+            up = simd_normalize(SIMD3(Float(terrain.height(atX: x - 0.6, z: z) - terrain.height(atX: x + 0.6, z: z)), 1.2,
+                                      Float(terrain.height(atX: x, z: z - 0.6) - terrain.height(atX: x, z: z + 0.6))))
+        }
+        var m = simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: up) * simd_quatf(angle: Float(turn), axis: SIMD3(0, 1, 0)))
+        let s = Float(scale)
+        m.columns.0 *= s
+        m.columns.1 *= s
+        m.columns.2 *= s
+        m.columns.3 = SIMD4(foot, 1)
+        return m
+    }
+}

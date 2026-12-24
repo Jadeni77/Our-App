@@ -1,0 +1,215 @@
+import Foundation
+import SceneKit
+import UIKit
+
+/// The sky, the sea and the light, in the scene.
+///
+/// Owns the four things every outdoor shader reads and fills them from one
+/// `SkyState` per frame. Whatever is drawn outdoors asks `dress` for its
+/// materials' share of that, and then nothing has to remember to update it.
+final class Atmosphere {
+    let root = SCNNode()
+    private let dome: SCNNode
+    private let sea: SCNNode
+    private let keyLight = IslandLook.makeKeyLight()
+    private let ambient = SCNNode()
+    private let domeMaterial: SCNMaterial
+    private let seaMaterial: SCNMaterial
+    private let ground: SCNMaterial
+    private let terrain: Terrain
+    private weak var scene: SCNScene?
+    /// Everything that fades into the distance.
+    private var outdoors: [ObjectIdentifier: SCNMaterial] = [:]
+    /// Pools, which are lit the way the sea is.
+    private var pools: [SCNMaterial] = []
+    private(set) var state = SkyState(timeOfDay: 0)
+    /// How much of the sky is cloud.
+    var cover: Float = 0.44
+
+    init(scene: SCNScene, terrain: Terrain, ground: SCNMaterial, in bundle: Bundle) {
+        self.scene = scene
+        self.terrain = terrain
+        self.ground = ground
+
+        let noise = Textures.property(Textures.data("noise", "png", in: bundle))
+
+        // The dome is small and close, drawn first and behind everything: it
+        // moves with the camera, so its size is never seen.
+        domeMaterial = SCNMaterial()
+        domeMaterial.lightingModel = .constant
+        domeMaterial.cullMode = .front
+        domeMaterial.writesToDepthBuffer = false
+        domeMaterial.readsFromDepthBuffer = false
+        domeMaterial.shaderModifiers = [.fragment: Shaders.dome]
+        domeMaterial.setValue(noise, forKey: "skyNoise")
+        let ball = SCNSphere(radius: 30)
+        ball.segmentCount = 48
+        ball.firstMaterial = domeMaterial
+        dome = SCNNode(geometry: ball)
+        dome.renderingOrder = -10_000
+        dome.castsShadow = false
+
+        seaMaterial = SCNMaterial()
+        seaMaterial.lightingModel = .constant
+        seaMaterial.isDoubleSided = true
+        seaMaterial.blendMode = .alpha
+        seaMaterial.writesToDepthBuffer = false
+        seaMaterial.shaderModifiers = [.geometry: Shaders.seaSwell, .fragment: Shaders.sea]
+        seaMaterial.setValue(noise, forKey: "skyNoise")
+        seaMaterial.setValue(Textures.property(Textures.data("ripples", "png", in: bundle)), forKey: "seaRipples")
+        let floor = SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any)
+        floor.wrapS = .clamp
+        floor.wrapT = .clamp
+        seaMaterial.setValue(floor, forKey: "seaFloor")
+        seaMaterial.setValue(floor, forKey: "swellFloor")
+        let sheet = Self.seaSheet()
+        sheet.firstMaterial = seaMaterial
+        sea = SCNNode(geometry: sheet)
+        sea.castsShadow = false
+        sea.renderingOrder = 50
+        // The swell moves vertices the mesh does not know about.
+        sea.boundingBox = (SCNVector3(-6000, -3, -6000), SCNVector3(6000, 3, 6000))
+
+        ambient.light = SCNLight()
+        ambient.light?.type = .ambient
+        for node in [dome, sea, keyLight, ambient] { root.addChildNode(node) }
+        scene.rootNode.addChildNode(root)
+        scene.background.contents = UIColor.black
+        scene.lightingEnvironment.contents = IslandLook.surroundings()
+        dress(ground)
+    }
+
+    /// Give this material the air. Safe to call twice.
+    func dress(_ material: SCNMaterial) {
+        guard outdoors.updateValue(material, forKey: ObjectIdentifier(material)) == nil else { return }
+        fillAir(material)
+    }
+
+    /// Give fresh water the air, and the light the sea gets.
+    func lightPool(_ material: SCNMaterial) {
+        dress(material)
+        pools.append(material)
+    }
+
+    /// Every material under a node, for a whole model at once.
+    func dress(under node: SCNNode) {
+        node.enumerateHierarchy { child, _ in
+            for material in child.geometry?.materials ?? [] where material.shaderModifiers?[.fragment] == Shaders.distance {
+                dress(material)
+            }
+        }
+    }
+
+    /// One frame. `seconds` only ever goes up, from nothing when the island was
+    /// made: it is what the waves run on, and it has nothing to do with the
+    /// hour. The clouds have a clock of their own so that a night can go by over
+    /// a sea that is in no hurry.
+    func apply(timeOfDay: Double, seconds: Double, clouds: Double, camera: SCNNode) {
+        state = SkyState(timeOfDay: timeOfDay)
+        clock = Float(seconds)
+        cloudClock = Float(clouds)
+        let eye = camera.simdWorldPosition
+        dome.simdPosition = eye
+        // Moved in whole steps, so the mesh never slides under its own waves.
+        let step: Float = 4
+        sea.simdPosition = SIMD3((eye.x / step).rounded() * step, Float(terrain.definition.seaLevel), (eye.z / step).rounded() * step)
+
+        keyLight.simdLook(at: -state.key, up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
+        keyLight.light?.intensity = CGFloat(state.keyIntensity)
+        keyLight.light?.color = Self.color(state.keyColor)
+        ambient.light?.intensity = CGFloat(state.ambientIntensity)
+        ambient.light?.color = Self.color(state.ambient)
+        scene?.lightingEnvironment.intensity = CGFloat(state.environment)
+        camera.camera?.exposureOffset = IslandLook.baseExposure + CGFloat(state.exposure)
+
+        fill(domeMaterial)
+        fill(seaMaterial)
+        for material in outdoors.values { fillAir(material) }
+
+        let size = SIMD2(Float(terrain.extent), Float(terrain.definition.heightScale))
+        let seaLevel = Float(terrain.definition.seaLevel)
+        set(seaMaterial, "seaShape", SIMD4(size.x, size.y, seaLevel, clock))
+        set(seaMaterial, "swellShape", SIMD4(size.x, size.y, seaLevel, clock))
+        let key = state.keyColor * (state.keyIntensity / 1000)
+        var light: SIMD3<Float> = key * (max(state.key.y, 0) * 0.42)
+        light += state.ambient * (state.ambientIntensity / 1000 * 1.1)
+        light += (state.horizon + state.zenith) * 0.10
+        set(seaMaterial, "seaLight", SIMD4(light, 0))
+        for pool in pools { set(pool, "poolLight", SIMD4(light, clock)) }
+        set(seaMaterial, "seaKey", SIMD4(state.key, 0))
+        set(seaMaterial, "seaKeyColor", SIMD4(key, 0))
+        set(ground, "gShape", SIMD4(size.x, seaLevel, 0, clock))
+        set(ground, "gSun", SIMD4(state.key, state.keyIntensity / 1000 * max(state.key.y, 0)))
+    }
+
+    private var clock: Float = 0
+    private var cloudClock: Float = 0
+
+    private func fillAir(_ material: SCNMaterial) {
+        set(material, "skySun", SIMD4(state.sun, state.sunDisc))
+        set(material, "skyZenith", SIMD4(state.zenith, state.stars))
+        set(material, "skyHorizon", SIMD4(state.horizon, cloudClock))
+        set(material, "skyGlow", SIMD4(state.glow, Float(terrain.definition.seaLevel)))
+    }
+
+    private func fill(_ material: SCNMaterial) {
+        fillAir(material)
+        set(material, "skyLit", SIMD4(state.cloudLit, cover))
+        set(material, "skyShade", SIMD4(state.cloudShade, 0))
+        set(material, "skyMoon", SIMD4(state.moon, simd_smoothstep(0.35, 0.95, state.stars) * simd_smoothstep(0, 0.06, state.moon.y)))
+    }
+
+    private func set(_ material: SCNMaterial, _ key: String, _ value: SIMD4<Float>) {
+        material.setValue(NSValue(scnVector4: SCNVector4(value.x, value.y, value.z, value.w)), forKey: key)
+    }
+
+    private static func color(_ linear: SIMD3<Float>) -> UIColor {
+        UIColor(cgColor: CGColor(colorSpace: CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!,
+                                 components: [CGFloat(linear.x), CGFloat(linear.y), CGFloat(linear.z), 1])!)
+    }
+
+    /// A disc of water, fine underfoot and coarse at the horizon.
+    private static func seaSheet() -> SCNGeometry {
+        var radii: [Float] = [0]
+        var r: Float = 0, step: Float = 1.6
+        while r < 5200 { r += step; radii.append(r); step *= r < 60 ? 1.0 : 1.085 }
+        let around = 120
+        var points: [SIMD3<Float>] = [], indices: [UInt32] = []
+        for radius in radii {
+            for a in 0..<around {
+                let angle = Float(a) / Float(around) * 2 * .pi
+                points.append(SIMD3(cos(angle) * radius, 0, sin(angle) * radius))
+            }
+        }
+        for ring in 0..<(radii.count - 1) {
+            for a in 0..<around {
+                let i = UInt32(ring * around + a), j = UInt32(ring * around + (a + 1) % around), n = UInt32(around)
+                indices += [i, j, i + n, j, j + n, i + n]
+            }
+        }
+        // SceneKit will not run a material with textures of its own on a mesh
+        // without texture coordinates, whether or not the shader reads them.
+        return SCNGeometry(sources: [.points(points), .normals(Array(repeating: SIMD3(0, 1, 0), count: points.count)),
+                                     .uvs(points.map { SIMD2($0.x, $0.z) })],
+                           elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+    }
+}
+
+extension SCNGeometrySource {
+    /// Packed straight from memory. `SCNVector3` arrays go through a copy per
+    /// vertex, which on a quarter of a million of them is the loading screen.
+    static func points(_ values: [SIMD3<Float>]) -> SCNGeometrySource { packed(values, .vertex) }
+    static func normals(_ values: [SIMD3<Float>]) -> SCNGeometrySource { packed(values, .normal) }
+
+    static func uvs(_ values: [SIMD2<Float>]) -> SCNGeometrySource {
+        SCNGeometrySource(data: values.withUnsafeBytes { Data($0) }, semantic: .texcoord, vectorCount: values.count,
+                          usesFloatComponents: true, componentsPerVector: 2, bytesPerComponent: 4,
+                          dataOffset: 0, dataStride: MemoryLayout<SIMD2<Float>>.stride)
+    }
+
+    private static func packed(_ values: [SIMD3<Float>], _ semantic: Semantic) -> SCNGeometrySource {
+        SCNGeometrySource(data: values.withUnsafeBytes { Data($0) }, semantic: semantic, vectorCount: values.count,
+                          usesFloatComponents: true, componentsPerVector: 3, bytesPerComponent: 4,
+                          dataOffset: 0, dataStride: MemoryLayout<SIMD3<Float>>.stride)
+    }
+}

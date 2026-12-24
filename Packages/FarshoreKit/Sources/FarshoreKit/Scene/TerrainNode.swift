@@ -18,13 +18,16 @@ public final class TerrainNode: SCNNode {
         super.init()
         for x in 0..<terrain.chunkCountX {
             for z in 0..<terrain.chunkCountZ {
-                let index = ChunkIndex(x: x, z: z)
                 let node = SCNNode()
-                chunkNodes[index] = node
+                // The hills shade themselves by facing away from the sun. Drawing
+                // them all again to cast a shadow within ninety metres does not
+                // earn what it costs.
+                node.castsShadow = false
+                chunkNodes[ChunkIndex(x: x, z: z)] = node
                 addChildNode(node)
-                build(index)
             }
         }
+        rebuild(chunks: Set(chunkNodes.keys))
     }
 
     @available(*, unavailable)
@@ -34,13 +37,34 @@ public final class TerrainNode: SCNNode {
     /// edit; slice 1 has no editing yet, so this is here to be *proven* rather
     /// than used — the spike's whole gate is that it stays cheap.
     public func rebuild(chunks: Set<ChunkIndex>) {
-        for index in chunks { build(index) }
+        let wanted = Array(chunks.filter { chunkNodes[$0] != nil })
+        var built = [SCNGeometry?](repeating: nil, count: wanted.count)
+        built.withUnsafeMutableBufferPointer { slots in
+            // Each writes its own slot and nothing else.
+            nonisolated(unsafe) let slots = slots
+            DispatchQueue.concurrentPerform(iterations: wanted.count) { slots[$0] = self.build(wanted[$0]) }
+        }
+        for (index, geometry) in zip(wanted, built) { chunkNodes[index]?.geometry = geometry }
     }
 
-    private func build(_ index: ChunkIndex) {
-        guard let node = chunkNodes[index] else { return }
-        let geometry = TerrainMeshBuilder.geometry(for: index, in: terrain)
-        geometry.materials = [material]
-        node.geometry = geometry
+    /// Metres from the camera at which a chunk is drawn from every second
+    /// vertex, and from every fourth — at the earliest. Where that would shave
+    /// something off (a cliff, a rock standing in the sea) it waits until the
+    /// loss is too small to see: `patience` metres for every metre lost.
+    private static let coarser: [(everyNth: Int, from: Double)] = [(2, 80), (4, 165)]
+    private static let patience = 300.0
+
+    /// `nil` for seabed too deep to be seen through the water.
+    private func build(_ index: ChunkIndex) -> SCNGeometry? {
+        let full = TerrainMeshBuilder.geometry(for: index, in: terrain, everyNth: 1, skirt: 0.6)
+        guard Double(full.boundingBox.max.y) > terrain.definition.seaLevel - 7 else { return nil }
+        full.materials = [material]
+        full.levelsOfDetail = Self.coarser.map { level in
+            let geometry = TerrainMeshBuilder.geometry(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth))
+            geometry.materials = [material]
+            let lost = TerrainMeshBuilder.lost(from: index, in: terrain, everyNth: level.everyNth)
+            return SCNLevelOfDetail(geometry: geometry, worldSpaceDistance: max(level.from, lost * Self.patience))
+        }
+        return full
     }
 }

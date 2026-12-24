@@ -1,0 +1,815 @@
+import SceneKit
+import os
+
+/// What the rest of the game is told about the island, whenever it changes.
+///
+/// Changes only: the island is drawn thirty times a second and next to none of
+/// those frames has news in it. The needs are rounded to the hundredth and the
+/// hour to the few seconds for the same reason — nobody can see less.
+struct IslandReport: Equatable, Sendable {
+    /// Everything the island has to be told apart by, to be worth looking at.
+    var needs: SurvivalState = .rested
+    /// The one button's verb right now, decided by `PlacementRules.action` from
+    /// where the player stands and what is burning.
+    var action: ContextualAction?
+    /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
+    var hour = 0.0
+    var day = 0
+    /// Whether the island is the player's to walk about on, or still being
+    /// shown to them.
+    var isPlaying = false
+    /// Whether there is a picture yet.
+    var isDrawn = false
+    /// How finely it can be drawn and still keep up — see `FrameGovernor`.
+    var sharpness = 1.0
+
+    static func rounded(_ needs: SurvivalState) -> SurvivalState {
+        // Up, so that the last hundredth is not mistaken for nothing: nothing
+        // is dead.
+        func near(_ value: Double) -> Double { (value * 100).rounded(.up) / 100 }
+        return SurvivalState(warmth: near(needs.warmth), water: near(needs.water), food: near(needs.food))
+    }
+}
+
+/// The island, running: the scene, whoever is in it, and the loop that draws
+/// them.
+///
+/// Built **once** and held for as long as the game is. A 3D scene is state, not
+/// something derived from a view's body; rebuilding it on a view update is the
+/// mistake that restarted Moonshot's replay from frame one on every unrelated
+/// change (M51) and, in a worse form, froze the app outright (M42).
+///
+/// Building it takes the better part of a second, so it is built off the main
+/// thread. From the first frame on, everything in here belongs to whatever
+/// thread SceneKit draws on, and the rest of the game reaches it in two ways
+/// only: `write` and `ask` going in, `report` coming out.
+final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendable {
+    /// Something the player asked for by pressing the button.
+    ///
+    /// **It carries what they were looking at when they asked.** The button is
+    /// labelled from the frame the player *saw*; up to ~33 ms pass before the
+    /// loop acts on the tap, and by then it has a fresher position. Acting on
+    /// whatever is in reach *now* would mean a player who tapped "Eat" at a
+    /// bush and drifted a step could find themselves drinking instead, or
+    /// putting out a fire they never chose — reported back as success. With the
+    /// thing named, the rules can check that it is still the one in reach, and
+    /// refuse when it is not.
+    ///
+    /// Building carries nothing: a fire goes wherever the player is standing
+    /// when the request is *handled*, and whether that is allowed is asked again
+    /// at that moment.
+    enum Request: Equatable, Sendable {
+        case take(ForagePoint)
+        case build
+        case putOut(UUID)
+        /// They have come round from a blackout.
+        case wake
+    }
+
+    /// Everything the game writes and the loop reads, behind one lock and read
+    /// in one go. Read one at a time, the main thread could land a tap between
+    /// two of them, and the player would walk on this frame's thumb toward last
+    /// frame's offer. `input` could tear outright: a `SIMD2<Double>` is two
+    /// stores, and half of an old one beside half of a new one is a step in a
+    /// direction nobody pushed.
+    struct Inbox: Sendable {
+        /// `(x: strafe, y: forward)`, each −1…1.
+        var input: SIMD2<Double> = .zero
+        /// Where the player means to be looking.
+        var heading: Double = 0
+        var pitch: Double = FollowCamera.restingPitch
+        /// Whether a finger is still turning the view, or has let it go.
+        var isLooking = false
+        /// Whether they are leaning on a button that has to be held.
+        var isHolding = false
+        /// What the camera is there to show, and how long to take getting there.
+        var framing = Cinema.Framing.follow
+        var glide = 0.0
+        /// Whether the camera should keep from drifting about for the look of it.
+        var isStill = false
+        /// What the screen is asking for.
+        var framesPerSecond = 30
+        /// Pressed and not handled yet. Emptied by the loop, so nothing in it
+        /// can be handled twice or missed.
+        fileprivate(set) var asked: [Request] = []
+    }
+
+    let scene = SCNScene()
+    let camera = FollowCamera()
+    let player = PlayerNode()
+    /// The sky, the sea and the light, and everything about them that changes
+    /// with the hour.
+    private let atmosphere: Atmosphere
+    /// The woods and the stones. `nil` if their file is missing: a bare island
+    /// can still be played.
+    private let greenery: Greenery?
+    private let props: Props?
+    /// What cannot be walked through: the trunks and stones, which never
+    /// change, and the fires, which do.
+    private(set) var obstacles: Obstacles
+    /// A `var`, because **replacing it is what dying costs you** — see
+    /// `wake(now:)`.
+    private(set) var clock = SessionClock()
+    private let terrain: Terrain
+    /// Everything there is to eat and drink.
+    let forage: [ForagePoint]
+    private var lastFrame: TimeInterval = 0
+    /// SceneKit's clock at the first frame. It counts from when the phone was
+    /// switched on, which is a number too big to make waves with.
+    private var began: TimeInterval = 0
+    /// The time of day where the player is, which is what a day on the island is
+    /// measured against. Only a test has another one.
+    var wallClock: () -> Date = Date.init
+    private var lastSeen: Date?
+    /// The player has been moved rather than has moved: the camera goes with
+    /// them at once, and does not sweep across the island to catch up.
+    private var isCut = true
+    private(set) var cinema: Cinema
+    /// Whether they have gone down, so that they only do it once.
+    private var isDown = false
+    /// Where the camera is actually looking, which is a breath behind where the
+    /// finger says.
+    private var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
+    /// What the clouds and the waves run on. Only ever goes up.
+    private var weather = 0.0
+
+    /// Every placed thing on the island, **the spawn fire included**: one node
+    /// per live row in the store, and none for anything else. Not `private`:
+    /// whether a fire is drawn at all is something no rule can tell you, and on
+    /// an island with no meters a fire that is missing, or one that is drawn and
+    /// was never saved, is not cosmetic: the player cannot find out.
+    let placementNodes: PlacementNodes
+    /// Not `private`, for the same reason.
+    let forageNodes: ForageNodes
+    /// Not `private`: the loop's own wiring is the one thing in this file that
+    /// no pure-rule test can reach.
+    let driver: SurvivalDriver
+
+    private let marks = Marks()
+    private let breath = Breath()
+
+    /// Where fires are kept — the store and the world they are kept under,
+    /// **both or neither**. `nil` is "playable, not placeable" (spec §8). Used
+    /// only from the loop once `init` is done: `WorldStore` is not thread-safe,
+    /// which is why the store it is handed has a context of its own.
+    private let kept: (store: WorldStore, worldID: UUID)?
+
+    /// The fires burning right now, oldest first: the campfires among the
+    /// store's live rows, **in the order the store gave them**.
+    /// `PlacementRules.homeFire` is `fires.first`, and "you wake at your camp"
+    /// holds only because `WorldStore.livePlacements` guarantees oldest-first —
+    /// so nothing between the store and `driver` may sort, reverse, or pass them
+    /// through a `Set`. (`read` does drop the extra copies of a fire two devices
+    /// both wrote, and only drops: what is left keeps the order it came in.)
+    ///
+    /// A copy of what the store last said, so the rules and the button can be
+    /// asked every frame without a fetch every frame. It is replaced whole by
+    /// `refresh()` whenever the answer can have changed, and handed to `driver`
+    /// in the same breath, so warmth can never follow a different set of fires
+    /// than the button does.
+    private(set) var fires: [FirePosition]
+
+    /// The longest a single frame is allowed to charge for. Named because two
+    /// separate decisions read it — how far the player moves and how much of a
+    /// need drains, and how far the day advances — and they have to be the same
+    /// number or the island would charge for time it refused to simulate.
+    static let maxFrameSeconds: TimeInterval = 0.1
+    /// Frames drawn before anybody is shown one, looking a different way in
+    /// each, all the way round. The first time the graphics chip meets a thing
+    /// is a stutter, and this is where nobody sees it.
+    static let framesUnseen = 6
+
+    private static let log = Logger(subsystem: "FarshoreKit", category: "Island")
+
+    private let inbox: OSAllocatedUnfairLock<Inbox>
+    private let report: @MainActor (IslandReport) -> Void
+    private var reported = IslandReport()
+    private var framesDrawn = 0
+    private var governor = FrameGovernor(target: 1 / 30)
+    /// Which way the title looks, and the first thing a player sees: out over
+    /// the water, if there is water to be seen from their fire.
+    private(set) var outlook: Double
+
+    func write(_ mutate: @Sendable (inout Inbox) -> Void) {
+        inbox.withLock(mutate)
+    }
+
+    /// What it has been told and has not been told otherwise since.
+    var told: Inbox { inbox.withLock { $0 } }
+
+    /// Presses of the same thing inside one frame are one press: nobody has
+    /// thumbs that fast, and a spring is never used up, so letting both through
+    /// would be two drinks for what the player felt as one.
+    func ask(_ request: Request) {
+        inbox.withLock { if $0.asked.last != request { $0.asked.append(request) } }
+    }
+
+    /// `store` and `worldID` are both or neither. With neither there is one fire
+    /// at the landing, held in memory, and nothing to build with.
+    ///
+    /// Reads the store and may write the spawn fire to it; from the first frame
+    /// on, the loop is the store's only user. May be called on any thread.
+    ///
+    /// `isDressed: false` leaves out everything that is only there to be looked
+    /// at — ground, woods, people — and all of the rules in. It is how a test
+    /// can drive thirty of these in the time one takes to load.
+    init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, isDressed: Bool = true,
+         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow,
+         report: @escaping @MainActor (IslandReport) -> Void = { _ in }) {
+        self.report = report
+        let kept = store.flatMap { store in worldID.map { (store: store, worldID: $0) } }
+        self.kept = kept
+        cinema = Cinema(framing)
+
+        let grown = IslandThings.load(island.definition, from: .module)
+        obstacles = Obstacles(grown.map(\.obstacle))
+        let forage = ForageField.points(in: island, clearOf: obstacles)
+        self.forage = forage
+        let terrain = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
+        self.terrain = terrain
+        // **The driver is built from what the store says is alight, never from a
+        // spawn fire that `setFires` corrects later.** Built that way, frame one
+        // would run against a fire that may have been put out in an earlier
+        // session — the player warm beside a fire the picture does not show, or
+        // cold beside one it does.
+        let placed = Self.openingPlacements(terrain: terrain, kept: kept)
+        let fires = Self.campfires(in: placed)
+        self.fires = fires
+        let ground = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
+        atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
+        props = isDressed ? Props(terrain: terrain, in: .module) : nil
+        let springs = forage.filter { $0.kind == .spring }.map { SIMD2(Float($0.x), Float($0.z)) }
+        // Food and water are placed clear of everything that was drawn; from
+        // here on, only what is still standing is in anybody's way.
+        obstacles = Obstacles(ForageField.cleared(grown, for: forage).map(\.obstacle))
+        var growing = ForageField.dressed(grown, for: forage)
+        #if DEBUG
+        // Nothing between the camera and the sun, for the picture on the icon.
+        let bare = Stage.current?["clearing"] ?? 0
+        growing.removeAll { hypot($0.x - terrain.landing.x, $0.z - terrain.landing.z) < bare && $0.kind != .rock }
+        #endif
+        greenery = props.map { Greenery(things: growing, springs: springs, terrain: terrain, props: $0, in: .module) }
+        let kit = props.map(FireKit.init)
+        placementNodes = PlacementNodes(on: terrain, kit: kit)
+        forageNodes = ForageNodes(points: forage, on: terrain, props: props)
+        #if DEBUG
+        // And no fruit left hanging where a bush was.
+        for point in forage where hypot(point.x - terrain.landing.x, point.z - terrain.landing.z) < bare + 2 {
+            forageNodes.setAvailable(false, id: point.id)
+        }
+        #endif
+        obstacles.fires = Self.stones(of: fires)
+        driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel)
+        outlook = terrain.definition.outlook
+        inbox = OSAllocatedUnfairLock(initialState: Inbox(framing: framing))
+
+        super.init()
+        if isDressed { scene.rootNode.addChildNode(TerrainNode(terrain: terrain, material: ground)) }
+        if let greenery {
+            greenery.materials.forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(greenery.root)
+        }
+        kit?.outdoors.forEach(atmosphere.dress)
+        forageNodes.fruit.map(atmosphere.dress)
+        forageNodes.water.map(atmosphere.lightPool)
+        scene.rootNode.addChildNode(placementNodes)
+        scene.rootNode.addChildNode(forageNodes)
+        if isDressed, let person = Person(who, in: .module) { dress(as: person) }
+        scene.rootNode.addChildNode(player)
+        scene.rootNode.addChildNode(camera)
+        scene.rootNode.addChildNode(marks)
+        scene.rootNode.addChildNode(breath)
+
+        placementNodes.reconcile(Self.drawn(placed))
+
+        // You start the session at your own camp: the oldest fire still burning,
+        // which is the one at the landing unless you moved it.
+        outlook = Outlook.best(from: homePosition, on: terrain)
+        inbox.withLock { [outlook] in $0.heading = outlook }
+        settleIn(heading: outlook)
+        // Before there is a frame, because the shaders are made ready before
+        // there is one, and a shader with a gap in it is an error in the log.
+        light(cinema.hour ?? 0, seconds: 0)
+    }
+
+    // MARK: - Who you are
+
+    private func dress(as person: Person) {
+        player.wear(person)
+        atmosphere.dress(under: person.node)
+    }
+
+    /// Somebody else, from the next frame on. Reading a whole person takes a
+    /// few frames' worth of time, so it is not done on a frame.
+    ///
+    /// One after another, and only the last one asked for: read side by side, the
+    /// first of two could be ready last, and the player would be somebody they
+    /// had already changed their mind about.
+    func become(_ who: Person.Who) {
+        wanted.withLock { $0 = who }
+        wardrobe.async { [self] in
+            guard wanted.withLock({ $0 == who }), let person = Person(who, in: .module) else { return }
+            nonisolated(unsafe) let arrived = person
+            waiting.withLock { $0 = arrived }
+        }
+    }
+    private let waiting = OSAllocatedUnfairLock<Person?>(uncheckedState: nil)
+    private let wanted = OSAllocatedUnfairLock<Person.Who?>(initialState: nil)
+    private let wardrobe = DispatchQueue(label: "farshore.wardrobe", qos: .userInitiated)
+
+    /// Puts the player down beside their fire, facing the way the camera
+    /// does, so that the first thing they see is the fire and what lies
+    /// beyond it.
+    ///
+    /// Beside, and never in: the first spot, going round the fire from
+    /// behind it, that is dry, level with it, and has nothing standing on it.
+    private func settleIn(heading: Double) {
+        let home = homePosition, sea = terrain.definition.seaLevel
+        let level = terrain.height(atX: home.x, z: home.z)
+        var chosen = home
+        for around in [0.25, -0.25, 0.8, -0.8, 1.4, -1.4, 2.1, -2.1, 2.9] {
+            let x = home.x - sin(heading + around) * 1.9, z = home.z - cos(heading + around) * 1.9
+            let height = terrain.height(atX: x, z: z)
+            let isLevel = height > sea + 0.2 && abs(height - level) < 0.9
+            guard isLevel, obstacles.isClear(x: x, z: z, radius: Obstacles.body) else { continue }
+            chosen = (x: x, z: z)
+            break
+        }
+        player.place(x: chosen.x, z: chosen.z, facing: heading, on: terrain)
+        look = (heading, FollowCamera.restingPitch)
+        camera.follow(player, heading: heading, over: terrain, around: obstacles)
+        isCut = true
+    }
+
+    /// What is solid about a fire.
+    private static func stones(of fires: [FirePosition]) -> [Obstacle] {
+        fires.map { Obstacle(x: $0.x, z: $0.z, radius: FireKit.radius, top: 0.3) }
+    }
+
+    /// The first moment of a session: dawn, and nothing wrong with you yet.
+    private func beginDay(now: Date) {
+        driver.revive()
+        isDown = false
+        clock = SessionClock(startedAt: now)
+    }
+
+    /// You went out. You woke at the fire, at dawn.
+    ///
+    /// **Death costs the session, not the island (F3), and the clock is where
+    /// that cost is actually charged.** Filling the needs and putting the player
+    /// somewhere safe both give something back, so without a new clock dying
+    /// would be free, or better than free at the end of a bad night. Replacing
+    /// it is what takes something: the island is exactly as you left it, every
+    /// bush you picked is still picked, nothing built is lost, and the day you
+    /// were most of the way through is gone.
+    ///
+    /// It is also the reason the clock could stay session-scoped in the first
+    /// place. Persistent decay was rejected because a partner's busy week must
+    /// not be damage to your island; the flip side is that a survival loop needs
+    /// *something* real to lose, and a session is the only thing here that is
+    /// yours alone to lose.
+    ///
+    /// Takes `now` rather than reading the clock itself so the promise — that
+    /// the moment you wake reads as dawn — is exactly, not approximately,
+    /// testable.
+    func wake(now: Date, heading: Double = 0) {
+        settleIn(heading: heading)
+        beginDay(now: now)
+    }
+
+    /// Where you wake, and where each session begins: at the oldest fire
+    /// still burning (`PlacementRules.homeFire`) — your own camp, which is
+    /// the spawn fire unless you deliberately moved it. The landing when no
+    /// fire is burning at all, which only happens when the store would not
+    /// save the spawn fire: a player has to be put somewhere.
+    private var homePosition: (x: Double, z: Double) {
+        if let home = PlacementRules.homeFire(among: fires) {
+            return (x: home.x, z: home.z)
+        }
+        return terrain.landing
+    }
+
+    /// A live placement as plain values. A fetched model is only good
+    /// while its context is, and the context behind this store is the
+    /// render loop's alone; the rules and the scene need four numbers
+    /// from it anyway.
+    private struct Placed {
+        let id: UUID
+        let kind: PlacementKind
+        let x: Double
+        let z: Double
+    }
+
+    /// What the store says is live, oldest first — or `nil` when there is
+    /// no store or it cannot be read, which callers must not mistake for
+    /// "nothing is live".
+    ///
+    /// **One placement per id, because the store may hold two rows for
+    /// one.** Two devices that each wrote the spawn fire before syncing
+    /// leave both rows behind, and CloudKit cannot be told they are the
+    /// same. This is the one read the cap, the button, the warmth, the
+    /// nodes and the "is a fire burning?" question all go through, so
+    /// collapsing here is what makes them agree on how many fires there
+    /// are — see `WorldStore.collapsingDuplicates` for which copy is kept.
+    private static func read(_ kept: (store: WorldStore, worldID: UUID)?) -> [Placed]? {
+        guard let kept else { return nil }
+        do {
+            let rows = try kept.store.livePlacements(worldID: kept.worldID)
+            return WorldStore.collapsingDuplicates(rows)
+                .map { Placed(id: $0.id, kind: $0.placementKind, x: $0.x, z: $0.z) }
+        } catch {
+            log.error("could not read the world's placements: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    /// The fires among them, in the order given: `filter` and `map` and
+    /// nothing else, because position zero is home. A row this build
+    /// cannot name (`.unknown`, written by a later one) is not a fire — it
+    /// does not warm you, does not count against the cap, and does not
+    /// stop a fire being built beside it.
+    private static func campfires(in placed: [Placed]) -> [FirePosition] {
+        placed.filter { $0.kind == .campfire }
+            .map { FirePosition(id: $0.id, x: $0.x, z: $0.z) }
+    }
+
+    private static func drawn(_ placed: [Placed])
+        -> [(id: UUID, kind: PlacementKind, x: Double, z: Double)] {
+        placed.map { (id: $0.id, kind: $0.kind, x: $0.x, z: $0.z) }
+    }
+
+    /// What is live when the engine is built, after writing the spawn
+    /// fire if no fire is burning.
+    ///
+    /// **The spawn fire is a row like any other**: written here on a
+    /// first launch, found and left alone on every launch after. The
+    /// condition is "no fire is burning", read from the store — never
+    /// "this is a new install", held somewhere else — so a second launch,
+    /// or a second engine over the same store, writes nothing, and
+    /// there is one code path for every fire.
+    ///
+    /// **Its id is derived from the world; every other fire's is random.**
+    /// This is the one placement that every device writes for itself, and a
+    /// second device that launches before sync arrives finds the same empty
+    /// world and writes it again — so the two must come out as the same
+    /// fire. See `FarshorePlacement.spawnFireID` for why a fire the player
+    /// *builds* must not be treated the same way.
+    ///
+    /// Three ways it falls short, and none is a crash:
+    /// - **No store.** The fire is a plain value with no row, because
+    ///   there is nowhere to keep one. The island is slice 2's island,
+    ///   and a player who cannot build can still get warm.
+    /// - **The store will not read.** Nothing is written: failing to read
+    ///   is not the same as there being nothing there, and a spawn fire
+    ///   written on a guess is a second spawn fire.
+    /// - **The store will not save the spawn fire.** No fire, and so no
+    ///   node for one — a picture of a fire that is not in the store is
+    ///   worse than a visible gap. The next launch tries again.
+    private static func openingPlacements(terrain: Terrain,
+                                          kept: (store: WorldStore, worldID: UUID)?) -> [Placed] {
+        let landing = terrain.landing
+        guard let kept else {
+            return [Placed(id: UUID(), kind: .campfire, x: landing.x, z: landing.z)]
+        }
+        guard let live = read(kept) else { return [] }
+        guard campfires(in: live).isEmpty else { return live }
+        do {
+            try kept.store.place(kind: .campfire, x: landing.x, z: landing.z,
+                                 worldID: kept.worldID,
+                                 id: FarshorePlacement.spawnFireID(worldID: kept.worldID),
+                                 now: Date())
+        } catch {
+            log.error("could not save the spawn fire: \(error.localizedDescription)")
+            return live
+        }
+        return read(kept) ?? live
+    }
+
+    /// Brings everything that follows the store back in line with it —
+    /// the fires the rules and the button see, the fires warmth is
+    /// measured against, and the nodes that are drawn — from **one read**,
+    /// so the three cannot disagree. A no-op when the store cannot be
+    /// read, which leaves all three as they were.
+    ///
+    /// Called from the render loop only: `driver.setFires` is a single
+    /// array assignment and is not thread-safe, and this is where `step`
+    /// already runs.
+    private func refresh() {
+        guard let placed = Self.read(kept) else { return }
+        fires = Self.campfires(in: placed)
+        obstacles.fires = Self.stones(of: fires)
+        driver.setFires(fires)
+        placementNodes.reconcile(Self.drawn(placed))
+    }
+
+    /// Where a fire would go if the player asked for one now.
+    private var buildSpot: BuildSpot {
+        let spot = player.ahead(BuildSpot.ahead)
+        func height(_ dx: Double, _ dz: Double) -> Double { terrain.height(atX: spot.x + dx, z: spot.z + dz) }
+        let r = FireKit.radius
+        let slope = hypot(height(r, 0) - height(-r, 0), height(0, r) - height(0, -r)) / (2 * r)
+        return BuildSpot(x: spot.x, z: spot.z, height: height(0, 0),
+                         isOpen: slope < BuildSpot.steepest && obstacles.isClear(x: spot.x, z: spot.z, radius: r + 0.1))
+    }
+
+    /// The player asked for a fire in front of them.
+    ///
+    /// **Asks the rules again, here** (M45: the caller is never the
+    /// authority). The button was labelled from last frame's answer; the
+    /// cap, the spacing and the shoreline are decided by the one function
+    /// that owns them, against where the player is standing now. A refusal
+    /// is a legitimate outcome and does nothing at all — no row, no node.
+    ///
+    /// **A fire exists when the store says so, and not before.**
+    /// `refresh()` reads the store back whether or not the write worked,
+    /// so the picture is what was kept and never what was attempted: a
+    /// save that fails draws nothing. The verb stays on the button —
+    /// nothing about the rules' answer changed — and the player can try
+    /// again.
+    private func build(now: Date) {
+        let spot = buildSpot
+        guard let kept, PlacementRules.canBuild(at: spot, seaLevel: terrain.definition.seaLevel, fires: fires) else { return }
+        do {
+            // No `id:` — on purpose. A built fire gets a fresh random id
+            // because building is a choice, and two fires built by two
+            // hands are two fires: deriving this id would make them one.
+            // Only the spawn fire is derived (`openingPlacements`).
+            try kept.store.place(kind: .campfire, x: spot.x, z: spot.z, worldID: kept.worldID, now: now)
+            player.busy(with: .tend, at: SIMD2(spot.x, spot.z))
+        } catch {
+            Self.log.error("could not save a fire: \(error.localizedDescription)")
+        }
+        refresh()
+    }
+
+    /// The player asked to put out the fire that was on the button.
+    ///
+    /// Refused unless that fire is **still the one the rules would let
+    /// them put out from where they stand now** — which is also what keeps
+    /// the last fire alight, because `fireToPutOut` never offers it.
+    /// Death wakes you at a fire; with none left there is nowhere to wake.
+    private func putOut(_ tapped: UUID, now: Date) {
+        guard let kept,
+              PlacementRules.fireToPutOut(atX: player.worldX, z: player.worldZ,
+                                          fires: fires) == tapped else { return }
+        do {
+            // Any copy will do as the handle: `remove` tombstones every row
+            // that carries the id, which is what makes a fire that two
+            // devices both wrote actually go out.
+            if let row = try kept.store.livePlacements(worldID: kept.worldID)
+                .first(where: { $0.id == tapped }) {
+                try kept.store.remove(row, now: now)
+                player.busy(with: .tend, at: SIMD2(row.x, row.z))
+            }
+        } catch {
+            Self.log.error("could not put out a fire: \(error.localizedDescription)")
+        }
+        refresh()
+    }
+
+    /// What the one button offers this frame: the rules' answer, minus
+    /// anything that needs somewhere to write when there is nowhere.
+    private var contextualAction: ContextualAction? {
+        let offered = PlacementRules.action(offer: driver.offer, playerX: player.worldX, playerZ: player.worldZ,
+                                            spot: buildSpot, seaLevel: terrain.definition.seaLevel, fires: fires)
+        switch offered {
+        case .some(.take), .none: return offered
+        case .some(.buildFire), .some(.putOut): return kept == nil ? nil : offered
+        }
+    }
+
+    // MARK: - The camera
+
+    /// Points the camera at whatever it is there to show, and starts the
+    /// session when it gets to the player's shoulder.
+    private func direct(_ inbox: inout Inbox, _ dt: Double, _ now: Date) {
+        let wasPlaying = cinema.isPlaying
+        if inbox.framing != cinema.framing {
+            // Leaving the game for the title is another hour and maybe another
+            // place, so there is no way of getting there but a cut.
+            let isCut = wasPlaying || inbox.glide == 0
+            if wasPlaying {
+                // They may have moved camp, and there is another way to look
+                // from there.
+                outlook = Outlook.best(from: homePosition, on: terrain)
+                settleIn(heading: outlook)
+            }
+            cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
+        }
+        cinema.advance(by: dt)
+        guard cinema.isPlaying, !wasPlaying else { return }
+        beginDay(now: now)
+        // The way the camera came in. What the inbox still has is the way the
+        // last session was looking when it ended.
+        (inbox.heading, inbox.pitch) = (outlook, FollowCamera.restingPitch)
+        self.inbox.withLock { [inbox] in ($0.heading, $0.pitch) = (inbox.heading, inbox.pitch) }
+    }
+    private var shown: Shot?
+
+    /// Frames the picture, once everything in it has moved.
+    private func frame(_ inbox: Inbox, _ dt: Double) {
+        let rate = isCut ? .infinity : dt * (inbox.isLooking ? 45 : 8)
+        // Going to the title or away from it, the player's view is waiting
+        // where the session will begin.
+        let wanted = cinema.isPlaying ? (inbox.heading, inbox.pitch) : (outlook, FollowCamera.restingPitch)
+        look.heading += (wanted.0 - look.heading) * (1 - exp(-rate))
+        look.pitch += (wanted.1 - look.pitch) * (1 - exp(-rate))
+        camera.follow(player, heading: look.heading, pitch: look.pitch, dt: isCut ? nil : dt, over: terrain, around: obstacles)
+        isCut = false
+
+        var target = camera.shot
+        switch cinema.framing {
+        case .follow: break
+        case .title: target = staged(.title, drifting: inbox.isStill ? 0 : weather)
+        case .portrait: target = staged(.portrait, drifting: inbox.isStill ? 0 : weather)
+        }
+        var shot = cinema.shot(toward: target)
+        shown = shot
+        if framesDrawn < Self.framesUnseen {
+            let turn = Double(framesDrawn) / Double(Self.framesUnseen) * 2 * .pi, eye = camera.shot.aim
+            return camera.show(Shot(eye: eye, aim: eye + SIMD3(sin(turn), -0.05, cos(turn)), fov: 75))
+        }
+        guard cinema.isPlaying else { return camera.show(shot.clear(of: terrain)) }
+        // About to go out, and the ground will not keep still.
+        let swimming = inbox.isStill ? 0 : NeedSignalRules.sight(needs).swimming
+        guard swimming > 0 else { return }
+        shot.roll = 0.035 * swimming * sin(weather * 0.9) * (0.7 + 0.3 * sin(weather * 0.37))
+        camera.show(shot)
+    }
+
+    private func staged(_ framing: Staging, drifting seconds: Double) -> Shot {
+        var staging = framing
+        #if DEBUG
+        staging = staging.restaged(by: Stage.current)
+        #endif
+        let home = homePosition
+        return staging.shot(of: SIMD3(home.x, terrain.height(atX: home.x, z: home.z), home.z), looking: outlook, drifting: seconds)
+    }
+
+    // MARK: - One frame
+
+    #if DEBUG
+    /// Stands the scene the way `Stage` asks, for a screenshot.
+    private func pose(_ inbox: inout Inbox) {
+        guard let stage = Stage.current else { return }
+        if stage.number != posed {
+            posed = stage.number
+            isCut = true
+            if let who = stage["who"], let person = Person(who == 0 ? .woman : .man, in: .module) { dress(as: person) }
+            if stage["x"] != nil || stage["forage"] != nil || stage["facing"] != nil || stage["heading"] != nil {
+                let thing = stage["forage"].map { forage[Int($0)] }, turned = stage["heading"] ?? 0
+                player.place(x: stage["x"] ?? thing.map { $0.x - sin(turned) * 1.7 } ?? player.worldX,
+                             z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
+                             facing: stage["facing"] ?? turned, on: terrain)
+            }
+        }
+        // Over and over, because nobody can say when the shutter will go.
+        if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .tend) }
+        camera.distance = stage["near"] ?? FollowCamera.distance
+        if let time = stage["time"] {
+            clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
+        }
+        inbox.heading = stage["heading"] ?? inbox.heading
+        inbox.pitch = stage["pitch"] ?? inbox.pitch
+        if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
+        if stage["hold"] != nil { inbox.isHolding = true }
+    }
+    private var posed = 0
+    #endif
+
+    func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        var inbox = self.inbox.withLock { waiting -> Inbox in
+            let taken = waiting
+            waiting.asked.removeAll()
+            return taken
+        }
+        if let person = waiting.withLockUnchecked({ next in defer { next = nil }; return next }) { dress(as: person) }
+        #if DEBUG
+        pose(&inbox)
+        #endif
+
+        // First frame has no previous timestamp; a dt of `time` itself would
+        // teleport the player across the island on frame one.
+        if lastFrame == 0 { began = time }
+        let elapsed = lastFrame == 0 ? 0 : time - lastFrame
+        let dt = min(elapsed, Self.maxFrameSeconds)
+        lastFrame = time
+
+        // Whatever the cap threw away was time nobody was playing — the app was
+        // backgrounded, or the game was paused. The needs already refuse to
+        // charge for it, because they are stepped by `dt`; the DAY has to refuse
+        // too, or F3's promise holds for hunger and thirst and quietly fails for
+        // nightfall. Without this, a twelve-minute phone call in the middle of a
+        // twenty-minute day is a night you did not live through.
+        //
+        // Measured on the clock the day runs on. SceneKit's stands still while
+        // the phone is asleep, and would call an hour in a pocket no time at all.
+        let now = wallClock(), passed = lastSeen.map { now.timeIntervalSince($0) } ?? 0
+        if passed > Self.maxFrameSeconds || passed < 0 { clock = clock.advancingStart(by: passed - dt) }
+        lastSeen = now
+
+        // Before anything else this frame. Both move the player and replace the
+        // clock, and every line below wants to run against where they actually
+        // are and what time it actually is.
+        if inbox.asked.contains(.wake) { wake(now: now, heading: inbox.heading) }
+        direct(&inbox, dt, now)
+
+        let isPlaying = cinema.isPlaying && !driver.state.isDead
+        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, terrain: terrain, obstacles: obstacles)
+        frame(inbox, dt)
+
+        if cinema.isPlaying { survive(inbox, dt, now) }
+
+        // After the take, so a bush picked on this very frame is gone on this
+        // very frame rather than one late.
+        forageNodes.reconcile(pickedAt: driver.pickedAt, now: now)
+
+        var hour = cinema.hour ?? clock.timeOfDay(at: now)
+        #if DEBUG
+        hour = Stage.current?["hour"] ?? hour
+        #endif
+        weather += dt * cinema.haste
+        light(hour, seconds: time - began)
+        let action = isPlaying ? contextualAction : nil
+        marks.show(action, at: buildSpot, fires: fires, isHolding: inbox.isHolding, eye: camera.simdWorldPosition, seconds: time, dt: dt) {
+            terrain.height(atX: $0, z: $1)
+        }
+        if let mouth = player.person?.mouth {
+            let ahead = SIMD3(Float(sin(player.facing)), 0, Float(cos(player.facing)))
+            breath.breathe(from: mouth, ahead: ahead, bite: Breath.bite(at: hour), chill: NeedSignalRules.intensity(needs.warmth),
+                           isHard: simd_length(player.velocity) > LocomotionRules.walkSpeed * 0.75, sky: atmosphere.state, dt: dt)
+        }
+
+        framesDrawn += 1
+        governor.expect(1 / Double(inbox.framesPerSecond))
+        if framesDrawn > 60 { governor.note(frame: elapsed) }
+        tell(IslandReport(needs: IslandReport.rounded(needs),
+                          action: action,
+                          hour: (hour * 400).rounded(.down) / 400,
+                          day: cinema.isPlaying ? clock.day(at: now) : 0,
+                          isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
+                          sharpness: governor.sharpness))
+    }
+
+    /// Tells everything that is drawn what time it is and where it is seen from.
+    private func light(_ hour: Double, seconds: Double) {
+        let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
+        atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
+        props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
+        greenery?.apply(eye: eye, player: feet)
+        placementNodes.burn(seconds: seconds, eye: eye, sky: atmosphere.state)
+        if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
+    }
+
+    /// The rules' share of a frame.
+    private func survive(_ inbox: Inbox, _ dt: Double, _ now: Date) {
+        let height = terrain.height(atX: player.worldX, z: player.worldZ)
+        driver.step(playerX: player.worldX, playerZ: player.worldZ, playerHeight: height,
+                    dt: dt, isNight: clock.isNight(at: now), now: now)
+        // Shows on the next frame, on a body that takes seconds to change.
+        player.person?.isWeary = NeedSignalRules.isFailing(needs)
+        player.person?.chill = NeedSignalRules.intensity(needs.warmth)
+
+        // After `driver.step`, so the rules see where the player stands THIS
+        // frame, and before the nodes and the report, so a fire built or put out
+        // on this frame is drawn, lit and offered on this frame rather than one
+        // late. Warmth follows from the next `step`.
+        if driver.state.isDead, !isDown {
+            isDown = true
+            player.fall()
+        }
+        for request in inbox.asked {
+            switch request {
+            case .take(let point):
+                // The point comes from the REQUEST, never from `driver.offer`:
+                // asking for what the player tapped is what lets `take` refuse
+                // when they have since walked off it, instead of silently
+                // substituting whatever is in reach now.
+                if driver.take(point, now: now) { player.busy(with: .gather, at: SIMD2(point.x, point.z)) }
+            case .build: build(now: now)
+            case .putOut(let fire): putOut(fire, now: now)
+            case .wake: break
+            }
+        }
+    }
+
+    /// What is left of each need — or what a script says is.
+    private var needs: SurvivalState {
+        #if DEBUG
+        if let stage = Stage.current {
+            let left = driver.state
+            return SurvivalState(warmth: stage["warmth"] ?? left.warmth, water: stage["water"] ?? left.water, food: stage["food"] ?? left.food)
+        }
+        #endif
+        return driver.state
+    }
+
+    /// Out on the main thread, and only when there is news. `async` because this
+    /// callback cannot afford to wait for the main run loop: the next frame is
+    /// due in 1/30 s regardless.
+    private func tell(_ news: IslandReport) {
+        guard news != reported else { return }
+        reported = news
+        DispatchQueue.main.async { [report] in MainActor.assumeIsolated { report(news) } }
+    }
+}

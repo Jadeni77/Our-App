@@ -1,0 +1,197 @@
+import Foundation
+import simd
+
+/// A person: bones, skin, and every way they can move.
+///
+/// Read from a `.body` file, which `Tools/farshore-assets/people.py` writes.
+/// The game drives the bones itself rather than handing clips to SceneKit's
+/// animation players, because the two things that make somebody look as if they
+/// are really there both need it: a stride exactly as long as the ground
+/// covered, and feet that find a hillside.
+///
+/// The figure stands at its own origin, looks along +z, and has +x on its left.
+struct Figure {
+    struct Bone: Equatable {
+        let name: String
+        /// Always earlier in the list than the bone itself; −1 for the hips.
+        let parent: Int
+        /// From the parent's joint, in the parent's own frame.
+        let offset: SIMD3<Float>
+    }
+
+    /// How each bone is turned within its parent, and where the hips are.
+    struct Pose {
+        var hips: SIMD3<Float>
+        var turns: [simd_quatf]
+
+        /// On the way to another pose: 0 is here, 1 is there.
+        func toward(_ other: Pose, _ t: Float) -> Pose {
+            if t <= 0 { return self }
+            if t >= 1 { return other }
+            var mixed = self
+            mixed.hips = simd_mix(hips, other.hips, SIMD3(repeating: t))
+            for i in turns.indices { mixed.turns[i] = Figure.between(turns[i], other.turns[i], t) }
+            return mixed
+        }
+    }
+
+    struct Clip {
+        let frames: Int
+        let fps: Double
+        let loops: Bool
+        /// Metres per second this was walked at. Zero for standing still.
+        let speed: Double
+        let hips: [SIMD3<Float>]
+        /// Frame by frame, every bone in order.
+        let turns: [simd_quatf]
+
+        var seconds: Double { Double(loops ? frames : max(frames - 1, 1)) / fps }
+        /// Metres from one left footfall to the next.
+        var stride: Double { speed * seconds }
+
+        /// Round and round if it loops; otherwise it stops at its last frame.
+        func pose(at time: Double) -> Pose {
+            var at = time * fps
+            if loops {
+                at = at.truncatingRemainder(dividingBy: Double(frames))
+                if at < 0 { at += Double(frames) }
+            } else {
+                at = min(max(at, 0), Double(frames - 1))
+            }
+            let first = min(Int(at), frames - 1)
+            let next = loops ? (first + 1) % frames : min(first + 1, frames - 1)
+            return frame(first).toward(frame(next), Float(at - Double(first)))
+        }
+
+        /// `through` is how far along it is, 0…1.
+        func pose(through: Double) -> Pose { pose(at: through * seconds) }
+
+        private func frame(_ n: Int) -> Pose {
+            let bones = turns.count / frames
+            return Pose(hips: hips[n], turns: Array(turns[(n * bones)..<((n + 1) * bones)]))
+        }
+    }
+
+    /// One run of triangles painted from one picture.
+    struct Part: Decodable {
+        let material: String
+        let first: Int
+        let count: Int
+    }
+
+    let bones: [Bone]
+    let clips: [String: Clip]
+    let parts: [Part]
+    let height: Double
+
+    let points: [SIMD3<Float>]
+    let normals: [SIMD3<Float>]
+    let uvs: [SIMD2<Float>]
+    let weights: [SIMD4<Float>]
+    let holds: [SIMD4<UInt16>]
+    let indices: [UInt16]
+    /// Undoes the pose the skin was modelled in, bone by bone.
+    let unposed: [simd_float4x4]
+
+    func bone(_ name: String) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name } }
+
+    /// Every joint in the figure's own space.
+    func joints(of pose: Pose) -> (turns: [simd_quatf], places: [SIMD3<Float>]) {
+        var turns = pose.turns, places = [SIMD3<Float>](repeating: pose.hips, count: bones.count)
+        for (i, bone) in bones.enumerated() where bone.parent >= 0 {
+            turns[i] = turns[bone.parent] * pose.turns[i]
+            places[i] = places[bone.parent] + turns[bone.parent].act(bone.offset)
+        }
+        return (turns, places)
+    }
+
+    /// The short way round. Straight-line mixing and renormalising, which over
+    /// the small angles between two frames cannot be told from the arc.
+    static func between(_ a: simd_quatf, _ b: simd_quatf, _ t: Float) -> simd_quatf {
+        let other = simd_dot(a.vector, b.vector) < 0 ? -b.vector : b.vector
+        return simd_quatf(vector: simd_normalize(simd_mix(a.vector, other, SIMD4(repeating: t))))
+    }
+}
+
+// MARK: - The file
+
+extension Figure {
+    private struct Header: Decodable {
+        struct Bone: Decodable { let name: String; let parent: Int; let offset: [Float] }
+        struct Clip: Decodable { let name: String; let frames: Int; let fps: Double; let loops: Bool; let speed: Double; let at: Int }
+        let bones: [Bone]
+        let vertices, indices, indicesAt, inverseAt: Int
+        let parts: [Part]
+        let clips: [Clip]
+        let height: Double
+    }
+
+    /// Bytes each: a point, a normal, a texture coordinate, four weights, four bones.
+    private static let vertexSize = 28
+
+    init?(named name: String, in bundle: Bundle) {
+        guard let url = bundle.url(forResource: name, withExtension: "body"),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        self.init(data)
+    }
+
+    init?(_ data: Data) {
+        guard data.count > 8, data.prefix(4) == Data("FSB1".utf8) else { return nil }
+        let start = 8 + Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: 4, as: UInt32.self) })
+        guard data.count >= start,
+              let head = try? JSONDecoder().decode(Header.self, from: data.subdata(in: 8..<start)) else { return nil }
+        // A file cut short must be refused here: past this line every read
+        // trusts the header.
+        let room = data.count - start, count = head.bones.count
+        guard count > 0, head.vertices * Self.vertexSize <= room, head.indicesAt + head.indices * 2 <= room,
+              head.inverseAt + count * 64 <= room,
+              head.bones.enumerated().allSatisfy({ $0.element.offset.count == 3 && $0.element.parent < $0.offset }),
+              head.clips.allSatisfy({ $0.frames > 0 && $0.at + $0.frames * (12 + count * 8) <= room }) else { return nil }
+
+        bones = head.bones.map { Bone(name: $0.name, parent: $0.parent, offset: SIMD3($0.offset[0], $0.offset[1], $0.offset[2])) }
+        parts = head.parts
+        height = head.height
+
+        var points: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], uvs: [SIMD2<Float>] = []
+        var weights: [SIMD4<Float>] = [], holds: [SIMD4<UInt16>] = []
+        var indices: [UInt16] = [], unposed: [simd_float4x4] = [], clips: [String: Clip] = [:]
+        data.withUnsafeBytes { raw in
+            func f32(_ at: Int) -> Float { raw.loadUnaligned(fromByteOffset: start + at, as: Float32.self) }
+            func i16(_ at: Int) -> Float { Float(raw.loadUnaligned(fromByteOffset: start + at, as: Int16.self)) }
+            func i8(_ at: Int) -> Float { Float(raw.loadUnaligned(fromByteOffset: start + at, as: Int8.self)) / 127 }
+            func u8(_ at: Int) -> UInt8 { raw[start + at] }
+            for v in 0..<head.vertices {
+                let at = v * Self.vertexSize
+                points.append(SIMD3(f32(at), f32(at + 4), f32(at + 8)))
+                normals.append(simd_normalize(SIMD3(i8(at + 12), i8(at + 13), i8(at + 14)) + SIMD3(0, 1e-6, 0)))
+                uvs.append(SIMD2(i16(at + 16), i16(at + 18)) / 8192)
+                weights.append(SIMD4(Float(u8(at + 20)), Float(u8(at + 21)), Float(u8(at + 22)), Float(u8(at + 23))) / 255)
+                holds.append(SIMD4(UInt16(u8(at + 24)), UInt16(u8(at + 25)), UInt16(u8(at + 26)), UInt16(u8(at + 27))))
+            }
+            indices = (0..<head.indices).map { raw.loadUnaligned(fromByteOffset: start + head.indicesAt + $0 * 2, as: UInt16.self) }
+            unposed = (0..<count).map { bone in
+                let at = head.inverseAt + bone * 64
+                func column(_ c: Int) -> SIMD4<Float> { SIMD4(f32(at + c * 16), f32(at + c * 16 + 4), f32(at + c * 16 + 8), f32(at + c * 16 + 12)) }
+                return simd_float4x4(column(0), column(1), column(2), column(3))
+            }
+            for clip in head.clips {
+                let turnsAt = clip.at + clip.frames * 12
+                clips[clip.name] = Clip(
+                    frames: clip.frames, fps: clip.fps, loops: clip.loops, speed: clip.speed,
+                    hips: (0..<clip.frames).map { SIMD3(f32(clip.at + $0 * 12), f32(clip.at + $0 * 12 + 4), f32(clip.at + $0 * 12 + 8)) },
+                    turns: (0..<(clip.frames * count)).map { i in
+                        let at = turnsAt + i * 8
+                        return simd_quatf(vector: simd_normalize(SIMD4(i16(at), i16(at + 2), i16(at + 4), i16(at + 6))))
+                    })
+            }
+        }
+        self.points = points
+        self.normals = normals
+        self.uvs = uvs
+        self.weights = weights
+        self.holds = holds
+        self.indices = indices
+        self.unposed = unposed
+        self.clips = clips
+    }
+}

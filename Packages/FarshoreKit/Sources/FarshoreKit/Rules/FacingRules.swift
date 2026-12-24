@@ -11,7 +11,7 @@ public enum FacingRules {
     /// Radians per second. Fast enough that a direction change reads within a
     /// couple of frames; slow enough that the turn is visible as a turn
     /// rather than a snap — a character that snaps to a new facing every
-    /// frame reads as broken (task brief).
+    /// frame reads as broken.
     public static let turnRatePerSecond: Double = .pi * 3
 
     /// Turns `current` toward the direction of `towards`, at

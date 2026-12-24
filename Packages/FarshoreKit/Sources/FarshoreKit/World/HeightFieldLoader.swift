@@ -22,8 +22,12 @@ public enum HeightFieldLoader {
         }
 
         let width = image.width, depth = image.height
-        var samples = [UInt8](repeating: 0, count: width * depth)
-        // Redraw into a known 8-bit gray buffer rather than trusting whatever
+        var samples = [UInt16](repeating: 0, count: width * depth)
+        // The file's own gray space where it has one, so that drawing it into
+        // the buffer is a copy and not a gamma conversion: these are heights.
+        let gray = image.colorSpace.flatMap { $0.model == .monochrome ? $0 : nil }
+            ?? CGColorSpaceCreateDeviceGray()
+        // Redraw into a known 16-bit gray buffer rather than trusting whatever
         // the file happened to be. A PNG can be palettised, 16-bit, or carry an
         // alpha channel, and reading its bytes directly would decode three
         // different ways depending on which editor last saved it.
@@ -38,9 +42,10 @@ public enum HeightFieldLoader {
         try samples.withUnsafeMutableBytes { raw in
             guard let context = CGContext(data: raw.baseAddress,
                                           width: width, height: depth,
-                                          bitsPerComponent: 8, bytesPerRow: width,
-                                          space: CGColorSpaceCreateDeviceGray(),
-                                          bitmapInfo: CGImageAlphaInfo.none.rawValue) else {
+                                          bitsPerComponent: 16, bytesPerRow: width * 2,
+                                          space: gray,
+                                          bitmapInfo: CGImageAlphaInfo.none.rawValue
+                                              | CGBitmapInfo.byteOrder16Little.rawValue) else {
                 throw LoadError.undecodable(definition.assetName)
             }
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: depth))

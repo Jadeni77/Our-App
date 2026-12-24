@@ -12,7 +12,7 @@ import SwiftData
 /// **It does not collapse duplicates, and a reader that counts must.** Two
 /// devices can each write a row for the same placement, and `livePlacements`
 /// returns both. `collapsingDuplicates` is the second half of "what is really
-/// there"; today its one caller is the coordinator's `read`.
+/// there"; today its one caller is the engine's `read`.
 ///
 /// **Not thread-safe, because the `ModelContext` under it is not.** Give it a
 /// context nobody else touches and use it from one thread at a time:

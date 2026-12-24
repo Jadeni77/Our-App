@@ -45,7 +45,7 @@ enum TemporaryStores {
 /// throws `NSCocoaErrorDomain` 513. On disk rather than in memory, because a
 /// read-only in-memory store has nothing to be read-only about.
 ///
-/// Shared by the store's own failure tests and the coordinator's, because a
+/// Shared by the store's own failure tests and the engine's, because a
 /// failed save is decided in one place and has to be *seen* in another: the
 /// store must not keep what it was refused, and the scene must not draw it.
 struct UnwritableStore {
@@ -64,7 +64,7 @@ struct UnwritableStore {
             let writable = try ModelContainer(for: schema, configurations: [
                 ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
             let seeding = WorldStore(context: ModelContext(writable))
-            let world = try seeding.world(islandAsset: IslandDefinition.farshore01.assetName)
+            let world = try seeding.world(islandAsset: IslandDefinition.farshore02.assetName)
             worldID = world.id
             seededID = try seeding.place(kind: .campfire, x: x, z: z,
                                          worldID: world.id, now: Date()).id

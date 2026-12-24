@@ -1,0 +1,389 @@
+import Foundation
+
+/// The Metal for everything that grows, and for the wood and stone among it.
+extension Shaders {
+    /// windClock: seconds, strength, and which way it blows (x, z).
+    /// plantReach: fades out between x and y metres; z is 1 for a mesh of many
+    /// plants, whose own node says nothing about where each one stands.
+    /// plantEye: where the player's camera is. Asked for by name because
+    /// SceneKit's own answer, while it draws shadows, is where the *sun* is.
+    /// plantFocus: the player's chest. What stands between the two thins out.
+    private static let plantArguments = """
+    float4 windClock;
+    float4 plantReach;
+    float4 plantEye;
+    float4 plantFocus;
+    """
+
+    /// Gusts cross the island as one long wave, so a hillside leans in turn and
+    /// not all at once; the shiver on top is each leaf's own.
+    private static let wind = """
+    static float3 fsWind(float3 at, float3 root, float sway, float4 clock) {
+        float t = clock.x;
+        float along = dot(root.xz, clock.zw);
+        float gust = 0.55 + 0.45 * sin(along * 0.055 - t * 0.85) * sin(along * 0.021 - t * 0.33 + 1.7);
+        float lean = sway * sway * gust * 0.40 * clock.y;
+        float3 shake = sin(float3(2.9, 2.3, 3.4) * t + at.yzx * float3(1.9, 1.3, 1.6) + root.x) * (0.040 * sway * clock.y * (0.4 + gust));
+        return float3(clock.z * lean, -lean * 0.10, clock.w * lean) + shake;
+    }
+    static float fsRoll(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    """
+
+    /// fsUV: texture coordinates and sheet. fsLook: shade, tint, how much of it
+    /// is still there, height above the root. fsOut: normal, in the world.
+    /// fsFrom: where it is from the camera, and whether it parts at all. fsLine:
+    /// the way from the camera to the player.
+    static let plantVaryings = """
+    float3 fsUV;
+    float4 fsLook;
+    float3 fsOut;
+    float4 fsFrom;
+    float3 fsLine;
+    """
+
+    /// Leaves part for the camera rather than filling the picture. Asked of
+    /// every pixel and not of the corners: some of these cards are longer than
+    /// the gap is wide, and two corners outside it say nothing about the middle.
+    private static let parting = """
+    static float fsParted(float4 from, float3 line) {
+        float along = saturate(dot(from.xyz, line) / max(dot(line, line), 0.001));
+        float off = distance(from.xyz, line * along);
+        float room = smoothstep(0.7, 2.1, length(from.xyz)) * mix(1.0, smoothstep(0.25, 1.25, off), step(along, 0.93));
+        return mix(1.0, room, from.w);
+    }
+    """
+
+    static let plantShape = """
+    #pragma arguments
+    \(plantArguments)
+    #pragma varyings
+    \(plantVaryings)
+    #pragma declaration
+    \(wind)
+    #pragma body
+    float2 fsPack = _geometry.texcoords[1];
+    float fsSheet = floor(fsPack.x * 0.5);
+    float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
+    float3 fsRoot = plantReach.z > 0.5 ? fsAt : scn_node.modelTransform[3].xyz;
+    float3 fsEye = plantEye.xyz;
+    float fsAway = distance(fsRoot, fsEye);
+    out.fsUV = float3(_geometry.texcoords[0], fsSheet);
+    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fsRoll(floor(fsRoot.xz * (plantReach.z > 0.5 ? 0.7 : 7.0))),
+                        smoothstep(plantReach.y, plantReach.x, fsAway), fsPack.y);
+    out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
+    fsAt += fsWind(fsAt, fsRoot, fsPack.y, windClock);
+    out.fsFrom = float4(fsAt - fsEye, 1.0 - step(0.5, plantReach.w));
+    out.fsLine = plantFocus.xyz - fsEye;
+    _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
+    """
+
+    /// Seen from far enough away a tree is a picture of a tree. It turns to
+    /// face the camera, and shows the side of the tree the camera would see.
+    static let farShape = """
+    #pragma arguments
+    \(plantArguments)
+    #pragma varyings
+    \(plantVaryings)
+    #pragma declaration
+    static float fsRoll(float2 p) { return fract(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
+    #pragma body
+    float3 fsBase = _geometry.position.xyz;
+    float3 fsEye = plantEye.xyz;
+    float2 fsTo = fsEye.xz - fsBase.xz;
+    float fsAway = length(fsTo);
+    fsTo /= max(fsAway, 0.001);
+    float2 fsCorner = _geometry.texcoords[0];
+    float2 fsPack = _geometry.texcoords[1];
+    float2 fsFoot = _geometry.texcoords[2];
+    // Measured as `Greenery` measures it, up hill and down: whatever is too far
+    // off to be lent a model has to have its picture.
+    fsAway = distance(float3(fsFoot.x, fsBase.y, fsFoot.y), fsEye);
+    float fsSheet = floor(fsPack.x);
+    float fsYaw = (fsPack.x - fsSheet) * 6.2831853;
+    float fsSide = fmod(floor((atan2(fsTo.x, fsTo.y) - fsYaw) / 0.78539816 + 0.5) + 32.0, 8.0);
+    out.fsUV = float3((fmod(fsSide, 4.0) + fsCorner.x + 0.5) * 0.25, (floor(fsSide * 0.25) + 1.0 - fsCorner.y) * 0.5, fsSheet);
+    float3 fsRight = float3(fsTo.y, 0.0, -fsTo.x);
+    out.fsLook = float4(0.92, fsRoll(floor(fsFoot * 7.0)), smoothstep(plantReach.x, plantReach.y, fsAway), 0.0);
+    out.fsOut = normalize(fsRight * fsCorner.x * 1.7 + float3(0.0, (fsCorner.y - 0.55) * 1.5 + 0.35, 0.0) + float3(fsTo.x, 0.0, fsTo.y) * 0.55);
+    out.fsFrom = float4(0.0);
+    out.fsLine = float3(0.0);
+    float fsHere = step(plantReach.x, fsAway);
+    _geometry.position.xyz = fsBase + (fsRight * (fsCorner.x * _geometry.normal.x) + float3(0.0, fsCorner.y * _geometry.normal.y, 0.0)) * fsHere;
+    """
+
+    /// Cut out by the leaf's own outline. The threshold falls as the picture
+    /// shrinks, or a tree would go bald as it walks away.
+    static let leaves = """
+    #pragma arguments
+    texture2d_array<float> leafSheets;
+    float4 leafSky;
+    #pragma declaration
+    \(parting)
+    #pragma body
+    constexpr sampler fsLeaf(filter::linear, mip_filter::linear, address::repeat);
+    uint fsWhich = uint(in.fsUV.z + 0.5);
+    float4 fsC = leafSheets.sample(fsLeaf, in.fsUV.xy, fsWhich);
+    float2 fsPx = dfdx(in.fsUV.xy) * leafSheets.get_width(), fsPy = dfdy(in.fsUV.xy) * leafSheets.get_height();
+    float fsLod = max(0.5 * log2(max(dot(fsPx, fsPx), dot(fsPy, fsPy)) + 1e-8), 0.0);
+    float fsGrain = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy), float2(0.06711056, 0.00583715))));
+    // A card seen edge-on is a smear of leaves, and there are plenty behind it.
+    float3 fsFlat = normalize(cross(dfdx(_surface.position), dfdy(_surface.position)));
+    float fsShown = in.fsLook.z * fsParted(in.fsFrom, in.fsLine) * smoothstep(0.06, 0.30, abs(dot(fsFlat, normalize(_surface.position))));
+    if (fsC.a < mix(0.44, 0.17, saturate(fsLod * 0.25)) || fsGrain > fsShown) { discard_fragment(); }
+    float3 fsTint = mix(float3(0.66, 0.83, 0.64), float3(1.03, 0.95, 0.72), in.fsLook.y);
+    float3 fsColor = fsC.rgb * fsTint * mix(0.22, 1.12, in.fsLook.x);
+    _surface.diffuse = float4(fsColor, 1.0);
+    _surface.normal = normalize((scn_frame.viewTransform * float4(in.fsOut, 0.0)).xyz);
+    _surface.emission = float4(fsColor * leafSky.rgb * (0.60 + 0.40 * in.fsOut.y), 1.0);
+    """
+
+    /// A leaf is lit from in front, and glows when the light is behind it.
+    static let leafLight = """
+    float fsFacing = dot(_surface.normal, _light.direction);
+    float fsFront = saturate(fsFacing * 0.74 + 0.26);
+    float fsBehind = saturate(-fsFacing) * 0.30 + 0.55 * pow(saturate(dot(-_surface.view, _light.direction)), 4.0);
+    _lightingContribution.diffuse += _light.intensity.rgb * (fsFront * 0.92 + fsBehind * float3(0.95, 1.0, 0.42));
+    """
+
+    // MARK: - Wood and stone
+
+    /// solidLook: x moss on top, y how far toward the island's own grey, z sea
+    /// level (for the tide line).
+    static let solidArguments = """
+    texture2d_array<float> solidColors;
+    texture2d_array<float> solidShapes;
+    float4 solidLook;
+    """
+
+    static let solidBody = """
+    constexpr sampler fsHard(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+    uint fsWhich = uint(in.fsUV.z + 0.5);
+    float2 fsAtUV = in.fsUV.xy;
+    float fsGrain = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy), float2(0.06711056, 0.00583715))));
+    if (fsGrain > in.fsLook.z * fsParted(in.fsFrom, in.fsLine)) { discard_fragment(); }
+    float3 fsC = solidColors.sample(fsHard, fsAtUV, fsWhich).rgb;
+    float3 fsK = solidShapes.sample(fsHard, fsAtUV, fsWhich).rgb;
+    float3 fsN = fsRelief(normalize(_surface.normal), _surface.position, fsAtUV, fsK.rg * 2.0 - 1.0);
+    _surface.normal = fsN;
+    float3 fsUp = normalize((scn_frame.inverseViewTransform * float4(fsN, 0.0)).xyz);
+    float3 fsWhere = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
+    float fsGrey = dot(fsC, float3(0.30, 0.55, 0.15));
+    fsC = mix(fsC, fsGrey * float3(1.02, 0.96, 0.88), solidLook.y);
+    float fsMoss = smoothstep(0.35, 0.80, fsUp.y + fsGrey * 0.5) * solidLook.x * smoothstep(1.5, 5.0, fsWhere.y - solidLook.z);
+    fsC = mix(fsC, fsGrey * float3(0.62, 0.78, 0.30), fsMoss);
+    float fsWet = smoothstep(0.85, 0.25, fsWhere.y - solidLook.z);
+    fsC *= mix(1.0, 0.46, fsWet) * (0.86 + 0.28 * in.fsLook.y) * (0.45 + 0.55 * in.fsLook.x);
+    _surface.diffuse = float4(fsC, 1.0);
+    _surface.roughness = mix(clamp(fsK.b, 0.35, 1.0), 0.22, fsWet * 0.8);
+    _surface.metalness = 0.0;
+    """
+
+    /// What `solidBody` calls.
+    static let solidWorkings = relief + "\n" + parting
+
+    static let solid = """
+    #pragma arguments
+    \(solidArguments)
+    #pragma declaration
+    \(solidWorkings)
+    #pragma body
+    \(solidBody)
+    """
+
+    /// For wood and stone that never moves and is always all there.
+    static let stillShape = """
+    #pragma varyings
+    \(plantVaryings)
+    #pragma body
+    float2 fsPack = _geometry.texcoords[1];
+    float fsSheet = floor(fsPack.x * 0.5);
+    float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
+    out.fsUV = float3(_geometry.texcoords[0], fsSheet);
+    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fract(sin(dot(floor(fsAt.xz * 1.3), float2(127.1, 311.7))) * 43758.5453), 1.0, fsPack.y);
+    out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
+    out.fsFrom = float4(0.0);
+    out.fsLine = float3(0.0);
+    """
+
+    /// Fruit, hung among the leaves and moving with them.
+    static let berries = """
+    #pragma declaration
+    \(parting)
+    #pragma body
+    float fsGrain = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy), float2(0.06711056, 0.00583715))));
+    if (fsGrain > in.fsLook.z * fsParted(in.fsFrom, in.fsLine)) { discard_fragment(); }
+    _surface.diffuse = float4(mix(float3(0.50, 0.012, 0.018), float3(0.66, 0.055, 0.020), in.fsLook.x), 1.0);
+    _surface.roughness = 0.24;
+    _surface.metalness = 0.0;
+    """
+
+    // MARK: - Grass
+
+    /// Asks the ground what would grow at a spot. The same questions, in the
+    /// same words, that `ground` asks before it paints — so grass stands where
+    /// grass is painted.
+    ///
+    /// meadow: x metres between plants, y how far they reach, z how tall, w where
+    /// they start. meadowIsle: x extent, y height scale, z sea level. plantReach
+    /// says something else here than it does for a tree: where the player is
+    /// standing (x, y), and the nearest spring (z, w), which nothing grows in.
+    private static let meadowArguments = """
+    \(plantArguments)
+    float4 meadow;
+    float4 meadowIsle;
+    texture2d<float> meadowGround;
+    texture2d<float> meadowCover;
+    texture2d<float> meadowNoise;
+    """
+
+    private static let meadowGrowth = """
+    \(wind)
+    constexpr sampler fsEdge(filter::linear, address::clamp_to_edge);
+    constexpr sampler fsOver(filter::linear, address::repeat);
+    struct FsSpot { float y; float3 up; float sand; float wood; float thick; float broad; float lush; };
+    static FsSpot fsGrows(float2 spot, float4 isle, texture2d<float> ground, texture2d<float> cover, texture2d<float> noise) {
+        FsSpot s;
+        float px = 1.0 / isle.x;
+        float2 map = spot * px;
+        s.y = ground.sample(fsEdge, map, level(0)).r * isle.y;
+        float yx = ground.sample(fsEdge, map + float2(px, 0.0), level(0)).r * isle.y;
+        float yz = ground.sample(fsEdge, map + float2(0.0, px), level(0)).r * isle.y;
+        s.up = normalize(float3(s.y - yx, 1.0, s.y - yz));
+        float3 kind = cover.sample(fsEdge, map, level(0)).rgb;
+        float3 broad = noise.sample(fsOver, spot * 0.0113, level(0)).rgb;
+        float3 mid = noise.sample(fsOver, spot * 0.071, level(0)).rgb;
+        float above = s.y - isle.z;
+        s.sand = smoothstep(3.0, 1.5, above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
+        float rock = smoothstep(0.17, 0.28, 1.0 - s.up.y + (mid.g - 0.5) * 0.16 + (kind.g - 0.5) * 0.10);
+        s.wood = smoothstep(0.30, 0.62, kind.r + (mid.r - 0.5) * 0.55);
+        s.thick = (1.0 - s.sand) * (1.0 - rock) * (1.0 - s.wood * 0.72) * (0.55 + 0.75 * mid.g);
+        s.thick = max(s.thick, s.sand * smoothstep(0.95, 1.7, above) * smoothstep(0.50, 0.78, mid.b) * 0.75);
+        s.broad = broad.r;
+        s.lush = broad.g;
+        return s;
+    }
+    """
+
+    /// Every blade is a blade. The mesh is only a crowd of them, each knowing
+    /// its place in a grid that follows the camera in whole steps; a blade asks
+    /// the ground what is there, stands on it, and folds itself away where
+    /// grass would not grow. Nothing is stored and nothing is loaded.
+    ///
+    /// The mesh says: across (-1…1), how far up the blade, which blade of the tuft.
+    static let bladeShape = """
+    #pragma arguments
+    \(meadowArguments)
+    #pragma varyings
+    float4 fsBlade;
+    float3 fsOut;
+    #pragma declaration
+    \(meadowGrowth)
+    #pragma body
+    float2 fsCell = floor(scn_node.modelTransform[3].xz / meadow.x + 0.5) + _geometry.texcoords[1];
+    float2 fsH = float2(fsRoll(fsCell), fsRoll(fsCell + 17.3));
+    float2 fsTuft = (fsCell + fsH) * meadow.x;
+    FsSpot fsS = fsGrows(fsTuft, meadowIsle, meadowGround, meadowCover, meadowNoise);
+    float2 fsKey = fsCell + _geometry.position.z * float2(3.7, 9.1);
+    float4 fsB = float4(fsRoll(fsKey + 5.1), fsRoll(fsKey + 23.7), fsRoll(fsKey + 51.3), fsRoll(fsKey + 87.9));
+    // Turf spreads; dune grass stands in clumps with bare sand between.
+    float2 fsSpot = fsTuft + (fsB.xy - 0.5) * meadow.x * mix(1.7, 0.42, fsS.sand);
+    float fsGround = fsS.y - dot(fsS.up.xz, fsSpot - fsTuft) / fsS.up.y;
+    float fsAway = distance(fsSpot, plantEye.xz);
+    float fsHere = step(fsRoll(fsCell + 41.9), fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
+        * step(1.06 + 0.30 * fsB.x, distance(fsSpot, plantReach.zw));
+    float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
+    float fsTall = meadow.z * (0.45 + 0.75 * fsB.z) * (0.62 + 0.75 * fsS.lush) * (0.35 + 0.65 * fsRim) * (1.0 + 0.85 * fsS.sand);
+    float fsTurn = fsB.w * 6.2831853;
+    float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));
+    float2 fsBend = float2(-fsAcross.y, fsAcross.x);
+    // No blade is ever quite edge-on: it would be there one frame and not the next.
+    float2 fsLook2 = normalize(plantEye.xz - fsSpot + 1e-4);
+    float2 fsFace = float2(fsLook2.y, -fsLook2.x);
+    fsAcross = normalize(fsAcross + fsFace * (dot(fsAcross, fsFace) < 0.0 ? -0.9 : 0.9));
+    float fsRise = _geometry.position.y;
+    float fsLean = 0.22 + 0.86 * fsB.x;
+    float fsWide = mix(0.0050 + 0.0042 * fsB.y, 0.0028 + 0.0018 * fsB.y, fsS.sand) * (1.0 + fsAway * 0.085) * (1.0 - 0.36 * fsRise);
+    float3 fsAt = float3(fsSpot.x, fsGround - 0.02, fsSpot.y);
+    fsAt.y += fsTall * fsRise * (1.0 - 0.30 * fsLean * fsRise);
+    fsAt.xz += fsBend * (fsTall * fsLean * fsRise * fsRise) + fsAcross * (_geometry.position.x * fsWide);
+    float3 fsBlow = fsWind(fsAt, float3(fsSpot.x, 0.0, fsSpot.y), fsRise * 0.85, windClock);
+    fsAt += fsBlow * fsTall * 1.5;
+    // Bends away from whoever is walking through it.
+    float2 fsFrom = fsAt.xz - plantReach.xy;
+    float fsPush = smoothstep(0.70, 0.12, length(fsFrom)) * fsRise;
+    fsAt.xz += normalize(fsFrom + 1e-4) * fsPush * 0.30;
+    fsAt.y -= fsPush * fsTall * 0.55;
+    out.fsBlade = float4(fsRise, fsS.broad * 0.65 + fsB.y * 0.35, step(0.86, fsB.w) + fsS.sand * 0.75, fsS.wood);
+    out.fsOut = normalize(fsS.up * (0.75 + fsAway * 0.05) + float3(fsBend.x, 0.0, fsBend.y) * (0.30 * fsRise) + float3(fsAcross.x, 0.0, fsAcross.y) * _geometry.position.x * 0.38);
+    fsAt = mix(float3(fsSpot.x, fsS.y - 3.0, fsSpot.y), fsAt, fsHere);
+    _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
+    """
+
+    static let blade = """
+    #pragma arguments
+    float4 leafSky;
+    #pragma body
+    float3 fsRoot = mix(float3(0.030, 0.050, 0.013), float3(0.060, 0.062, 0.020), in.fsBlade.y);
+    float3 fsTip = mix(float3(0.095, 0.185, 0.030), float3(0.255, 0.270, 0.070), in.fsBlade.y);
+    float3 fsStraw = float3(0.36, 0.30, 0.15);
+    float3 fsColor = mix(fsRoot, mix(fsTip, fsStraw, saturate(in.fsBlade.z) * 0.8), smoothstep(0.0, 0.95, in.fsBlade.x));
+    fsColor *= mix(1.0, 0.72, in.fsBlade.w);
+    _surface.diffuse = float4(fsColor, 1.0);
+    _surface.normal = normalize((scn_frame.viewTransform * float4(in.fsOut, 0.0)).xyz);
+    _surface.emission = float4(fsColor * leafSky.rgb * 0.95, 1.0);
+    """
+
+    /// Flowers, in drifts: photographed plants on crossed cards.
+    static let flowerShape = """
+    #pragma arguments
+    \(meadowArguments)
+    #pragma varyings
+    \(plantVaryings)
+    #pragma declaration
+    \(meadowGrowth)
+    #pragma body
+    float2 fsCell = floor(scn_node.modelTransform[3].xz / meadow.x + 0.5) + _geometry.texcoords[1];
+    float4 fsH = float4(fsRoll(fsCell), fsRoll(fsCell + 17.3), fsRoll(fsCell + 41.9), fsRoll(fsCell + 73.1));
+    float2 fsSpot = (fsCell + fsH.xy) * meadow.x;
+    FsSpot fsS = fsGrows(fsSpot, meadowIsle, meadowGround, meadowCover, meadowNoise);
+    float fsDrift = meadowNoise.sample(fsOver, fsSpot * 0.027 + 0.37, level(0)).r;
+    float fsPick = fsDrift > 0.5 ? (fsH.w > 0.35 ? 6.0 : 4.0) : 5.0;
+    float fsWanted = max(smoothstep(0.58, 0.74, fsDrift), smoothstep(0.36, 0.24, fsDrift) * 0.6) * fsS.thick * (1.0 - fsS.sand);
+    float fsAway = distance(fsSpot, plantEye.xz);
+    float fsHere = step(fsH.z, fsWanted) * step(fsAway, meadow.y) * step(1.5, distance(fsSpot, plantReach.zw));
+    float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0);
+    float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;
+    float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));
+    float fsRise = _geometry.position.y;
+    float3 fsAt = float3(fsSpot.x, fsS.y - 0.05 * fsTall, fsSpot.y);
+    fsAt.xz += fsAcross * _geometry.position.x * fsTall * 1.30;
+    fsAt.y -= dot(fsS.up.xz, fsAcross * _geometry.position.x * fsTall * 1.30) / fsS.up.y;
+    fsAt += (fsS.up * 0.35 + float3(0.0, 0.65, 0.0) + float3(-fsAcross.y, 0.0, fsAcross.x) * (_geometry.position.z - 1.0) * 0.30) * fsRise * fsTall;
+    fsAt += fsWind(fsAt, float3(fsSpot.x, 0.0, fsSpot.y), fsRise * 0.55, windClock) * fsTall;
+    out.fsUV = float3((fmod(fsPick, 4.0) + _geometry.position.x + 0.5) * 0.25, (floor(fsPick * 0.25) + 1.0 - fsRise) * 0.5, 5.0);
+    out.fsLook = float4(_geometry.position.x * 2.0, fsS.broad, 1.0, fsRise);
+    out.fsOut = normalize(fsS.up + float3(fsAcross.y, 0.0, -fsAcross.x) * 0.12);
+    out.fsFrom = float4(0.0);
+    out.fsLine = float3(0.0);
+    fsAt = mix(float3(fsSpot.x, fsS.y - 3.0, fsSpot.y), fsAt, fsHere);
+    _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
+    """
+
+    static let flowers = """
+    #pragma arguments
+    texture2d_array<float> leafSheets;
+    float4 leafSky;
+    #pragma body
+    constexpr sampler fsLeaf(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float4 fsC = leafSheets.sample(fsLeaf, in.fsUV.xy, 5);
+    float2 fsPx = dfdx(in.fsUV.xy) * leafSheets.get_width(), fsPy = dfdy(in.fsUV.xy) * leafSheets.get_height();
+    float fsLod = max(0.5 * log2(max(dot(fsPx, fsPx), dot(fsPy, fsPy)) + 1e-8), 0.0);
+    float fsFoot = smoothstep(0.0, 0.20, in.fsLook.w + 0.10 - 0.22 * in.fsLook.x * in.fsLook.x);
+    if (fsC.a * fsFoot < mix(0.50, 0.26, saturate(fsLod * 0.28))) { discard_fragment(); }
+    float fsPetal = smoothstep(0.02, 0.10, fsC.r - fsC.g) * smoothstep(0.0, 0.08, fsC.b - fsC.g);
+    float3 fsColor = mix(fsC.rgb * float3(1.10, 1.22, 0.80), fsC.rgb * 1.7, fsPetal) * mix(0.40, 1.10, smoothstep(0.0, 0.7, in.fsLook.w));
+    _surface.diffuse = float4(fsColor, 1.0);
+    _surface.normal = normalize((scn_frame.viewTransform * float4(in.fsOut, 0.0)).xyz);
+    _surface.emission = float4(fsColor * leafSky.rgb * 0.95, 1.0);
+    """
+}
