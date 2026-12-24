@@ -24,6 +24,11 @@ struct IslandSceneView: UIViewRepresentable {
         view.antialiasingMode = .multisampling4X
         view.backgroundColor = UIColor(Theme.ink)
         view.isUserInteractionEnabled = false
+        // A picture, with nothing in it to be read out. Hidden from SwiftUI's side
+        // as well, but whatever drives the app from outside asks the view itself,
+        // and SceneKit would answer by walking the trees while they are being
+        // moved about.
+        view.accessibilityElements = []
         #if DEBUG
         view.showsStatistics = Stage.current?["stats"] != nil
         #endif

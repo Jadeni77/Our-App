@@ -73,8 +73,8 @@ struct Lockup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Letters(named: "farshore.title", gap: isShown ? 14 : 34).font(Theme.display(66, .light, relativeTo: .largeTitle))
-            Letters(named: "farshore.title.other", gap: isShown ? 9 : 16).font(Theme.display(17, .medium, relativeTo: .title3)).opacity(0.86)
+            Letters(named: "farshore.title", gap: isShown ? 14 : 34).font(.lettering(66, .light, relativeTo: .largeTitle))
+            Letters(named: "farshore.title.other", gap: isShown ? 9 : 16).font(.lettering(17, .medium, relativeTo: .title3)).opacity(0.86)
         }
         .foregroundStyle(Theme.bone)
         .liftedOffTheScene()
@@ -86,7 +86,8 @@ struct Lockup: View {
     }
 }
 
-/// Making a character, the first time only. It stands there while you decide.
+/// Which of the two to play, the first time only. They stand there while it is
+/// decided.
 struct WhoView: View {
     let game: Game
 
@@ -99,7 +100,7 @@ struct WhoView: View {
                 .ignoresSafeArea().allowsHitTesting(false)
             VStack(alignment: .leading, spacing: 0) {
                 Text("farshore.who.title", bundle: .module)
-                    .font(Theme.display(29, .light, relativeTo: .title))
+                    .lettering(29, .light, relativeTo: .title)
                     .tracking(3)
                     .foregroundStyle(Theme.bone)
                     .liftedOffTheScene()
@@ -131,29 +132,37 @@ struct PauseView: View {
     var open: Game.Page?
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(named: "farshore.hour." + FeelingRules.Hour(timeOfDay: game.island.hour).rawValue)
-                        .font(Theme.display(38, .light, relativeTo: .largeTitle))
-                        .tracking(5)
-                    FeelingsLine(needs: game.island.needs)
-                }
-                .foregroundStyle(Theme.bone)
-                .liftedOffTheScene(0.7)
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
-                VStack(alignment: .leading, spacing: 0) {
-                    MenuItem(key: "farshore.pause.resume", isMain: true) { game.resume() }
-                    MenuItem(key: "farshore.menu.guide", isChosen: open == .guide) { game.turn(to: .guide) }
-                    MenuItem(key: "farshore.menu.settings", isChosen: open != nil && open != .guide) { game.turn(to: .settings) }
-                    MenuItem(key: "farshore.pause.leave") { Task { await game.leave() } }
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            // A small phone has no room for it beside a sheet, and half a word
+            // is worse than none.
+            ViewThatFits(in: .horizontal) {
+                standing
+                Color.clear.frame(width: 0, height: 0)
             }
-            .padding(.leading, 34)
-            .padding(.vertical, 26)
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 0) {
+                MenuItem(key: "farshore.pause.resume", isMain: true) { game.resume() }
+                MenuItem(key: "farshore.menu.guide", isChosen: open == .guide) { game.turn(to: .guide) }
+                MenuItem(key: "farshore.menu.settings", isChosen: open != nil && open != .guide) { game.turn(to: .settings) }
+                MenuItem(key: "farshore.pause.leave") { Task { await game.leave() } }
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 34)
+        .padding(.trailing, open == nil ? 0 : Sheet.width)
+        .padding(.vertical, 26)
+    }
+
+    private var standing: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(named: "farshore.hour." + FeelingRules.Hour(timeOfDay: game.island.hour).rawValue)
+                .lettering(38, .light, relativeTo: .largeTitle)
+                .tracking(5)
+            FeelingsLine(needs: game.island.needs)
+        }
+        .foregroundStyle(Theme.bone)
+        .liftedOffTheScene(0.7)
+        .accessibilityElement(children: .combine)
     }
 }
 

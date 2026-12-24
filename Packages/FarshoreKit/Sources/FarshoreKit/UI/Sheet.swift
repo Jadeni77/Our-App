@@ -5,6 +5,8 @@ struct Sheet: View {
     let game: Game
     let page: Game.Page
 
+    static let width: CGFloat = 420
+
     private var title: LocalizedStringKey {
         switch page {
         case .guide: return "farshore.menu.guide"
@@ -22,7 +24,7 @@ struct Sheet: View {
                         button("chevron.left", "farshore.menu.back") { game.back() }.padding(.leading, -14)
                     }
                     Text(title, bundle: .module)
-                        .font(Theme.display(25, .light, relativeTo: .title))
+                        .lettering(25, .light, relativeTo: .title)
                         .tracking(3)
                         .accessibilityAddTraits(.isHeader)
                     Spacer()
@@ -41,7 +43,7 @@ struct Sheet: View {
             .padding(.vertical, 22)
         }
         .scrollIndicators(.hidden)
-        .frame(width: 420)
+        .frame(width: Self.width)
         .background {
             Rectangle().fill(.regularMaterial).overlay(Theme.ink.opacity(0.46))
                 .overlay(alignment: .leading) { Rectangle().fill(Theme.bone.opacity(0.16)).frame(width: 0.7) }
@@ -65,6 +67,9 @@ struct Sheet: View {
 struct SettingsList: View {
     @Bindable var game: Game
     @Environment(\.dynamicTypeSize) private var textSize
+    /// The hints come back in the game and not on this page, so the row itself
+    /// has to say that it was heard.
+    @State private var hasForgotten = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -78,9 +83,6 @@ struct SettingsList: View {
                 toggle("farshore.settings.left", $game.settings.isLeftHanded)
                 toggle("farshore.settings.haptics", $game.settings.hasHaptics)
             }
-            group("farshore.settings.sound") {
-                slider("farshore.settings.volume", $game.settings.volume, 0...1)
-            }
             group("farshore.settings.picture") {
                 choice("farshore.settings.picture", $game.settings.picture,
                        [(.automatic, "farshore.picture.automatic"), (.smooth, "farshore.picture.smooth"), (.sharp, "farshore.picture.sharp")])
@@ -88,7 +90,10 @@ struct SettingsList: View {
                     .font(.footnote).foregroundStyle(Theme.bone.opacity(0.62))
             }
             group("farshore.settings.more") {
-                SheetRow(key: "farshore.settings.hints", symbol: "arrow.counterclockwise") { game.forgetLessons() }
+                SheetRow(key: "farshore.settings.hints", symbol: hasForgotten ? "checkmark" : "arrow.counterclockwise") {
+                    game.forgetLessons()
+                    hasForgotten = true
+                }
                 SheetRow(key: "farshore.settings.credits", symbol: "chevron.right") { game.open(.credits) }
             }
         }
@@ -131,7 +136,7 @@ struct GuideList: View {
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
-    static func lines(isLeftHanded: Bool) -> [(symbol: String, key: String)] {
+    nonisolated static func lines(isLeftHanded: Bool) -> [(symbol: String, key: String)] {
         [("figure.walk", isLeftHanded ? "walk.mirrored" : "walk"), ("hand.draw", isLeftHanded ? "look.mirrored" : "look"),
          ("drop.fill", "water"), ("leaf.fill", "food"), ("flame.fill", "fire"), ("moon.stars.fill", "night"), ("sunrise.fill", "out")]
     }
@@ -179,7 +184,7 @@ struct LicencesList: View {
     static let texts = [(name: "Microsoft Rocketbox — MIT License", file: "Rocketbox-LICENSE"),
                         (name: "Noto Serif SC — SIL Open Font License 1.1", file: "NotoSerif-LICENSE")]
 
-    static func text(_ file: String) -> String? {
+    nonisolated static func text(_ file: String) -> String? {
         Bundle.module.url(forResource: file, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }
 
@@ -208,6 +213,7 @@ struct SheetRow: View {
                 Text(key, bundle: .module).font(.body)
                 Spacer()
                 Image(systemName: symbol).font(.footnote.weight(.semibold)).foregroundStyle(Theme.bone.opacity(0.5))
+                    .contentTransition(.symbolEffect(.replace))
             }
             .frame(minHeight: 42).contentShape(Rectangle())
         }

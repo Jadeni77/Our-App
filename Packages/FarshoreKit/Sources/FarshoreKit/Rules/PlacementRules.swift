@@ -45,6 +45,12 @@ public enum ContextualAction: Hashable, Sendable {
     case take(ForagePoint)
     case buildFire
     case putOut(UUID)
+
+    /// **What you take is a tap; what you change is a hold.** Drinking twice costs
+    /// nothing. A fire is one of three there will ever be, and putting one out is
+    /// the only thing on this island that takes something away — so both ask you
+    /// to mean it.
+    var isHeld: Bool { if case .take = self { return false } else { return true } }
 }
 
 /// Where a fire may go, and which verb the player is offered.

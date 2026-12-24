@@ -96,7 +96,9 @@ struct IslandRenderTests {
         #expect(complaints.isEmpty, "\(complaints.prefix(3).joined(separator: "\n"))")
 
         // Shadows that come and go as you walk: see `SCNGeometry.toItself`.
+        // What is drawn in its place from farther off casts one as well.
         let casting = engine.scene.rootNode.childNodes { node, _ in node.castsShadow && node.geometry != nil }.compactMap(\.geometry)
+            .flatMap { [$0] + ($0.levelsOfDetail ?? []).compactMap(\.geometry) }
         #expect(casting.count > 40)
         #expect(Set(casting.map(ObjectIdentifier.init)).count == casting.count, "two things share a shape, and both cast a shadow")
     }
@@ -109,6 +111,26 @@ struct IslandRenderTests {
         let casting = fires.childNodes { node, _ in node.castsShadow && node.geometry != nil }.compactMap(\.geometry)
         #expect(casting.count == 6, "stones and wood, three times")
         #expect(Set(casting.map(ObjectIdentifier.init)).count == casting.count)
+    }
+
+    /// Firewood is put together here and not in a modelling program, where a side
+    /// that faces the wrong way would have been seen at once.
+    @Test(arguments: [Float(1.7), 2.9, 3.5]) func aLogHasNoSideFacingIn(_ arc: Float) {
+        let log = FireKit.split(arc: arc, turned: 1.3)
+        #expect(log.points.count == log.normals.count && log.points.count == log.uvs.count && log.points.count == log.extras.count)
+        for side in stride(from: 0, to: log.indices.count, by: 3) {
+            let (a, b, c) = (Int(log.indices[side]), Int(log.indices[side + 1]), Int(log.indices[side + 2]))
+            let faces = simd_cross(log.points[b] - log.points[a], log.points[c] - log.points[a])
+            #expect(simd_dot(faces, log.normals[a] + log.normals[b] + log.normals[c]) > 0, "side \(side / 3)")
+        }
+    }
+
+    /// Nothing burns on the wrong side of the stones, or stands out of the top.
+    @Test func theWoodIsInsideTheRing() throws {
+        let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module)))
+        let wood = try #require(kit.logs).boundingBox
+        #expect(max(-wood.min.x, wood.max.x, -wood.min.z, wood.max.z) < 0.56)
+        #expect(wood.max.y > 0.4 && wood.max.y < 0.64)
     }
 
     /// A bump in a normal map is lit on the side the light is, and so is a

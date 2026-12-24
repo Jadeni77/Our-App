@@ -56,10 +56,8 @@ struct PlayView: View {
 /// The one button. It turns "there is a spring in reach" into "you drank from
 /// it", and "there is room for a fire here" into a fire.
 ///
-/// **What you take is a tap; what you change is a hold.** Drinking twice costs
-/// nothing. A fire is one of three there will ever be, and putting one out is
-/// the only thing on this island that takes something away — so both ask you to
-/// mean it, and show on the ground what they are about to do while you do.
+/// Some of what it offers has to be held (`ContextualAction.isHeld`), and shows
+/// on the ground what it is about to do for as long as it is.
 ///
 /// It does not assume it worked: `SurvivalDriver.take` and the engine's build
 /// and put-out are the only authority on that (Moonshot M45).
@@ -70,15 +68,10 @@ struct ActionButton: View {
 
     @GestureState private var isDown = false
     @State private var filled = 0.0
-    @State private var hold: Task<Void, Never>?
     @State private var needsTelling = false
 
-    /// Seconds.
-    static let holding = 0.75
-
-    private var isHeld: Bool { if case .take = action { return false } else { return true } }
     /// A fire can go down almost anywhere, almost always. The offer is there and
-    /// does not insist, until the light goes or the cold gets in.
+    /// does not insist, or say a word, until the light goes or the cold gets in.
     private var isQuiet: Bool {
         guard case .buildFire = action else { return false }
         return game.island.hour < Moment.lowSunHour && game.island.needs.warmth > 0.6 && !isDown
@@ -98,13 +91,13 @@ struct ActionButton: View {
                     .frame(width: size * 0.42, height: size * 0.42)
             }
             .frame(width: size, height: size)
+            .opacity(isQuiet ? 0.72 : 1)
             .scaleEffect(isDown ? 0.92 : 1)
             .frame(width: 84, height: 84)
             .contentShape(Circle())
             .gesture(DragGesture(minimumDistance: 0).updating($isDown) { _, down, _ in down = true })
             if isLeftHanded { words }
         }
-        .opacity(isQuiet ? 0.72 : 1)
         .animation(.spring(duration: 0.25), value: isDown)
         .animation(.easeInOut(duration: 0.5), value: isQuiet)
         .onChange(of: isDown) { _, down in down ? press() : release() }
@@ -117,42 +110,29 @@ struct ActionButton: View {
 
     private var words: some View {
         VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 3) {
-            Text(label, bundle: .module).font(Theme.display(18, .medium, relativeTo: .headline)).tracking(1)
-            if isHeld, needsTelling || isDown {
+            Text(label, bundle: .module).lettering(18, .medium, relativeTo: .headline).tracking(1)
+            if action.isHeld, needsTelling || isDown {
                 Text("farshore.action.hold", bundle: .module).font(.footnote.weight(.medium)).foregroundStyle(Theme.ember)
                     .transition(.opacity)
             }
         }
         .foregroundStyle(Theme.bone)
-        .liftedOffTheScene()
+        .smoked()
+        .opacity(isQuiet && !needsTelling ? 0 : 1)
         .animation(.easeInOut(duration: 0.2), value: needsTelling || isDown)
         .allowsHitTesting(false)
     }
 
     private func press() {
-        guard isHeld else {
-            game.press(action)
-            return
-        }
-        game.haptics.play(.light)
-        game.hold(true)
-        withAnimation(.linear(duration: Self.holding)) { filled = 1 }
-        hold = Task {
-            try? await Task.sleep(for: .seconds(Self.holding))
-            guard !Task.isCancelled else { return }
-            hold = nil
-            game.press(action)
-            game.hold(false)
-        }
+        game.lean(on: action)
+        guard action.isHeld else { return }
+        withAnimation(.linear(duration: Game.holding)) { filled = 1 }
     }
 
     private func release() {
         withAnimation(.easeOut(duration: 0.22)) { filled = 0 }
-        guard let unfinished = hold else { return }
-        unfinished.cancel()
-        hold = nil
-        game.hold(false)
         // Let go too soon: say what it wants, once, and stop saying it.
+        guard game.letGoOfTheButton() else { return }
         needsTelling = true
         Task {
             try? await Task.sleep(for: .seconds(1.8))
@@ -218,7 +198,7 @@ struct MomentView: View {
     var body: some View {
         VStack {
             Text(named: "farshore.moment." + moment.rawValue)
-                .font(Theme.display(27, .light, relativeTo: .title))
+                .lettering(27, .light, relativeTo: .title)
                 .tracking(2)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(Theme.bone)
@@ -229,8 +209,20 @@ struct MomentView: View {
                 .padding(.top, 54)
             Spacer()
         }
-        .onAppear { withAnimation(.easeOut(duration: 1.6)) { isShown = true } }
-        .accessibilityAddTraits(.updatesFrequently)
+        .frame(maxWidth: .infinity)
+        // The sky darkens behind it, so that it is read as easily over a beach.
+        .background(alignment: .top) {
+            LinearGradient(stops: [.init(color: .black.opacity(0.5), location: 0), .init(color: .black.opacity(0.4), location: 0.55), .init(color: .clear, location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .frame(height: 230)
+                .opacity(isShown ? 1 : 0)
+                .ignoresSafeArea()
+        }
+        .onAppear {
+            withAnimation(.easeOut(duration: 1.6)) { isShown = true }
+            // Gone again before anybody listening to the screen could have found it.
+            AccessibilityNotification.Announcement(Bundle.module.localizedString(forKey: "farshore.moment." + moment.rawValue, value: nil, table: nil)).post()
+        }
     }
 }
 
@@ -248,20 +240,21 @@ struct HintView: View {
                 if lesson == .look {
                     Capsule().fill(.black.opacity(0.16)).strokeBorder(Theme.bone.opacity(0.6), lineWidth: 1.2).frame(width: 176, height: 46)
                 } else {
-                    Circle().fill(.black.opacity(0.16)).strokeBorder(Theme.bone.opacity(0.6), lineWidth: 1.2).frame(width: 108, height: 108)
+                    Circle().fill(.black.opacity(0.16)).strokeBorder(Theme.bone.opacity(0.6), lineWidth: 1.2)
+                        .frame(width: ThumbStick.reach * 2, height: ThumbStick.reach * 2)
                 }
                 Circle().fill(Theme.bone.opacity(0.9)).frame(width: 34, height: 34).shadow(color: .black.opacity(0.35), radius: 6)
                     .phaseAnimator([0.0, 1.0, 1.0, 0.0]) { thumb, t in
-                        thumb.offset(x: lesson == .look ? (t - 0.5) * 118 : 0, y: lesson == .look ? 0 : -t * (lesson == .run ? 54 : 30))
+                        thumb.offset(x: lesson == .look ? (t - 0.5) * 118 : 0, y: lesson == .look ? 0 : -t * (lesson == .run ? ThumbStick.reach : 30))
                     } animation: { _ in .easeInOut(duration: 0.85) }
             }
             .frame(height: 112)
             Text(named: "farshore.hint." + lesson.rawValue)
-                .font(Theme.display(17, .medium, relativeTo: .body))
+                .lettering(17, .medium, relativeTo: .body)
                 .tracking(1)
                 .foregroundStyle(Theme.bone)
+                .smoked()
         }
-        .liftedOffTheScene()
         .frame(width: 270)
         // Clear of the button, whose side of the screen looking is done on.
         .padding(.bottom, lesson == .look ? 112 : 22)
@@ -294,7 +287,7 @@ struct NeedCard: View {
             VStack(spacing: 22) {
                 Image(systemName: symbol).font(.system(size: 34, weight: .ultraLight)).foregroundStyle(Theme.ember).accessibilityHidden(true)
                 Text(named: "farshore.need.\(need.rawValue).first")
-                    .font(Theme.display(23, .light, relativeTo: .title2))
+                    .lettering(23, .light, relativeTo: .title2)
                     .tracking(0.5)
                     .lineSpacing(9)
                     .multilineTextAlignment(.center)

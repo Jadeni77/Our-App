@@ -1,5 +1,6 @@
 import CoreText
 import Foundation
+import SwiftUI
 import Testing
 @testable import FarshoreKit
 
@@ -59,6 +60,20 @@ struct WordsTests {
             }
         }
         #expect(missing.isEmpty, "run Tools/farshore-assets/type.py again for \(String(missing))")
+    }
+
+    /// **Every character of a Chinese line is as wide as every other one.** Left
+    /// to itself the system puts half a character more after each comma and stop,
+    /// which on a line across the sky looks like something has been left out.
+    @MainActor
+    @Test(arguments: languages.dropFirst()) func aChineseLineHasNoHolesInIt(_ language: String) throws {
+        for name in composed.filter({ $0.hasPrefix("farshore.moment.") || $0.hasPrefix("farshore.need.") }) {
+            let line = Text(named: name).lettering(50).fixedSize().environment(\.locale, Locale(identifier: language))
+            let picture = ImageRenderer(content: line)
+            picture.scale = 1
+            let width = Double(try #require(picture.cgImage).width) / 50, letters = Double(try words(language)[name]?.count ?? 0)
+            #expect(letters > 0 && abs(width - letters) < 0.1, "\(name): \(letters) characters, room for \(width)")
+        }
     }
 }
 

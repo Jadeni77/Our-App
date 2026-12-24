@@ -380,21 +380,32 @@ struct IslandEngineTests {
         let terrain = try island()
         let renderer = frames(), heard = Heard()
         let engine = makeEngine(terrain, camp: try camp(), opening: .title, heard: heard)
-        run(engine, for: 1, from: 1, renderer: renderer)
+        // A clock of its own, as fast as the frames are: this one spends a minute
+        // looking at the title.
+        var now = Date(), time: TimeInterval = 1
+        engine.wallClock = { now }
+        func go(_ seconds: Double) {
+            for _ in 0..<Int(seconds * 30) {
+                now += 1.0 / 30
+                time += 1.0 / 30
+                engine.renderer(renderer, updateAtTime: time)
+            }
+        }
+        go(60)
         let before = engine.clock.startedAt
+        #expect(engine.clock.timeOfDay(at: now) > 0.04)
 
         engine.write { $0.framing = .follow; $0.glide = 2 }
-        run(engine, for: 1.5, from: 2.1, renderer: renderer)
+        go(1.5)
         await landed()
         #expect(!heard.last.isPlaying, "still on the way")
         #expect(heard.last.hour > Cinema.titleHour, "the night goes by on the way")
         #expect(engine.clock.startedAt == before)
 
-        run(engine, for: 1, from: 3.7, renderer: renderer)
+        go(1)
         await landed()
         #expect(heard.last.isPlaying)
-        #expect(engine.clock.startedAt > before)
-        #expect(engine.clock.timeOfDay(at: Date()) < 0.01)
+        #expect(engine.clock.timeOfDay(at: now) < 0.001, "it began when they got there")
         #expect(heard.last.hour < 0.01)
     }
 
@@ -1191,7 +1202,7 @@ struct IslandEngineTests {
     /// test is why both devices agree which world they are in; this is why
     /// they agree which fire is the spawn fire.
     ///
-    /// Each device wrote a row of its own — asserted, because two coordinators
+    /// Each device wrote a row of its own — asserted, because two engines
     /// over one store would also "agree", and prove nothing — and the rows
     /// carry one id, derived from the world.
     @Test func twoIndependentFirstLaunchesWriteTheSameSpawnFire() throws {
@@ -1659,7 +1670,7 @@ struct IslandEngineTests {
 
         engine.player.place(x: spot.x, z: spot.z, on: terrain)
         _ = await frame()
-        for attempt in 1...2 {
+        for _ in 1...2 {
             let seen = await frame { engine.ask(.build) }
             // Nothing drawn, nothing counted, nothing waiting to be written:
             // the fire that was already there, and only that.

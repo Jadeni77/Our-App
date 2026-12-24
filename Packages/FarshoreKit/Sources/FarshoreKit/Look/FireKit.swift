@@ -70,11 +70,16 @@ final class FireKit {
 
     // MARK: - Shapes
 
-    /// Leaning in on each other over a bed of coals, with two laid flat.
+    /// Split wood leaning in over a bed of coals, a log to either side of it, and
+    /// the small stuff it was lit with lying about underneath.
+    ///
+    /// The small stuff stays down there. A branch has arms, and stood on end in
+    /// the middle of a fire it has a head too.
     private static func stack(_ pack: MeshPack) -> MeshPack.Mesh? {
         let sticks = ["brancha", "branchb", "branchc"].compactMap(pack.mesh)
         guard sticks.count == 3 else { return nil }
-        var all = MeshPack.Mesh()
+        var all = MeshPack.Mesh(), random = SeededRandom(seed: 0x10C5)
+        func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }
         func lay(_ stick: MeshPack.Mesh, from: SIMD3<Float>, to: SIMD3<Float>, roll: Float, thick: Float) {
             let low = stick.points.map(\.z).min() ?? 0, high = stick.points.map(\.z).max() ?? 1
             let along = to - from, long = simd_length(along) / (high - low)
@@ -86,14 +91,17 @@ final class FireKit {
             m.columns.3 = SIMD4(from - turn.act(SIMD3(0, 0, low * long)), 1)
             all.add(stick, m)
         }
-        for i in 0..<6 {
-            let around = Float(i) * .pi / 3 + [0.1, -0.2, 0.25, 0, -0.15, 0.2][i]
-            let out = SIMD3(cos(around), 0, sin(around))
-            lay(sticks[i % 3], from: out * (0.37 + 0.03 * Float(i % 2)) + SIMD3(0, 0.03, 0),
-                to: -out * 0.05 + SIMD3(0, 0.50 + 0.05 * Float(i % 3), 0), roll: Float(i) * 1.7, thick: [0.62, 0.95, 0.95][i % 3])
+        for i in 0..<7 {
+            let around = Float(i) / 7 * 2 * .pi + between(-0.16, 0.16), across = around + between(-0.9, 0.9)
+            lay(split(arc: between(1.7, 2.9), turned: between(0, 6)),
+                from: SIMD3(cos(around), 0, sin(around)) * between(0.33, 0.40) + SIMD3(0, 0.02, 0),
+                to: SIMD3(cos(across), 0, sin(across)) * -between(0.02, 0.07) + SIMD3(0, between(0.36, 0.58), 0),
+                roll: between(0, 6), thick: between(0.050, 0.066))
         }
-        lay(sticks[0], from: SIMD3(-0.42, 0.06, -0.20), to: SIMD3(0.40, 0.07, 0.14), roll: 0.4, thick: 0.6)
-        lay(sticks[1], from: SIMD3(0.20, 0.07, -0.42), to: SIMD3(-0.16, 0.06, 0.40), roll: 2.1, thick: 1.0)
+        lay(split(arc: 3.5, turned: 0), from: SIMD3(-0.40, 0.055, -0.28), to: SIMD3(0.24, 0.06, -0.40), roll: 0.4, thick: 0.058)
+        lay(split(arc: 3.5, turned: 2), from: SIMD3(0.42, 0.055, 0.06), to: SIMD3(-0.05, 0.06, 0.44), roll: 2.1, thick: 0.062)
+        lay(sticks[0], from: SIMD3(-0.44, 0.05, 0.02), to: SIMD3(0.10, 0.09, 0.36), roll: 1.4, thick: 0.45)
+        lay(sticks[2], from: SIMD3(0.40, 0.05, -0.22), to: SIMD3(-0.20, 0.10, -0.10), roll: 0.2, thick: 0.5)
 
         // The coals: a low heap, painted from the same bark as the rest.
         let around = 20, rings = 5, start = UInt32(all.points.count)
@@ -114,8 +122,59 @@ final class FireKit {
                 all.indices += [i, j, i + n, j, j + n, i + n]
             }
         }
-        all.heat { 1 - simd_smoothstep(0.16, 0.50, simd_distance($0, SIMD3(0, 0.08, 0))) }
+        // Hottest in the coals, and black as far up as the flames go.
+        all.heat { 1 - simd_smoothstep(0.16, 0.50, simd_distance($0 * SIMD3(1, 0.75, 1), SIMD3(0, 0.06, 0))) }
         return all
+    }
+
+    /// A length of firewood, one long and one thick, lying along z: bark round as
+    /// much of it as `arc` says, and split flat from there in to the heart.
+    static func split(arc: Float, turned: Float) -> MeshPack.Mesh {
+        var log = MeshPack.Mesh()
+        let sides = 9, lengths = 6
+        /// From one end to the other, over a piece of the way round it.
+        func strip(_ across: [(at: SIMD2<Float>, out: SIMD2<Float>)], sheet: Float, shade: Float, wide: Float) {
+            let start = UInt32(log.points.count), n = UInt32(across.count)
+            for z in 0...lengths {
+                let along = Float(z) / Float(lengths), girth = 1.06 - 0.12 * along + 0.05 * sin(along * 9 + turned)
+                let bow = SIMD2(sin(turned), cos(turned)) * (0.30 * sin(along * .pi))
+                for (i, edge) in across.enumerated() {
+                    let knot = 1 + 0.07 * sin(Float(i) * 1.7 + along * 6 + turned * 3)
+                    let at = edge.at * (girth * knot) + bow
+                    log.points.append(SIMD3(at.x, at.y, along))
+                    log.normals.append(SIMD3(edge.out.x, edge.out.y, 0))
+                    log.uvs.append(SIMD2(Float(i) / Float(across.count - 1) * wide + turned, along * 1.1 + turned))
+                    log.extras.append(SIMD2(shade + 2 * sheet, 0))
+                }
+            }
+            for z in 0..<UInt32(lengths) {
+                for i in 0..<(n - 1) {
+                    let a = start + z * n + i, b = a + 1, c = a + n, d = c + 1
+                    log.indices += [a, b, c, b, d, c]
+                }
+            }
+        }
+        let bark = (0...sides).map { i -> SIMD2<Float> in
+            let angle = turned + arc * Float(i) / Float(sides)
+            return SIMD2(cos(angle), sin(angle))
+        }
+        let first = bark[0], last = bark[sides], heart = (first + last) * -0.12
+        let left = SIMD2(-last.y, last.x), right = SIMD2(first.y, -first.x)
+        strip(bark.map { ($0, $0) }, sheet: 1, shade: 0.92, wide: 0.55)
+        strip([(last, left), (heart, left)], sheet: 3, shade: 0.85, wide: 0.3)
+        strip([(heart, right), (first, right)], sheet: 3, shade: 0.85, wide: 0.3)
+        // Both ends, across the grain.
+        for (z, out) in [(0, Float(-1)), (lengths, 1)] {
+            let start = UInt32(log.points.count), rim = (0...sides).map { log.points[z * (sides + 1) + $0] }
+            for at in [SIMD3(heart.x, heart.y, Float(z) / Float(lengths))] + rim {
+                log.points.append(at)
+                log.normals.append(SIMD3(0, 0, out))
+                log.uvs.append(SIMD2(at.x, at.y) * 0.16 + turned)
+                log.extras.append(SIMD2(0.5 + 2 * 3, 0))
+            }
+            for i in 1...UInt32(sides) { log.indices += out > 0 ? [start, start + i, start + i + 1] : [start, start + i + 1, start + i] }
+        }
+        return log
     }
 
     private struct Card {

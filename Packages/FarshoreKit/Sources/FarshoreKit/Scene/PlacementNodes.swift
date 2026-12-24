@@ -45,7 +45,7 @@ public final class PlacementNodes: SCNNode {
     /// failure structurally impossible for a fire that was just built or put
     /// out: there is no event to forget to send, only a set to be handed.
     ///
-    /// The coordinator hands it that set at construction and after every
+    /// The engine hands it that set at construction and after every
     /// build and put-out (`IslandEngine.refresh()`), not on
     /// every frame: a fetch per frame is a cost, and on the render thread a
     /// hazard, for a set that only that loop changes.

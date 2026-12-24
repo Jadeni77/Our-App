@@ -93,7 +93,6 @@ final class Greenery {
         }
         let sticks = ["a", "b", "c"].map { geometry("branch\($0)", wood) }
         let log = (geometry("log", stone), geometry("log-mid", stone)), shell = geometry("shell", wood)
-        for (near, mid) in stones + [log] { near?.levelsOfDetail = [SCNLevelOfDetail(geometry: mid, worldSpaceDistance: 22)] }
 
         var far = Far()
         for thing in things {
@@ -108,12 +107,17 @@ final class Greenery {
                 let standing = Standing(thing: thing, transform: stance, at: at)
                 ferns[Self.cell(at), default: []].append(standing)
             case .rock, .log, .driftwood, .shell:
-                let casts = thing.kind == .rock || thing.kind == .log
-                let shape = thing.kind == .rock ? stones[thing.variant % 6].0 : thing.kind == .log ? log.0
-                    : thing.kind == .shell ? shell : sticks[thing.variant % 3]
-                let node = SCNNode(geometry: casts ? shape?.toItself() : shape)
+                let node = SCNNode(geometry: thing.kind == .shell ? shell : sticks[thing.variant % 3])
+                node.castsShadow = false
+                if thing.kind == .rock || thing.kind == .log {
+                    // Near and far, a shape of its own, because it casts a shadow
+                    // with either.
+                    let (near, mid) = thing.kind == .rock ? stones[thing.variant % 6] : log
+                    node.geometry = near?.toItself()
+                    node.geometry?.levelsOfDetail = [SCNLevelOfDetail(geometry: mid?.toItself(), worldSpaceDistance: 22)]
+                    node.castsShadow = true
+                }
                 node.simdTransform = stance
-                node.castsShadow = casts
                 root.addChildNode(node)
             }
         }

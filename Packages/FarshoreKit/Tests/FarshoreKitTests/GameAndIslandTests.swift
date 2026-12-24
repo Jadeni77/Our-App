@@ -1,0 +1,370 @@
+import Foundation
+import SceneKit
+import SwiftData
+import SwiftUI
+import Testing
+import UIKit
+@testable import FarshoreKit
+
+/// The game with a real island under it: what a thumb, a setting or a button
+/// does out there, and what comes back.
+///
+/// Either side has its own tests, and passes them with nothing in between.
+@MainActor
+struct GameAndIslandTests {
+    /// Both of them, and the hand that turns the pages of the island.
+    @MainActor private final class Both {
+        let game: Game
+        let engine: IslandEngine
+        private let renderer = SCNRenderer(device: nil, options: nil)
+        private var time: TimeInterval = 100
+        private var now = Date()
+
+        init(settings change: (inout Settings) -> Void = { _ in }, fires: [SIMD2<Double>] = []) throws {
+            let defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
+            var settings = Settings()
+            settings.who = .woman
+            change(&settings)
+            settings.save(to: defaults)
+            let container = try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)])
+            let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
+            for (i, fire) in fires.enumerated() {
+                try store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: world.id, now: Date(timeIntervalSinceNow: Double(i) - 1000))
+            }
+            let game = Game(container: nil, defaults: defaults, pace: 0.02)
+            let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+            engine = IslandEngine(terrain: terrain, store: store, worldID: world.id, isDressed: false, opening: .title) { [weak game] in game?.hear($0) }
+            self.game = game
+            engine.wallClock = { [unowned self] in now }
+            game.adopt(engine)
+        }
+
+        /// So many seconds of the island, and everything it had to say about them.
+        func go(_ seconds: Double) async {
+            for _ in 0..<max(Int((seconds * 30).rounded()), 1) {
+                time += 1.0 / 30
+                now += 1.0 / 30
+                engine.renderer(renderer, updateAtTime: time)
+            }
+            await withCheckedContinuation { (landed: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { landed.resume() } }
+        }
+
+        /// From the title to the player's shoulder.
+        func play() async {
+            await go(0.5)
+            game.begin()
+            await go(Cinema.arrival + 0.2)
+        }
+
+        /// Which way the camera is looking.
+        var looking: Double {
+            let front = engine.camera.simdWorldFront
+            return atan2(Double(front.x), Double(front.z))
+        }
+    }
+
+    /// A finger, wherever it is told to be.
+    private final class Finger: UITouch {
+        var at = CGPoint.zero
+        var when = 0.0
+        override func location(in view: UIView?) -> CGPoint { at }
+        override var timestamp: TimeInterval { when }
+    }
+
+    /// The glass of a phone on its side, eight hundred points across.
+    private func glass(over game: Game, isLeftHanded: Bool = false) -> TouchView {
+        let glass = TouchView(game: game)
+        glass.frame = CGRect(x: 0, y: 0, width: 800, height: 390)
+        glass.isLeftHanded = isLeftHanded
+        return glass
+    }
+
+    private func apart(_ a: Double, _ b: Double) -> Double { abs(atan2(sin(a - b), cos(a - b))) }
+
+    @Test func fromTheTitleToTheIslandAndBack() async throws {
+        let both = try Both()
+        await both.go(0.5)
+        #expect(both.game.phase == .title)
+        both.game.begin()
+        await both.go(1)
+        #expect(both.game.phase == .arriving)
+        await both.go(Cinema.arrival)
+        #expect(both.game.phase == .playing)
+        #expect(both.engine.cinema.isPlaying)
+        await both.game.leave()
+        await both.go(0.1)
+        #expect(!both.engine.cinema.isPlaying)
+    }
+
+    // MARK: - Thumbs
+
+    @Test func aThumbWalksThem() async throws {
+        let both = try Both()
+        await both.play()
+        let stood = SIMD2(both.engine.player.worldX, both.engine.player.worldZ)
+        both.game.push(SIMD2(0, 1))
+        await both.go(1)
+        let went = SIMD2(both.engine.player.worldX, both.engine.player.worldZ) - stood
+        #expect((went * went).sum().squareRoot() > 1)
+        both.game.push(.zero)
+        #expect(both.engine.told.input == .zero)
+    }
+
+    /// One side of the glass walks and the other looks round, and which is which
+    /// is the player's to say.
+    @Test(arguments: [false, true])
+    func eachThumbHasASideOfTheGlass(isLeftHanded: Bool) async throws {
+        let both = try Both()
+        await both.play()
+        let glass = glass(over: both.game, isLeftHanded: isLeftHanded)
+        let walking = Finger(), looking = Finger()
+        walking.at = CGPoint(x: isLeftHanded ? 700 : 100, y: 300)
+        looking.at = CGPoint(x: isLeftHanded ? 100 : 700, y: 200)
+        glass.touchesBegan([walking], with: nil)
+        glass.touchesBegan([looking], with: nil)
+
+        walking.at.y -= ThumbStick.reach
+        glass.touchesMoved([walking], with: nil)
+        #expect(both.engine.told.input == SIMD2(0, 1))
+        let heading = both.engine.told.heading
+        looking.at.x += 40
+        glass.touchesMoved([looking], with: nil)
+        #expect(both.engine.told.heading < heading)
+        #expect(both.engine.told.input == SIMD2(0, 1), "looking is not walking")
+
+        glass.touchesEnded([walking, looking], with: nil)
+        #expect(both.engine.told.input == .zero)
+        #expect(!both.engine.told.isLooking)
+    }
+
+    /// A call comes in with both thumbs down. They do not walk on without anybody,
+    /// and the view is not thrown round by a finger that was never lifted.
+    @Test func aThumbThatIsTakenAwayDoesNothingMore() async throws {
+        let both = try Both()
+        await both.play()
+        let glass = glass(over: both.game), walking = Finger(), looking = Finger()
+        walking.at = CGPoint(x: 100, y: 300)
+        looking.at = CGPoint(x: 500, y: 200)
+        func swipe() {
+            glass.touchesBegan([walking, looking], with: nil)
+            for step in 1...4 {
+                walking.at.y -= 15
+                looking.at.x += 15
+                looking.when += 1.0 / 60
+                glass.touchesMoved([walking, looking], with: nil)
+                #expect(both.engine.told.isLooking, "step \(step)")
+            }
+        }
+        swipe()
+        var heading = both.engine.told.heading
+        glass.touchesCancelled([walking, looking], with: nil)
+        #expect(both.engine.told.input == .zero)
+        #expect(!both.engine.told.isLooking)
+        #expect(both.engine.told.heading == heading)
+
+        // Lifted in the middle of the same movement, it goes on turning a little.
+        swipe()
+        heading = both.engine.told.heading
+        glass.touchesEnded([walking, looking], with: nil)
+        #expect(both.engine.told.heading < heading - 0.1)
+    }
+
+    /// How far the view turns, and which way up, is the player's to say.
+    @Test func theViewTurnsAsFastAsTheSettingsSay() async throws {
+        func turned(_ change: @escaping (inout Settings) -> Void) async throws -> SIMD2<Double> {
+            let both = try Both(settings: change)
+            await both.play()
+            let before = both.engine.told
+            both.game.turn(by: SIMD2(30, 20))
+            let after = both.engine.told
+            return SIMD2(after.heading - before.heading, after.pitch - before.pitch)
+        }
+        let usual = try await turned { _ in }, fast = try await turned { $0.lookSpeed = 2 }, inverted = try await turned { $0.isLookInverted = true }
+        #expect(abs(usual.x) > 0.05 && abs(usual.y) > 0.02)
+        #expect(abs(fast.x - usual.x * 2) < 1e-9)
+        #expect(abs(inverted.x - usual.x) < 1e-9)
+        #expect(abs(inverted.y + usual.y) < 1e-9)
+    }
+
+    /// **The second game of an evening begins the way the first one did.** What
+    /// the player was looking at when they left is not where the camera comes in.
+    @Test func theViewIsSteadyWhenTheNextGameBegins() async throws {
+        let both = try Both()
+        await both.play()
+        for _ in 0..<20 { both.game.turn(by: SIMD2(40, 0)) }
+        await both.go(1)
+        #expect(apart(both.looking, both.engine.outlook) > 1, "or this proves nothing")
+
+        await both.game.leave()
+        await both.go(0.5)
+        both.game.begin()
+        await both.go(Cinema.arrival - 0.2)
+        #expect(both.game.phase == .arriving)
+        var last = both.looking, most = 0.0
+        for _ in 0..<30 {
+            await both.go(1.0 / 30)
+            most = max(most, apart(both.looking, last))
+            last = both.looking
+        }
+        #expect(both.game.phase == .playing)
+        #expect(most < 0.03, "it swung \(most) in one frame")
+        #expect(apart(both.looking, both.engine.outlook) < 0.05)
+    }
+
+    // MARK: - The button
+
+    @Test func holdingForAFireBuildsOne() async throws {
+        let both = try Both()
+        await both.play()
+        // Away from the one that is burning, facing open sand.
+        let landing = IslandDefinition.farshore02.landing!
+        both.engine.player.place(x: landing.x, z: landing.y + 14, facing: 0, on: Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02))
+        await both.go(0.2)
+        #expect(both.game.island.action == .buildFire)
+
+        both.game.lean(on: .buildFire)
+        #expect(both.engine.told.isHolding, "or there is no ring on the ground to say where")
+        both.game.letGoOfTheButton()
+        #expect(!both.engine.told.isHolding)
+        // For longer than it would have had to be held.
+        try await Task.sleep(for: .milliseconds(80))
+        await both.go(0.2)
+        #expect(both.engine.fires.count == 1, "let go too soon")
+
+        both.game.lean(on: .buildFire)
+        #expect(await eventually { !both.game.isHolding })
+        await both.go(0.2)
+        #expect(both.engine.fires.count == 2)
+        #expect(!both.engine.told.isHolding)
+    }
+
+    /// A fire is one of three there will ever be, so where it is about to go is
+    /// shown on the ground, and only for as long as it is about to.
+    @Test func theGroundShowsWhereTheFireWouldGo() async throws {
+        let both = try Both()
+        await both.play()
+        let landing = IslandDefinition.farshore02.landing!
+        both.engine.player.place(x: landing.x, z: landing.y + 14, facing: 0, on: Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02))
+        await both.go(0.2)
+        let marks = try #require(both.engine.scene.rootNode.childNodes.lazy.compactMap { $0 as? Marks }.first)
+        #expect(marks.ring.opacity < 0.01)
+        both.engine.write { $0.isHolding = true }
+        await both.go(0.7)
+        #expect(marks.ring.opacity > 0.95)
+        both.engine.ask(.build)
+        await both.go(0.1)
+        let fire = try #require(both.engine.fires.first { abs($0.z - landing.y) > 5 }), hoop = try #require(marks.ring.geometry).boundingBox
+        #expect(abs(Double(hoop.min.x + hoop.max.x) / 2 - fire.x) < 0.05)
+        #expect(abs(Double(hoop.min.z + hoop.max.z) / 2 - fire.z) < 0.05)
+        both.engine.write { $0.isHolding = false }
+        await both.go(1)
+        #expect(marks.ring.opacity < 0.01)
+    }
+
+    // MARK: - The window
+
+    @Test func theWindowShowsWhatItIsToldTo() async throws {
+        let both = try Both()
+        func window(isRunning: Bool = true, picture: Settings.Picture = .automatic, sharpness: Double = 1) -> IslandSceneView {
+            IslandSceneView(engine: both.engine, isRunning: isRunning, picture: picture, sharpness: sharpness)
+        }
+        let host = UIHostingController(rootView: window()), pane = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 100))
+        pane.rootViewController = host
+        pane.isHidden = false
+        func update(_ next: IslandSceneView) {
+            host.rootView = next
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+        }
+        func scenery(in view: UIView) -> SCNView? { view as? SCNView ?? view.subviews.lazy.compactMap(scenery(in:)).first }
+        update(window())
+        let view = try #require(scenery(in: host.view))
+        #expect(view.scene === both.engine.scene && view.pointOfView === both.engine.camera && view.delegate === both.engine)
+        #expect(view.accessibilityElements?.isEmpty == true, "or SceneKit answers for itself, from the wrong thread")
+        #expect(view.preferredFramesPerSecond == 30)
+        update(window(picture: .smooth))
+        #expect(view.preferredFramesPerSecond == 60)
+
+        let finest = view.contentScaleFactor
+        update(window(sharpness: 0.5))
+        #expect(abs(view.contentScaleFactor - finest / 2) < 0.01)
+        update(window(picture: .sharp, sharpness: 0.5))
+        #expect(view.contentScaleFactor == finest, "as sharp as it goes, whatever it costs")
+
+        #expect(await eventually { view.isPlaying && view.rendersContinuously })
+        update(window(isRunning: false))
+        #expect(!view.isPlaying && !view.rendersContinuously)
+        update(window())
+        #expect(view.isPlaying && view.rendersContinuously)
+        pane.isHidden = true
+        pane.rootViewController = nil
+    }
+
+    // MARK: - Settings
+
+    @Test func theSettingsReachTheIsland() async throws {
+        let both = try Both()
+        #expect(both.engine.told.framesPerSecond == 30)
+        both.game.settings.picture = .smooth
+        #expect(both.engine.told.framesPerSecond == 60)
+    }
+
+    /// From the first title on, and not only once a camera has moved.
+    @Test func whoeverIsMadeSickByMovementIsShownNone() async throws {
+        let both = try Both()
+        #expect(!both.engine.told.isStill)
+        both.game.isStill = true
+        #expect(both.engine.told.isStill)
+        await both.go(0.5)
+        let eye = both.engine.camera.simdWorldPosition
+        await both.go(4)
+        #expect(simd_distance(both.engine.camera.simdWorldPosition, eye) < 0.001, "the title drifts")
+        both.game.begin()
+        await both.go(0.1)
+        #expect(both.engine.cinema.isPlaying, "and there is no flight to the island, only a cut")
+    }
+
+    /// Whoever was chosen is who is there: when it is opened, and as soon as they
+    /// change their mind.
+    @Test func whoWasChosenIsWhoIsThere() async throws {
+        let defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
+        var settings = Settings()
+        settings.who = .man
+        settings.save(to: defaults)
+        let game = Game(container: nil, defaults: defaults)
+        await game.load()
+        let engine = try #require(game.engine), renderer = SCNRenderer(device: nil, options: nil)
+        #expect(engine.player.person?.who == .man)
+
+        // And again before the first of them has had time to dress.
+        for who in [Person.Who.woman, .man, .woman, .man, .woman] { game.settings.who = who }
+        for frame in 0..<200 where frame < 60 || engine.player.person?.who != .woman {
+            engine.renderer(renderer, updateAtTime: 100 + Double(frame) / 30)
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        #expect(engine.player.person?.who == .woman)
+    }
+
+    // MARK: - Camp
+
+    /// The title is a picture of the camp, looking the best way there is to look
+    /// from it. The camp has moved, so it is another way.
+    @Test func theTitleLooksTheRightWayFromAMovedCamp() async throws {
+        let landing = IslandDefinition.farshore02.landing!, other = SIMD2(330.0, 368.0)
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+        let best = Outlook.best(from: (x: other.x, z: other.y), on: terrain)
+        let both = try Both(fires: [landing, other])
+        #expect(apart(both.engine.outlook, best) > 0.3, "or it is the same way from both")
+        await both.play()
+        both.engine.ask(.putOut(try #require(both.engine.fires.first?.id)))
+        await both.go(0.1)
+        #expect(both.engine.fires.count == 1)
+        await both.game.leave()
+        await both.go(0.1)
+        #expect(apart(both.engine.outlook, best) < 0.001)
+        both.game.begin()
+        await both.go(Cinema.arrival + 0.2)
+        #expect(both.game.phase == .playing)
+        #expect(apart(both.looking, best) < 0.05)
+    }
+}

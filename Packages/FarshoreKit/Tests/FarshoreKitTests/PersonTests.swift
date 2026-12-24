@@ -48,4 +48,18 @@ struct PersonTests {
         person.perform(.gather)
         #expect(try #require(try heights(person, over: 0.8).max()) < down + 0.12)
     }
+
+    /// Out on their feet, they still end up on the ground.
+    @Test(arguments: Person.Who.allCases) func whoeverPassesOutWalkingGoesDown(who: Person.Who) throws {
+        let person = try #require(Person(who, in: .module))
+        func walk(_ speed: Double, _ seconds: Double) throws -> Float {
+            for _ in 0..<Int(seconds / Self.frame) { person.live(travelled: speed * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 } }
+            return try #require(person.mouth).y
+        }
+        let upright = try walk(2.4, 1)
+        person.perform(.fall)
+        // The legs go on for a moment, the way they do.
+        _ = try walk(1.6, 0.2)
+        #expect(try walk(0, 2.5) < upright - 0.4)
+    }
 }

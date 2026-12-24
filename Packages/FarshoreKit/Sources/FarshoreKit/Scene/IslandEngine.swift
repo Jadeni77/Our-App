@@ -15,7 +15,6 @@ struct IslandReport: Equatable, Sendable {
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
-    var isByFire = false
     /// Whether the island is the player's to walk about on, or still being
     /// shown to them.
     var isPlaying = false
@@ -195,6 +194,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         inbox.withLock(mutate)
     }
 
+    /// What it has been told and has not been told otherwise since.
+    var told: Inbox { inbox.withLock { $0 } }
+
     /// Presses of the same thing inside one frame are one press: nobody has
     /// thumbs that fast, and a spring is never used up, so letting both through
     /// would be two drinks for what the player felt as one.
@@ -299,14 +301,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Somebody else, from the next frame on. Reading a whole person takes a
     /// few frames' worth of time, so it is not done on a frame.
+    ///
+    /// One after another, and only the last one asked for: read side by side, the
+    /// first of two could be ready last, and the player would be somebody they
+    /// had already changed their mind about.
     func become(_ who: Person.Who) {
-        DispatchQueue.global(qos: .userInitiated).async { [self] in
-            guard let person = Person(who, in: .module) else { return }
+        wanted.withLock { $0 = who }
+        wardrobe.async { [self] in
+            guard wanted.withLock({ $0 == who }), let person = Person(who, in: .module) else { return }
             nonisolated(unsafe) let arrived = person
             waiting.withLock { $0 = arrived }
         }
     }
     private let waiting = OSAllocatedUnfairLock<Person?>(uncheckedState: nil)
+    private let wanted = OSAllocatedUnfairLock<Person.Who?>(initialState: nil)
+    private let wardrobe = DispatchQueue(label: "farshore.wardrobe", qos: .userInitiated)
 
     /// Puts the player down beside their fire, facing the way the camera
     /// does, so that the first thing they see is the fire and what lies
@@ -429,14 +438,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         placed.map { (id: $0.id, kind: $0.kind, x: $0.x, z: $0.z) }
     }
 
-    /// What is live when the coordinator is built, after writing the spawn
+    /// What is live when the engine is built, after writing the spawn
     /// fire if no fire is burning.
     ///
     /// **The spawn fire is a row like any other**: written here on a
     /// first launch, found and left alone on every launch after. The
     /// condition is "no fire is burning", read from the store — never
     /// "this is a new install", held somewhere else — so a second launch,
-    /// or a second coordinator over the same store, writes nothing, and
+    /// or a second engine over the same store, writes nothing, and
     /// there is one code path for every fire.
     ///
     /// **Its id is derived from the world; every other fire's is random.**
@@ -573,17 +582,27 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Points the camera at whatever it is there to show, and starts the
     /// session when it gets to the player's shoulder.
-    private func direct(_ inbox: Inbox, _ dt: Double, _ now: Date) {
+    private func direct(_ inbox: inout Inbox, _ dt: Double, _ now: Date) {
         let wasPlaying = cinema.isPlaying
         if inbox.framing != cinema.framing {
             // Leaving the game for the title is another hour and maybe another
             // place, so there is no way of getting there but a cut.
             let isCut = wasPlaying || inbox.glide == 0
-            if wasPlaying { settleIn(heading: outlook) }
+            if wasPlaying {
+                // They may have moved camp, and there is another way to look
+                // from there.
+                outlook = Outlook.best(from: homePosition, on: terrain)
+                settleIn(heading: outlook)
+            }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
         }
         cinema.advance(by: dt)
-        if cinema.isPlaying, !wasPlaying { beginDay(now: now) }
+        guard cinema.isPlaying, !wasPlaying else { return }
+        beginDay(now: now)
+        // The way the camera came in. What the inbox still has is the way the
+        // last session was looking when it ended.
+        (inbox.heading, inbox.pitch) = (outlook, FollowCamera.restingPitch)
+        self.inbox.withLock { [inbox] in ($0.heading, $0.pitch) = (inbox.heading, inbox.pitch) }
     }
     private var shown: Shot?
 
@@ -693,7 +712,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // clock, and every line below wants to run against where they actually
         // are and what time it actually is.
         if inbox.asked.contains(.wake) { wake(now: now, heading: inbox.heading) }
-        direct(inbox, dt, now)
+        direct(&inbox, dt, now)
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
         player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, terrain: terrain, obstacles: obstacles)
@@ -728,7 +747,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                           action: action,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
-                          isByFire: ProximityRules.isNearAnyFire(playerX: player.worldX, playerZ: player.worldZ, fires: fires),
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
                           sharpness: governor.sharpness))
     }

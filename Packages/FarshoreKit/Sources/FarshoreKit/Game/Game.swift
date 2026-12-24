@@ -17,7 +17,7 @@ final class Game {
         /// Fail soft, never a dead end (principle 7).
         case failed
         case title
-        /// The first time only: making a character.
+        /// The first time only: which of the two to play.
         case choosing
         /// The camera is on its way to the player's shoulder, by way of a night.
         case arriving
@@ -60,14 +60,24 @@ final class Game {
         }
     }
 
+    /// Whether the player has asked the phone to move nothing for the look of it.
+    @ObservationIgnored var isStill = false {
+        didSet { passOn() }
+    }
+
     @ObservationIgnored let haptics = Haptics()
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let container: ModelContainer?
+    /// Times as long as everything takes. Only a test is in a hurry.
+    @ObservationIgnored private let pace: Double
     @ObservationIgnored private var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
     @ObservationIgnored private var practice = Practice()
     @ObservationIgnored private var hintTask: Task<Void, Never>?
     @ObservationIgnored private var momentTask: Task<Void, Never>?
     @ObservationIgnored private var heartTask: Task<Void, Never>?
+    @ObservationIgnored private var holdTask: Task<Void, Never>?
+    /// Whether the app is the one in front, and not behind a call.
+    @ObservationIgnored private var isInFront = true
     @ObservationIgnored private var pushed: (stick: SIMD2<Double>, since: Date)?
     /// Whether a script is choosing what is on the screen (`Stage`), in which
     /// case nothing else gets to.
@@ -75,8 +85,9 @@ final class Game {
 
     private static let playedKey = "farshore.landed"
 
-    init(container: ModelContainer?, defaults: UserDefaults = .standard) {
+    init(container: ModelContainer?, defaults: UserDefaults = .standard, pace: Double = 1) {
         self.container = container
+        self.pace = pace
         self.defaults = defaults
         settings = Settings.load(from: defaults)
         hasPlayed = defaults.bool(forKey: Self.playedKey)
@@ -101,6 +112,12 @@ final class Game {
                                 who: who, opening: .title) { news in self?.hear(news) }
         }.value
         guard let built else { phase = .failed; return }
+        heed(.default)
+        adopt(built)
+    }
+
+    /// The island is there.
+    func adopt(_ built: IslandEngine) {
         engine = built
         look = (built.outlook, FollowCamera.restingPitch)
         passOn()
@@ -114,6 +131,23 @@ final class Game {
     var isRunning: Bool {
         guard phase == .playing else { return true }
         return pages.isEmpty && card == nil
+    }
+
+    /// Whether the phone has to stay awake for them. A night by the fire is five
+    /// minutes without a touch, which to a phone is nobody being there.
+    var isKeptAwake: Bool { phase == .playing && isRunning && !isOut }
+
+    /// A call, or a swipe down from the top of the screen. Coming back to a game
+    /// that has been running without you is how you find yourself dead.
+    func heed(_ center: NotificationCenter) {
+        for (name, isInFront) in [(UIApplication.willResignActiveNotification, false), (UIApplication.didBecomeActiveNotification, true)] {
+            center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.isInFront = isInFront
+                    if !isInFront { self?.pause() }
+                }
+            }
+        }
     }
 
     /// The engine has news.
@@ -147,6 +181,8 @@ final class Game {
     func begin() {
         guard phase == .title else { return }
         haptics.play(.done)
+        // The settings can be open beside the button.
+        pages = []
         guard settings.who != nil else {
             phase = .choosing
             frame(.portrait, over: Cinema.turn)
@@ -155,7 +191,7 @@ final class Game {
         arrive()
     }
 
-    /// The character is made, and the game begins.
+    /// The character is chosen, and the game begins.
     func arrive() {
         guard phase == .title || phase == .choosing else { return }
         if settings.who == nil { settings.who = .woman }
@@ -171,6 +207,8 @@ final class Game {
         hasPlayed = true
         practice = Practice()
         nextHint(after: 4)
+        // They were called away while the camera was on its way here.
+        if !isInFront { pause() }
     }
 
     /// Back to the title. The session is over, the way it is when the app is
@@ -183,16 +221,19 @@ final class Game {
         letGo()
         haptics.play(.light)
         isDark = true
-        try? await Task.sleep(for: .seconds(Self.darkening))
+        try? await Task.sleep(for: .seconds(Self.darkening * pace))
         pages = []
         card = nil
         moment = nil
         hint = nil
         hintTask?.cancel()
+        momentTask?.cancel()
+        isOut = false
         phase = .title
+        listenToHeart()
         frame(.title, over: 0)
         // Long enough for the island to have been drawn from over there.
-        try? await Task.sleep(for: .seconds(0.25))
+        try? await Task.sleep(for: .seconds(0.25 * pace))
         isDark = false
     }
 
@@ -200,11 +241,10 @@ final class Game {
     static let darkening = 0.45
 
     private func frame(_ framing: Cinema.Framing, over seconds: Double) {
-        let isStill = UIAccessibility.isReduceMotionEnabled
+        let isStill = isStill
         engine?.write {
             $0.framing = framing
             $0.glide = isStill ? 0 : seconds
-            $0.isStill = isStill
         }
     }
 
@@ -236,8 +276,6 @@ final class Game {
         pages = pages.first == .pause ? [.pause, page] : [page]
     }
 
-    /// The phone rang, or somebody pressed pause. Coming back to a game that has
-    /// been running without you is how you find yourself dead.
     func pause() {
         guard phase == .playing, pages.isEmpty, !isOut else { return }
         letGo()
@@ -270,7 +308,7 @@ final class Game {
     /// It has let go, at this many points a second. The view goes on turning for
     /// a moment, the way anything with weight does.
     func stopTurning(at speed: SIMD2<Double>) {
-        if !UIAccessibility.isReduceMotionEnabled {
+        if !isStill {
             let turned = LookFinger.turn(speed * 0.11, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
             look.heading += min(max(turned.heading, -0.7), 0.7)
             look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
@@ -290,12 +328,40 @@ final class Game {
     /// Everything off the glass.
     private func letGo() {
         push(.zero)
-        isHolding = false
-        engine?.write { $0.isHolding = false }
+        letGoOfTheButton()
     }
 
-    /// Leaning on the button, for the things that have to be held.
-    func hold(_ isDown: Bool) {
+    /// Seconds.
+    static let holding = 0.75
+
+    /// A finger comes down on the button. What is taken is taken at once; what
+    /// has to be meant has to be held for a moment — see `ContextualAction.isHeld`.
+    func lean(on action: ContextualAction) {
+        guard action.isHeld else { return press(action) }
+        haptics.play(.light)
+        hold(true)
+        holdTask = Task { [weak self, pace] in
+            try? await Task.sleep(for: .seconds(Self.holding * pace))
+            guard let self, !Task.isCancelled else { return }
+            holdTask = nil
+            press(action)
+            hold(false)
+        }
+    }
+
+    /// And off it again.
+    ///
+    /// - Returns: whether that was too soon for anything to have been done.
+    @discardableResult
+    func letGoOfTheButton() -> Bool {
+        guard let unfinished = holdTask else { return false }
+        unfinished.cancel()
+        holdTask = nil
+        hold(false)
+        return true
+    }
+
+    private func hold(_ isDown: Bool) {
         isHolding = isDown
         engine?.write { $0.isHolding = isDown }
     }
@@ -374,9 +440,26 @@ final class Game {
     private func nextHint(after seconds: Double) {
         hintTask?.cancel()
         hintTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(seconds))
+            await self?.wait(seconds)
             guard let self, !Task.isCancelled, phase == .playing else { return }
             hint = LessonRules.hint(learned: settings.learned, practice: practice)
+            // A thumb held perfectly still says nothing, and is walking all the
+            // same.
+            while hint != nil, !Task.isCancelled {
+                await wait(0.3)
+                if let pushed, !Task.isCancelled { note(pushed.stick) }
+            }
+        }
+    }
+
+    /// So many seconds of the game, and not of a menu lying over it: what is said
+    /// must not be over before there was anybody to read it.
+    private func wait(_ seconds: Double) async {
+        var left = seconds
+        while left > 0, !Task.isCancelled {
+            let part = min(left, 0.1)
+            try? await Task.sleep(for: .seconds(part * pace))
+            if isRunning { left -= part }
         }
     }
 
@@ -384,16 +467,18 @@ final class Game {
         momentTask?.cancel()
         self.moment = moment
         momentTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4.6))
+            await self?.wait(4.6)
             guard !Task.isCancelled else { return }
             self?.moment = nil
         }
     }
 
+    var isHeartFelt: Bool { heartTask != nil }
+
     /// Near the end it can be felt.
     private func listenToHeart() {
-        let isFailing = NeedSignalRules.sight(island.needs).swimming > 0 && !isOut
-        guard isFailing != (heartTask != nil) else { return }
+        let isFailing = phase == .playing && !isOut && NeedSignalRules.sight(island.needs).swimming > 0
+        guard isFailing != isHeartFelt else { return }
         guard isFailing else {
             heartTask?.cancel()
             heartTask = nil
@@ -413,11 +498,12 @@ final class Game {
     }
 
     private func passOn() {
-        let look = look, framesPerSecond = settings.picture.framesPerSecond
+        let look = look, framesPerSecond = settings.picture.framesPerSecond, isStill = isStill
         engine?.write {
             $0.heading = look.heading
             $0.pitch = look.pitch
             $0.framesPerSecond = framesPerSecond
+            $0.isStill = isStill
         }
     }
 

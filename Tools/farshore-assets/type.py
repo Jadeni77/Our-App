@@ -5,7 +5,7 @@
 Reads every character the strings catalogue uses and writes the two weights the
 interface is set in with those and nothing else, which is a hundredth of the
 size. Run it again whenever a string gains a character the font does not have;
-`TypefaceTests` fails until you do.
+`WordsTests` fails until you do.
 
 Needs `fonttools`. The font is Google's Noto Serif SC, from
 github.com/google/fonts/tree/main/ofl/notoserifsc, under the SIL Open Font

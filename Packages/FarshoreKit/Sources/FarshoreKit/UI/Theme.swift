@@ -13,13 +13,6 @@ enum Theme {
     static let bone = Color(red: 0.972, green: 0.945, blue: 0.898)
     static let ember = Color(red: 1.0, green: 0.698, blue: 0.424)
 
-    /// The game's own voice: names, menus, the line across the sky. Everything
-    /// that has to be read quickly or adjusted is in the system's.
-    static func display(_ size: CGFloat, _ weight: Typeface = .light, relativeTo style: Font.TextStyle = .title) -> Font {
-        weight.register()
-        return .custom(weight.rawValue, size: size, relativeTo: style)
-    }
-
     /// The least a finger can be asked to hit.
     static let touch: CGFloat = 46
 
@@ -31,7 +24,7 @@ enum Theme {
 
 /// One serif in two weights, cut down to the characters the game says — see
 /// `Tools/farshore-assets/type.py`, which has to be run again when it says new
-/// ones. `TypefaceTests` notices when it was not.
+/// ones. `WordsTests` notices when it was not.
 enum Typeface: String, CaseIterable {
     case light = "FarshoreSerif-Light"
     case medium = "FarshoreSerif-Medium"
@@ -48,12 +41,32 @@ enum Typeface: String, CaseIterable {
     }()
 }
 
+extension Font {
+    /// The game's own voice: names, menus, the line across the sky. Everything
+    /// that has to be read quickly or adjusted is in the system's.
+    static func lettering(_ size: CGFloat, _ weight: Typeface = .light, relativeTo style: Font.TextStyle = .title) -> Font {
+        weight.register()
+        return .custom(weight.rawValue, size: size, relativeTo: style)
+    }
+}
+
 extension Text {
     /// A line of the game's, by the name it has in the catalogue. For names that
     /// are put together: written straight into a `LocalizedStringKey`, the part
     /// that varies would be taken for something to be printed and not for part
     /// of the name.
     init(named name: String) { self.init(LocalizedStringKey(name), bundle: .module) }
+
+    /// In the game's own voice, and set the way English is, in every language.
+    ///
+    /// Told that a line is Chinese, the system puts half a character more after
+    /// every comma and stop, which this font has no need of and which reads as a
+    /// hole in the line. It has to be the text itself that says otherwise: a line
+    /// out of the catalogue knows what language it is in, and takes no notice of
+    /// what is said about the view round it.
+    func lettering(_ size: CGFloat, _ weight: Typeface = .light, relativeTo style: Font.TextStyle = .title) -> Text {
+        font(.lettering(size, weight, relativeTo: style)).typesettingLanguage(Locale.Language(identifier: "en"))
+    }
 }
 
 /// A name, letter by letter, so that they can draw together as it appears.
@@ -79,6 +92,18 @@ struct Letters: View {
 }
 
 extension View {
+    /// For small letters over white sand at noon, which are the hardest thing on
+    /// this screen to read: dark close round each of them, and a breath of it
+    /// behind the whole, too wide and too faint to be seen for itself. On the
+    /// brightest sand there is, five times as dark as the letters are light.
+    func smoked() -> some View {
+        shadow(color: .black.opacity(0.75), radius: 1.3)
+            .shadow(color: .black.opacity(0.6), radius: 4)
+            .background {
+                Capsule().fill(.black.opacity(0.4)).padding(.horizontal, -16).padding(.vertical, -5).blur(radius: 20)
+            }
+    }
+
     /// Keeps light type readable over a bright beach without a box behind it.
     func liftedOffTheScene(_ strength: Double = 1) -> some View {
         shadow(color: .black.opacity(0.42 * strength), radius: 9, y: 1)
@@ -114,8 +139,10 @@ struct MenuItem: View {
                     .fill(Theme.ember)
                     .frame(width: isChosen ? 18 : 0, height: 2)
                 Text(key, bundle: .module)
-                    .font(Theme.display(isMain ? 27 : 20, isMain ? .light : .medium, relativeTo: .title2))
+                    .lettering(isMain ? 27 : 20, isMain ? .light : .medium, relativeTo: .title2)
                     .tracking(isMain ? 3 : 1.5)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .padding(.leading, isChosen ? 0 : -12)
             .frame(minHeight: Theme.touch, alignment: .leading)
@@ -142,7 +169,7 @@ private struct MenuPress: ButtonStyle {
 struct OutlinePress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(Theme.display(17, .medium, relativeTo: .body))
+            .font(.lettering(17, .medium, relativeTo: .body))
             .tracking(1.5)
             .foregroundStyle(configuration.isPressed ? Theme.ink : Theme.bone)
             .padding(.horizontal, 30)

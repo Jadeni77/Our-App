@@ -27,8 +27,8 @@ struct BlackoutView: View {
             Color.black.opacity(isStill ? shut : max(shut - 0.75, 0) * 4)
             if isSpeaking {
                 VStack(spacing: 18) {
-                    Text("farshore.death.title", bundle: .module).font(Theme.display(34, .light, relativeTo: .largeTitle)).tracking(6)
-                    Text("farshore.death.body", bundle: .module).font(Theme.display(17, .medium, relativeTo: .body)).tracking(1)
+                    Text("farshore.death.title", bundle: .module).lettering(34, .light, relativeTo: .largeTitle).tracking(6)
+                    Text("farshore.death.body", bundle: .module).lettering(17, .medium, relativeTo: .body).tracking(1)
                         .foregroundStyle(Theme.bone.opacity(0.8))
                     Text("farshore.death.continue", bundle: .module).font(.footnote).foregroundStyle(Theme.ember.opacity(0.9))
                         .padding(.top, 22)

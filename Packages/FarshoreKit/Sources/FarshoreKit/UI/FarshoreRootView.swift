@@ -6,7 +6,7 @@ import SwiftUI
 /// kept in, which is passed because a package has no other way to reach it.
 public struct FarshoreRootView: View {
     @State private var game: Game
-    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var isStill
 
     /// `nil` is fine: the island can be walked but not built on, and nothing is
     /// kept.
@@ -40,8 +40,7 @@ public struct FarshoreRootView: View {
         }
         .tint(Theme.ember)
         .task { await game.load() }
-        // Coming back to a game that has been running without you is how you
-        // find yourself dead.
-        .onChange(of: scenePhase) { _, phase in if phase != .active { game.pause() } }
+        .onChange(of: isStill, initial: true) { game.isStill = isStill }
+        .onChange(of: game.isKeptAwake, initial: true) { UIApplication.shared.isIdleTimerDisabled = game.isKeptAwake }
     }
 }

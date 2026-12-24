@@ -150,9 +150,9 @@
     },
     "farshore.who.title" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Create your character" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "创建角色" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "建立角色" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Choose your character" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "选择角色" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "選擇角色" } }
       }
     },
     "farshore.who.woman" : {

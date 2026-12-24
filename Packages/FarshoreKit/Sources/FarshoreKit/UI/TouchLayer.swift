@@ -44,7 +44,6 @@ final class TouchView: UIView {
         knob.shadowRadius = 6
         knob.shadowOffset = .zero
         // An arc on the rim, on the side you are going: lit when you run.
-        way.path = CGPath(ellipseIn: .zero, transform: nil)
         let arc = CGMutablePath()
         arc.addArc(center: .zero, radius: reach, startAngle: -.pi / 2 - 0.5, endAngle: -.pi / 2 + 0.5, clockwise: false)
         way.path = arc

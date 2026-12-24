@@ -68,6 +68,8 @@ extension Shaders {
     float fsBody = saturate(1.0 - abs(fsQ.x + fsSway) / fsWide);
     float fsTorn = (fsFine * 0.80 + fsBig * 0.55) * smoothstep(0.10, 0.95, fsUp) * 1.15 + smoothstep(0.55, 1.0, fsUp) * 0.35;
     float fsF = saturate(fsBody * 1.35 - fsTorn) * smoothstep(0.0, 0.10, fsUp);
+    // Out before the edge of the card, or a tall one is cut off straight.
+    fsF *= (1.0 - smoothstep(0.76, 0.98, fsUp)) * (1.0 - smoothstep(0.82, 0.98, abs(fsQ.x)));
     float3 fsC = mix(float3(1.10, 0.085, 0.004), float3(1.75, 0.47, 0.040), smoothstep(0.03, 0.42, fsF));
     fsC = mix(fsC, float3(2.05, 1.10, 0.26), smoothstep(0.42, 1.0, fsF) * (1.0 - 0.75 * fsUp));
     float fsA = smoothstep(0.0, 0.40, fsF);

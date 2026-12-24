@@ -9,8 +9,8 @@ import UIKit
 /// that would go out. A fire is one of three there will ever be. It should not
 /// be a surprise where it lands.
 final class Marks: SCNNode {
-    private let glint = SCNNode()
-    private let ring = SCNNode()
+    let glint = SCNNode()
+    let ring = SCNNode()
     private let glow: SCNMaterial
     private var seen = (glint: 0.0, ring: 0.0)
     private var ringed: SIMD2<Double>?

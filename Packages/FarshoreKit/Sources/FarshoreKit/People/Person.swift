@@ -24,6 +24,7 @@ final class Person {
     let node = SCNNode()
     let materials: [SCNMaterial]
 
+    let who: Who
     private let figure: Figure
     private let footing: Footing?
     private let bones: [SCNNode]
@@ -54,6 +55,7 @@ final class Person {
             Logger(subsystem: "FarshoreKit", category: "Person").error("no figure called \(who.rawValue, privacy: .public)")
             return nil
         }
+        self.who = who
         self.figure = figure
         footing = Footing(figure)
         neck = figure.bone("Neck")
@@ -152,7 +154,8 @@ final class Person {
         var wanted: Float = 0
         if var going = act, let (down, busy, up) = times(of: going.what) {
             going.elapsed += seconds
-            if pace > 0.6 || going.elapsed > down + busy + up {
+            // Walking off is how anything is left unfinished, except falling.
+            if (pace > 0.6 && going.what != .fall) || going.elapsed > down + busy + up {
                 act = nil
             } else {
                 act = going

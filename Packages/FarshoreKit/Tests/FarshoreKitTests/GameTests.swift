@@ -1,6 +1,21 @@
 import Foundation
 import Testing
+import UIKit
 @testable import FarshoreKit
+
+/// Waits for something that is on its way, and not for ever.
+///
+/// Counted in looks and not in seconds. Every test of the game shares one thread
+/// with the others, some of which keep it for seconds at a time, and what is
+/// being waited for gets no further in those than the waiting does.
+@MainActor
+func eventually(_ isSo: () -> Bool) async -> Bool {
+    for _ in 0..<1200 {
+        if isSo() { return true }
+        try? await Task.sleep(for: .milliseconds(2))
+    }
+    return isSo()
+}
 
 /// The game around the island, with no island: it is told what one would have
 /// said, and asked what would be on the screen.
@@ -10,11 +25,12 @@ struct GameTests {
 
     init() throws { defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")) }
 
-    private func game(who: Person.Who? = .woman) -> Game {
+    /// Everything that takes a while takes a fiftieth of it.
+    private func game(who: Person.Who? = .woman, pace: Double = 0.02) -> Game {
         var settings = Settings.load(from: defaults)
         settings.who = who
         settings.save(to: defaults)
-        return Game(container: nil, defaults: defaults)
+        return Game(container: nil, defaults: defaults, pace: pace)
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
@@ -210,9 +226,10 @@ struct GameTests {
     @Test func leavingGoesBackToTheTitle() async {
         let game = playing()
         game.pause()
+        var wasPlaying = false
         let leaving = Task { await game.leave() }
-        while !game.isDark { await Task.yield() }
-        #expect(game.phase == .playing, "not until it cannot be seen")
+        #expect(await eventually { wasPlaying = wasPlaying || game.phase == .playing; return game.isDark }, "it never gets dark")
+        #expect(wasPlaying, "not until it cannot be seen")
         await leaving.value
         #expect(game.phase == .title)
         #expect(!game.isDark)
@@ -220,7 +237,155 @@ struct GameTests {
         #expect(game.moment == nil && game.card == nil && game.hint == nil)
     }
 
+    /// Play can be reached beside an open sheet, and what it starts is a game and
+    /// not a game standing still behind the settings.
+    @Test func playingPutsTheSettingsAway() {
+        let game = game()
+        game.hear(news(isPlaying: false))
+        game.turn(to: .settings)
+        game.begin()
+        #expect(game.pages.isEmpty)
+        game.hear(news(hour: 0))
+        #expect(game.isRunning)
+
+        let first = self.game(who: nil)
+        first.hear(news(isPlaying: false))
+        first.turn(to: .settings)
+        first.begin()
+        #expect(first.phase == .choosing)
+        #expect(first.pages.isEmpty)
+    }
+
+    /// Paused in the very frame they went out in. The next session is somebody
+    /// else's morning.
+    @Test func leavingWhileOutIsNotStillBeingOutNextTime() async {
+        let game = playing()
+        game.pause()
+        game.hear(news(water: 0))
+        #expect(game.isOut)
+        await game.leave()
+        #expect(!game.isOut)
+    }
+
+    // MARK: - The phone
+
+    /// The phone rings. Whoever answers it must not find they have starved.
+    @Test func aCallPausesTheGame() {
+        let game = playing(), center = NotificationCenter()
+        game.heed(center)
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        #expect(game.pages == [.pause])
+        center.post(name: UIApplication.didBecomeActiveNotification, object: nil)
+        #expect(game.pages == [.pause], "and it is they who say when to go on")
+    }
+
+    /// It rings while the camera is still on its way. The day must not begin
+    /// without them, and need not wait if they are back in time.
+    @Test func aCallOnTheWayInPausesTheGameOnceItBegins() {
+        for isBack in [false, true] {
+            let game = game(), center = NotificationCenter()
+            game.heed(center)
+            game.hear(news(isPlaying: false))
+            game.begin()
+            center.post(name: UIApplication.willResignActiveNotification, object: nil)
+            #expect(game.pages.isEmpty, "there is nothing to pause yet")
+            if isBack { center.post(name: UIApplication.didBecomeActiveNotification, object: nil) }
+            game.hear(news(hour: 0))
+            #expect(game.phase == .playing)
+            #expect(game.pages == (isBack ? [] : [.pause]))
+        }
+    }
+
+    /// Sitting by a fire until morning needs no touch at all, and the phone must
+    /// not take that for nobody being there.
+    @Test func theScreenStaysOnForAsLongAsItIsPlayed() {
+        let game = playing()
+        #expect(game.isKeptAwake)
+        game.pause()
+        #expect(!game.isKeptAwake, "left on a table, paused")
+        game.resume()
+        #expect(game.isKeptAwake)
+        game.hear(news(water: 0))
+        #expect(!game.isKeptAwake, "nobody has answered")
+        let title = self.game()
+        title.hear(news(isPlaying: false))
+        #expect(!title.isKeptAwake)
+    }
+
+    // MARK: - The heart
+
+    @Test func theHeartIsFeltOnlyNearTheEndAndOnlyInTheGame() async {
+        let game = playing()
+        game.settings.learned = Set(Lesson.allCases)
+        game.hear(news(water: 0.5))
+        #expect(!game.isHeartFelt)
+        game.hear(news(water: NeedSignalRules.faint / 2))
+        #expect(game.isHeartFelt)
+        game.pause()
+        await game.leave()
+        #expect(!game.isHeartFelt, "on the title")
+    }
+
+    // MARK: - Holding the button
+
+    /// A finger on a fire has to mean it.
+    @Test func aFireIsHeldForAndNotTapped() async {
+        let game = playing()
+        game.lean(on: .buildFire)
+        #expect(game.isHolding)
+        #expect(game.letGoOfTheButton(), "too soon")
+        #expect(!game.isHolding)
+        #expect(!game.letGoOfTheButton(), "there is nothing left to let go of")
+
+        game.lean(on: .buildFire)
+        #expect(await eventually { !game.isHolding })
+        #expect(!game.letGoOfTheButton(), "it was held for long enough")
+    }
+
+    /// The phone rings with a finger on the button, and nothing must be built by
+    /// a hand that is answering it.
+    @Test func pausingLetsGoOfTheButton() {
+        let game = playing()
+        game.lean(on: .buildFire)
+        game.pause()
+        #expect(!game.isHolding)
+        #expect(!game.letGoOfTheButton())
+    }
+
     // MARK: - Being shown how
+
+    /// One after another, as each of them is done.
+    @Test func theHintsComeInTurnAndGoWhenTheyAreDone() async {
+        let game = playing()
+        #expect(game.hint == nil, "not on top of the first words of the game")
+        #expect(await eventually { game.hint == .walk })
+        // Held perfectly still, a thumb says nothing, and is walking all the same.
+        game.push(SIMD2(0, 0.5))
+        #expect(await eventually { game.hint == .look })
+        game.push(.zero)
+        #expect(game.settings.learned == [.walk])
+        for _ in 0..<40 { game.turn(by: SIMD2(12, 0)) }
+        #expect(await eventually { game.hint == .run })
+        game.push(SIMD2(0, 1))
+        #expect(await eventually { game.hint == nil })
+        #expect(game.settings.learned == [.walk, .look, .run])
+    }
+
+    @Test func whatIsSaidGoesAwayAgain() async {
+        let game = playing()
+        #expect(game.moment == .first)
+        #expect(await eventually { game.moment == nil })
+    }
+
+    /// Nobody can read it behind the menu, so it has to wait.
+    @Test func whatIsSaidWaitsBehindTheMenu() async {
+        let game = playing()
+        game.pause()
+        try? await Task.sleep(for: .milliseconds(250))
+        #expect(game.moment == .first)
+        game.resume()
+        #expect(await eventually { game.moment == nil })
+    }
 
     @Test func theHintsCanBeAskedForAgain() {
         let game = playing()

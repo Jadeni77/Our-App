@@ -31,7 +31,7 @@ public struct Terrain: Sendable {
     /// visible costume — an *expression* rather than a number, which a grep
     /// for repeated literals slides straight past. Three places had already
     /// written it three different ways (the forage placer with the `- 1`,
-    /// the coordinator's spawn point without it, a test's bound without it
+    /// the engine's spawn point without it, a test's bound without it
     /// either), disagreeing by half a cell and agreeing with nothing. Slice
     /// 3's placements and slice 6's shared world would each have picked one
     /// of the three.

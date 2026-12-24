@@ -44,7 +44,7 @@ final class Breath: SCNNode {
 
     /// How cold the air is, 0 to 1: not at all by day, and at its worst before
     /// dawn.
-    static func bite(at hour: Double) -> Double {
+    nonisolated static func bite(at hour: Double) -> Double {
         let dusk = SessionClock.duskFraction
         if hour < dusk { return max(1 - hour / 0.09, 0) * 0.7 }
         return min((hour - dusk) / 0.08, 1)

@@ -29,7 +29,7 @@ struct LoadingView: View {
                     .frame(width: space.size.width * line, height: 1)
                     .position(x: space.size.width * 0.5, y: horizon)
                 Text(hasFailed ? "farshore.load.failed" : "farshore.loading", bundle: .module)
-                    .font(Theme.display(16, .medium, relativeTo: .body))
+                    .lettering(16, .medium, relativeTo: .body)
                     .tracking(3)
                     .foregroundStyle(Theme.bone.opacity(hasFailed ? 0.9 : 0.55))
                     .position(x: space.size.width * 0.5, y: horizon + 42)
