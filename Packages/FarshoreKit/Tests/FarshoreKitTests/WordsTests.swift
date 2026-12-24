@@ -98,4 +98,22 @@ struct ProvenanceTests {
         let shown = LicencesList.texts.map { LicencesList.text($0.file) ?? "" }
         for said in ["Permission is hereby granted", "SIL OPEN FONT LICENSE"] { #expect(shown.contains { $0.contains(said) }, "\(said)") }
     }
+
+    /// Nobody asks for it, and it is their work all the same: whoever recorded a
+    /// sound the game plays is on the page that says whose work the game is,
+    /// wherever it was found.
+    @Test func everybodyWhoRecordedSomethingIsThanked() throws {
+        let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
+        let rows = list.split(separator: "\n").filter { $0.hasPrefix("| `sound-") }
+        #expect(rows.count > 15)
+        let recordists = rows.flatMap { row in
+            let people = row.matches(of: /(?:Freesound \d+ —|`, by) ([\w.]+)/).map { String($0.1) }
+            #expect(CreditsList.archives.contains { row.contains($0) }, "\(row)")
+            // What the parks recorded has no name to it but theirs.
+            #expect(!people.isEmpty || row.contains("National Park Service"), "nobody recorded \(row)")
+            return people
+        }
+        #expect(Set(recordists) == Set(CreditsList.recordists))
+        #expect(Set(CreditsList.recordists).count == CreditsList.recordists.count, "once each")
+    }
 }

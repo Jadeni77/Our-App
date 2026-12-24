@@ -351,9 +351,9 @@ enum Shaders {
     float3 mid = gNoise.sample(gRepeat, p * 0.071).rgb;
     float steep = 1.0 - up.y;
 
-    float sand = smoothstep(3.0, 1.5, above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
-    float rock = smoothstep(0.20, 0.34, steep + (mid.g - 0.5) * 0.16 + (cover.g - 0.5) * 0.10);
-    float wood = smoothstep(0.30, 0.62, cover.r + (mid.r - 0.5) * 0.55) * (1.0 - sand);
+    float sand = smoothstep(\(GroundCover.sand.none), \(GroundCover.sand.all), above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
+    float rock = smoothstep(\(GroundCover.rock.none), \(GroundCover.rock.all), steep + (mid.g - 0.5) * 0.16 + (cover.g - 0.5) * \(GroundCover.bare));
+    float wood = smoothstep(\(GroundCover.wood.none), \(GroundCover.wood.all), cover.r + (mid.r - 0.5) * 0.55) * (1.0 - sand);
     sand *= 1.0 - rock;
 
     float3 color = float3(0.0);

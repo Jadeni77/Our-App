@@ -20,6 +20,17 @@ final class Person {
         case fall
     }
 
+    /// What there was to hear of them in one frame.
+    struct Sounds: Equatable {
+        /// Feet that came down, and how much of a hurry they were in: 0 walking, 1
+        /// running.
+        var feet = 0
+        var hurry = 0.0
+        /// Whether their hands have just got to what they went down for, or have had
+        /// to do it in passing.
+        var isAtIt = false
+    }
+
     /// Turned by whoever owns this to face the way they are going.
     let node = SCNNode()
     let materials: [SCNMaterial]
@@ -30,14 +41,18 @@ final class Person {
     private let bones: [SCNNode]
     private let neck: Int?, head: Int?
     private let shoulders: [Int]
+    /// When in each way of going along each foot comes down.
+    private let landing: [String: SIMD2<Double>]
 
     private var pace = 0.0
     private var phase = 0.0
+    private var feet = GaitRules.Feet()
     private var clock = 0.0
     private var stillFor = 0.0
     private var weariness: Float = 0
     private var gaze: Float = 0
     private var act: (what: Act, elapsed: Double)?
+    private var isInPassing = false
     private var actWeight: Float = 0
     /// How the body was held when it was last asked for something, and how long
     /// ago that was.
@@ -61,6 +76,7 @@ final class Person {
         neck = figure.bone("Neck")
         head = figure.bone("Head")
         shoulders = ["Spine1", "L Clavicle", "R Clavicle", "L Forearm", "R Forearm"].compactMap(figure.bone)
+        landing = figure.clips.filter { ["walk", "weary", "run"].contains($0.key) }.mapValues(figure.landing)
         let paints = figure.parts.map { Self.paint(who, $0.material, in: bundle) }
         materials = paints
         let made = Self.build(figure, paints)
@@ -79,11 +95,22 @@ final class Person {
         act = (what, min(going.elapsed, times.down) * (1 - risen))
     }
 
-    /// Back on their feet, at once.
+    /// Off again. What their hands had not got to yet is done in passing; and
+    /// nobody walks off from a fall.
+    func leave() {
+        guard let going = act, going.what != .fall else { return }
+        isInPassing = going.elapsed <= times(of: going.what)?.down ?? 0
+        act = nil
+    }
+
+    /// On their feet and standing still, at once, whatever they were in the middle
+    /// of. A foot that was in the air does not come down here.
     func getUp() {
         act = nil
         actWeight = 0
         interrupted = nil
+        pace = 0
+        feet = GaitRules.Feet()
     }
 
     /// Seconds down, at it, and up again.
@@ -106,8 +133,11 @@ final class Person {
     ///   - gaze: where the camera looks, as an angle from where the body faces.
     ///   - rise: how far the ground is above the feet, at a spot in the
     ///     figure's own space.
-    func live(travelled: Double, seconds: Double, gaze toward: Double, on rise: (SIMD2<Float>) -> Float) {
-        guard seconds > 0 else { return }
+    @discardableResult
+    func live(travelled: Double, seconds: Double, gaze toward: Double, on rise: (SIMD2<Float>) -> Float) -> Sounds {
+        var heard = Sounds()
+        guard seconds > 0 else { return heard }
+        (heard.isAtIt, isInPassing) = (isInPassing, false)
         clock += seconds
         pace += (travelled / seconds - pace) * (1 - exp(-seconds * 11))
         if travelled == 0, pace < 0.02 { pace = 0 }
@@ -120,16 +150,26 @@ final class Person {
                                   run: .init(speed: run.speed, stride: run.stride))
         phase = GaitRules.advance(phase, by: travelled, stride: gait.stride)
         if gait.moving > 0 {
-            var step = walk.pose(through: phase)
-            if weariness > 0.01, let slow = figure.clips["weary"] { step = step.toward(slow.pose(through: phase), weariness * 0.85) }
-            step = step.toward(run.pose(through: phase), Float(gait.running))
+            var step = walk.pose(through: phase), lands = landing["walk"]!
+            // The moment a foot comes down moves with the legs it belongs to.
+            func turn(into way: String, _ part: Double) {
+                guard part > 0.01, let clip = figure.clips[way], let there = landing[way] else { return }
+                step = step.toward(clip.pose(through: phase), Float(part))
+                lands = GaitRules.between(lands, there, part)
+            }
+            turn(into: "weary", Double(weariness) * 0.85)
+            turn(into: "run", gait.running)
             pose = pose.toward(step, Float(gait.moving))
+            heard.hurry = gait.running
+            // Nearly standing, neither of them is off the ground to speak of.
+            heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
         }
-        pose = doing(pose, seconds)
+        pose = doing(pose, seconds, &heard)
         look(&pose, toward, seconds)
         shiver(&pose)
         if let footing { pose = footing.settle(pose, on: rise) }
         wear(pose)
+        return heard
     }
 
     // MARK: - What the body does
@@ -148,19 +188,20 @@ final class Person {
         return pose
     }
 
-    /// Down on one knee, busy for a moment, and up again. Walking off cancels it.
-    private func doing(_ pose: Figure.Pose, _ seconds: Double) -> Figure.Pose {
+    /// Down on one knee, busy for a moment, and up again.
+    private func doing(_ pose: Figure.Pose, _ seconds: Double, _ heard: inout Sounds) -> Figure.Pose {
         guard let kneel = figure.clips["kneel"], let work = figure.clips["work"], let rise = figure.clips["rise"] else { return pose }
         var wanted: Float = 0
         if var going = act, let (down, busy, up) = times(of: going.what) {
+            let before = going.elapsed
             going.elapsed += seconds
-            // Walking off is how anything is left unfinished, except falling.
-            if (pace > 0.6 && going.what != .fall) || going.elapsed > down + busy + up {
+            if going.elapsed > down + busy + up {
                 act = nil
             } else {
                 act = going
                 wanted = 1
                 let t = going.elapsed
+                if going.what != .fall, before <= down, t > down { heard.isAtIt = true }
                 if t < down {
                     actPose = kneel.pose(at: t * Self.downRate(kneel))
                 } else if going.what == .fall {

@@ -5,9 +5,9 @@ Every third-party file is listed here with its source and licence. A file not
 listed here does not ship.
 
 Few sources, on purpose: **Poly Haven** for everything that grows, lies about or
-is walked on, **Microsoft Rocketbox** for the people, and **Noto** for the
-lettering. One scanned library for the whole island is what keeps it from looking
-like a pile of other people's games.
+is walked on, **Microsoft Rocketbox** for the people, **Freesound** for nearly
+everything that is heard, and **Noto** for the lettering. One scanned library for
+the whole island is what keeps it from looking like a pile of other people's games.
 
 None of these files is the original. Each is made from the originals by the
 scripts in `Tools/farshore-assets`, which cut them down to what a phone can
@@ -37,6 +37,38 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 
 **MIT asks that its notice go wherever the work goes**, so the licence ships in
 the app beside the files it covers. Do not remove it while either person is here.
+
+## The sound
+
+| File | Made from | Licence |
+|---|---|---|
+| `sound-surf.m4a` | Freesound 510236 — felix.blume | CC0 |
+| `sound-wind.m4a` | Freesound 205109 — floft | CC0 |
+| `sound-birds.m4a` | Freesound 573080 — squashy555 | CC0 |
+| `sound-crickets.m4a` | Freesound 210540 — Sclolex | CC0 |
+| `sound-spring.m4a` | Freesound 550756 — chrov_ | CC0 |
+| `sound-fire.m4a` | Freesound 414767 — samarobryn | CC0 |
+| `sound-step-sand.m4a` | Freesound 564893 — Nox_Sound | CC0 |
+| `sound-step-grass.m4a` | Freesound 556042 — Nox_Sound | CC0 |
+| `sound-step-rock.m4a` | Freesound 558472 — Nox_Sound | CC0 |
+| `sound-step-leaves.m4a` | Freesound 119765 — spenceomatic | CC0 |
+| `sound-step-water.m4a` | Freesound 342932 — ryansitz | CC0 |
+| `sound-pick.m4a` | Freesound 437356 — giddster, Freesound 552006 — ZoshP | CC0 |
+| `sound-drink.m4a` | Freesound 390006 — morganveilleux, Freesound 422263 — seenms | CC0 |
+| `sound-wood.m4a` | Freesound 59319 — vibe_crc, Freesound 552006 — ZoshP | CC0 |
+| `sound-light.m4a` | Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |
+| `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
+| `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
+| `sound-heart-one.m4a`, `sound-heart-two.m4a` | Freesound 249716 — daandraait | CC0 |
+| `sound-hiss.m4a` | Wikimedia Commons — `Water_vaporizing_on_hot_stones.ogg`, by natalie | public domain |
+| `sound-owl.m4a` | National Park Service — "Spotted Owl", in the gallery at `https://www.nps.gov/subjects/sound/gallery.htm` | public domain |
+
+Any of the numbers is at `https://freesound.org/s/<number>/`. What was cut up is
+the preview that page plays, and not the file as it was handed in, which it gives
+only to members. **Made again from the originals they would be better still.**
+
+CC0 asks for nothing. Everybody in the table is on the credits page all the same,
+and `ProvenanceTests` sees to it.
 
 ## The lettering
 
@@ -71,6 +103,7 @@ repository, and each says at the top what it wants there.
 | `people.py` | `person-*` | Rocketbox FBX and TGA; `bpy` |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
+| `sound.py` | `sound-*` | the recordings; `numpy`, `scipy`, `ffmpeg` and macOS's `afconvert` |
 
 Redrawing the island moves its trees, and the food and water find their own
 places among them again, so an island people have already played on should be

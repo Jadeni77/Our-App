@@ -1,0 +1,174 @@
+import Foundation
+import simd
+
+/// Something that happened and could be heard.
+enum Noise: Hashable, Sendable {
+    /// A foot coming down. `hurry` is 0 walking and 1 running.
+    case step(GroundCover.Kind, hurry: Double)
+    /// Berries off a bush; a mouthful from a spring.
+    case pick, drink
+    /// Wood laid on a fire, a fire catching, and one put out.
+    case wood, light, hiss
+    case gull, owl
+    /// A finger on the glass, and the two halves of a heartbeat. These are nearer
+    /// than the island is, and nothing muffles them.
+    case tap, heartOne, heartTwo
+
+    /// How many times over it was recorded. They are one after another in the
+    /// file, in slots of one length.
+    var takes: Int {
+        switch self {
+        case .step: return 8
+        case .pick, .gull: return 2
+        default: return 1
+        }
+    }
+}
+
+/// What is heard from where the player stands, and how loudly.
+///
+/// **All the balance in the game is in this file.** Every recording was cut to
+/// one loudness, the ones that go round for ever to one and the short ones to
+/// another (`Tools/farshore-assets/sound.py`), so nothing is turned up in the
+/// tool to make up for something here, or the other way about.
+enum SoundMix {
+    /// What goes on for ever.
+    enum Bed: String, CaseIterable, Sendable { case surf, wind, birds, crickets, spring, fire }
+
+    /// Where something is heard from.
+    struct Source: Equatable, Sendable {
+        /// Metres.
+        var away: Double
+        /// −1 is all the way to the left of where the player is looking, 1 all the
+        /// way to the right.
+        var side = 0.0
+    }
+
+    /// Everything about where the player is that can be heard.
+    struct Ear: Equatable, Sendable {
+        /// As `SessionClock` has it.
+        var hour = 0.0
+        var sea = Source(away: .infinity)
+        /// The nearest spring and the nearest fire, if there are any.
+        var spring: Source?
+        var fire: Source?
+        /// 0 in the open, 1 under the trees.
+        var wood = 0.0
+        /// Metres above the sea.
+        var height = 0.0
+        /// How near they are to going out, as `NeedSignalRules.Sight` has it.
+        var swimming = 0.0
+    }
+
+    struct Level: Equatable, Sendable {
+        /// Times as loud as it was cut.
+        var loud: Double
+        /// −1 left, 1 right.
+        var pan = 0.0
+        /// Hertz. Nothing higher gets through.
+        var top = SoundMix.everything
+    }
+
+    /// Hertz: higher than anybody hears.
+    static let everything = 18_000.0
+
+    /// Decibels that all of it together is turned up by, last of all. The recordings
+    /// are cut with room above them for their peaks, and played like that the island
+    /// would be the quietest thing on the phone. What goes over the top now and then,
+    /// a crackle of the fire or a gust on the summit, is bent back by the limiter.
+    static let lift = 9.0
+
+    static func level(of bed: Bed, for ear: Ear) -> Level {
+        switch bed {
+        case .surf:
+            guard ear.sea.away < .infinity else { return Level(loud: 0) }
+            // Three decibels for every doubling, which is what a line loses, and
+            // then what the air and the trees between take out of it, the top
+            // first.
+            return Level(loud: times(-10 * log10(1 + ear.sea.away / 6) - ear.sea.away * 0.045), pan: pan(ear.sea),
+                         top: max(16_000 * exp(-ear.sea.away / 50), 1_100))
+        case .wind:
+            return Level(loud: times(-16 + 11 * simd_smoothstep(3, 40, ear.height) - 5 * ear.wood - 2 * night(ear.hour)))
+        case .birds:
+            return Level(loud: chorus(ear.hour) * times(-10 + 10 * ear.wood))
+        case .crickets:
+            return Level(loud: night(ear.hour) * times(-14 + 6 * ear.wood))
+        case .spring:
+            return nearby(ear.spring, times(-5))
+        case .fire:
+            return nearby(ear.fire, times(-3))
+        }
+    }
+
+    /// What lies between the player and the island.
+    enum Cover: Equatable, Sendable {
+        case open
+        /// A menu, or something to read. The island is behind it and standing still.
+        case muffled
+        /// Closed eyes.
+        case shut
+    }
+
+    /// What is left of the island behind that. The nearer the player is to going
+    /// out, the more they hear it through water.
+    static func through(_ cover: Cover, swimming: Double) -> Level {
+        switch cover {
+        case .open: return Level(loud: times(-5 * swimming), top: everything * pow(900 / everything, swimming))
+        case .muffled: return Level(loud: times(-8), top: 600)
+        case .shut: return Level(loud: 0, top: 300)
+        }
+    }
+
+    /// Decibels that a bird's call has lost on its way here, from the farthest to
+    /// the nearest.
+    static let calling = -14.0 ... -2.0
+
+    static func level(of noise: Noise) -> Double {
+        switch noise {
+        case .step(_, let hurry): return times(-10 + 4 * hurry)
+        case .pick, .wood: return times(-6)
+        case .drink, .light, .hiss: return times(-4)
+        case .gull, .owl: return times(-7)
+        case .tap: return times(-15)
+        case .heartOne, .heartTwo: return times(-3)
+        }
+    }
+
+    /// Decibels, the way ears count, as something to multiply by.
+    static func times(_ decibels: Double) -> Double { pow(10, decibels / 20) }
+
+    // MARK: - The hours
+
+    /// How many of the birds are singing, 0 to 1: all of them at first light, half
+    /// by the middle of the morning, more again toward evening, and none once it is
+    /// dark.
+    private static func chorus(_ hour: Double) -> Double {
+        let evening = 0.5 + 0.25 * simd_smoothstep(0.50, 0.62, hour), dawn = 0.5 + 0.5 * (1 - simd_smoothstep(0.05, 0.20, hour))
+        let light = simd_smoothstep(0.950, 0.995, hour)
+        return hour > 0.9 ? light * (0.5 + 0.5 * light) : max(dawn, evening) * day(hour)
+    }
+
+    /// 1 while it is light, 0 once it is not.
+    static func day(_ hour: Double) -> Double {
+        hour > 0.9 ? simd_smoothstep(0.950, 0.995, hour) : 1 - simd_smoothstep(SessionClock.duskFraction - 0.02, SessionClock.duskFraction + 0.04, hour)
+    }
+
+    /// And the other way about. The two overlap, so that the last bird is still
+    /// there when the first cricket starts.
+    static func night(_ hour: Double) -> Double {
+        simd_smoothstep(SessionClock.duskFraction - 0.03, SessionClock.duskFraction + 0.04, hour) * (1 - simd_smoothstep(0.94, 1, hour))
+    }
+
+    // MARK: - Places
+
+    /// A small sound, that is loud beside you and gone twenty metres off.
+    private static func nearby(_ source: Source?, _ loudest: Double) -> Level {
+        guard let source else { return Level(loud: 0) }
+        let near = 1.4, far = 20.0
+        return Level(loud: loudest * max(near / max(source.away, near) - near / far, 0) / (1 - near / far), pan: pan(source))
+    }
+
+    /// Never quite all the way over, and in the middle when it is underfoot: a
+    /// sound in one ear only is something wrong with the headphones.
+    private static func pan(_ source: Source) -> Double { source.side * min(source.away / 3, 1) * 0.8 }
+}

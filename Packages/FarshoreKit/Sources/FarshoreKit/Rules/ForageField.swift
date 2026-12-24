@@ -113,6 +113,9 @@ public enum ForageField {
     public static let berriesPerIsland = 40
     public static let springsPerIsland = 6
 
+    /// Metres from the middle of a spring to the edge of its water.
+    static let pool = 1.12
+
     /// Fixed forever, by construction rather than by discipline. This value
     /// has no meaning of its own — any 64-bit constant would do exactly as
     /// well — but changing it, for any reason, moves every bush and spring on

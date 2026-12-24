@@ -77,6 +77,9 @@ struct SettingsList: View {
                 choice("farshore.who.title", Binding(get: { game.settings.who ?? .woman }, set: { game.settings.who = $0 }),
                        [(.woman, "farshore.who.woman"), (.man, "farshore.who.man")])
             }
+            group("farshore.settings.sound") {
+                slider("farshore.settings.volume", $game.settings.volume, 0...1)
+            }
             group("farshore.settings.controls") {
                 slider("farshore.settings.look", $game.settings.lookSpeed, Settings.lookSpeeds)
                 toggle("farshore.settings.invert", $game.settings.isLookInverted)
@@ -158,20 +161,29 @@ struct GuideList: View {
 struct CreditsList: View {
     let game: Game
 
+    /// Where the sounds were found.
+    nonisolated static let archives = ["Freesound", "National Park Service", "Wikimedia Commons"]
+    /// Everybody who recorded something the game plays and put a name to it, in the
+    /// order it is written down in `ASSETS.md`.
+    nonisolated static let recordists = ["felix.blume", "floft", "squashy555", "Sclolex", "chrov_", "samarobryn", "Nox_Sound", "spenceomatic", "ryansitz",
+                                         "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "Canardo55", "daandraait", "natalie"]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             credit("farshore.credits.nature", "Poly Haven", "polyhaven.com")
             credit("farshore.credits.people", "Microsoft Rocketbox", "github.com/microsoft/Microsoft-Rocketbox")
+            credit("farshore.credits.sound", Self.archives.joined(separator: ", "), Self.recordists.joined(separator: ", "))
             credit("farshore.credits.type", "Noto Serif SC", "fonts.google.com/noto")
             SheetRow(key: "farshore.credits.licences", symbol: "chevron.right") { game.open(.licences) }
         }
     }
 
-    private func credit(_ key: LocalizedStringKey, _ who: String, _ address: String) -> some View {
+    /// - Parameter more: where to find them, or their names.
+    private func credit(_ key: LocalizedStringKey, _ who: String, _ more: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(key, bundle: .module).font(.footnote.weight(.semibold)).foregroundStyle(Theme.ember)
-            Text(verbatim: who).font(.body)
-            Text(verbatim: address).font(.footnote).foregroundStyle(Theme.bone.opacity(0.6))
+            Text(verbatim: who).font(.body).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: more).font(.footnote).foregroundStyle(Theme.bone.opacity(0.6)).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
     }

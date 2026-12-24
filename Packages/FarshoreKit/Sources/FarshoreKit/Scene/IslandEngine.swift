@@ -148,6 +148,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private let marks = Marks()
     private let breath = Breath()
 
+    /// Whoever makes the sound, and what they are to be told. Both or neither:
+    /// nobody works out what could be heard where nothing is listening.
+    private let heard: (by: Loudspeaker, from: Listener)?
+    /// What it will sound of when the player's hands get to what they knelt for.
+    private var inHand: Noise?
+
     /// Where fires are kept — the store and the world they are kept under,
     /// **both or neither**. `nil` is "playable, not placeable" (spec §8). Used
     /// only from the loop once `init` is done: `WorldStore` is not thread-safe,
@@ -214,7 +220,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// at — ground, woods, people — and all of the rules in. It is how a test
     /// can drive thirty of these in the time one takes to load.
     init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, isDressed: Bool = true,
-         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow,
+         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, sound: Loudspeaker? = nil,
          report: @escaping @MainActor (IslandReport) -> Void = { _ in }) {
         self.report = report
         let kept = store.flatMap { store in worldID.map { (store: store, worldID: $0) } }
@@ -227,6 +233,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         self.forage = forage
         let terrain = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
         self.terrain = terrain
+        heard = sound.map { sound in
+            let springs = forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) }
+            return (by: sound, from: Listener(on: terrain, springs: springs, cover: GroundCover.load(for: terrain, from: .module)))
+        }
         // **The driver is built from what the store says is alight, never from a
         // spawn fire that `setFires` corrects later.** Built that way, frame one
         // would run against a fire that may have been put out in an earlier
@@ -535,7 +545,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             // hands are two fires: deriving this id would make them one.
             // Only the spawn fire is derived (`openingPlacements`).
             try kept.store.place(kind: .campfire, x: spot.x, z: spot.z, worldID: kept.worldID, now: now)
-            player.busy(with: .tend, at: SIMD2(spot.x, spot.z))
+            busy(with: .tend, at: SIMD2(spot.x, spot.z), .wood)
+            heard?.by.play(.light)
         } catch {
             Self.log.error("could not save a fire: \(error.localizedDescription)")
         }
@@ -559,12 +570,20 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if let row = try kept.store.livePlacements(worldID: kept.worldID)
                 .first(where: { $0.id == tapped }) {
                 try kept.store.remove(row, now: now)
-                player.busy(with: .tend, at: SIMD2(row.x, row.z))
+                busy(with: .tend, at: SIMD2(row.x, row.z), nil)
+                heard?.by.play(.hiss)
             }
         } catch {
             Self.log.error("could not put out a fire: \(error.localizedDescription)")
         }
         refresh()
+    }
+
+    /// Down on one knee at something, and what that will sound of when their hands
+    /// get to it.
+    private func busy(with act: Person.Act, at spot: SIMD2<Double>, _ noise: Noise?) {
+        player.busy(with: act, at: spot)
+        inHand = noise
     }
 
     /// What the one button offers this frame: the rules' answer, minus
@@ -730,6 +749,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #endif
         weather += dt * cinema.haste
         light(hour, seconds: time - began)
+        sound(hour)
         let action = isPlaying ? contextualAction : nil
         marks.show(action, at: buildSpot, fires: fires, isHolding: inbox.isHolding, eye: camera.simdWorldPosition, seconds: time, dt: dt) {
             terrain.height(atX: $0, z: $1)
@@ -761,6 +781,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
     }
 
+    /// Tells whoever makes the sound what there is to hear now, and what has just
+    /// been done to hear.
+    private func sound(_ hour: Double) {
+        guard let heard else { return }
+        let place = SIMD2(player.worldX, player.worldZ), body = player.heard
+        for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
+        if body.isAtIt, let inHand { heard.by.play(inHand) }
+        heard.by.hear(heard.from.ear(at: place, looking: look.heading, hour: hour, fires: fires,
+                                     swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
+    }
+
     /// The rules' share of a frame.
     private func survive(_ inbox: Inbox, _ dt: Double, _ now: Date) {
         let height = terrain.height(atX: player.worldX, z: player.worldZ)
@@ -785,7 +816,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 // asking for what the player tapped is what lets `take` refuse
                 // when they have since walked off it, instead of silently
                 // substituting whatever is in reach now.
-                if driver.take(point, now: now) { player.busy(with: .gather, at: SIMD2(point.x, point.z)) }
+                if driver.take(point, now: now) { busy(with: .gather, at: SIMD2(point.x, point.z), point.kind == .spring ? .drink : .pick) }
             case .build: build(now: now)
             case .putOut(let fire): putOut(fire, now: now)
             case .wake: break

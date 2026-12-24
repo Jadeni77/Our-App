@@ -19,6 +19,8 @@ public final class PlayerNode: SCNNode {
 
     private(set) var person: Person?
     private(set) var velocity: SIMD2<Double> = .zero
+    /// What there was to hear of them in the last frame.
+    private(set) var heard = Person.Sounds()
     /// What they are bent over, while they are.
     private var attention: SIMD2<Double>?
     /// How high the water has been on them, and how wet that still is.
@@ -86,14 +88,16 @@ public final class PlayerNode: SCNNode {
         settle(on: terrain)
         soak(dt, terrain)
 
-        guard let person else { return }
+        guard let person else { return heard = Person.Sounds() }
+        // Meaning to go is walking off. Not having come to a stop yet is not.
+        if wanted != .zero { person.leave() }
         person.node.simdOrientation = simd_quatf(angle: Float(facing), axis: SIMD3(0, 1, 0))
         // What the ground says was covered, not what the thumb asked for, so
         // that a slope, or a tree, slows the legs with the rest of them.
         let covered = SIMD2(worldX, worldZ) - before
         let sine = sin(facing), cosine = cos(facing), foot = terrain.height(atX: worldX, z: worldZ)
-        person.live(travelled: (covered.x * covered.x + covered.y * covered.y).squareRoot(), seconds: dt,
-                    gaze: heading - facing) { spot in
+        heard = person.live(travelled: (covered.x * covered.x + covered.y * covered.y).squareRoot(), seconds: dt,
+                            gaze: heading - facing) { spot in
             let x = worldX + Double(spot.x) * cosine + Double(spot.y) * sine
             let z = worldZ - Double(spot.x) * sine + Double(spot.y) * cosine
             return Float(terrain.height(atX: x, z: z) - foot)

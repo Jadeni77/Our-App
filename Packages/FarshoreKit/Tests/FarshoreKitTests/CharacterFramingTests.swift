@@ -39,6 +39,16 @@ struct CharacterFramingTests {
         #expect(abs(Double(simd_distance(aim, camera.simdPosition)) - FollowCamera.distance) < 0.01)
     }
 
+    /// A camera is made looking along -z, and SceneKit turns it to face exactly the
+    /// other way by leaving it as it is.
+    @Test(arguments: [0.0, 1e-7, .pi, -.pi / 2], [0.0, 0.3]) func theCameraTurnsAllTheWayRound(heading: Double, pitch: Double) {
+        let camera = FollowCamera(), way = SIMD3(sin(heading) * cos(pitch), -sin(pitch), cos(heading) * cos(pitch))
+        camera.show(Shot(eye: SIMD3(240, 14, 262), aim: SIMD3(240, 14, 262) + way * 4))
+        #expect(simd_distance(camera.simdWorldFront, SIMD3<Float>(way)) < 1e-3)
+        #expect(simd_distance(camera.simdWorldRight, SIMD3(Float(-cos(heading)), 0, Float(sin(heading)))) < 1e-3)
+        #expect(camera.simdWorldUp.y > 0.9)
+    }
+
     /// The player stands to the left of what they are looking at, from every
     /// side. Flip one sign and they are on the right at some headings and in
     /// the way at others.

@@ -80,7 +80,10 @@ public final class FollowCamera: SCNNode {
 
     func show(_ shot: Shot) {
         simdPosition = SIMD3<Float>(shot.eye)
-        simdLook(at: SIMD3<Float>(shot.aim), up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
+        // Turned by hand: asked to look exactly the other way from how it was made,
+        // `simdLook(at:)` leaves it as it is.
+        let way = simd_normalize(shot.aim - shot.eye)
+        simdOrientation = simd_quatf(angle: Float(atan2(-way.x, -way.z)), axis: SIMD3(0, 1, 0)) * simd_quatf(angle: Float(asin(way.y)), axis: SIMD3(1, 0, 0))
         if shot.roll != 0 { simdOrientation *= simd_quatf(angle: Float(shot.roll), axis: SIMD3(0, 0, 1)) }
         camera?.fieldOfView = CGFloat(shot.fov)
     }

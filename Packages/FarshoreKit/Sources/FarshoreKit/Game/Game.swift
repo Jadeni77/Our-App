@@ -28,18 +28,31 @@ final class Game {
     /// set of flags: "back" is always the one underneath.
     enum Page: Equatable { case pause, settings, guide, credits, licences }
 
-    private(set) var phase = Phase.loading
+    private(set) var phase = Phase.loading {
+        didSet { sound?.put(cover) }
+    }
     private(set) var engine: IslandEngine?
     private(set) var island = IslandReport()
-    private(set) var pages: [Page] = []
+    private(set) var pages: [Page] = [] {
+        didSet { sound?.put(cover) }
+    }
     /// The need whose card is on the screen, **latched**: the card that appears
     /// is the card that gets put away. A second need running out while the first
     /// is being read gets a card of its own afterwards.
-    private(set) var card: Need?
+    private(set) var card: Need? {
+        didSet { sound?.put(cover) }
+    }
     private(set) var hint: Lesson?
     private(set) var moment: Moment?
     /// Whether the player has gone out and not come round yet.
-    private(set) var isOut = false
+    private(set) var isOut = false {
+        didSet { sound?.put(cover) }
+    }
+    /// Whether they are on their way back: the eyes are shut still, and it is
+    /// morning.
+    @ObservationIgnored private var isComingRound = false {
+        didSet { sound?.put(cover) }
+    }
     /// Whether everything is dark, while the scene behind it is changed.
     private(set) var isDark = false
     /// Whether they are leaning on a button that has to be held.
@@ -55,6 +68,7 @@ final class Game {
             guard settings != oldValue else { return }
             settings.save(to: defaults)
             haptics.isOn = settings.hasHaptics
+            sound?.turn(to: settings.volume)
             if let who = settings.who, who != oldValue.who { engine?.become(who) }
             passOn()
         }
@@ -66,6 +80,7 @@ final class Game {
     }
 
     @ObservationIgnored let haptics = Haptics()
+    @ObservationIgnored let sound: Loudspeaker?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let container: ModelContainer?
     /// Times as long as everything takes. Only a test is in a hurry.
@@ -85,13 +100,16 @@ final class Game {
 
     private static let playedKey = "farshore.landed"
 
-    init(container: ModelContainer?, defaults: UserDefaults = .standard, pace: Double = 1) {
+    init(container: ModelContainer?, defaults: UserDefaults = .standard, pace: Double = 1, sound: Loudspeaker? = nil) {
         self.container = container
         self.pace = pace
         self.defaults = defaults
+        self.sound = sound
         settings = Settings.load(from: defaults)
         hasPlayed = defaults.bool(forKey: Self.playedKey)
         haptics.isOn = settings.hasHaptics
+        sound?.turn(to: settings.volume)
+        sound?.put(cover)
     }
 
     // MARK: - Getting there
@@ -100,7 +118,8 @@ final class Game {
     /// is therefore done somewhere the loading screen is not.
     func load() async {
         guard engine == nil, phase == .loading else { return }
-        let container = container, who = settings.who ?? .woman
+        sound?.begin()
+        let container = container, who = settings.who ?? .woman, sound = sound
         let built = await Task.detached(priority: .userInitiated) { [weak self] () -> IslandEngine? in
             let definition = IslandDefinition.farshore02
             guard let field = try? HeightFieldLoader.load(definition, from: .module) else { return nil }
@@ -109,7 +128,7 @@ final class Game {
             // just nowhere to keep what is built on it.
             let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
             return IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
-                                who: who, opening: .title) { news in self?.hear(news) }
+                                who: who, opening: .title, sound: sound) { news in self?.hear(news) }
         }.value
         guard let built else { phase = .failed; return }
         heed(.default)
@@ -131,6 +150,13 @@ final class Game {
     var isRunning: Bool {
         guard phase == .playing else { return true }
         return pages.isEmpty && card == nil
+    }
+
+    /// What lies between the player and the island, to the ear. The settings do not,
+    /// though the island stands still behind them: one of them is how loud it is.
+    private var cover: SoundMix.Cover {
+        if phase == .loading || phase == .failed || (isOut && !isComingRound) { return .shut }
+        return isRunning || pages.last == .settings ? .open : .muffled
     }
 
     /// Whether the phone has to stay awake for them. A night by the fire is five
@@ -180,7 +206,7 @@ final class Game {
 
     func begin() {
         guard phase == .title else { return }
-        haptics.play(.done)
+        tap(.done)
         // The settings can be open beside the button.
         pages = []
         guard settings.who != nil else {
@@ -191,10 +217,15 @@ final class Game {
         arrive()
     }
 
-    /// The character is chosen, and the game begins.
-    func arrive() {
-        guard phase == .title || phase == .choosing else { return }
+    /// Whoever is standing there on the page that asks, it is them.
+    func choose() {
+        guard phase == .choosing else { return }
+        tap(.done)
         if settings.who == nil { settings.who = .woman }
+        arrive()
+    }
+
+    private func arrive() {
         phase = .arriving
         frame(.follow, over: Cinema.arrival)
     }
@@ -219,7 +250,7 @@ final class Game {
     func leave() async {
         guard phase == .playing, !isDark else { return }
         letGo()
-        haptics.play(.light)
+        tap()
         isDark = true
         try? await Task.sleep(for: .seconds(Self.darkening * pace))
         pages = []
@@ -229,6 +260,7 @@ final class Game {
         hintTask?.cancel()
         momentTask?.cancel()
         isOut = false
+        isComingRound = false
         phase = .title
         listenToHeart()
         frame(.title, over: 0)
@@ -250,29 +282,35 @@ final class Game {
 
     // MARK: - Pages
 
+    /// A press on anything that is not on the island: felt, and just about heard.
+    func tap(_ feel: Haptics.Tap = .light) {
+        haptics.play(feel)
+        sound?.play(.tap)
+    }
+
     func open(_ page: Page) {
         guard pages.last != page else { return }
         letGo()
-        haptics.play(.light)
+        tap()
         pages.append(page)
     }
 
     func back() {
         guard !pages.isEmpty else { return }
-        haptics.play(.light)
+        tap()
         pages.removeLast()
     }
 
     /// The whole sheet away, however deep in it they were.
     func putSheetAway() {
-        haptics.play(.light)
+        tap()
         pages = pages.first == .pause ? [.pause] : []
     }
 
     /// Straight from whatever is open to whatever else: the menu stays where it
     /// is, and only what is beside it changes.
     func turn(to page: Page) {
-        haptics.play(.light)
+        tap()
         pages = pages.first == .pause ? [.pause, page] : [page]
     }
 
@@ -283,7 +321,7 @@ final class Game {
     }
 
     func resume() {
-        haptics.play(.light)
+        tap()
         pages = []
     }
 
@@ -390,11 +428,14 @@ final class Game {
         look = (look.heading, FollowCamera.restingPitch)
         send(isLooking: false)
         engine?.ask(.wake)
+        isComingRound = true
+        listenToHeart()
     }
 
     /// And open again.
     func cameRound() {
         isOut = false
+        isComingRound = false
         say(.morning)
     }
 
@@ -405,14 +446,14 @@ final class Game {
         // Learned HERE and never when it appears: a lesson that was shown and
         // not put away may not have been seen at all (Moonshot M38).
         settings.learned.insert(Lesson(card))
-        haptics.play(.light)
+        tap()
         self.card = nil
     }
 
     func forgetLessons() {
         settings.learned = []
         practice = Practice()
-        haptics.play(.done)
+        tap(.done)
         nextHint(after: 1)
     }
 
@@ -475,26 +516,36 @@ final class Game {
 
     var isHeartFelt: Bool { heartTask != nil }
 
-    /// Near the end it can be felt.
+    /// Near the end it can be felt, and heard. Going out, it is the last thing to
+    /// go: two beats more, further and further apart, and then none.
     private func listenToHeart() {
-        let isFailing = phase == .playing && !isOut && NeedSignalRules.sight(island.needs).swimming > 0
-        guard isFailing != isHeartFelt else { return }
-        guard isFailing else {
+        guard phase == .playing, !isComingRound, NeedSignalRules.sight(island.needs).swimming > 0 else {
             heartTask?.cancel()
             heartTask = nil
             return
         }
-        heartTask = Task { [weak self] in
-            while !Task.isCancelled {
+        guard heartTask == nil, !isOut else { return }
+        heartTask = Task { [weak self, pace] in
+            var rest = 1.05, left = 2
+            while !Task.isCancelled, left > 0 {
                 guard let self else { return }
+                if isOut { (left, rest) = (left - 1, rest * 1.5) }
                 if isRunning {
-                    haptics.play(.beat)
-                    try? await Task.sleep(for: .milliseconds(190))
-                    haptics.play(.beat)
+                    beat(.heartOne)
+                    try? await Task.sleep(for: .seconds(0.19 * pace))
+                    // Better in between, and there is no more of it to hear.
+                    guard !Task.isCancelled else { return }
+                    beat(.heartTwo)
                 }
-                try? await Task.sleep(for: .milliseconds(1050))
+                try? await Task.sleep(for: .seconds(rest * pace))
             }
+            if !Task.isCancelled { self?.heartTask = nil }
         }
+    }
+
+    private func beat(_ half: Noise) {
+        haptics.play(.beat)
+        sound?.play(half)
     }
 
     private func passOn() {

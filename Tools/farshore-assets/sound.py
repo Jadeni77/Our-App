@@ -1,0 +1,182 @@
+"""Cuts the recordings the game plays: the ones that go on for ever, and the short
+ones that answer something.
+
+    python sound.py <folder of recordings> <Resources folder> [name ...]
+
+Wants, anywhere in the folder, one file for each key in the two tables below: a
+Freesound number or a word, found by looking for it in the file names. Where each
+of them comes from is in `Resources/ASSETS.md`. Writes `sound-<name>.m4a`.
+
+A recording that goes on for ever is cut so that its end is already turning into
+its beginning, and there is no seam to hear. All of those come out at one loudness
+and all the short ones at another, so that how loud a thing is can be decided in
+one place, in the game (`SoundMix`), and not once here and once there.
+
+Needs numpy and scipy, `ffmpeg` to read and macOS's own `afconvert` to write.
+"""
+import pathlib
+import subprocess
+import sys
+import tempfile
+import warnings
+
+import numpy as np
+from scipy.io import wavfile
+from scipy.signal import lfilter
+
+RATE = 44100
+# Apple's files have a chunk in them that scipy has never heard of, and says so.
+warnings.filterwarnings("ignore", category=wavfile.WavFileWarning)
+
+# name: which recording, from when, how long it goes round for, how much of that
+# is spent turning into the beginning, channels, and what is cut off below.
+ENDLESS = {
+    "surf": ("510236", 14.0, 66.0, 5.0, 2, 45),
+    "wind": ("205109", 3.0, 78.0, 6.0, 2, 90),
+    "birds": ("573080", 250.0, 74.0, 5.0, 2, 500),
+    "crickets": ("210540", 1.0, 32.0, 3.0, 2, 700),
+    "spring": ("550756", 120.0, 26.0, 3.0, 1, 160),
+    "fire": ("414767", 2.5, 50.0, 3.0, 1, 90),
+}
+
+# name: how long each take is given, and then the takes. A take is one or more
+# pieces laid over each other: (recording, from, for how long, how many dB down,
+# how far in, and what is cut off below and above).
+SHORT = {
+    "step-sand": (0.50, [[("564893", t, 0.46)] for t in (5.757, 6.730, 9.814, 10.837, 13.003, 14.068, 18.549, 20.750)]),
+    "step-grass": (0.50, [[("556042", t, 0.48)] for t in (1.065, 2.125, 4.235, 6.325, 8.545, 12.475, 15.665, 16.835)]),
+    "step-leaves": (0.50, [[("119765", t, 0.48, 0, 0, 220)] for t in (0.76, 2.14, 5.05, 7.00, 10.47, 12.90, 14.26, 26.22)]),
+    "step-rock": (0.50, [[("558472", t, 0.34)] for t in (1.865, 3.745, 4.700, 6.495, 7.450, 8.353, 13.195, 18.005)]),
+    "step-water": (0.70, [[("342932", t, 0.68, 0, 0, 120)] for t in (0.57, 4.80, 6.34, 9.12, 12.42, 13.45, 16.59, 18.86)]),
+    "pick": (1.50, [[("437356", 5.26, 1.40), ("552006", 7.98, 0.14, 11, 0.42)],
+                    [("437356", 2.42, 1.40), ("552006", 3.06, 0.14, 12, 0.30)]]),
+    "drink": (2.40, [[("390006", 0.32, 1.30), ("422263", 2.50, 0.40, 5, 1.30, 150), ("422263", 3.71, 0.40, 6, 1.90, 150)]]),
+    "wood": (1.60, [[("59319", 4.14, 0.60, 3, 0, 80), ("59319", 6.11, 0.66, 0, 0.52, 80), ("552006", 13.02, 0.34, 12, 0.98)]]),
+    "light": (1.60, [[("475879", 0.0, 1.35), ("414767", 11.0, 1.40, 4, 0.15, 200)]]),
+    "hiss": (3.40, [[("hot_stones", 0.42, 3.35, 0, 0, 200)]]),
+    "gull": (4.60, [[("538016", 8.36, 4.40, 0, 0, 500, 6500)], [("538016", 14.42, 4.50, 0, 0, 500, 6500)]]),
+    "owl": (5.00, [[("SpottedOwl", 0.30, 4.90, 0, 0, 300)]]),
+    "tap": (0.16, [[("59319", 2.55, 0.14, 0, 0, 120)]]),
+}
+
+# A heart is lower than a phone can sound. Pushed until it bends, it has the
+# overtones of something that low, and those a phone can; and less of what is
+# below them leaves more room for them.
+HEART = {"heart-one": ("249716", 0.0, 0.30), "heart-two": ("249716", 0.505, 0.18)}
+
+# LUFS, and the most any sample may reach. A knock on rock is nearly all peak, and
+# the short ones are cut this low so that it fits.
+LEVEL, SHORT_LEVEL, PEAK = -23.0, -20.0, 10 ** (-2.0 / 20)
+
+
+def read(source, key, start, seconds, channels=1, low=60, high=None):
+    found = sorted(p for p in source.rglob("*") if key in p.name and p.is_file())
+    if not found:
+        sys.exit(f"no recording with {key} in its name in {source}")
+    cut = f"highpass=f={low}:poles=2" + (f",lowpass=f={high}:poles=2" if high else "")
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(found[0]), "-af", cut, "-ac", str(channels), "-ar", str(RATE),
+                          "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    sound = np.frombuffer(raw, np.float32).reshape(-1, channels).astype(float)
+    piece = sound[int(start * RATE):int((start + seconds) * RATE)]
+    if len(piece) < int(seconds * RATE) - RATE // 100:
+        sys.exit(f"{found[0].name} ends before {start + seconds:.1f} s")
+    return piece
+
+
+def heard(sound):
+    """The same sound, the way an ear weighs it (ITU-R BS.1770)."""
+    for f, gain, q, shelf in ((1681.974, 3.99984, 0.70718, True), (38.1355, 0, 0.50033, False)):
+        k = np.tan(np.pi * f / RATE)
+        if shelf:
+            v = 10 ** (gain / 20); w = v ** 0.49966
+            b = [v + w * k / q + k * k, 2 * (k * k - v), v - w * k / q + k * k]
+        else:
+            b = [1, -2, 1]
+        a = [1 + k / q + k * k, 2 * (k * k - 1), 1 - k / q + k * k]
+        sound = lfilter(np.array(b) / (a[0] if shelf else 1), np.array(a) / a[0], sound, axis=0)
+    return sound
+
+
+def loudness(sound, window=0.4):
+    """LUFS: everything within ten of the loudest parts, averaged."""
+    n = max(int(window * RATE), 1); x = heard(sound)
+    if len(x) < n: x = np.vstack([x, np.zeros((n - len(x), x.shape[1]))])
+    power = np.array([(x[i:i + n] ** 2).mean(0).sum() for i in range(0, len(x) - n + 1, n // 4)])
+    loud = power[power > power.mean() * 0.1]
+    return -0.691 + 10 * np.log10(loud.mean() + 1e-12)
+
+
+def fade(sound, into, out):
+    n, m = int(into * RATE), int(out * RATE); sound = sound.copy()
+    if n: sound[:n] *= np.sin(np.linspace(0, np.pi / 2, n))[:, None] ** 2
+    if m: sound[-m:] *= np.cos(np.linspace(0, np.pi / 2, m))[:, None] ** 2
+    return sound
+
+
+def endless(sound, turning):
+    """What comes after the end is laid over the beginning, one rising as the
+    other falls, so that going round is only going on."""
+    n = int(turning * RATE); t = np.linspace(0, np.pi / 2, n)[:, None]; body = sound[:-n].copy()
+    body[:n] = body[:n] * np.sin(t) + sound[-n:] * np.cos(t)
+    return body
+
+
+def level(sound, wanted, window=0.4):
+    """At one loudness, and never past the top: the few samples that would be are
+    bent back rather than cut off. That makes it quieter again, so it is measured
+    afterwards, and made up for, until it is as loud as it was meant to be."""
+    knee = PEAK * 0.7; bent = sound
+    for _ in range(30):
+        short = wanted - loudness(bent, window)
+        if abs(short) < 0.05: return bent
+        sound = sound * 10 ** (short / 20); size = np.abs(sound)
+        bent = np.where(size > knee, np.sign(sound) * (knee + (PEAK - knee) * np.tanh((size - knee) / (PEAK - knee))), sound)
+    sys.exit(f"cannot be made {wanted} LUFS loud: {short:.1f} dB are missing")
+
+
+def write(name, sound, out, bits):
+    with tempfile.TemporaryDirectory() as room:
+        plain, back = pathlib.Path(room) / "a.wav", pathlib.Path(room) / "b.wav"; path = out / f"sound-{name}.m4a"
+        wavfile.write(plain, RATE, (np.clip(sound, -1, 1) * 32767).astype(np.int16))
+        subprocess.run(["afconvert", "-f", "m4af", "-d", "aac", "-b", str(bits), "-q", "127", "-s", "2", str(plain), str(path)], check=True)
+        # A lossy file may begin late or end early, and a recording that goes
+        # round would then stumble once every time.
+        subprocess.run(["afconvert", "-f", "WAVE", "-d", "LEI16", str(path), str(back)], check=True)
+        kept = wavfile.read(back)[1].reshape(-1, sound.shape[1])
+        if len(kept) != len(sound): sys.exit(f"{path.name}: {len(kept)} samples came back of {len(sound)}")
+    print(f"{path.name:26s} {len(sound) / RATE:6.2f} s  {loudness(sound):6.1f} LUFS  peak {20 * np.log10(np.abs(sound).max()):5.1f} dB  {path.stat().st_size / 1024:5.0f} KB")
+
+
+def main():
+    source, out, only = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), set(sys.argv[3:])
+    for name, (key, start, seconds, turning, channels, low) in ENDLESS.items():
+        if only and name not in only: continue
+        write(name, level(endless(read(source, key, start, seconds + turning, channels, low), turning), LEVEL), out, 112000 if channels == 2 else 72000)
+    for name, (length, takes) in SHORT.items():
+        if only and name not in only: continue
+        room = int(length * RATE); laid = []
+        for pieces in takes:
+            take = np.zeros((room, 1))
+            for piece in pieces:
+                key, start, seconds, down, at, low, high = (*piece, *(0, 0, 60, None)[len(piece) - 3:])
+                part = fade(read(source, key, start, seconds, 1, low, high), 0.004, min(seconds * 0.45, 0.6))
+                part = part / np.sqrt((heard(part) ** 2).mean()) * 10 ** (-down / 20)
+                i = int(at * RATE); part = part[:room - i]; take[i:i + len(part)] += part
+            laid.append(level(take, SHORT_LEVEL, window=0.1))
+        write(name, np.concatenate(laid), out, 96000)
+    for name, (key, start, seconds) in HEART.items():
+        if only and name not in only: continue
+        beat = read(source, key, start, seconds, 1, 30); beat = between(110, np.tanh(beat / np.abs(beat).max() * 12), 900)
+        write(name, level(fade(beat, 0.003, seconds * 0.5), SHORT_LEVEL, window=0.1), out, 96000)
+
+
+def between(low, sound, high, q=0.7071):
+    """What lies between those two, in hertz."""
+    for f, way in ((low, -1), (high, 1)):
+        w = 2 * np.pi * f / RATE; a = np.sin(w) / (2 * q); c = np.cos(w); b = (1 - way * c) / 2
+        sound = lfilter(np.array([b, way - c, b]) / (1 + a), np.array([1 + a, -2 * c, 1 - a]) / (1 + a), sound, axis=0)
+    return sound
+
+
+if __name__ == "__main__":
+    main()

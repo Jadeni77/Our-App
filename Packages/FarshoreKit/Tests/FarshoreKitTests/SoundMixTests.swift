@@ -1,0 +1,199 @@
+import Foundation
+import Testing
+@testable import FarshoreKit
+
+/// What is heard from where, and how loudly.
+struct SoundMixTests {
+    private func ear(_ change: (inout SoundMix.Ear) -> Void) -> SoundMix.Ear {
+        var ear = SoundMix.Ear()
+        change(&ear)
+        return ear
+    }
+
+    private func decibels(_ bed: SoundMix.Bed, _ change: (inout SoundMix.Ear) -> Void) -> Double {
+        20 * log10(SoundMix.level(of: bed, for: ear(change)).loud)
+    }
+
+    private let hours = stride(from: 0.0, to: 1, by: 0.01)
+    private let noon = 0.36, midnight = 0.86
+
+    // MARK: - The sea
+
+    @Test func theSeaIsLoudestAtTheWaterAndNeverQuiteGone() {
+        let away = [0.0, 5, 20, 60, 150].map { away in decibels(.surf) { $0.sea = .init(away: away) } }
+        #expect(abs(away[0]) < 0.5)
+        #expect(zip(away, away.dropFirst()).allSatisfy { $0 > $1 + 1 })
+        #expect((-26 ... -16).contains(away[4]), "\(away[4])")
+        #expect(decibels(.surf) { _ in } == -.infinity, "where there is no sea")
+    }
+
+    /// From inland it is a roar, not a hiss heard through cotton wool.
+    @Test func farFromTheWaterOnlyTheLowPartOfItArrives() {
+        let near = SoundMix.level(of: .surf, for: ear { $0.sea = .init(away: 0) }), far = SoundMix.level(of: .surf, for: ear { $0.sea = .init(away: 120) })
+        #expect(near.top > 10_000)
+        #expect(far.top < 3_000)
+    }
+
+    // MARK: - The hours
+
+    @Test func birdsAreForTheDayAndCricketsForTheNight() {
+        #expect(decibels(.birds) { $0.hour = noon; $0.wood = 1 } > -20)
+        #expect(decibels(.crickets) { $0.hour = noon; $0.wood = 1 } == -.infinity)
+        #expect(decibels(.birds) { $0.hour = midnight; $0.wood = 1 } == -.infinity)
+        #expect(decibels(.crickets) { $0.hour = midnight; $0.wood = 1 } > -20)
+    }
+
+    /// First light is when they all sing at once.
+    @Test func theBirdsAreLoudestAtDawn() {
+        let dawn = decibels(.birds) { $0.hour = 0.02; $0.wood = 1 }
+        #expect(dawn > decibels(.birds) { $0.hour = noon; $0.wood = 1 } + 3)
+    }
+
+    /// Between the last bird and the first cricket there must be no hole.
+    @Test func thereIsAlwaysSomethingAlive() {
+        for hour in hours {
+            let loudest = max(decibels(.birds) { $0.hour = hour; $0.wood = 1 }, decibels(.crickets) { $0.hour = hour; $0.wood = 1 })
+            #expect(loudest > -26, "\(hour): \(loudest)")
+        }
+    }
+
+    /// A day ends where the next begins, and nothing may jump there, nor at any
+    /// other hour.
+    @Test(arguments: SoundMix.Bed.allCases) func nothingJumpsAsTheHoursPass(_ bed: SoundMix.Bed) {
+        let all = (0...1000).map { i in
+            SoundMix.level(of: bed, for: ear { $0.hour = Double(i % 1000) / 1000; $0.wood = 0.5; $0.sea = .init(away: 20); $0.fire = .init(away: 3); $0.spring = .init(away: 3) }).loud
+        }
+        #expect(zip(all, all.dropFirst()).allSatisfy { abs($0 - $1) < 0.03 })
+        #expect(all.contains { $0 > 0.01 })
+    }
+
+    // MARK: - Places
+
+    @Test func birdsAreInTheWoods() {
+        #expect(decibels(.birds) { $0.hour = noon; $0.wood = 1 } > decibels(.birds) { $0.hour = noon } + 5)
+    }
+
+    @Test func theWindIsStrongestOutInTheOpenHighUp() {
+        let beach = decibels(.wind) { $0.height = 2 }, top = decibels(.wind) { $0.height = 45 }, under = decibels(.wind) { $0.height = 2; $0.wood = 1 }
+        #expect(top > beach + 6)
+        #expect(under < beach - 2)
+        #expect(beach > -24, "it never stops altogether")
+    }
+
+    @Test(arguments: [SoundMix.Bed.fire, .spring]) func aSmallSoundIsOnlyHeardNearby(_ bed: SoundMix.Bed) {
+        func loud(_ away: Double) -> Double {
+            decibels(bed) { if bed == .fire { $0.fire = .init(away: away) } else { $0.spring = .init(away: away) } }
+        }
+        #expect(loud(1.5) > -9)
+        #expect(loud(3) > loud(8) + 6)
+        #expect(loud(8) > -30, "not heard until you are on top of it")
+        #expect(loud(22) == -.infinity)
+        #expect(decibels(bed) { _ in } == -.infinity)
+    }
+
+    // MARK: - What is in between
+
+    @Test func openEyesAndNothingOverItIsAllOfIt() {
+        #expect(SoundMix.through(.open, swimming: 0) == SoundMix.Level(loud: 1))
+    }
+
+    /// A menu takes the top off it and leaves it there; closed eyes leave nothing.
+    @Test func aMenuMufflesItAndClosedEyesEndIt() {
+        let muffled = SoundMix.through(.muffled, swimming: 0)
+        #expect((-14 ... -5).contains(20 * log10(muffled.loud)) && muffled.top < 1_000)
+        #expect(SoundMix.through(.shut, swimming: 0).loud == 0)
+        #expect(SoundMix.through(.shut, swimming: 1).loud == 0)
+    }
+
+    /// The nearer to going out the less there is of it, a little at a time.
+    @Test func goingUnderIsGradual() {
+        let all = stride(from: 0.0, through: 1, by: 0.05).map { SoundMix.through(.open, swimming: $0) }
+        #expect(zip(all, all.dropFirst()).allSatisfy { $0.loud > $1.loud && $0.top > $1.top && $0.top < $1.top * 1.25 })
+        #expect(all.last!.loud > 0.4 && all.last!.top < 1_000)
+    }
+
+    // MARK: - Sides
+
+    @Test(arguments: [SoundMix.Bed.fire, .spring, .surf]) func aThingOnTheRightIsHeardOnTheRight(_ bed: SoundMix.Bed) {
+        func pan(_ side: Double, away: Double = 6) -> Double {
+            let source = SoundMix.Source(away: away, side: side)
+            return SoundMix.level(of: bed, for: ear { $0.fire = source; $0.spring = source; $0.sea = source }).pan
+        }
+        #expect(pan(1) > 0.3)
+        #expect(pan(-1) < -0.3)
+        #expect(pan(0) == 0)
+        #expect((-1...1).contains(pan(1, away: 500)))
+        #expect(abs(pan(1, away: 0.2)) < 0.15, "standing on it, it is on neither side")
+    }
+
+    // MARK: - Things that happen
+
+    /// A mixer turns things down and never up, and asked to it says nothing.
+    @Test func nothingHasToBeLouderThanItWasRecorded() {
+        let luck = SoundMix.times(1.5)
+        for noise in SoundGraph.everyNoise + [.step(.rock, hurry: 1)] { #expect(SoundMix.level(of: noise) * luck <= 1, "\(noise)") }
+        for bed in SoundMix.Bed.allCases {
+            for hour in hours {
+                let most = SoundMix.level(of: bed, for: ear { $0.hour = hour; $0.sea = .init(away: 0); $0.spring = .init(away: 0); $0.fire = .init(away: 0); $0.wood = 1; $0.height = 60 })
+                let open = SoundMix.level(of: bed, for: ear { $0.hour = hour; $0.sea = .init(away: 0); $0.height = 60 })
+                #expect(max(most.loud, open.loud) <= 1, "\(bed) at \(hour)")
+            }
+        }
+    }
+
+    /// Running is heard over walking, and neither is louder than what is done
+    /// with the hands, which is what the player pressed a button for.
+    @Test func feetAreHeardAndDoNotDrownAnythingOut() {
+        let walking = SoundMix.level(of: .step(.sand, hurry: 0)), running = SoundMix.level(of: .step(.sand, hurry: 1))
+        #expect(running > walking * 1.3)
+        #expect(running < SoundMix.level(of: .drink))
+        #expect(walking > 0.05)
+    }
+}
+
+/// The birds that are heard one at a time.
+struct CallsTests {
+    /// Everything called in so many minutes of standing in one place.
+    private func heard(minutes: Double, seed: UInt64 = 7, _ change: (inout SoundMix.Ear) -> Void) -> [(at: Double, call: Calls.Call)] {
+        var calls = Calls(seed: seed), ear = SoundMix.Ear(), all: [(Double, Calls.Call)] = []
+        change(&ear)
+        for frame in 0..<Int(minutes * 60 * 30) {
+            if let call = calls.next(after: 1.0 / 30, for: ear) { all.append((Double(frame) / 30, call)) }
+        }
+        return all
+    }
+
+    @Test func gullsCallByDayByTheSea() {
+        let calls = heard(minutes: 20) { $0.hour = 0.4; $0.sea = .init(away: 10) }
+        #expect((12...60).contains(calls.count), "\(calls.count)")
+        #expect(calls.allSatisfy { $0.call.noise == .gull })
+        #expect(heard(minutes: 20) { $0.hour = 0.4; $0.sea = .init(away: 400) }.isEmpty)
+    }
+
+    @Test func anOwlCallsByNightInTheWood() {
+        let calls = heard(minutes: 20) { $0.hour = 0.86; $0.wood = 1; $0.sea = .init(away: 10) }
+        #expect((6...40).contains(calls.count), "\(calls.count)")
+        #expect(calls.allSatisfy { $0.call.noise == .owl })
+        #expect(heard(minutes: 20) { $0.hour = 0.86; $0.sea = .init(away: 10) }.isEmpty, "out on the sand")
+    }
+
+    /// Now and then, and never the same way twice: a call every thirty seconds
+    /// from the same place would be a machine.
+    @Test func noTwoCallsAreAlike() {
+        let calls = heard(minutes: 30) { $0.hour = 0.4; $0.sea = .init(away: 10) }
+        let waits = zip(calls, calls.dropFirst()).map { $1.at - $0.at }
+        #expect(waits.allSatisfy { $0 > 12 })
+        #expect((waits.max() ?? 0) > (waits.min() ?? 0) * 1.5)
+        #expect(Set(calls.map { Int($0.call.side * 10) }).count > 5)
+        #expect(Set(calls.map { Int($0.call.loud * 20) }).count > 5)
+        #expect(calls.allSatisfy { (-1...1).contains($0.call.side) && (0.05...1).contains($0.call.loud) })
+    }
+
+    /// Not at once, every time the game is opened.
+    @Test func theFirstIsNotRightAway() {
+        for seed in 1...20 {
+            let first = heard(minutes: 3, seed: UInt64(seed)) { $0.hour = 0.4; $0.sea = .init(away: 10) }.first
+            #expect((first?.at ?? 0) > 6, "seed \(seed)")
+        }
+    }
+}

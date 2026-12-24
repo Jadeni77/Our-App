@@ -26,19 +26,19 @@ struct GameTests {
     init() throws { defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")) }
 
     /// Everything that takes a while takes a fiftieth of it.
-    private func game(who: Person.Who? = .woman, pace: Double = 0.02) -> Game {
+    private func game(who: Person.Who? = .woman, pace: Double = 0.02, sound: Recorder? = nil) -> Game {
         var settings = Settings.load(from: defaults)
         settings.who = who
         settings.save(to: defaults)
-        return Game(container: nil, defaults: defaults, pace: pace)
+        return Game(container: nil, defaults: defaults, pace: pace, sound: sound)
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
         IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
     }
 
-    private func playing() -> Game {
-        let game = game()
+    private func playing(pace: Double = 0.02, sound: Recorder? = nil) -> Game {
+        let game = game(pace: pace, sound: sound)
         game.hear(news(isPlaying: false))
         game.begin()
         game.hear(news(hour: 0))
@@ -62,7 +62,7 @@ struct GameTests {
         first.begin()
         #expect(first.phase == .choosing)
         first.settings.who = .man
-        first.arrive()
+        first.choose()
         #expect(first.phase == .arriving)
 
         let second = Game(container: nil, defaults: defaults)
@@ -324,6 +324,170 @@ struct GameTests {
         game.pause()
         await game.leave()
         #expect(!game.isHeartFelt, "on the title")
+    }
+
+    /// Both halves of it, one after the other, and as well with the vibration
+    /// turned off as on.
+    @Test func theHeartIsHeardToo() async {
+        let sound = Recorder(), game = playing(sound: sound)
+        game.settings.learned = Set(Lesson.allCases)
+        game.settings.hasHaptics = false
+        sound.rewind()
+        game.hear(news(water: NeedSignalRules.faint / 2))
+        #expect(await eventually { sound.noises.count >= 6 })
+        #expect(Array(sound.noises.prefix(6)) == [.heartOne, .heartTwo, .heartOne, .heartTwo, .heartOne, .heartTwo])
+        game.pause()
+        try? await Task.sleep(for: .milliseconds(60))
+        sound.rewind()
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(!sound.noises.contains(.heartOne), "it stands still with everything else")
+    }
+
+    /// Going out, it is the last thing to go: two beats more, further apart than
+    /// they were, and then none.
+    @Test func goingOutTheHeartStopsLast() async throws {
+        let pace = 0.1, sound = Recorder(), game = playing(pace: pace, sound: sound)
+        game.settings.learned = Set(Lesson.allCases)
+        game.hear(news(water: NeedSignalRules.faint / 2))
+        #expect(await eventually { sound.noises.contains(.heartTwo) })
+        sound.rewind()
+        game.hear(news(water: 0))
+        #expect(game.isOut)
+        #expect(await eventually { !game.isHeartFelt })
+        let beats = sound.times(of: .heartOne)
+        #expect(beats.count == 2)
+        // It was one and a quarter seconds. A wait is never shorter than it was
+        // meant to be, however busy everybody is, and that is all that can be asked.
+        #expect(try #require(beats.last) - (try #require(beats.first)) > .seconds(1.6 * pace))
+        #expect(sound.noises.last == .heartTwo)
+        sound.rewind()
+        try? await Task.sleep(for: .milliseconds(120))
+        #expect(sound.noises.isEmpty)
+    }
+
+    /// Better again between the two halves of a beat, there is no second half. It
+    /// would come at once, on top of the first.
+    @Test func gettingBetterStopsTheHeartWhereItIs() async {
+        let sound = Recorder(), game = playing(pace: 0.5, sound: sound)
+        game.settings.learned = Set(Lesson.allCases)
+        game.hear(news(water: NeedSignalRules.faint / 2))
+        #expect(await eventually { sound.noises.last == .heartOne })
+        game.hear(news(water: 1))
+        #expect(!game.isHeartFelt)
+        try? await Task.sleep(for: .milliseconds(60))
+        #expect(sound.noises.last == .heartOne)
+    }
+
+    /// Come round before it has stopped, it does not go on into the morning.
+    @Test func theHeartIsNotHeardInTheMorning() async {
+        let sound = Recorder(), game = playing(sound: sound)
+        game.settings.learned = Set(Lesson.allCases)
+        game.hear(news(water: NeedSignalRules.faint / 2))
+        game.hear(news(water: 0))
+        game.wake()
+        #expect(!game.isHeartFelt, "before there is any news of the morning")
+        game.hear(news(hour: 0))
+        #expect(!game.isHeartFelt)
+        game.cameRound()
+        #expect(!game.isHeartFelt)
+    }
+
+    // MARK: - What is heard
+
+    /// The game as the app opens it, and not as a test does.
+    @Test func theGameHasItsSound() {
+        #expect(FarshoreRootView.game(keptIn: nil).sound is Soundscape)
+    }
+
+    /// Where it was left the last time, from the first title on.
+    @Test func theSliderInTheSettingsIsTheVolume() {
+        let sound = Recorder(), game = game(sound: sound)
+        #expect(sound.volume == game.settings.volume)
+        game.settings.volume = 0.3
+        #expect(sound.volume == 0.3)
+        let next = Recorder(), again = self.game(sound: next)
+        #expect(again.settings.volume == 0.3 && next.volume == 0.3)
+    }
+
+    /// Whatever lies over the island lies over the sound of it. Not the settings,
+    /// because one of them is how loud it is.
+    @Test func whatCoversTheIslandMufflesIt() {
+        let sound = Recorder(), game = game(sound: sound)
+        #expect(sound.cover == .shut, "there is no island yet")
+        game.hear(news(isPlaying: false))
+        #expect(sound.cover == .open)
+        game.turn(to: .settings)
+        #expect(sound.cover == .open)
+        game.begin()
+        game.hear(news(hour: 0))
+        #expect(sound.cover == .open)
+        game.pause()
+        #expect(sound.cover == .muffled)
+        game.turn(to: .settings)
+        #expect(sound.cover == .open)
+        game.open(.credits)
+        #expect(sound.cover == .muffled)
+        game.back()
+        #expect(sound.cover == .open)
+        game.turn(to: .guide)
+        #expect(sound.cover == .muffled)
+        game.resume()
+        #expect(sound.cover == .open)
+        game.hear(news(water: 0.2))
+        #expect(game.card == .water && sound.cover == .muffled)
+        game.putCardAway()
+        #expect(sound.cover == .open)
+    }
+
+    /// It is all gone before the eyes are shut, and back before they are open.
+    @Test func hearingIsTheFirstThingToComeBack() {
+        let sound = Recorder(), game = playing(sound: sound)
+        game.hear(news(water: 0))
+        #expect(game.isOut && sound.cover == .shut)
+        game.wake()
+        #expect(game.isOut && sound.cover == .open)
+        game.hear(news(hour: 0))
+        game.cameRound()
+        #expect(sound.cover == .open)
+        game.hear(news(water: 0))
+        #expect(sound.cover == .shut, "and the next time")
+    }
+
+    /// Everything that is pressed on a menu, once each. What is done on the island
+    /// has sounds of its own.
+    @Test func aPressOnAMenuIsHeard() async {
+        let sound = Recorder(), game = game(sound: sound)
+        game.hear(news(isPlaying: false))
+        func taps(_ press: () -> Void) -> Int {
+            sound.rewind()
+            press()
+            return sound.noises.filter { $0 == .tap }.count
+        }
+        #expect(taps { game.turn(to: .settings) } == 1)
+        #expect(taps { game.open(.credits) } == 1)
+        #expect(taps { game.back() } == 1)
+        #expect(taps { game.putSheetAway() } == 1)
+        #expect(taps { game.begin() } == 1)
+        game.hear(news(hour: 0))
+        #expect(taps { game.pause() } == 0, "the phone does that as well")
+        #expect(taps { game.resume() } == 1)
+        game.hear(news(water: 0.2))
+        #expect(taps { game.putCardAway() } == 1)
+        #expect(taps { game.forgetLessons() } == 1)
+        #expect(taps { game.press(.buildFire) } == 0)
+        #expect(taps { game.lean(on: .buildFire) } == 0)
+        game.letGoOfTheButton()
+        sound.rewind()
+        await game.leave()
+        #expect(sound.noises == [.tap])
+
+        // The first time there is a page in between, with a button of its own.
+        let first = self.game(who: nil, sound: sound)
+        first.hear(news(isPlaying: false))
+        #expect(taps { first.begin() } == 1)
+        #expect(first.phase == .choosing)
+        #expect(taps { first.choose() } == 1)
+        #expect(first.phase == .arriving)
     }
 
     // MARK: - Holding the button
