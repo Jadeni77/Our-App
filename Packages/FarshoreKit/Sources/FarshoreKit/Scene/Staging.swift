@@ -50,7 +50,7 @@ extension Shot {
     /// The same shot with the camera out of the ground, and out of the sea.
     func clear(of terrain: Terrain) -> Shot {
         var shot = self
-        shot.eye.y = max(eye.y, terrain.surface(atX: eye.x, z: eye.z) + FollowCamera.clearance)
+        shot.eye.y = max(eye.y, FollowCamera.lowest(atX: eye.x, z: eye.z, over: terrain))
         return shot
     }
 }

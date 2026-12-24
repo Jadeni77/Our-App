@@ -18,7 +18,7 @@ struct GameAndIslandTests {
         let engine: IslandEngine
         private let renderer = SCNRenderer(device: nil, options: nil)
         private var time: TimeInterval = 100
-        private var now = Date()
+        private var now: Date
 
         init(settings change: (inout Settings) -> Void = { _ in }, fires: [SIMD2<Double>] = []) throws {
             let defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
@@ -35,6 +35,8 @@ struct GameAndIslandTests {
             let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
             engine = IslandEngine(terrain: terrain, store: store, worldID: world.id, isDressed: false, opening: .title) { [weak game] in game?.hear($0) }
             self.game = game
+            // The camp's own fire is as old as the island, and what is done here comes after it.
+            now = Date()
             engine.wallClock = { [unowned self] in now }
             game.adopt(engine)
         }

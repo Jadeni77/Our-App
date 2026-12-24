@@ -145,43 +145,63 @@ public enum ForageField {
         var random = SeededRandom(seed: seed &+ UInt64(terrain.field.width))
         append(.berries, berries, in: terrain, clearOf: obstacles, using: &random, into: &result)
         append(.spring, springs, in: terrain, clearOf: obstacles, using: &random, into: &result)
+        // Nobody gets up to a ledge in the cliffs. What has come to lie on one is thrown for
+        // again, and last of all, so that everything else stays where it is.
+        for i in result.indices where !leadsAnywhere(from: result[i], in: terrain) {
+            for _ in 0..<600 {
+                guard let spot = spot(for: result[i].kind, near: false, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
+                let other = ForagePoint(id: result[i].id, x: spot.x, z: spot.y, kind: result[i].kind)
+                guard leadsAnywhere(from: other, in: terrain) else { continue }
+                result[i] = other
+                break
+            }
+        }
         return result
     }
 
     private static func append(_ kind: ForagePoint.Kind, _ count: Int, in terrain: Terrain, clearOf obstacles: Obstacles,
                                using random: inout SeededRandom, into result: inout [ForagePoint]) {
-        let extent = terrain.extent, wants = wants(kind), welcome = welcome(kind), landing = terrain.landing
+        let welcome = welcome(kind)
         var placed = 0, attempts = 0, close = 0
         // Bounded so a pathological island cannot hang the loop. Falling short
         // is survivable; spinning forever is not.
         while placed < count && attempts < count * 600 {
             attempts += 1
-            let x: Double, z: Double
             // Near the landing if there is anywhere near it to be.
-            if placed < welcome.count, close < welcome.count * 300 {
-                close += 1
-                let away = welcome.within.lowerBound + random.nextDouble() * (welcome.within.upperBound - welcome.within.lowerBound)
-                let around = random.nextDouble() * 2 * .pi
-                x = landing.x + cos(around) * away
-                z = landing.z + sin(around) * away
-                guard (0...extent).contains(x), (0...extent).contains(z) else { continue }
-            } else {
-                x = random.nextDouble() * extent
-                z = random.nextDouble() * extent
-            }
-            guard terrain.height(atX: x, z: z) > terrain.definition.seaLevel + wants.above else { continue }
-
-            let step = terrain.definition.cellSize
-            let dx = terrain.height(atX: x + step, z: z) - terrain.height(atX: x - step, z: z)
-            let dz = terrain.height(atX: x, z: z + step) - terrain.height(atX: x, z: z - step)
-            guard sqrt(dx * dx + dz * dz) / (2 * step) < wants.slope,
-                  hypot(x - landing.x, z - landing.z) > clearing,
-                  obstacles.isClear(x: x, z: z, radius: wants.room),
-                  result.allSatisfy({ hypot($0.x - x, $0.z - z) > spacing }) else { continue }
-
-            result.append(ForagePoint(id: result.count, x: x, z: z, kind: kind))
+            let isNear = placed < welcome.count && close < welcome.count * 300
+            if isNear { close += 1 }
+            guard let spot = spot(for: kind, near: isNear, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
+            result.append(ForagePoint(id: result.count, x: spot.x, z: spot.y, kind: kind))
             placed += 1
         }
+    }
+
+    /// One throw of the dice: somewhere on the island, if that is ground this kind likes.
+    private static func spot(for kind: ForagePoint.Kind, near isNear: Bool, in terrain: Terrain, clearOf obstacles: Obstacles,
+                             besides others: [ForagePoint], using random: inout SeededRandom) -> SIMD2<Double>? {
+        let extent = terrain.extent, landing = terrain.landing, wants = wants(kind)
+        let x: Double, z: Double
+        if isNear {
+            let within = welcome(kind).within
+            let away = within.lowerBound + random.nextDouble() * (within.upperBound - within.lowerBound)
+            let around = random.nextDouble() * 2 * .pi
+            x = landing.x + cos(around) * away
+            z = landing.z + sin(around) * away
+        } else {
+            x = random.nextDouble() * extent
+            z = random.nextDouble() * extent
+        }
+        guard (0...extent).contains(x), (0...extent).contains(z),
+              terrain.height(atX: x, z: z) > terrain.definition.seaLevel + wants.above,
+              terrain.steepness(atX: x, z: z, within: terrain.definition.cellSize) < wants.slope,
+              hypot(x - landing.x, z - landing.z) > clearing,
+              obstacles.isClear(x: x, z: z, radius: wants.room),
+              others.allSatisfy({ hypot($0.x - x, $0.z - z) > spacing }) else { return nil }
+        return SIMD2(x, z)
+    }
+
+    private static func leadsAnywhere(from point: ForagePoint, in terrain: Terrain) -> Bool {
+        LocomotionRules.leadsAnywhere(fromX: point.x, z: point.z, on: terrain, trying: 1)
     }
 
     /// Whatever was growing where a spring comes up, taken out.

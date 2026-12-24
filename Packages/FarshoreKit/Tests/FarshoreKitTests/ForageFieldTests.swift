@@ -155,7 +155,8 @@ struct ForageFieldTests {
 
     /// **Everything can be walked to.** Not merely dry: a rock standing in the
     /// sea is dry too, and a bush on top of one is a promise the island does
-    /// not keep. Spreads out from the landing over everywhere a person can wade.
+    /// not keep. Nor is one on a ledge in the cliffs. Spreads out from the landing
+    /// over everywhere a person can wade and is able to stand.
     @Test func everythingCanBeWalkedTo() throws {
         let (terrain, _, points) = try wooded()
         let side = terrain.field.width, sea = terrain.definition.seaLevel
@@ -166,7 +167,8 @@ struct ForageFieldTests {
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
                 let x = cell.x + dx, z = cell.z + dz
                 guard (0..<side).contains(x), (0..<side).contains(z), !reached[z * side + x],
-                      Double(terrain.field.sample(x: x, z: z)) / 65_535 * terrain.definition.heightScale > sea - LocomotionRules.wadingDepth else { continue }
+                      Double(terrain.field.sample(x: x, z: z)) / 65_535 * terrain.definition.heightScale > sea - LocomotionRules.wadingDepth,
+                      LocomotionRules.canStand(atX: Double(x), z: Double(z), on: terrain) else { continue }
                 reached[z * side + x] = true
                 edge.append(CellIndex(x: x, z: z))
             }
@@ -175,8 +177,33 @@ struct ForageFieldTests {
             let cell = terrain.cell(atX: point.x, z: point.z)
             #expect(reached[cell.z * side + cell.x], "\(point.kind) \(point.id) is out of reach")
         }
-        // The sea stacks are not joined on, or this could not have failed.
+        // The sea stacks are not joined on, nor is a ledge in the cliffs, or this could not
+        // have failed. And the cliffs do not shut anybody in.
         #expect(!reached[170 * side + 70] && terrain.height(atX: 70, z: 170) > sea + 1)
+        #expect(!reached[106 * side + 298] && LocomotionRules.canStand(atX: 298, z: 106, on: terrain))
+        let land = terrain.field.samples.filter { Double($0) / 65_535 * terrain.definition.heightScale > sea }.count
+        #expect(reached.filter { $0 }.count > land * 3 / 4, "\(reached.filter { $0 }.count) of \(land)")
+    }
+
+    /// **Everything stays where it is**, whoever has played before knows their way to it. The
+    /// dice are thrown in one long row: one throw more or less, and all that comes after it is
+    /// somewhere else.
+    @Test func everythingIsWhereItHasAlwaysBeen() throws {
+        let (_, _, points) = try wooded()
+        let known: [(id: Int, x: Double, z: Double)] = [
+            (0, 238.739, 224.544), (6, 211.815, 229.166), (11, 270.020, 382.331), (12, 140.464, 101.372),
+            (39, 165.283, 164.577), (40, 235.452, 211.430), (45, 136.709, 110.279),
+        ]
+        for (id, x, z) in known { #expect(hypot(points[id].x - x, points[id].z - z) < 0.01, "\(points[id])") }
+    }
+
+    /// What has come up where nobody gets to is thrown for again until it is somewhere they do.
+    @Test func nothingIsLeftOnATowerOfRock() {
+        func isUp(_ x: Double, _ z: Double) -> Bool { min(x.truncatingRemainder(dividingBy: 20), z.truncatingRemainder(dividingBy: 20)) > 8 }
+        let terrain = Ground.drawn { isUp($0, $1) ? 40 : 20 }
+        let points = ForageField.points(in: terrain, berries: 80, springs: 0)
+        #expect(points.count == 80)
+        #expect(points.allSatisfy { terrain.height(atX: $0.x, z: $0.z) < 21 })
     }
 
     @Test func berriesFeedYouAndSpringsWaterYou() {

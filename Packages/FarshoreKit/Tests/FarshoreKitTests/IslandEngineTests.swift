@@ -1035,6 +1035,39 @@ struct IslandEngineTests {
         #expect(isBeside(spot.x, spot.z, engine.player))
     }
 
+    /// **They wake where they can stand.** Beside a camp at the edge of a cliff, one of the
+    /// spots round the fire is on the cliff. From there they slid down the wall, and now and
+    /// then onto a ledge that nobody gets off again.
+    @Test(arguments: [SIMD2(338.0, 143.5), SIMD2(289.5, 96), SIMD2(455.5, 171.5)])
+    func theyWakeWhereTheyCanStand(_ spot: SIMD2<Double>) throws {
+        let terrain = try island(), camp = try camp()
+        try seedFire(in: camp, id: UUID(), at: (x: spot.x, z: spot.y), createdAt: Date())
+        let engine = makeEngine(terrain, camp: camp)
+        for turn in 0..<16 {
+            engine.wake(now: Date(), heading: Double(turn) * .pi / 8)
+            #expect(isBeside(spot.x, spot.y, engine.player))
+            #expect(LocomotionRules.canStand(atX: engine.player.worldX, z: engine.player.worldZ, on: terrain), "\(turn)")
+        }
+    }
+
+    /// **Nobody is shut in at their own camp.** People could once walk up the cliffs, and may
+    /// have left a fire on a ledge that there is no way off now, with nothing on it to eat or to
+    /// drink. They wake at the next fire they have, and with no other at the landing.
+    @Test(arguments: [SIMD2(298.5, 108.5), SIMD2(300, 116), SIMD2(465, 297)])
+    func nobodyWakesAtACampTheyCannotLeave(_ ledge: SIMD2<Double>) throws {
+        let terrain = try island(), camp = try camp(), landing = terrain.landing, other = spots(on: terrain)[0]
+        try seedFire(in: camp, id: UUID(), at: (x: ledge.x, z: ledge.y), createdAt: Date(timeIntervalSince1970: 1_000))
+        let engine = makeEngine(terrain, camp: camp)
+        #expect(engine.fires.count == 1, "it still burns there")
+        #expect(isBeside(landing.x, landing.z, engine.player), "(\(engine.player.worldX), \(engine.player.worldZ))")
+
+        // Another fire of their own, and that is where they go from then on.
+        tapBuild(engine, at: other, on: terrain, renderer: frames(), frame: 1)
+        engine.wake(now: Date())
+        #expect(isBeside(other.x, other.z, engine.player), "(\(engine.player.worldX), \(engine.player.worldZ))")
+        #expect(isBeside(other.x, other.z, makeEngine(terrain, camp: camp).player))
+    }
+
     /// **A row this build cannot name is not a fire.** A later build may
     /// write kinds this one has never heard of; they stay in the store and
     /// draw nothing — and must not warm you, count against the cap, or stop a
@@ -1235,6 +1268,25 @@ struct IslandEngineTests {
             }
         }
         #expect(tried == 6, "or there was nowhere to try it")
+    }
+
+    /// On a hillside the logs would roll out of it.
+    @Test func noFireIsLaidOnAHillside() throws {
+        let terrain = Ground.drawn { x, _ in 20 + max(x - 40, 0) * 0.5 }, renderer = frames(), engine = try makeEngine(terrain)
+        /// Asks for one looking uphill, from where there is nothing to eat in reach. Whether there was one.
+        func isLaid(atX x: Double, frame: Double) throws -> Bool {
+            let z = try #require(stride(from: 8.0, through: 56, by: 1).first { z in
+                [x, x + BuildSpot.ahead].allSatisfy { ProximityRules.reachable(from: (x: $0, z: z), among: engine.forage) == nil }
+            })
+            let before = engine.fires.count
+            engine.player.place(x: x, z: z, facing: .pi / 2, on: terrain)
+            engine.renderer(renderer, updateAtTime: frame)
+            engine.ask(.build)
+            engine.renderer(renderer, updateAtTime: frame + 0.1)
+            return engine.fires.count > before
+        }
+        #expect(try !isLaid(atX: 50, frame: 1))
+        #expect(try isLaid(atX: 10, frame: 2), "on the level there is room")
     }
 
     /// Put out, it lights nothing.
