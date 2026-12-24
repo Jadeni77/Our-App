@@ -193,6 +193,18 @@ struct ForageFieldTests {
         #expect(ForagePoint(id: 1, x: 0, z: 0, kind: .spring).action == .drink)
     }
 
+    /// The stones of a fire do not touch the wet ground round a spring, nor a leaf of the
+    /// bush the berries are on. A step farther off is nobody's business.
+    @Test func aFireKeepsClearOfFoodAndWater() {
+        let spring = ForagePoint(id: 0, x: 20, z: 30, kind: .spring), bush = ForagePoint(id: 1, x: 20, z: 30, kind: .berries)
+        let wet = ForageField.bank + FireKit.radius
+        #expect(ForageField.bank > ForageField.pool + 0.2)
+        #expect(spring.isUnder(fireAtX: 20 + wet - 0.05, z: 30) && spring.isUnder(fireAtX: 20, z: 30 - wet + 0.05))
+        #expect(!spring.isUnder(fireAtX: 20 + wet + 0.05, z: 30))
+        #expect(bush.isUnder(fireAtX: 20 + FireKit.radius + 0.4, z: 30))
+        #expect(!bush.isUnder(fireAtX: 20 + FireKit.radius + 1, z: 30))
+    }
+
     @Test func somethingNeverPickedIsAvailable() {
         #expect(ForageField.isAvailable(.berries, pickedAt: nil, now: Date()))
     }

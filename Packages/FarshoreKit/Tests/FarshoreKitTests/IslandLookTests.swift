@@ -22,9 +22,9 @@ struct IslandLookTests {
     /// Whatever stands outdoors fades into the same sky the dome draws. One
     /// material that does not is a black cut-out on the horizon at dusk.
     @Test func everythingOutdoorsFadesIntoTheDistance() {
-        #expect(IslandLook.plain(.red, roughness: 1).shaderModifiers?[.fragment] == Shaders.distance)
+        #expect(IslandLook.plain(.red, roughness: 1).shaderModifiers?[.fragment] == Shaders.outdoors)
         let dressed = IslandLook.outdoors(SCNMaterial(), surface: "a", geometry: "b").shaderModifiers
-        #expect(dressed == [.fragment: Shaders.distance, .surface: "a", .geometry: "b"])
+        #expect(dressed == [.fragment: Shaders.outdoors, .surface: "a", .geometry: "b"])
     }
 
     /// **The hour decides the exposure, never the picture.** Auto-exposure is

@@ -1,0 +1,550 @@
+import Metal
+import SceneKit
+import Testing
+import UIKit
+@testable import FarshoreKit
+
+/// What a fire does to whatever stands round it, photographed.
+///
+/// Firelight is the one light SceneKit does not do here (`Firelight` says why),
+/// so the only way to know that it falls as it should is to look.
+@MainActor
+@Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
+struct FirelightTests {
+    /// The middle of the night. The camera is as wide open as it ever is.
+    nonisolated private static let night = 0.86
+
+    /// Somewhere with nothing in it but the air, a fire that is not drawn, and
+    /// whatever is stood in its light. The fire is at the foot of the world:
+    /// everything else is measured from there.
+    @MainActor private final class Clearing {
+        private let scene = SCNScene(), eye = SCNNode(), atmosphere: Atmosphere
+        private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        private var built: PlacementNodes?
+        /// When it was last looked at.
+        private var last: Double?
+        nonisolated static let floor = SIMD3<Float>(0, 40, 0)
+        nonisolated static let fire = SIMD4(floor + SIMD3(0, Firelight.height, 0), Firelight.byNight)
+
+        /// - Parameter deep: metres of sea at the foot of the fire, or none at all.
+        init(deep: Double? = nil) {
+            let level = Double(Self.floor.y), terrain = deep.map { deep in Ground.drawn(seaLevel: level) { _, _ in level - deep } }
+            atmosphere = Atmosphere(scene: scene, terrain: terrain ?? Ground.flat(), ground: SCNMaterial(), in: .module)
+            eye.camera = SCNCamera()
+            IslandLook.configure(camera: eye.camera!)
+            eye.camera?.vignettingIntensity = 0
+            eye.camera?.bloomIntensity = 0
+            scene.rootNode.addChildNode(eye)
+            renderer.scene = scene
+            renderer.pointOfView = eye
+        }
+
+        /// With its z along there. By hand, because SceneKit's own `look(at:)` does
+        /// nothing at all when it is asked to turn right round.
+        private static func turned(back: SIMD3<Float>) -> simd_quatf {
+            let z = simd_normalize(back), x = simd_normalize(simd_cross(abs(z.y) > 0.9 ? SIMD3(0, 0, 1) : SIMD3(0, 1, 0), z))
+            return simd_quatf(simd_float3x3(x, simd_cross(z, x), z))
+        }
+
+        /// What there is of a fire to look at.
+        enum Part { case all, wood, sparks }
+
+        /// A real one, stones and flames and all, where the light comes from.
+        ///
+        /// - Parameter isNew: lit in front of the camera, and not there before it.
+        func build(isNew: Bool = false, only part: Part = .all) throws {
+            let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module)))
+            let fires = PlacementNodes(on: Ground.flat(at: Double(Self.floor.y)), kit: kit)
+            if isNew { fires.reconcile([]) }
+            fires.reconcile([(id: UUID(), kind: .campfire, x: 0, z: 0)])
+            fires.enumerateHierarchy { node, _ in
+                guard let material = node.geometry?.firstMaterial else { return }
+                switch part {
+                case .all: break
+                case .wood: if material.lightingModel == .constant { node.geometry = nil }
+                case .sparks: if material.shaderModifiers?[.geometry] != Shaders.sparkShape { node.geometry = nil }
+                }
+            }
+            kit.outdoors.forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(fires)
+            built = fires
+        }
+
+        /// A spring, with its middle there.
+        func spring(at spot: SIMD3<Float>) throws {
+            let point = ForagePoint(id: 0, x: Double(spot.x), z: Double(spot.z), kind: .spring)
+            let water = ForageNodes(points: [point], on: Ground.flat(at: Double(Self.floor.y)), props: try #require(Props(terrain: Ground.flat(), in: .module)))
+            atmosphere.lightPool(try #require(water.water))
+            scene.rootNode.addChildNode(water)
+        }
+
+        /// Stands something there, facing that way.
+        @discardableResult
+        func stand(_ material: SCNMaterial, at spot: SIMD3<Float>, facing: SIMD3<Float>, size: CGFloat = 0.6) -> SCNNode {
+            let wall = SCNPlane(width: size, height: size), node = SCNNode(geometry: wall)
+            wall.materials = [material]
+            node.simdPosition = Self.floor + spot
+            node.simdOrientation = Self.turned(back: facing)
+            scene.rootNode.addChildNode(node)
+            atmosphere.dress(material)
+            return node
+        }
+
+        /// What is seen there from over there: red, green and blue, where 1 is as
+        /// bright as the screen goes.
+        func see(_ spot: SIMD3<Float>, from: SIMD3<Float>, hour: Double = night, after seconds: Double = 0, fires: [SIMD4<Float>] = [fire], body: SIMD4<Float> = .zero, across: Int = 32) throws -> SIMD3<Double> {
+            let picture = try photograph(spot, from: from, hour: hour, after: seconds, fires: fires, body: body, across: across), near = across / 2 - 2..<across / 2 + 2
+            let middle = near.flatMap { y in near.map { x in picture[y * across + x] } }
+            return middle.reduce(SIMD3(0, 0, 0), +) / Double(middle.count)
+        }
+
+        func photograph(_ spot: SIMD3<Float>, from: SIMD3<Float>, hour: Double = night, after seconds: Double = 0, fires: [SIMD4<Float>] = [fire], body: SIMD4<Float> = .zero, across: Int) throws -> [SIMD3<Double>] {
+            eye.simdPosition = Self.floor + from
+            eye.simdOrientation = Self.turned(back: from - spot)
+            atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
+            atmosphere.light(by: Firelight(fires: fires, seenFrom: eye.simdPosition, body: body))
+            built?.burn(seconds: seconds, dt: seconds - (last ?? seconds), eye: eye.simdPosition, sky: atmosphere.state)
+            last = seconds
+            built?.isHidden = fires.isEmpty
+            let size = CGSize(width: across, height: across)
+            let image = try #require(renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X).cgImage)
+            var bytes = [UInt8](repeating: 0, count: across * across * 4)
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            CGContext(data: &bytes, width: across, height: across, bitsPerComponent: 8, bytesPerRow: across * 4, space: space,
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(origin: .zero, size: size))
+            func linear(_ byte: UInt8) -> Double { pow(Double(byte) / 255, 2.2) }
+            return stride(from: 0, to: bytes.count, by: 4).map { SIMD3(linear(bytes[$0]), linear(bytes[$0 + 1]), linear(bytes[$0 + 2])) }
+        }
+    }
+
+    private static let skin = UIColor(red: 0.78, green: 0.62, blue: 0.53, alpha: 1)
+
+    private func solid(_ color: UIColor = skin) -> SCNMaterial { IslandLook.plain(color, roughness: 0.7) }
+
+    /// Lit the way every leaf and blade of grass is, without the picture.
+    private func leaf(_ color: UIColor = skin) -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .lambert
+        material.isDoubleSided = true
+        material.diffuse.contents = color
+        material.shaderModifiers = [.lightingModel: Shaders.leafLight, .fragment: Shaders.outdoors]
+        return material
+    }
+
+    /// To the eye, which sees green best.
+    private func brightness(_ color: SIMD3<Double>) -> Double { color.x * 0.2126 + color.y * 0.7152 + color.z * 0.0722 }
+
+    /// How much of what is seen there is the fire's doing.
+    private func firelight(_ clearing: Clearing, _ spot: SIMD3<Float>, from: SIMD3<Float>, body: SIMD4<Float> = .zero) throws -> Double {
+        brightness(try clearing.see(spot, from: from, body: body)) - brightness(try clearing.see(spot, from: from, fires: []))
+    }
+
+    /// **A face by the fire is still a face.** Burnt out, the cheek turned to the
+    /// flames and the cheek turned aside are the same flat yellow.
+    @Test(arguments: [Float(1.3), 1.7, 2.6]) func aFaceByTheFireIsNotBurntOut(_ away: Float) throws {
+        let spot = SIMD3<Float>(0, 1.5, away), toward = SIMD3<Float>(0, Firelight.height - 1.5, -away)
+        let turned = Clearing(), aside = Clearing()
+        turned.stand(solid(), at: spot, facing: toward)
+        aside.stand(solid(), at: spot, facing: simd_quatf(angle: 1, axis: SIMD3(0, 1, 0)).act(toward))
+        let bright = try turned.see(spot, from: SIMD3(0, 1.5, away - 1)), dim = try aside.see(spot, from: SIMD3(0, 1.5, away - 1))
+        #expect(bright.x < 0.99, "\(bright)")
+        #expect(brightness(bright) > brightness(dim) * 1.08, "\(bright) beside \(dim)")
+        #expect(bright.x > bright.y * 1.2 && bright.y > bright.z * 1.2, "by firelight, and not by a lamp: \(bright)")
+        #expect(bright.y > 0.12, "and it can be seen: \(bright)")
+    }
+
+    /// What can be seen by a fire is what is kept warm by it, and a little more,
+    /// because light dies away before it ends.
+    @Test func theGlowEndsALittlePastTheWarmth() throws {
+        let clearing = Clearing()
+        clearing.stand(solid(), at: SIMD3(0, 0, 6), facing: SIMD3(0, 1, 0), size: 40)
+        func ground(_ away: Float, _ fires: [SIMD4<Float>]) throws -> Double {
+            brightness(try clearing.see(SIMD3(0, 0, away), from: SIMD3(0, 2, away), fires: fires))
+        }
+        let dark = try ground(3, [])
+        let warm = Float(ProximityRules.fireWarmthRadius)
+        let lit = try [1, 2, 4, warm, warm + 2.5, warm + 4].map { try ground($0, [Clearing.fire]) }
+        for (near, far) in zip(lit, lit.dropFirst()).dropLast() { #expect(near > far * 1.05, "\(lit)") }
+        #expect(lit[3] > dark * 1.25, "\(lit[3]) at the edge of the warmth, \(dark) without a fire")
+        #expect(lit[4] < dark * 1.15, "\(lit[4]) past it")
+        #expect(abs(lit[5] - dark) < dark * 0.03)
+        #expect(lit[0] < 0.97, "\(lit[0]) at the edge of the stones")
+    }
+
+    /// Bright where people sit round it, and nearly night where they would be cold.
+    /// The same light all the way out is a street lamp.
+    @Test func aFireIsBrightestWhereYouSitRoundIt() throws {
+        let clearing = Clearing()
+        clearing.stand(solid(.init(white: 0.45, alpha: 1)), at: SIMD3(0, 0, 6), facing: SIMD3(0, 1, 0), size: 40)
+        func ground(_ away: Float) throws -> Double { try firelight(clearing, SIMD3(0, 0, away), from: SIMD3(0, 2, away)) }
+        let beside = try ground(1.2), behind = try ground(3.6)
+        #expect(beside > behind * 4.7, "\(beside) beside it, \(behind) three steps back: \(beside / behind)")
+    }
+
+    // MARK: - The air round it
+
+    /// What a fire that is there does to the picture, `aside` metres to the right of
+    /// it. The flames are narrower than that, and the smoke starts higher up.
+    private func glow(_ clearing: Clearing, _ aside: Float, up: Float = 0.8, from eye: Float = 5, hour: Double = night) throws -> SIMD3<Double> {
+        let spot = SIMD3<Float>(aside, up, 0), from = SIMD3<Float>(aside * 0.5, 1.2, -eye)
+        return try clearing.see(spot, from: from, hour: hour, across: 128) - clearing.see(spot, from: from, hour: hour, fires: [], across: 128)
+    }
+
+    /// After dark the air round a fire is lit too, near it and no further.
+    @Test func thereIsAGlowRoundAFireAfterDark() throws {
+        let clearing = Clearing()
+        try clearing.build()
+        let beside = try glow(clearing, 0.8), further = try glow(clearing, 1.5), away = try glow(clearing, 3.2)
+        #expect(beside.x > 0.02, "\(beside)")
+        #expect(beside.x > beside.y * 1.5 && beside.y > beside.z, "the colour of the fire: \(beside)")
+        #expect(further.x > 0.004 && further.x < beside.x * 0.7, "\(further) beyond \(beside)")
+        #expect(abs(away.x) < 0.002, "\(away)")
+        let day = try glow(clearing, 0.8, hour: 0.36)
+        #expect(abs(day.x) < 0.004, "by day there is none: \(day)")
+        let dusk = try glow(clearing, 0.8, hour: 0.73)
+        #expect(dusk.x > 0.01 && dusk.x < beside.x * 0.35, "it comes up with the dark: \(dusk) at dusk")
+    }
+
+    /// By day it would be five metres of nothing at all, drawn sixty times a second.
+    @Test func aGlowThatIsNotThereIsNotDrawn() throws {
+        let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module))), fires = PlacementNodes(on: Ground.flat(), kit: kit)
+        fires.reconcile([(id: UUID(), kind: .campfire, x: 0, z: 0)])
+        let glow = try #require(fires.childNodes { node, _ in node.geometry === kit.glow }.first)
+        for (hour, isDrawn) in [(0.36, false), (Self.night, true), (0.36, false)] {
+            fires.burn(seconds: 1, dt: 0, eye: .zero, sky: SkyState(timeOfDay: hour))
+            #expect(glow.isHidden != isDrawn, "at \(hour)")
+        }
+    }
+
+    /// It stands on the ground, and where it did there would be a line.
+    @Test func theGlowIsGoneBeforeItGetsToTheGround() throws {
+        let clearing = Clearing()
+        try clearing.build()
+        let up = try glow(clearing, 1.1), down = try glow(clearing, 1.1, up: 0.05)
+        #expect(up.x > 0.02 && down.x < up.x * 0.15, "\(down) at its foot, \(up) higher up")
+    }
+
+    /// With the fire between them and whoever is playing, the camera would look at
+    /// everything through it.
+    @Test func theGlowIsNotAFogForWhoeverIsInIt() throws {
+        let clearing = Clearing()
+        try clearing.build()
+        let inIt = try glow(clearing, 0.7, from: 0.9), back = try glow(clearing, 0.7)
+        #expect(inIt.x < back.x * 0.1, "\(inIt) from inside it, \(back) from outside")
+    }
+
+    /// It is behind whoever stands in front of it.
+    @Test func nobodyInFrontOfAFireGlows() throws {
+        let clearing = Clearing(), spot = SIMD3<Float>(0.8, 0.8, -1.5), from = SIMD3<Float>(0.8, 0.8, -5)
+        try clearing.build()
+        clearing.stand(solid(.black), at: spot, facing: SIMD3(0, 0, -1))
+        let with = try clearing.see(spot, from: from), without = try clearing.see(spot, from: from, fires: [])
+        #expect(abs(with.x - without.x) < 0.002, "\(with), \(without)")
+    }
+
+    // MARK: - By day
+
+    /// It is the sun on the sand that a fire is lost in, and not how light the sky is.
+    /// Once that is gone it shines as it will at midnight, with the sky still pink; and
+    /// from noon until then there is more of it all the time.
+    @Test func aFireShinesAsSoonAsTheSunIsOffTheSand() {
+        let fires = PlacementNodes(on: Ground.flat())
+        fires.reconcile([(id: UUID(), kind: .campfire, x: 0, z: 0)])
+        func blaze(_ hour: Double) -> Float {
+            fires.burn(seconds: 1, dt: 0, eye: .zero, sky: SkyState(timeOfDay: hour))
+            return fires.lights[0].w
+        }
+        let night = blaze(Self.night), noon = blaze(0.36)
+        #expect(noon < night * 0.5, "\(noon) at noon, \(night) at night")
+        for hour in [0.0, 0.70, 0.73, 0.765, 0.99] { #expect(blaze(hour) > night * 0.9, "\(blaze(hour)) at \(hour), \(night) at night") }
+        let falling = [0.36, 0.60, 0.63, 0.66, 0.70].map(blaze)
+        #expect(zip(falling, falling.dropFirst()).allSatisfy { $0 <= $1 } && falling[3] > noon * 1.3, "\(falling)")
+    }
+
+    // MARK: - One that has just been lit
+
+    /// Dim at first, and as bright as any other by the time they are on their feet
+    /// again. Whatever was alight before the island was there has been for hours.
+    @Test func theLightOfANewFireComesUp() {
+        let old = PlacementNodes(on: Ground.flat()), new = PlacementNodes(on: Ground.flat()), sky = SkyState(timeOfDay: Self.night)
+        let fire = [(id: UUID(), kind: PlacementKind.campfire, x: 3.0, z: 4.0)]
+        old.reconcile(fire)
+        new.reconcile([])
+        new.reconcile(fire)
+        let share = (0...40).map { tenth -> Float in
+            for fires in [old, new] { fires.burn(seconds: 50 + Double(tenth) / 10, dt: 0.1, eye: .zero, sky: sky) }
+            return new.lights[0].w / old.lights[0].w
+        }
+        #expect((0.05...0.3).contains(share[0]))
+        #expect(zip(share, share.dropFirst()).allSatisfy { $0 <= $1 }, "\(share)")
+        #expect((0.3...0.8).contains(share[13]), "half way there after a second or so: \(share[13])")
+        #expect(share[30...].allSatisfy { $0 == 1 })
+    }
+
+    /// The most there is to see of it at that height in a third of a second: a flame
+    /// is not everywhere at once.
+    private func flames(_ clearing: Clearing, _ up: Float, after seconds: Double) throws -> Double {
+        let spot = SIMD3<Float>(0, up, 0), from = SIMD3<Float>(0, 1, -4), night = brightness(try clearing.see(spot, from: from, fires: []))
+        return try (0..<7).map { frame in brightness(try clearing.see(spot, from: from, after: seconds + Double(frame) / 21)) - night }.max()!
+    }
+
+    /// Something burns down among the stones, and in a while it is a fire.
+    @Test func theFlamesOfANewFireAreLow() throws {
+        let old = Clearing(), new = Clearing()
+        try old.build()
+        try new.build(isNew: true)
+        let low = try flames(new, 0.12, after: 0), high = try flames(new, 0.7, after: 0), usual = try flames(old, 0.7, after: 0)
+        #expect(low > 0.05, "\(low)")
+        #expect(usual > 0.1 && high < usual * 0.15, "\(high), and \(usual) is usual")
+        let caught = try flames(new, 0.7, after: 3), then = try flames(old, 0.7, after: 3)
+        #expect(abs(caught - then) < then * 0.05, "\(caught), and \(then) is usual")
+    }
+
+    /// Smoke takes its time. By day, against the sky.
+    @Test func theSmokeOfANewFireHasToClimb() throws {
+        let old = Clearing(), new = Clearing()
+        try old.build()
+        try new.build(isNew: true)
+        func smoke(_ clearing: Clearing, after seconds: Double) throws -> Double {
+            let spot = SIMD3<Float>(1, 7, -0.6), from = SIMD3<Float>(1, 5, -12)
+            return try (0..<7).map { turn in
+                let when = seconds + Double(turn) * 0.4
+                return abs(brightness(try clearing.see(spot, from: from, hour: 0.36, after: when)) - brightness(try clearing.see(spot, from: from, hour: 0.36, after: when, fires: [])))
+            }.max()!
+        }
+        _ = try smoke(new, after: 0)
+        let early = try smoke(new, after: 3), usual = try smoke(old, after: 3), late = try smoke(new, after: 20), then = try smoke(old, after: 20)
+        #expect(usual > 0.004, "or there is none to look for: \(usual)")
+        #expect(early < usual * 0.2, "\(early), and \(usual) is usual")
+        #expect(abs(late - then) < then * 0.2, "\(late), and \(then) is usual")
+    }
+
+    /// Nothing in it is red hot yet, and there is no more light in the air than there
+    /// is on the ground.
+    @Test func aNewFireDoesNotGlowYet() throws {
+        let old = Clearing(), new = Clearing(), elsewhere = [SIMD4<Float>(500, 0, 0, 1)]
+        try old.build(only: .wood)
+        try new.build(isNew: true, only: .wood)
+        func embers(_ clearing: Clearing, after seconds: Double) throws -> Double {
+            let seen = try clearing.photograph(SIMD3(0, 0.2, 0), from: SIMD3(0, 1.4, -2), after: seconds, fires: elsewhere, across: 96)
+            return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
+        }
+        let cold = try embers(new, after: 0), hot = try embers(old, after: 0)
+        #expect(hot > 0.01 && cold < hot * 0.2, "\(cold), and \(hot) is usual")
+        let later = try embers(new, after: 3), then = try embers(old, after: 3)
+        #expect(abs(later - then) < then * 0.05, "\(later), and \(then) is usual")
+
+        let lit = Clearing(), justLit = Clearing()
+        try lit.build()
+        try justLit.build(isNew: true)
+        let usual = try glow(lit, 0.8).x, first = try glow(justLit, 0.8).x
+        #expect(usual > 0.02 && first < usual * 0.3, "\(first), and \(usual) is usual")
+    }
+
+    /// They fly up out of the flames, so they get no higher than those do.
+    @Test func noSparksFlyFromANewFireYet() throws {
+        let old = Clearing(), new = Clearing()
+        try old.build(only: .sparks)
+        try new.build(isNew: true, only: .sparks)
+        /// The brightest there is in the picture above the height of a flame, and below
+        /// it. All of the fire is in the picture: what is not is not drawn at all.
+        func sparks(_ clearing: Clearing) throws -> (high: Double, low: Double) {
+            let across = 320, spot = SIMD3<Float>(0, 1.3, 0), from = SIMD3<Float>(0, 1.3, -5)
+            let seen = zip(try clearing.photograph(spot, from: from, across: across), try clearing.photograph(spot, from: from, fires: [], across: across)).map { ($0 - $1).x }
+            return (seen[..<(seen.count / 2)].max()!, seen[(seen.count / 2)...].max()!)
+        }
+        let first = try sparks(new), usual = try sparks(old)
+        #expect(usual.high > 0.05 && first.low > 0.05, "\(usual), \(first): or there are none to look for")
+        #expect(first.high < 0.005, "\(first), and \(usual) is usual")
+    }
+
+    /// They are laying it on, so it is not all there yet.
+    @Test func theWoodGoesOnAsTheyLayIt() throws {
+        let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module)))
+        let fires = PlacementNodes(on: Ground.flat(), kit: kit), sky = SkyState(timeOfDay: Self.night)
+        fires.reconcile([])
+        fires.reconcile([(id: UUID(), kind: .campfire, x: 0, z: 0)])
+        let logs = try #require(kit.logs?.materials.first)
+        let burnt = fires.childNodes { node, _ in node.geometry?.materials.contains(logs) == true }, pile = try #require(burnt.first)
+        func high(after seconds: Double) -> Float {
+            fires.burn(seconds: 10, dt: seconds, eye: .zero, sky: sky)
+            return pile.simdScale.y
+        }
+        let first = high(after: 0), later = high(after: 1.3)
+        #expect((0.4...0.75).contains(first) && later > first + 0.1 && later < 0.95, "\(first), \(later)")
+        #expect(high(after: 1.7) == 1)
+    }
+
+    /// SceneKit lights a leaf by another law than a stone, and left to it the
+    /// grass round a fire is black.
+    @Test(arguments: [Float(1.5), 3, 5]) func grassIsLitLikeTheGroundItGrowsOutOf(_ away: Float) throws {
+        let spot = SIMD3<Float>(0, Firelight.height, away), earth = Clearing(), grass = Clearing()
+        earth.stand(solid(.init(white: 0.45, alpha: 1)), at: spot, facing: SIMD3(0, 0, -1))
+        grass.stand(leaf(.init(white: 0.45, alpha: 1)), at: spot, facing: SIMD3(0, 0, -1))
+        let one = brightness(try earth.see(spot, from: spot - SIMD3(0, 0, 1))), other = brightness(try grass.see(spot, from: spot - SIMD3(0, 0, 1)))
+        #expect(other > one * 0.7 && other < one * 1.4, "\(other) beside \(one)")
+        #expect(brightness(try grass.see(spot, from: spot - SIMD3(0, 0, 1), fires: [])) < other * 0.5, "and it is the fire that lights them")
+    }
+
+    /// Light comes through a leaf, and not through a wall.
+    @Test func aLeafGlowsWithAFireBehindIt() throws {
+        let spot = SIMD3<Float>(0, Firelight.height, 2.5), over = spot + SIMD3(0, 0, 1)
+        let wall = Clearing(), green = Clearing()
+        wall.stand(solid(), at: spot, facing: SIMD3(0, 0, 1))
+        green.stand(leaf(), at: spot, facing: SIMD3(0, 0, 1))
+        #expect(brightness(try green.see(spot, from: over)) > brightness(try green.see(spot, from: over, fires: [])) * 2)
+        #expect(brightness(try wall.see(spot, from: over)) < brightness(try wall.see(spot, from: over, fires: [])) * 1.05)
+    }
+
+    /// Nobody polished it. Seen from just where a mirror would show the fire, it is no
+    /// brighter than from the side.
+    @Test func aLeafDoesNotGlint() throws {
+        let clearing = Clearing(), spot = SIMD3<Float>(0, Firelight.height, 2)
+        clearing.stand(leaf(.init(white: 0.2, alpha: 1)), at: spot, facing: SIMD3(0, 0, -1))
+        let straight = brightness(try clearing.see(spot, from: spot - SIMD3(0, 0, 1))), aside = brightness(try clearing.see(spot, from: spot + SIMD3(0.8, 0, -0.8)))
+        #expect(aside > 0.02 && straight < aside * 1.08, "\(straight), \(aside) from the side")
+    }
+
+    /// Whoever stands in the light keeps it off what is behind them, as far up as
+    /// they are tall, and no wider than they are.
+    @Test func whoeverStandsInTheLightThrowsAShadow() throws {
+        let clearing = Clearing(), tall: Float = 1.75
+        clearing.stand(solid(), at: SIMD3(0, 2, 4), facing: SIMD3(0, 0, -1), size: 8)
+        func wall(_ x: Float, _ y: Float, _ height: Float) throws -> Double {
+            try firelight(clearing, SIMD3(x, y, 4), from: SIMD3(x, y, 2.6), body: SIMD4(Clearing.floor + SIMD3(0, 0, 2), height))
+        }
+        let open = try wall(0, 1, 0)
+        #expect(try wall(0, 1, tall) < open * 0.1, "straight behind them")
+        #expect(try wall(1.3, 1, tall) > open * 0.8, "to one side")
+        // Twice as far off as they are, so twice as high as their head is over the flames.
+        let top = Firelight.height + (tall - Firelight.height) * 2
+        #expect(try wall(0, top + 0.5, tall) > (try wall(0, top + 0.5, 0)) * 0.9, "over their head")
+        #expect(try wall(0, 2.2, tall) < (try wall(0, 2.2, 0)) * 0.3)
+        #expect(try wall(0, 2.2, 1) > (try wall(0, 2.2, 0)) * 0.9, "and kneeling, they are out of the way of that")
+    }
+
+    /// In front of them, and on the fire's other side, there is none.
+    @Test func aShadowFallsAwayFromTheFire() throws {
+        let clearing = Clearing(), body = SIMD4(Clearing.floor + SIMD3(0, 0, 3), 1.75)
+        clearing.stand(solid(), at: SIMD3(0, 0, 0), facing: SIMD3(0, 1, 0), size: 30)
+        for spot in [SIMD3<Float>(0, 0, 1.8), SIMD3(0, 0, -3), SIMD3(2, 0, 3)] {
+            let with = try firelight(clearing, spot, from: spot + SIMD3(0, 2, 0), body: body), without = try firelight(clearing, spot, from: spot + SIMD3(0, 2, 0))
+            #expect(with > without * 0.95, "\(spot): \(with), \(without)")
+        }
+        let behind = SIMD3<Float>(0, 0, 4)
+        #expect(try firelight(clearing, behind, from: behind + SIMD3(0, 2, 0), body: body) < (try firelight(clearing, behind, from: behind + SIMD3(0, 2, 0))) * 0.1)
+    }
+
+    /// A wall is as bright from one side as it is from the front, all the way to its
+    /// edge. Darker there, and whoever stands beside a fire has a black outline.
+    @Test func whatIsTurnedToTheFireIsBrightToItsVeryEdge() throws {
+        let clearing = Clearing(), spot = SIMD3<Float>(0, Firelight.height, 2)
+        clearing.stand(solid(.init(white: 0.45, alpha: 1)), at: spot, facing: SIMD3(0, 0, -1), size: 4)
+        let front = brightness(try clearing.see(spot, from: spot + SIMD3(0, 0.2, -1)))
+        let side = brightness(try clearing.see(spot, from: spot + SIMD3(1, 0, -0.1)))
+        #expect(side > front * 0.8, "\(side) from the side, \(front) from the front")
+    }
+
+    /// With the fire behind it, the top of a fold in somebody's clothes shines without
+    /// end: it is seen edge-on, a pixel here and a pixel there, and is a row of
+    /// sparks.
+    @Test func aFoldWithAFireBehindItDoesNotGlint() throws {
+        let clearing = Clearing(), spot = SIMD3<Float>(0, Firelight.height - 0.1, 1.6), from = spot + SIMD3(0, 0.12, 2.4)
+        clearing.stand(IslandLook.plain(.init(white: 0.05, alpha: 1), roughness: 0.35), at: spot, facing: SIMD3(0, 1, 0))
+        func picture(_ fires: [SIMD4<Float>]) throws -> [SIMD3<Double>] { try clearing.photograph(spot, from: from, fires: fires, across: 200) }
+        let lit = zip(try picture([Clearing.fire]), try picture([])).map { brightness($0 - $1) }
+        #expect(lit.max() ?? 1 < 0.05, "\(lit.max() ?? 1)")
+    }
+
+    // MARK: - On water
+
+    /// The whole of what is seen from there, with the fire and without it.
+    private func water(_ clearing: Clearing, _ spot: SIMD3<Float>, from: SIMD3<Float>) throws -> (lit: SIMD3<Double>, dark: SIMD3<Double>) {
+        func look(_ fires: [SIMD4<Float>]) throws -> SIMD3<Double> {
+            let picture = try clearing.photograph(spot, from: from, fires: fires, across: 64)
+            return picture.reduce(.zero, +) / Double(picture.count)
+        }
+        return (try look([Clearing.fire]), try look([]))
+    }
+
+    /// Foam is as white as anything on the beach, and is lit like it. Left out, it
+    /// is a cold blue line round every fire by the sea.
+    @Test func aFireLightsTheFoamBesideIt() throws {
+        let edge = Clearing(deep: 0.12), seen = try water(edge, SIMD3(1.6, 0, 1.6), from: SIMD3(2.6, 1.6, 2.6)), added = seen.lit - seen.dark
+        #expect(brightness(seen.lit) > brightness(seen.dark) * 2, "\(seen)")
+        #expect(added.x > added.z * 3, "and by the fire, not by a lamp: \(added)")
+    }
+
+    /// Deep water has next to no colour of its own to light. What it has is a mirror:
+    /// the flames lie on it in pieces, where you and they are at the same slant.
+    @Test func aFireIsMirroredInTheWaterBesideIt() throws {
+        let bay = Clearing(deep: 6)
+        func added(_ spot: SIMD3<Float>, from: SIMD3<Float>) throws -> SIMD3<Double> {
+            let seen = try water(bay, spot, from: from)
+            return seen.lit - seen.dark
+        }
+        let across = try added(SIMD3(1.3, 0, 1.3), from: SIMD3(3.6, 1.5, 3.6)), away = try added(SIMD3(3.4, 0, 3.4), from: SIMD3(1.2, 1.5, 1.2))
+        #expect(across.x > 0.02 && across.x > across.z * 2, "\(across)")
+        #expect(across.x > away.x * 2, "\(across), \(away) with the fire behind them")
+        // In pieces: a dull floor would be lit there too, but evenly.
+        func dots(_ fires: [SIMD4<Float>]) throws -> [SIMD3<Double>] { try bay.photograph(SIMD3(1.3, 0, 1.3), from: SIMD3(3.6, 1.5, 3.6), fires: fires, across: 96) }
+        let bits = zip(try dots([Clearing.fire]), try dots([])).map { brightness($0 - $1) }.sorted(), mean = bits.reduce(0, +) / Double(bits.count)
+        #expect(bits[bits.count * 98 / 100] > mean * 8, "\(bits[bits.count * 98 / 100]) in the brightest places, \(mean) in all")
+    }
+
+    @Test func aFireLightsTheSpringBesideIt() throws {
+        let clearing = Clearing(), spot = SIMD3<Float>(1.8, 0, 1.8)
+        try clearing.spring(at: spot)
+        let seen = try water(clearing, spot, from: spot + SIMD3(0.7, 1.1, 0.7))
+        #expect(seen.lit.x > seen.dark.x * 1.5, "\(seen)")
+        #expect(seen.lit.x - seen.dark.x > (seen.lit.z - seen.dark.z) * 2, "\(seen)")
+    }
+
+    // MARK: - As much light as a picture has room for
+
+    /// What no fire falls on is left exactly as the sky lit it, up to dry sand at
+    /// noon, which is as bright as anything on the island.
+    @Test(arguments: [0.4, 0.55, 0.65, 0.7]) func whatNoFireFallsOnIsLeftAlone(_ white: CGFloat) throws {
+        let plain = SCNMaterial(), spot = SIMD3<Float>(0, 1, 0), over = SIMD3<Float>(0, 1, 1)
+        plain.lightingModel = .physicallyBased
+        plain.diffuse.contents = UIColor(white: white, alpha: 1)
+        plain.roughness.contents = 0.7
+        let bare = Clearing(), dressed = Clearing()
+        bare.stand(plain, at: spot, facing: SIMD3(0, 0, 1))
+        dressed.stand(solid(.init(white: white, alpha: 1)), at: spot, facing: SIMD3(0, 0, 1))
+        let one = try bare.see(spot, from: over, hour: 0.36, fires: []), other = try dressed.see(spot, from: over, hour: 0.36, fires: [])
+        #expect(brightness(one) > 0.1 && brightness(one) < 0.99)
+        #expect(abs(brightness(one) - brightness(other)) < 0.012, "\(one), \(other)")
+    }
+
+    /// Nor is there anything to be seen, on bright sand at noon, of where the light of a
+    /// fire stops.
+    @Test func thereIsNoRimToTheFirelightByDay() throws {
+        let clearing = Clearing()
+        clearing.stand(solid(.init(white: 0.52, alpha: 1)), at: SIMD3(0, 0, 6), facing: SIMD3(0, 1, 0), size: 40)
+        let last = SIMD3<Float>(0, 0, Firelight.reach - 0.4), over = last + SIMD3(0, 2, 0), glow = SIMD4(Clearing.fire.x, Clearing.fire.y, Clearing.fire.z, Firelight.byDay)
+        let lit = try clearing.see(last, from: over, hour: 0.36, fires: [glow]), plain = try clearing.see(last, from: over, hour: 0.36, fires: [])
+        #expect(brightness(plain) > 0.7 && brightness(plain) < 0.99, "\(plain)")
+        #expect(abs(brightness(lit) - brightness(plain)) < 0.01, "\(lit) just inside it, \(plain) without a fire")
+    }
+
+    /// And what is far too bright for it is still the colour it is.
+    @Test func whatDoesNotFitKeepsItsColour() throws {
+        let clearing = Clearing(), spot = SIMD3<Float>(0, Firelight.height, 1)
+        clearing.stand(solid(.white), at: spot, facing: SIMD3(0, 0, -1))
+        let glare = SIMD4(Clearing.fire.x, Clearing.fire.y, Clearing.fire.z, Firelight.byNight * 6)
+        let seen = try clearing.see(spot, from: spot - SIMD3(0, 0, 0.6), fires: [glare])
+        #expect(seen.x > 0.9)
+        #expect(seen.y < seen.x * 0.95 && seen.z < seen.y * 0.8, "\(seen)")
+    }
+
+    // MARK: - Which fires
+
+    /// There is room for three, and the ones that count are the ones you are near.
+    @Test func theNearestThreeAreTheOnesThatShine() {
+        let fires = [40, 5, 90, 20, 10].map { SIMD4<Float>($0, 0, 0, 1) }
+        let light = Firelight(fires: fires, seenFrom: .zero, body: .zero)
+        #expect(light.fires.map(\.x) == [5, 10, 20])
+        #expect(Firelight(fires: [], seenFrom: .zero, body: .zero).fires.isEmpty)
+    }
+}

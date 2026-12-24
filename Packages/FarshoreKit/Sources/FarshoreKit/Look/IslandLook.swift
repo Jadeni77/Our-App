@@ -8,10 +8,10 @@ import UIKit
 /// not change with the hour.
 public enum IslandLook {
     /// Laid over every solid material outdoors, so that distance fades into
-    /// the same sky the dome draws. See `Shaders.distance`.
+    /// the same sky the dome draws. See `Shaders.outdoors`.
     static func outdoors(_ material: SCNMaterial, surface: String? = nil,
                          geometry: String? = nil) -> SCNMaterial {
-        var parts: [SCNShaderModifierEntryPoint: String] = [.fragment: Shaders.distance]
+        var parts: [SCNShaderModifierEntryPoint: String] = [.fragment: Shaders.outdoors]
         parts[.surface] = surface
         parts[.geometry] = geometry
         material.shaderModifiers = parts

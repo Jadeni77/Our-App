@@ -19,6 +19,10 @@ public final class PlacementNodes: SCNNode {
     /// answer in a lookup rather than a walk of the child list.
     private var nodesByID: [UUID: SCNNode] = [:]
 
+    /// Whether it has been told once what there is. All of that was alight before
+    /// there was anybody to see it; whatever comes after that has just been lit.
+    private var isTold = false
+
     init(on terrain: Terrain, kit: FireKit? = nil) {
         self.terrain = terrain
         self.kit = kit
@@ -60,15 +64,18 @@ public final class PlacementNodes: SCNNode {
             addChildNode(node)
             nodesByID[placement.id] = node
         }
+        isTold = true
     }
 
     /// One frame, for every fire there is: one built anywhere on the island
     /// brightens after dark exactly like the one at spawn.
-    func burn(seconds: Double, eye: SIMD3<Float>, sky: SkyState) {
+    func burn(seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
         kit?.apply(seconds: seconds, eye: eye, sky: sky)
-        let darkness = FireKit.darkness(sky)
-        for child in childNodes { (child as? CampfireNode)?.burn(seconds: seconds, darkness: darkness) }
+        for child in childNodes { (child as? CampfireNode)?.burn(seconds: seconds, dt: dt, sky: sky) }
     }
+
+    /// The light each of them throws, in no order: see `Firelight`.
+    var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze } }
 
     /// Whether that placement currently has a node in the scene. `false` for
     /// an id nothing has ever placed and for one `reconcile` has since
@@ -91,7 +98,7 @@ public final class PlacementNodes: SCNNode {
     /// nothing left here to place at `y = 0`.
     private func makeNode(kind: PlacementKind, x: Double, z: Double) -> SCNNode? {
         switch kind {
-        case .campfire: return CampfireNode(x: x, z: z, on: terrain, kit: kit)
+        case .campfire: return CampfireNode(x: x, z: z, on: terrain, kit: kit, isNew: isTold)
         case .unknown: return nil
         }
     }

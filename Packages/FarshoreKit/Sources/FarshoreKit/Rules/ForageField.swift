@@ -46,6 +46,16 @@ public struct ForagePoint: Hashable, Sendable {
         case .spring: return .drink
         }
     }
+
+    /// Whether a fire that was there would be on top of it: in the bush the berries
+    /// grow on, or with its stones in the wet. Whatever else grows makes way for a
+    /// fire. What they live on does not.
+    func isUnder(fireAtX x: Double, z: Double) -> Bool {
+        switch kind {
+        case .berries: return FireKit.covers(ForageField.bush(for: self), x: x, z: z)
+        case .spring: return hypot(x - self.x, z - self.z) < FireKit.radius + ForageField.bank
+        }
+    }
 }
 
 /// What tapping `ActionButton` does, in words a player reads rather than a
@@ -113,8 +123,9 @@ public enum ForageField {
     public static let berriesPerIsland = 40
     public static let springsPerIsland = 6
 
-    /// Metres from the middle of a spring to the edge of its water.
-    static let pool = 1.12
+    /// Metres from the middle of a spring to the edge of its water, and to where the
+    /// ground round it is dry again.
+    static let pool = 1.12, bank = pool * 1.36
 
     /// Fixed forever, by construction rather than by discipline. This value
     /// has no meaning of its own — any 64-bit constant would do exactly as

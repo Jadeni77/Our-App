@@ -85,8 +85,8 @@ struct IslandEngineTests {
     /// Most of these ask the engine itself, on the frame, and not what the game
     /// hears of it a run loop later. The few that are about the telling hand in
     /// somebody to listen.
-    private func makeEngine(_ terrain: Terrain, camp: Camp, opening framing: Cinema.Framing = .follow, heard: Heard? = nil) -> IslandEngine {
-        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: false, opening: framing) { heard?.hear($0) }
+    private func makeEngine(_ terrain: Terrain, camp: Camp, opening framing: Cinema.Framing = .follow, isDressed: Bool = false, heard: Heard? = nil) -> IslandEngine {
+        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: isDressed, opening: framing) { heard?.hear($0) }
     }
 
     /// Beside a fire, not in it: near enough to reach, and clear of the stones.
@@ -179,10 +179,19 @@ struct IslandEngineTests {
         engine.renderer(renderer, updateAtTime: frame + 0.1)
     }
 
-    /// How bright a fire's light is, read off the scene graph — the only
-    /// place "lit" exists.
-    private func lightIntensity(of fire: CampfireNode) -> CGFloat? {
-        fire.childNodes.compactMap(\.light).first?.intensity
+    /// What has been said to a material about the light of the fires: where each
+    /// is and how brightly it burns, and whoever stands in the way. The only place
+    /// "lit" exists.
+    private func told(_ material: SCNMaterial) throws -> (fires: [SIMD4<Float>], body: SIMD4<Float>) {
+        let columns = simd_float4x4(try #require(material.value(forKey: "fires") as? NSValue).scnMatrix4Value).columns
+        return ([columns.0, columns.1, columns.2].filter { $0.w > 0 }, columns.3)
+    }
+
+    private func ground(_ engine: IslandEngine) throws -> SCNMaterial {
+        try #require(engine.scene.rootNode.childNodes { node, stop in
+            stop.pointee = ObjCBool(node.geometry?.firstMaterial?.name == "ground")
+            return stop.pointee.boolValue
+        }.first?.geometry?.firstMaterial)
     }
 
     /// **The bug this file was written for.**
@@ -1141,19 +1150,180 @@ struct IslandEngineTests {
         #expect(engine.clock.isNight(at: Date()))
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
 
-        let fires = engine.placementNodes.childNodes.compactMap { $0 as? CampfireNode }
-        #expect(fires.count == 2)
-        let atNight = fires.compactMap(lightIntensity)
+        // It has to catch first. The one that was there has been burning for hours.
+        let home = try #require(engine.fires.first)
+        func isHome(_ light: SIMD4<Float>) -> Bool { hypot(Double(light.x) - home.x, Double(light.z) - home.z) < 0.5 }
+        let first = engine.placementNodes.lights
+        #expect(try #require(first.first { !isHome($0) }).w < (try #require(first.first(where: isHome))).w * 0.4)
+        run(engine, for: 3, from: 1.2, renderer: renderer)
+
+        let atNight = engine.placementNodes.lights
+        #expect(engine.fires.count == 2 && atNight.count == 2)
+        // The flames are over the stones, whatever the wind does with them.
+        for fire in engine.fires {
+            #expect(atNight.contains { hypot(Double($0.x) - fire.x, Double($0.z) - fire.z) < 0.15
+                && (0.5...1.1).contains(Double($0.y) - terrain.height(atX: fire.x, z: fire.z)) })
+        }
 
         // And that is brighter than the same fire at noon.
         let byDay = try makeEngine(terrain)
         byDay.wake(now: Date().addingTimeInterval(-0.36 * SessionClock.dayLength))
         byDay.renderer(renderer, updateAtTime: 1)
-        let dayFire = try #require(byDay.placementNodes.childNodes.compactMap { $0 as? CampfireNode }.first)
-        let dayLight = try #require(lightIntensity(of: dayFire))
-        // Several times as bright, both of them: a flicker is a few parts in a
+        let dayLight = try #require(byDay.placementNodes.lights.first)
+        // Twice as bright and more, both of them: a flicker is a few parts in a
         // hundred, and is not what this is about.
-        #expect(atNight.count == 2 && atNight.allSatisfy { $0 > dayLight * 3 })
+        #expect(atNight.allSatisfy { $0.w > dayLight.w * 2 })
+    }
+
+    /// With a menu open the island stands still, and so does a fire that has only just
+    /// begun to burn. It goes on from there afterwards.
+    @Test func aFireGoesOnCatchingWhereItWasLeft() throws {
+        let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp()), spot = spots(on: terrain)[0]
+        tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
+        let home = try #require(engine.fires.first)
+        /// How much of a fire it is, beside the one that has been burning for hours.
+        func share() throws -> Float {
+            let lights = engine.placementNodes.lights, isHome = { (light: SIMD4<Float>) in hypot(Double(light.x) - home.x, Double(light.z) - home.z) < 0.5 }
+            return try #require(lights.first { !isHome($0) }).w / (try #require(lights.first(where: isHome))).w
+        }
+        run(engine, for: 0.3, from: 1.1, renderer: renderer)
+        #expect(try share() < 0.4)
+        // Half a minute of looking at something else.
+        engine.renderer(renderer, updateAtTime: 31.5)
+        #expect(try share() < 0.4)
+        run(engine, for: 3, from: 31.5, renderer: renderer)
+        #expect(try share() > 0.7)
+    }
+
+    /// Everything that grows makes way for a fire except what they live on. A bush of
+    /// which nothing is left but the berries in the air, or a fire with its feet in the
+    /// water, is nothing that anybody asked for.
+    @Test(arguments: [ForagePoint.Kind.berries, .spring]) func noFireIsLaidOnWhatTheyLiveOn(_ kind: ForagePoint.Kind) throws {
+        let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp()), home = try #require(engine.fires.first)
+        engine.renderer(renderer, updateAtTime: 1)
+        func height(_ x: Double, _ z: Double) -> Double { terrain.height(atX: x, z: z) }
+        /// Whether nothing else is wrong with laying one there.
+        func isOpen(_ x: Double, _ z: Double) -> Bool {
+            height(x, z) > terrain.definition.seaLevel + 0.5 && hypot(height(x + 1, z) - height(x - 1, z), height(x, z + 1) - height(x, z - 1)) < 0.4
+                && engine.obstacles.isClear(x: x, z: z, radius: FireKit.radius + 0.1) && hypot(x - home.x, z - home.z) > PlacementRules.minimumFireSpacing
+        }
+        var frame = 2.0, tried = 0
+        /// Asks for a fire from there, looking that way. Whether there was one.
+        func isLaid(x: Double, z: Double, facing: Double) -> Bool {
+            engine.player.place(x: x, z: z, facing: facing, on: terrain)
+            engine.renderer(renderer, updateAtTime: frame)
+            engine.ask(.build)
+            engine.renderer(renderer, updateAtTime: frame + 0.1)
+            frame += 1
+            return engine.fires.count > 1
+        }
+        // Just too far off to reach it, so that the button has a fire to offer.
+        let away = ProximityRules.reachDistance + 0.1
+        look: for point in engine.forage where point.kind == kind {
+            for turn in stride(from: 0.0, to: 6.2, by: 0.4) {
+                let x = point.x - sin(turn) * away, z = point.z - cos(turn) * away, aside = turn + .pi / 2
+                guard engine.obstacles.isClear(x: x, z: z, radius: Obstacles.body), ProximityRules.reachable(from: (x: x, z: z), among: engine.forage) == nil,
+                      isOpen(x + sin(turn) * BuildSpot.ahead, z + cos(turn) * BuildSpot.ahead),
+                      isOpen(x + sin(aside) * BuildSpot.ahead, z + cos(aside) * BuildSpot.ahead) else { continue }
+                tried += 1
+                #expect(!isLaid(x: x, z: z, facing: turn), "\(kind) \(point.id), from \(turn)")
+                guard engine.fires.count == 1 else { return }
+                if tried == 6 {
+                    #expect(isLaid(x: x, z: z, facing: aside), "with their back half turned to it, there is room")
+                    break look
+                }
+            }
+        }
+        #expect(tried == 6, "or there was nowhere to try it")
+    }
+
+    /// Put out, it lights nothing.
+    @Test func aFireThatIsOutThrowsNoLight() throws {
+        let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
+        tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
+        let built = try #require(engine.fires.last), lit = try told(ground(engine)).fires
+        #expect(lit.count == 2 && Set(lit) == Set(engine.placementNodes.lights))
+        #expect(hypot(Double(lit[0].x) - built.x, Double(lit[0].z) - built.z) < 0.15, "the one they are standing at, first")
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 2)
+        let left = try told(ground(engine)).fires, home = try #require(engine.fires.first)
+        #expect(left.count == 1 && engine.fires.count == 1)
+        #expect(hypot(Double(left[0].x) - home.x, Double(left[0].z) - home.z) < 0.15)
+    }
+
+    /// Whatever the sky lights, the fires light. One plant that is left out is a
+    /// black hole in the grass beside them.
+    @Test func nothingBesideAFireIsLeftInTheDark() throws {
+        let engine = makeEngine(try island(), camp: try camp(), isDressed: true)
+        engine.renderer(frames(), updateAtTime: 1)
+        var materials: [ObjectIdentifier: SCNMaterial] = [:]
+        engine.scene.rootNode.enumerateHierarchy { node, _ in
+            let shapes = [node.geometry].compactMap { $0 }, all = shapes + shapes.flatMap { $0.levelsOfDetail ?? [] }.compactMap(\.geometry)
+            let water = [Shaders.sea, Shaders.pool]
+            for material in all.flatMap(\.materials) where material.lightingModel != .constant || water.contains(material.shaderModifiers?[.fragment] ?? "") {
+                materials[ObjectIdentifier(material)] = material
+            }
+        }
+        // Ground, grass, leaves, bark, stones, water, somebody: a dozen and more.
+        #expect(materials.count > 14)
+        for material in materials.values { #expect(try told(material).fires.count == 1, "\(material.name ?? "one without a name")") }
+    }
+
+    /// Nothing grows in a fire, from the frame it is there to the frame it is not.
+    @Test func theGrassKnowsWhereTheFiresAre() throws {
+        let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
+        let grass = try #require(engine.scene.rootNode.childNodes { node, _ in node.geometry?.firstMaterial?.shaderModifiers?[.geometry] == Shaders.bladeShape }
+            .first?.geometry?.firstMaterial)
+        func isBare(_ fire: FirePosition) throws -> Bool {
+            let columns = simd_float4x4(try #require(grass.value(forKey: "meadowBare") as? NSValue).scnMatrix4Value).columns
+            return [columns.0, columns.1, columns.2, columns.3].contains { hypot(Double($0.x) - fire.x, Double($0.y) - fire.z) < 0.01 && Double($0.z) >= FireKit.radius }
+        }
+        engine.renderer(renderer, updateAtTime: 1)
+        let home = try #require(engine.fires.first)
+        #expect(try isBare(home))
+        tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 2)
+        let built = try #require(engine.fires.last)
+        #expect(built != home)
+        #expect(try isBare(built) && isBare(home))
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 3)
+        #expect(try !isBare(built) && isBare(home))
+    }
+
+    /// Whoever is playing keeps the light of the fire off what is behind them, as
+    /// high up as their head is just now, and never off themselves.
+    @Test func thePlayerStandsInTheLight() throws {
+        let engine = makeEngine(try island(), camp: try camp(), isDressed: true), renderer = frames(), player = engine.player
+        engine.renderer(renderer, updateAtTime: 1)
+        let person = try #require(player.person), standing = try told(ground(engine)).body
+        #expect(simd_distance(SIMD3(standing.x, standing.y, standing.z), player.simdWorldPosition) < 0.01)
+        #expect((1.6...1.9).contains(standing.w))
+        #expect(!person.materials.isEmpty)
+        for material in person.materials {
+            let own = try told(material)
+            #expect(own.body == .zero && own.fires.count == 1)
+        }
+        person.perform(.tend)
+        for frame in 1...45 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
+        #expect(try told(ground(engine)).body.w < standing.w - 0.4)
+    }
+
+    /// Whoever they were before is let go of, and not lit for the rest of the game.
+    @Test func whoTheyWereBeforeIsForgotten() async throws {
+        let engine = makeEngine(try island(), camp: try camp(), isDressed: true), renderer = frames()
+        engine.renderer(renderer, updateAtTime: 1)
+        weak var before = engine.player.person?.materials.first
+        #expect(before != nil)
+        engine.become(.man)
+        var time = 1.0
+        while engine.player.person?.who == .woman, time < 400 {
+            try await Task.sleep(for: .milliseconds(20))
+            time += 1
+            autoreleasepool { engine.renderer(renderer, updateAtTime: time) }
+        }
+        #expect(engine.player.person?.who == .man)
+        // SceneKit holds on to what it was last told to draw until it has drawn.
+        SCNTransaction.flush()
+        #expect(before == nil)
+        #expect(try told(try #require(engine.player.person?.materials.first)).fires.count == 1)
     }
 
     // MARK: - Two devices, one fire

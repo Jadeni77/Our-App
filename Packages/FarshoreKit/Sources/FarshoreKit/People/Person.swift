@@ -122,6 +122,9 @@ final class Person {
     /// Where the breath comes from, in the world.
     var mouth: SIMD3<Float>? { head.map { bones[$0].simdConvertPosition(SIMD3(0, 0, 0), to: nil) + SIMD3(0, 0.05, 0) } }
 
+    /// How high the top of their head is above their feet, just now.
+    var tall: Float { mouth.map { $0.y + 0.15 - node.simdWorldPosition.y } ?? 0 }
+
     /// How far down whatever they are doing has got: 0 standing, 1 at work.
     var isBusy: Bool { act != nil }
 

@@ -28,8 +28,8 @@ public struct BuildSpot: Equatable, Sendable {
     public let z: Double
     /// Of the ground there, in metres.
     public let height: Double
-    /// Whether there is room for it: no trunk or stone in the way, and level
-    /// enough to lay a fire on.
+    /// Whether there is room for it: no trunk or stone in the way, nothing to eat
+    /// or drink under it, and level enough to lay a fire on.
     public let isOpen: Bool
 
     public init(x: Double, z: Double, height: Double, isOpen: Bool = true) {

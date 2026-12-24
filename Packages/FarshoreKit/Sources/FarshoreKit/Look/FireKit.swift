@@ -5,7 +5,7 @@ import UIKit
 
 /// What every fire on the island is made of, made once and lent to each.
 ///
-/// The flames, sparks and smoke are a few dozen cards that the GPU moves by
+/// The flames, sparks, glow and smoke are a few dozen cards that the GPU moves by
 /// itself: nothing here is simulated, so three fires cost what one does and a
 /// fire that has been burning for an hour looks no different from a new one.
 final class FireKit {
@@ -13,6 +13,7 @@ final class FireKit {
     let logs: SCNGeometry?
     let flames: SCNGeometry
     let sparks: SCNGeometry
+    let glow: SCNGeometry
     let smoke: SCNGeometry
     /// What fades with distance, for `Atmosphere`.
     let outdoors: [SCNMaterial]
@@ -20,6 +21,11 @@ final class FireKit {
 
     /// Metres. Where the stones end, which is also where you have to stop.
     static let radius: Double = 0.80
+
+    /// Whether a plant would be standing in a fire that was there.
+    static func covers(_ plant: IslandThing, x: Double, z: Double) -> Bool {
+        hypot(x - plant.x, z - plant.z) < radius + 0.55 * plant.scale
+    }
 
     init(props: Props) {
         let stone = props.still(.stone, surface: Shaders.charred), wood = props.still(.wood, surface: Shaders.charred)
@@ -44,13 +50,14 @@ final class FireKit {
             return material
         }
         let flame = card(Shaders.flameShape, Shaders.flame), spark = card(Shaders.sparkShape, Shaders.spark)
-        let puff = card(Shaders.smokeShape, Shaders.smoke)
+        let halo = card(Shaders.glowShape, Shaders.glow), puff = card(Shaders.smokeShape, Shaders.smoke)
         flames = Self.cards(Self.tongues, flame)
         var random = SeededRandom(seed: 0xF12E)
         func roll() -> Float { Float(random.nextDouble()) }
         sparks = Self.cards((0..<26).map { _ in Card(own: SIMD3(roll(), roll(), roll())) }, spark)
+        glow = Self.cards([Card(own: .zero)], halo)
         smoke = Self.cards((0..<18).map { Card(own: SIMD3((Float($0) + roll() * 0.5) / 18, roll(), roll())) }, puff)
-        burning = [stone, wood, flame, spark, puff]
+        burning = [stone, wood, flame, spark, halo, puff]
     }
 
     func apply(seconds: Double, eye: SIMD3<Float>, sky: SkyState) {
@@ -60,7 +67,7 @@ final class FireKit {
         let air = sky.ambient * (sky.ambientIntensity / 1000) + sky.keyColor * (sky.keyIntensity / 1000 * max(sky.key.y, 0.12) * 0.16) + sky.horizon * 0.22
         for material in burning {
             material.setValue(NSValue(scnVector4: clock), forKey: "fireClock")
-            material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(eye, 0))), forKey: "fireEye")
+            material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(eye, dark))), forKey: "fireEye")
             material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(air, 0))), forKey: "smokeColor")
         }
     }
