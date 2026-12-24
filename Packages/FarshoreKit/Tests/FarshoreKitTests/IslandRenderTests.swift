@@ -92,7 +92,7 @@ struct IslandRenderTests {
         let log = try OSLogStore(scope: .currentProcessIdentifier)
         let complaints = try log.getEntries(at: log.position(date: began), matching: NSPredicate(format: "subsystem == 'com.apple.scenekit'"))
             .compactMap { ($0 as? OSLogEntryLog)?.composedMessage }
-            .filter { $0.localizedCaseInsensitiveContains("compil") || $0.localizedCaseInsensitiveContains("shader") }
+            .filter { message in ["compil", "shader", "missing value"].contains { message.localizedCaseInsensitiveContains($0) } }
         #expect(complaints.isEmpty, "\(complaints.prefix(3).joined(separator: "\n"))")
 
         // Shadows that come and go as you walk: see `SCNGeometry.toItself`.

@@ -56,7 +56,8 @@ final class FireKit {
         func roll() -> Float { Float(random.nextDouble()) }
         sparks = Self.cards((0..<26).map { _ in Card(own: SIMD3(roll(), roll(), roll())) }, spark)
         glow = Self.cards([Card(own: .zero)], halo)
-        smoke = Self.cards((0..<18).map { Card(own: SIMD3((Float($0) + roll() * 0.5) / 18, roll(), roll())) }, puff)
+        let puffs = 30
+        smoke = Self.cards((0..<puffs).map { Card(own: SIMD3((Float($0) + roll() * 0.3) / Float(puffs), roll(), roll())) }, puff)
         burning = [stone, wood, flame, spark, halo, puff]
     }
 

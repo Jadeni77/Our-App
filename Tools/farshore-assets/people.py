@@ -13,7 +13,8 @@ are Microsoft Rocketbox, MIT; see Resources/ASSETS.md.
 import json, math, os, sys
 import bpy
 import numpy as np
-from PIL import Image
+from mathutils.bvhtree import BVHTree
+from PIL import Image, ImageFilter
 
 SRC, OUT, WHO = sys.argv[1:4]
 FIGURE, CODE = {"f": ("Female_Adult_04", "f004"), "m": ("Male_Adult_05", "m009")}[WHO]
@@ -84,10 +85,20 @@ for v in m.vertices:
         if groups[g.group] in fold: W[v.index, fold[groups[g.group]]] += g.weight
 W /= np.maximum(W.sum(1, keepdims=True), 1e-9)
 four = np.argsort(-W, 1)[:, :4]; w4 = np.take_along_axis(W, four, 1); w4 /= np.maximum(w4.sum(1, keepdims=True), 1e-9)
+skull, hair = (next(k for k in range(len(m.materials)) if m.materials[k].name.endswith(part)) for part in ("head", "opacity"))
 if WHO == "f":                                                 # earrings: the one ring drawn on the hair sheet
-    hair = next(k for k in range(len(m.materials)) if m.materials[k].name.endswith("opacity"))
     ring = (mat == hair) & (np.hypot(*(uv[loop].reshape(-1, 3, 2).mean(1) - [273 / 512, 391 / 512]).T) < 0.06)
     keep = np.repeat(~ring, 3); tri, loop, mat = tri[keep], loop[keep], mat[~ring]; n = len(mat); print("earrings:", ring.sum(), "triangles gone")
+# Hair stands up in strips, and lit as the strips they are they draw a grid over the
+# head. Each takes its light as the head right under it does, and on both sides alike.
+under, faces = tri.reshape(-1, 3)[mat == skull], nor[loop].reshape(-1, 3, 3)[mat == skull]
+tree = BVHTree.FromPolygons(co.tolist(), under.tolist())
+for k in np.unique(loop[np.repeat(mat == hair, 3)]):
+    at, _, face, _ = tree.find_nearest(co[m.loops[k].vertex_index])
+    corners = co[under[face]]; share = np.linalg.lstsq(np.vstack([corners.T, np.ones(3)]), np.append(at, 1), rcond=None)[0]
+    lit = share @ faces[face]; nor[k] = lit / np.linalg.norm(lit)
+back = np.repeat(mat == hair, 3)
+tri, loop = (np.append(a, a[back].reshape(-1, 3)[:, ::-1]) for a in (tri, loop)); mat = np.append(mat, mat[mat == hair])
 order = np.argsort(np.repeat(mat, 3), kind="stable")           # one run of triangles to each material
 tri, loop, part = tri[order], loop[order], np.repeat(mat, 3)[order]
 key = np.column_stack([tri, np.round(uv[loop] * 8192), np.round(nor[loop] * 60)]).astype(np.int64)
@@ -180,6 +191,10 @@ for p, px in (("body", 1024), ("head", 1024)):
     # Normal in red and green; where blue was, how rough: matte, except where the figure's own sheen says otherwise.
     k = np.asarray(Image.open(f"{SRC}/{CODE}_{p}_normal.tga").convert("RGB").resize((px, px), 3)).copy()
     sheen = np.asarray(Image.open(f"{SRC}/{CODE}_{p}_specular.tga").convert("L").resize((px, px), 3)).astype(float) / 255
-    k[..., 2] = np.clip(0.92 - sheen * (0.75 if p == "head" else 0.55), 0.3, 1) * 255
+    rough = np.clip(0.92 - sheen * (0.75 if p == "head" else 0.55), 0.3, 1)
+    if p == "head":                                            # painted hair, dark and above the chin: as matte as the strips that stand in it
+        dark = np.asarray(Image.open(f"{SRC}/{CODE}_{p}_color.tga").convert("L").resize((px, px), 3).filter(ImageFilter.GaussianBlur(4))).astype(float) / 255
+        rough[:px * 9 // 20] += ((1 - rough) * np.clip((0.34 - dark) / 0.14, 0, 1))[:px * 9 // 20]
+    k[..., 2] = rough * 255
     Image.fromarray(k).save(f"{OUT}/person-{WHO}-{p}-n.jpg", quality=88, subsampling=0)
 Image.open(f"{SRC}/{CODE}_opacity_color.tga").convert("RGBA").resize((512, 512), 3).save(f"{OUT}/person-{WHO}-opacity.png")

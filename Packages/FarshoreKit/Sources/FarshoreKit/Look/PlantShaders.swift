@@ -227,7 +227,7 @@ extension Shaders {
     /// they start. meadowIsle: x extent, y height scale, z sea level. meadowBare: up
     /// to four places nothing grows in, where (x, y) and how far round (z): water,
     /// and fires. plantReach says something else here than it does for a tree: where
-    /// the player is standing (x, y).
+    /// the player is standing (x, y), and how far over the ground the camera is (z).
     private static let meadowArguments = """
     \(plantArguments)
     float4 meadow;
@@ -270,6 +270,16 @@ extension Shaders {
         for (int i = 0; i < 4; i++) { room *= step(bare[i].z + clear, distance(spot, bare[i].xy)); }
         return room;
     }
+    /// How tall something stands that would be `tall`, and `most` if it was the tallest of
+    /// its kind. Looking up at the sky brings the lens down among what grows, to so far
+    /// `over` the ground. Then it stands lower the nearer it is, so that it ends below what
+    /// is being looked at; and right in front there is nothing, because there a blade is a
+    /// bar across the picture, and one flower is a fifth of it.
+    static float fsLow(float tall, float most, float3 root, float3 eye, float over) {
+        float low = tall * min((over + distance(root.xz, eye.xz) * 0.12) / most, 1.0);
+        float3 near = float3(root.x, clamp(eye.y, root.y, root.y + low), root.z);
+        return low * smoothstep(0.35, 1.2, distance(near, eye));
+    }
     """
 
     /// Every blade is a blade. The mesh is only a crowd of them, each knowing
@@ -301,7 +311,9 @@ extension Shaders {
     float fsHere = float(fsRoll(fsCell + 41.9) < fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
         * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
-    float fsTall = meadow.z * (0.45 + 0.75 * fsB.z) * (0.62 + 0.75 * fsS.lush) * (0.35 + 0.65 * fsRim) * (1.0 + 0.85 * fsS.sand);
+    float fsMost = meadow.z * 1.64 * (1.0 + 0.85 * fsS.sand);
+    float fsTall = fsMost * (0.375 + 0.625 * fsB.z) * (0.45 + 0.55 * fsS.lush) * (0.35 + 0.65 * fsRim);
+    fsTall = fsLow(fsTall, fsMost, float3(fsSpot.x, fsGround, fsSpot.y), plantEye.xyz, plantReach.z);
     float fsTurn = fsB.w * 6.2831853;
     float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));
     float2 fsBend = float2(-fsAcross.y, fsAcross.x);
@@ -361,6 +373,7 @@ extension Shaders {
     float fsAway = distance(fsSpot, plantEye.xz);
     float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare);
     float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0);
+    fsTall = fsLow(fsTall, meadow.z * 1.28 * 1.35, float3(fsSpot.x, fsS.y, fsSpot.y), plantEye.xyz, plantReach.z);
     float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;
     float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));
     float fsRise = _geometry.position.y;

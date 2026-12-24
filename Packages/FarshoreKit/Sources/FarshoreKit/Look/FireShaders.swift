@@ -158,12 +158,15 @@ extension Shaders {
     float fsHigh = 0.75 + 17.0 * pow(fsLife, 0.86);
     float3 fsUp = float3(sin(fsSeed.y * 30.0 + fsLife * 4.0) * 0.5 * fsLife, fsHigh, cos(fsSeed.z * 30.0 + fsLife * 3.0) * 0.5 * fsLife);
     fsUp.xz += float2(0.86, -0.51) * pow(fsLife, 1.6) * 6.5 * fireClock.w;
-    float fsBig = \(howBig), fsSize = (0.24 + 2.7 * fsLife) * fsBig;
+    float fsBig = \(howBig), fsSize = (0.34 + 3.6 * fsLife) * fsBig;
     float3 fsAt = fsFoot + fsUp * fsBig;
     float fsTurn = fsSeed.y * 6.28 + fsLife * (fsSeed.z - 0.5) * 3.0;
     float2 fsC = float2(fsCorner.x * cos(fsTurn) - fsCorner.y * sin(fsTurn), fsCorner.x * sin(fsTurn) + fsCorner.y * cos(fsTurn));
+    // Just off the flames it goes up as a thread, or there would be sky between one puff
+    // and the next.
+    float fsLong = mix(2.4, 1.0, smoothstep(0.0, 0.4, fsLife));
     float3 fsRight = scn_frame.inverseViewTransform[0].xyz, fsOver = scn_frame.inverseViewTransform[1].xyz;
-    fsAt += (fsRight * fsC.x + fsOver * fsC.y) * fsSize;
+    fsAt += (fsRight * fsC.x + fsOver * fsC.y * fsLong) * fsSize;
     out.fsPuff = float4(fsCorner, fsLife, fsSeed.y);
     _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
     """
@@ -177,9 +180,15 @@ extension Shaders {
     #pragma body
     constexpr sampler fsCurl(filter::linear, mip_filter::linear, address::repeat);
     float fsLife = in.fsPuff.z;
-    float fsWisp = fireNoise.sample(fsCurl, in.fsPuff.xy * 0.13 + in.fsPuff.w * 5.0 + float2(0.0, -fireClock.x * 0.006)).r;
-    float fsSoft = smoothstep(1.0, 0.15, length(in.fsPuff.xy) + (fsWisp - 0.5) * 0.9);
-    float fsA = fsSoft * 0.24 * smoothstep(0.0, 0.10, fsLife) * pow(1.0 - fsLife, 1.3) * fireClock.y;
+    float2 fsAt = in.fsPuff.xy * 0.13 + in.fsPuff.w * 5.0;
+    float fsWisp = fireNoise.sample(fsCurl, fsAt + float2(0.0, -fireClock.x * 0.006)).r * 0.6
+        + fireNoise.sample(fsCurl, fsAt * 2.3 + float2(fireClock.x * 0.009, 0.3)).g * 0.4;
+    // Thickest in the middle, eaten into by the air, and more so the longer it has been
+    // up. At the edge of the card there is nothing left to eat, or it would be cut off
+    // there in a straight line.
+    float fsThick = saturate(1.0 - dot(in.fsPuff.xy, in.fsPuff.xy));
+    float fsSoft = saturate(fsThick * fsThick * 1.25 - (1.0 - fsWisp) * mix(0.75, 1.15, fsLife));
+    float fsA = fsSoft * 0.36 * smoothstep(0.0, 0.10, fsLife) * pow(1.0 - fsLife, 1.3) * fireClock.y;
     float3 fsC = smokeColor.rgb + float3(1.0, 0.42, 0.14) * 0.30 * exp(-fsLife * 38.0) * fireClock.z;
     _output.color = float4(fsC * fsA, fsA);
     """

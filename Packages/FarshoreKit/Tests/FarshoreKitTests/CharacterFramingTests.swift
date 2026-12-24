@@ -118,6 +118,41 @@ struct CharacterFramingTests {
         #expect(abs(reach(trunk) - FollowCamera.distance) < 0.01)
     }
 
+    /// **You do not lose sight of yourself.** All over the island, whichever way they look,
+    /// there is no ridge between the camera and their head. In the rocks one view in thirty
+    /// was of the back of a stone. There may be one in a thousand: with their back against a
+    /// cliff the camera has nowhere to go.
+    @Test func nothingComesBetweenTheCameraAndThePlayer() throws {
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+        let player = PlayerNode(), camera = FollowCamera(), across = stride(from: 30.0, through: 480, by: 15)
+        var views = 0, hidden: [String] = []
+        for x in across {
+            for z in across where terrain.height(atX: x, z: z) > terrain.definition.seaLevel {
+                player.place(x: x, z: z, on: terrain)
+                for turn in 0..<12 {
+                    let heading = Double(turn) * .pi / 6
+                    camera.follow(player, heading: heading, over: terrain)
+                    let eye = SIMD3<Double>(camera.simdPosition), way = SIMD3<Double>(player.simdPosition) + SIMD3(0, 1.6, 0) - eye
+                    views += 1
+                    let isHidden = stride(from: 0.0, to: 1, by: 0.02).contains { part in
+                        let at = eye + way * part
+                        return at.y < terrain.height(atX: at.x, z: at.z)
+                    }
+                    if isHidden { hidden.append("(\(x), \(z)) looking \((heading * 100).rounded() / 100)") }
+                }
+            }
+        }
+        #expect(views > 4000)
+        #expect(hidden.count * 1000 < views, "\(hidden.count) of \(views): \(hidden.prefix(5))")
+    }
+
+    /// What is in the way brings it nearer, and what is not leaves it where it was.
+    @Test(arguments: [(0.0, true), (0.16, true), (0.6, false)]) func theCameraComesToThisSideOfARidge(pitch: Double, isInTheWay: Bool) {
+        let (camera, player, aim) = framed(on: Ground.drawn { _, z in z == 29 ? 22.6 : 20 }, heading: 0, pitch: pitch)
+        let away = Double(simd_distance(aim, camera.simdPosition))
+        #expect(isInTheWay ? away < 3 && away > 1.3 : abs(away - FollowCamera.distance) < 0.01, "\(away) m from \(player.simdPosition)")
+    }
+
     /// A step up is a rise of the picture and not a jolt in it, and it is over
     /// inside a second.
     @Test func aStepIsSmoothedAndThenCaughtUpWith() {

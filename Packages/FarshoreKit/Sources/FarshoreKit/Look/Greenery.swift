@@ -276,7 +276,7 @@ final class Greenery {
 final class Meadow {
     let root = SCNNode()
     private var rings: [(node: SCNNode, material: SCNMaterial, step: Float)] = []
-    private let springs: [SIMD2<Float>]
+    private let springs: [SIMD2<Float>], terrain: Terrain
     var materials: [SCNMaterial] { rings.map(\.material) }
 
     /// Metres: between tufts, how far they reach, how tall, and where they start.
@@ -286,6 +286,7 @@ final class Meadow {
 
     init(terrain: Terrain, springs: [SIMD2<Float>] = [], props: Props, in bundle: Bundle) {
         self.springs = springs
+        self.terrain = terrain
         let heights = SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any)
         let cover = Textures.property(Textures.data(GroundCover.assetName(for: terrain.definition), "png", in: bundle))
         func plant(_ ring: SIMD4<Float>, _ material: SCNMaterial, _ geometry: SCNGeometry) {
@@ -319,9 +320,10 @@ final class Meadow {
         let bare = nearest(springs, 1, clear: Float(ForageField.pool) - 0.06) + nearest(fires.map { SIMD2(Float($0.x), Float($0.z)) }, Firelight.most, clear: Float(FireKit.radius) + 0.06)
         var places = simd_float4x4(columns: (Self.nowhere, Self.nowhere, Self.nowhere, Self.nowhere))
         for (i, place) in bare.enumerated() { places[i] = place }
+        let over = max(eye.y - Float(terrain.height(atX: Double(eye.x), z: Double(eye.z))), 0)
         for ring in rings {
             ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)
-            ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, 0, 0)), forKey: "plantReach")
+            ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, over, 0)), forKey: "plantReach")
             ring.material.setValue(NSValue(scnMatrix4: SCNMatrix4(places)), forKey: "meadowBare")
         }
     }

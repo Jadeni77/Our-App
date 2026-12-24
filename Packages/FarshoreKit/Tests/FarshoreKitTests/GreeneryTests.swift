@@ -13,7 +13,35 @@ import UIKit
 struct GreeneryTests {
     /// Ground, what grows on it, and whatever was put there.
     @MainActor private final class Field {
-        enum View { case above, farOff, beside }
+        enum View {
+            case above, farOff, beside
+            /// From above, just over the tips of the tallest grass there is.
+            case close
+            /// From as low as the camera gets, at the sky.
+            case upwards
+            /// From there as well, but up a hillside, and no more of it than is within
+            /// arm's reach.
+            case uphill
+
+            var stand: SIMD3<Float> {
+                switch self {
+                case .above: SIMD3(0, 8, 0)
+                case .farOff: SIMD3(0, 0.6, 58)
+                case .beside: SIMD3(0, 0.6, 12)
+                case .close: SIMD3(0, 1.3, 0)
+                case .upwards, .uphill: SIMD3(0, Float(FollowCamera.clearance), 0)
+                }
+            }
+            var tilt: Float {
+                switch self {
+                case .above, .close: -.pi / 2
+                case .farOff, .beside, .uphill: 0
+                case .upwards: 0.5
+                }
+            }
+            /// The ground rises to the right.
+            var turn: Float { self == .uphill ? -.pi / 2 : 0 }
+        }
         /// Whether there is anything to be seen at each dot of a picture.
         struct Seen {
             let isThere: [Bool]
@@ -37,6 +65,9 @@ struct GreeneryTests {
                 guard let row = (0..<Field.dots).last(where: { isThere[$0 * Field.dots + x] }) else { return nil }
                 return Field.wide / 2 - Float(row + 1) * (Field.wide / Float(Field.dots))
             }
+
+            /// How much of the whole picture that is.
+            var share: Double { Double(isThere.filter { $0 }.count) / Double(isThere.count) }
         }
 
         /// Metres from side to side of a picture, and how many dots that is.
@@ -74,8 +105,11 @@ struct GreeneryTests {
             let ground = SIMD3(spot.x, Float(terrain.height(atX: Double(spot.x), z: Double(spot.y))), spot.y)
             // Leaves part for the camera, and between it and whoever is playing: so it
             // is a good way off, and they are somewhere else.
-            eye.simdPosition = ground + (view == .above ? SIMD3(0, 8, 0) : SIMD3(0, 0.6, view == .beside ? 12 : 58))
-            eye.simdEulerAngles.x = view == .above ? -.pi / 2 : 0
+            eye.simdPosition = ground + view.stand
+            eye.simdEulerAngles = SIMD3(view.tilt, view.turn, 0)
+            eye.camera?.usesOrthographicProjection = view != .upwards && view != .uphill
+            eye.camera?.fieldOfView = 40
+            eye.camera?.zFar = view == .uphill ? 0.6 : 200
             let player = ground + SIMD3(40, 0, 0)
             atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
             props.apply(eye: eye.simdPosition, player: player, seconds: 0, sky: atmosphere.state)
@@ -134,6 +168,33 @@ struct GreeneryTests {
         }.sorted()
         #expect(over.count > Field.dots / 2)
         #expect(abs(over[over.count / 2]) < 0.05, "\(over[over.count / 2]) m over the ground")
+    }
+
+    /// Looking up at the stars brings the camera down to where the grass is, and a blade
+    /// of it right in front of the lens is a bar across the whole of the sky. None that
+    /// near is left standing, and two metres off there is as much of it as ever.
+    ///
+    /// On a dune, where it stands as high as a waist. In a meadow it never gets that far.
+    @Test func noGrassStandsInFrontOfTheLens() throws {
+        let dune = try Field(high: 1.5), across = stride(from: Float(8), through: 56, by: 12), spots = across.flatMap { x in across.map { SIMD2(x, $0) } }
+        dune.only(Shaders.bladeShape)
+        let inTheWay = try spots.map { try dune.look(.upwards, at: $0).share }
+        #expect(inTheWay.max()! < 0.0005, "\(inTheWay.max()!) of the sky at the worst of them, at \(inTheWay.filter { $0 >= 0.0005 }.count) of \(spots.count)")
+        func further(_ view: Field.View) throws -> Double { try spots.map { try dune.look(view, at: $0).covered(1.9..<2.4) }.reduce(0, +) / Double(spots.count) }
+        let (all, left) = (try further(.above), try further(.close))
+        #expect(all > 0.1 && abs(left - all) < all * 0.1, "\(left) of \(all) further off")
+    }
+
+    /// On a hillside there is something growing in front of the lens whichever way it looks,
+    /// and that is what is being looked at. Nothing of it stands within arm's reach: a blade
+    /// there is a bar across the picture, and one flower was a fifth of it.
+    @Test(arguments: Growing.allCases) func nothingStandsWithinReachOfTheLens(_ kind: Growing) throws {
+        let hill = try Field(rising: 0.6), across = stride(from: Float(8), through: 56, by: 12), close = stride(from: Float(-3), through: 3, by: 1.5)
+        let spots = across.flatMap { x in across.map { SIMD2(x, $0) } } + close.flatMap { x in close.map { Self.meadow + SIMD2(x, $0) } }
+        hill.only(kind.shape)
+        let near = try spots.map { try hill.look(.uphill, at: $0).share }
+        #expect(near.max()! < 0.02, "\(near.max()!) of the picture at the worst of \(spots.count), \(near.filter { $0 >= 0.02 }.count) of them")
+        #expect(try hill.look(at: Self.meadow).share > 0.01, "or there is nothing to keep away")
     }
 
     /// Not a blade among the stones or in the flames. Past them, all of it.
