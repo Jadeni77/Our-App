@@ -18,8 +18,11 @@ final class Atmosphere {
     private let ground: SCNMaterial
     private let terrain: Terrain
     private weak var scene: SCNScene?
-    /// Everything that fades into the distance.
-    private var outdoors: [ObjectIdentifier: SCNMaterial] = [:]
+    /// Everything that fades into the distance and is lit by the fires, and how much
+    /// light comes through it from behind.
+    private var outdoors: [ObjectIdentifier: (material: SCNMaterial, through: Float)] = [:]
+    /// What whoever is playing is made of. Nobody stands in their own light.
+    private var playing: Set<ObjectIdentifier> = []
     /// Pools, which are lit the way the sea is.
     private var pools: [SCNMaterial] = []
     private(set) var state = SkyState(timeOfDay: 0)
@@ -77,11 +80,14 @@ final class Atmosphere {
         scene.background.contents = UIColor.black
         scene.lightingEnvironment.contents = IslandLook.surroundings()
         dress(ground)
+        dress(seaMaterial)
     }
 
     /// Give this material the air. Safe to call twice.
     func dress(_ material: SCNMaterial) {
-        guard outdoors.updateValue(material, forKey: ObjectIdentifier(material)) == nil else { return }
+        // Everything that is painted as a leaf is as thin as one.
+        let isLeaf = material.shaderModifiers?[.lightingModel] == Shaders.leafLight
+        guard outdoors.updateValue((material, isLeaf ? 0.8 : 0), forKey: ObjectIdentifier(material)) == nil else { return }
         fillAir(material)
     }
 
@@ -91,11 +97,15 @@ final class Atmosphere {
         pools.append(material)
     }
 
-    /// Every material under a node, for a whole model at once.
-    func dress(under node: SCNNode) {
+    /// Whoever is playing, from now on: every material they are made of. What the
+    /// one before them was made of is let go.
+    func dress(player node: SCNNode) {
+        for id in playing { outdoors[id] = nil }
+        playing = []
         node.enumerateHierarchy { child, _ in
-            for material in child.geometry?.materials ?? [] where material.shaderModifiers?[.fragment] == Shaders.distance {
+            for material in child.geometry?.materials ?? [] where material.shaderModifiers?[.fragment] == Shaders.outdoors {
                 dress(material)
+                playing.insert(ObjectIdentifier(material))
             }
         }
     }
@@ -120,11 +130,11 @@ final class Atmosphere {
         ambient.light?.intensity = CGFloat(state.ambientIntensity)
         ambient.light?.color = Self.color(state.ambient)
         scene?.lightingEnvironment.intensity = CGFloat(state.environment)
-        camera.camera?.exposureOffset = IslandLook.baseExposure + CGFloat(state.exposure)
+        camera.camera?.exposureOffset = CGFloat(exposure)
 
-        fill(domeMaterial)
-        fill(seaMaterial)
-        for material in outdoors.values { fillAir(material) }
+        fillAir(domeMaterial)
+        for thing in outdoors.values { fillAir(thing.material) }
+        for material in [domeMaterial, seaMaterial] { fillClouds(material) }
 
         let size = SIMD2(Float(terrain.extent), Float(terrain.definition.heightScale))
         let seaLevel = Float(terrain.definition.seaLevel)
@@ -139,11 +149,23 @@ final class Atmosphere {
         set(seaMaterial, "seaKey", SIMD4(state.key, 0))
         set(seaMaterial, "seaKeyColor", SIMD4(key, 0))
         set(ground, "gShape", SIMD4(size.x, seaLevel, 0, clock))
-        set(ground, "gSun", SIMD4(state.key, state.keyIntensity / 1000 * max(state.key.y, 0)))
+        set(ground, "gSun", SIMD4(state.key, state.onTheGround))
+    }
+
+    /// The same frame, by firelight.
+    func light(by light: Firelight) {
+        let shaded = light.columns(isShaded: true), open = light.columns(isShaded: false), white = exp2(-exposure)
+        for (id, thing) in outdoors {
+            thing.material.setValue(playing.contains(id) ? open : shaded, forKey: "fires")
+            set(thing.material, "outdoorLook", SIMD4(white, thing.through, 0, 0))
+        }
     }
 
     private var clock: Float = 0
     private var cloudClock: Float = 0
+    /// Stops by which the camera is open at this hour. How bright white is follows
+    /// from it.
+    private var exposure: Float { Float(IslandLook.baseExposure) + state.exposure }
 
     private func fillAir(_ material: SCNMaterial) {
         set(material, "skySun", SIMD4(state.sun, state.sunDisc))
@@ -152,8 +174,7 @@ final class Atmosphere {
         set(material, "skyGlow", SIMD4(state.glow, Float(terrain.definition.seaLevel)))
     }
 
-    private func fill(_ material: SCNMaterial) {
-        fillAir(material)
+    private func fillClouds(_ material: SCNMaterial) {
         set(material, "skyLit", SIMD4(state.cloudLit, cover))
         set(material, "skyShade", SIMD4(state.cloudShade, 0))
         set(material, "skyMoon", SIMD4(state.moon, simd_smoothstep(0.35, 0.95, state.stars) * simd_smoothstep(0, 0.06, state.moon.y)))

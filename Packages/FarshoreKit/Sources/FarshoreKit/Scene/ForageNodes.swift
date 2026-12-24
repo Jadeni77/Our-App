@@ -146,7 +146,7 @@ public final class ForageNodes: SCNNode {
 
     /// A round of water, and the wet earth about it.
     private static func disc() -> SCNGeometry {
-        let around = 28, out: Float = 1.36
+        let around = 28, out = Float(ForageField.bank / ForageField.pool)
         var points: [SIMD3<Float>] = [.zero], uvs: [SIMD2<Float>] = [.zero], indices: [UInt32] = []
         for a in 0..<around {
             let angle = Float(a) / Float(around) * 2 * .pi, at = SIMD2(cos(angle), sin(angle)) * out

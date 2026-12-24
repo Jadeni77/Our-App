@@ -31,6 +31,8 @@ public struct SkyState: Equatable, Sendable {
     var keyColor: SIMD3<Float>
     /// SceneKit's unit, where 1,000 lights a white wall to white.
     var keyIntensity: Float
+    /// How much of it there is on level ground, where 1 lights a white wall to white.
+    var onTheGround: Float { keyIntensity / 1000 * max(key.y, 0) }
     /// Light from everywhere else: the sky's own, and what bounces.
     var ambient: SIMD3<Float>
     var ambientIntensity: Float

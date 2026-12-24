@@ -75,28 +75,49 @@ enum Shaders {
         return float4(c, density * fade * 0.94);
     }
 
+    /// The Milky Way: a bright band with lanes of dust in it, right across the sky.
+    /// Measured along itself and to either side, and not by where it is over the
+    /// island: that would draw it out into streaks wherever it is low.
+    ///
+    /// Returns its colour, and how much of it there is.
+    static float4 fsMilkyWay(float3 d, texture2d<float> noise) {
+        const float3 pole = float3(0.5215, 0.4212, -0.7421), top = float3(-0.2422, 0.9070, 0.3446), level = float3(0.8182, 0.0, 0.5750);
+        float off = dot(d, pole);
+        if (abs(off) > 0.62) { return float4(0.0); }
+        // It starts over where it is lowest, which is under the island.
+        float2 at = float2(atan2(dot(d, level), dot(d, top)), off);
+        off += (noise.sample(fsRepeat, float2(at.x * 0.31, 0.7)).r - 0.5) * 0.14;
+        float wide = exp(-off * off * 22.0), core = exp(-off * off * 110.0);
+        float cloudy = noise.sample(fsRepeat, at * 0.9 + 0.2).r * 0.55 + noise.sample(fsRepeat, at * 3.1).r * 0.45;
+        float dust = noise.sample(fsRepeat, at * float2(0.8, 1.5) + 0.6).r * 0.55 + noise.sample(fsRepeat, at * 3.4 + 0.4).r * 0.45;
+        float lane = smoothstep(0.38, 0.68, dust) * exp(-off * off * 120.0);
+        float much = wide * mix(0.35, 1.0, smoothstep(0.30, 0.70, cloudy)) * (1.0 - 0.72 * lane);
+        float3 hue = mix(float3(0.034, 0.042, 0.072), float3(0.082, 0.078, 0.094), core * (1.0 - lane));
+        return float4(hue * much, much);
+    }
+
     static float3 fsNightLights(float3 d, float4 zenith, float4 horizon, float4 moon, texture2d<float> noise) {
         float3 c = float3(0.0);
         float stars = zenith.w;
         if (stars > 0.01 && d.y > 0.0) {
-            for (int layer = 0; layer < 2; layer++) {
-                float scale = layer == 0 ? 92.0 : 170.0;
+            float4 band = fsMilkyWay(d, noise);
+            for (int layer = 0; layer < 3; layer++) {
+                float scale = layer == 0 ? 92.0 : layer == 1 ? 170.0 : 330.0;
                 float3 p = d * scale;
                 float3 cell = floor(p);
                 float h = fsHash(cell);
-                float chance = layer == 0 ? 0.988 : 0.978;
+                // The smallest are only in the Milky Way, which is made of them.
+                float chance = layer == 0 ? 0.988 : layer == 1 ? 0.978 - 0.020 * band.w : 1.0 - 0.10 * band.w;
                 if (h > chance) {
                     float3 centre = cell + 0.5 + (float3(fsHash(cell + 3.1), fsHash(cell + 7.7), fsHash(cell + 1.9)) - 0.5) * 0.5;
                     float r = length(p - centre);
                     float bright = (h - chance) / (1.0 - chance);
                     float twinkle = 0.72 + 0.28 * sin(horizon.w * (1.5 + bright * 3.0) + h * 900.0);
                     float3 tint = mix(float3(0.75, 0.85, 1.0), float3(1.0, 0.88, 0.72), fsHash(cell + 5.3));
-                    c += tint * smoothstep(0.36, 0.0, r) * (0.18 + 1.5 * bright * bright) * twinkle;
+                    c += tint * smoothstep(0.36, 0.0, r) * (0.18 + 1.5 * bright * bright) * twinkle * (layer < 2 ? 1.0 : 0.38);
                 }
             }
-            float band = exp(-pow(dot(d, normalize(float3(0.52, 0.42, -0.74))) * 3.4, 2.0));
-            float dust = noise.sample(fsRepeat, d.xz * 0.9 + d.y * 0.4).r * noise.sample(fsRepeat, d.zx * 2.6).r;
-            c += float3(0.070, 0.082, 0.125) * band * dust * 1.7;
+            c += band.rgb;
             c *= stars * smoothstep(0.0, 0.16, d.y);
         }
         if (moon.w > 0.0) {
@@ -140,17 +161,31 @@ enum Shaders {
     _output.color = float4(c, 1.0);
     """
 
-    /// Laid over every solid thing outdoors, so that the far side of the bay
-    /// belongs to the same air as the sky above it.
-    static let distance = """
+    /// fires: see `Firelight.columns`.
+    /// outdoorLook: x how bright white is at this hour, y how much light comes
+    /// through from the other side.
+    static let firelightArguments = """
+    float4x4 fires;
+    float4 outdoorLook;
+    """
+
+    /// The last thing that happens to every solid thing outdoors, once SceneKit has
+    /// lit it by the sky: the light of the fires, then the air between here and
+    /// there, so that the far side of the bay belongs to the same sky as the one
+    /// above it.
+    static let outdoors = """
     #pragma arguments
     \(airArguments)
+    \(firelightArguments)
     #pragma declaration
     \(sky)
+    \(firelight)
     #pragma body
     float3 fsWorld = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 fsEye = scn_frame.inverseViewTransform[3].xyz;
-    _output.color.rgb = fsDistance(_output.color.rgb, fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
+    float3 fsLit = fsByFire(fsWorld, normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz),
+        normalize(fsEye - fsWorld), _surface.diffuse.rgb, _surface.roughness, outdoorLook.y, fires);
+    _output.color.rgb = fsDistance(fsWithFire(_output.color.rgb, fsLit, outdoorLook.x), fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
     """
 
     /// Tilts a surface by what a normal map says, for meshes that carry no
@@ -245,6 +280,7 @@ enum Shaders {
     #pragma transparent
     #pragma arguments
     \(skyArguments)
+    \(firelightArguments)
     float4 seaShape;
     float4 seaLight;
     float4 seaKey;
@@ -253,6 +289,7 @@ enum Shaders {
     texture2d<float> seaRipples;
     #pragma declaration
     \(sky)
+    \(firelight)
     #pragma body
     float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 eye = scn_frame.inverseViewTransform[3].xyz;
@@ -276,7 +313,7 @@ enum Shaders {
 
     // Looking down through it: light goes in, colour comes back out.
     float3 shallow = float3(0.115, 0.560, 0.520), open = float3(0.006, 0.060, 0.105);
-    float3 body = mix(shallow, open, 1.0 - exp(-deep * 0.30)) * seaLight.rgb;
+    float3 water = mix(shallow, open, 1.0 - exp(-deep * 0.30)), body = water * seaLight.rgb;
     float lift = saturate(in.fsLift * 2.2 + 0.25);
     body += shallow * seaLight.rgb * 0.22 * lift * saturate(dot(v, -float3(seaKey.x, 0.0, seaKey.z)) * 0.5 + 0.5) * saturate(deep * 0.4);
 
@@ -309,7 +346,10 @@ enum Shaders {
     float clear = exp(-deep / max(v.y, 0.10) * 0.24);
     float alpha = saturate(1.0 - clear * (1.0 - mirror));
     float3 c = mix(body, above, mirror) + glint * smoothstep(0.02, 0.35, deep);
-    c = mix(c, float3(0.93, 0.97, 0.98) * (seaLight.rgb * 1.25 + 0.02), foam);
+    float3 white = float3(0.93, 0.97, 0.98);
+    c = mix(c, white * (seaLight.rgb * 1.25 + 0.02), foam);
+    // Foam is lit by a fire the way sand is. The rest of it is a mirror, in pieces.
+    c = fsWithFire(c, fsByFire(world, n, v, mix(water * 0.3, white * 0.8, foam), mix(0.16, 0.7, foam), 0.0, fires), outdoorLook.x);
     alpha = max(alpha, foam);
     alpha *= smoothstep(0.0, 0.05, deep + 0.02);
     c = fsDistance(c, world, eye, skySun, skyZenith, skyHorizon, skyGlow);

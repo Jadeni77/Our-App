@@ -1,0 +1,168 @@
+import Metal
+import SceneKit
+import Testing
+import UIKit
+@testable import FarshoreKit
+
+/// What stands where, photographed.
+///
+/// The grass is worked out by the GPU, blade by blade, and nothing else knows where
+/// it is. So the only way to ask whether there is any somewhere is to look.
+@MainActor
+@Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
+struct GreeneryTests {
+    /// Flat ground, what grows on it, and whatever was put there.
+    @MainActor private final class Field {
+        enum View { case above, farOff }
+        /// Whether there is anything to be seen at each dot of a picture.
+        struct Seen {
+            let isThere: [Bool]
+
+            /// How much of the ground is covered, that many metres from a spot that is
+            /// so far from the middle of the picture.
+            func covered(_ away: Range<Float>, of aside: SIMD2<Float> = .zero) -> Double {
+                var (all, some) = (0, 0)
+                for (i, isThere) in isThere.enumerated() {
+                    let at = (SIMD2(Float(i % Field.dots), Float(i / Field.dots)) + 0.5) * (Field.wide / Float(Field.dots)) - Field.wide / 2
+                    guard away.contains(simd_distance(at, aside)) else { continue }
+                    all += 1
+                    if isThere { some += 1 }
+                }
+                return Double(some) / Double(all)
+            }
+        }
+
+        /// Metres from side to side of a picture, and how many dots that is.
+        nonisolated static let wide: Float = 5, dots = 250
+        private let scene = SCNScene(), eye = SCNNode(), greenery: Greenery, atmosphere: Atmosphere, props: Props, high: Float
+        private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+
+        /// - Parameter high: metres above the sea. At half of one there is only sand.
+        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], high: Double = 50) throws {
+            let terrain = Ground.flat(at: high)
+            self.high = Float(high)
+            props = try #require(Props(terrain: terrain, in: .module))
+            greenery = Greenery(things: things, springs: springs, terrain: terrain, props: props, in: .module)
+            atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module)
+            greenery.materials.forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(greenery.root)
+            eye.camera = SCNCamera()
+            IslandLook.configure(camera: eye.camera!)
+            eye.camera?.usesOrthographicProjection = true
+            eye.camera?.orthographicScale = Double(Self.wide / 2)
+            scene.rootNode.addChildNode(eye)
+            renderer.scene = scene
+            renderer.pointOfView = eye
+        }
+
+        /// Leaves only what is shaped like that.
+        func only(_ shape: String) {
+            greenery.root.enumerateHierarchy { node, _ in
+                if let material = node.geometry?.firstMaterial, material.shaderModifiers?[.geometry] != shape { node.isHidden = true }
+            }
+        }
+
+        func look(_ view: View = .above, at spot: SIMD2<Float>, fires: [SIMD2<Float>] = []) throws -> Seen {
+            let ground = SIMD3(spot.x, high, spot.y)
+            // Leaves part for the camera, and between it and whoever is playing: so it
+            // is a good way off, and they are somewhere else.
+            eye.simdPosition = ground + (view == .above ? SIMD3(0, 8, 0) : SIMD3(0, 0.6, 58))
+            eye.simdEulerAngles.x = view == .above ? -.pi / 2 : 0
+            let player = ground + SIMD3(40, 0, 0)
+            atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
+            props.apply(eye: eye.simdPosition, player: player, seconds: 0, sky: atmosphere.state)
+            greenery.apply(eye: eye.simdPosition, player: player, fires: fires.map { FirePosition(id: UUID(), x: Double($0.x), z: Double($0.y)) })
+            atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
+            let with = try photograph()
+            greenery.root.isHidden = true
+            let without = try photograph()
+            greenery.root.isHidden = false
+            return Seen(isThere: stride(from: 0, to: with.count, by: 4).map { dot in (0..<3).contains { abs(Int(with[dot + $0]) - Int(without[dot + $0])) > 3 } })
+        }
+
+        private func photograph() throws -> [UInt8] {
+            let size = CGSize(width: Self.dots, height: Self.dots)
+            let image = try #require(renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X).cgImage)
+            var bytes = [UInt8](repeating: 0, count: Self.dots * Self.dots * 4)
+            CGContext(data: &bytes, width: Self.dots, height: Self.dots, bitsPerComponent: 8, bytesPerRow: Self.dots * 4,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(origin: .zero, size: size))
+            return bytes
+        }
+    }
+
+    enum Growing: CaseIterable {
+        case grass, flowers
+        var shape: String { self == .grass ? Shaders.bladeShape : Shaders.flowerShape }
+    }
+
+    /// In the middle of a drift of flowers.
+    private static let meadow = SIMD2<Float>(28, 28)
+
+    /// Not a blade among the stones or in the flames. Past them, all of it.
+    @Test(arguments: Growing.allCases) func nothingGrowsInAFire(_ kind: Growing) throws {
+        let field = try Field(), fire = Self.meadow
+        field.only(kind.shape)
+        let before = try field.look(at: fire), after = try field.look(at: fire, fires: [fire])
+        #expect(before.covered(0..<0.75) > 0.05, "\(before.covered(0..<0.75)): or there is nothing to clear")
+        #expect(after.covered(0..<0.75) < 0.002, "\(after.covered(0..<0.75))")
+        let (was, still) = (before.covered(1.6..<2.4), after.covered(1.6..<2.4))
+        #expect(was > 0.02 && abs(still - was) < was * 0.02, "\(still) of \(was) beside it")
+    }
+
+    /// Nor in the water, however many fires there are beside it.
+    @Test(arguments: Growing.allCases) func nothingGrowsInASpring(_ kind: Growing) throws {
+        let dry = try Field(), wet = try Field(springs: [Self.meadow + SIMD2(0, 60), Self.meadow])
+        for field in [dry, wet] { field.only(kind.shape) }
+        let fires = [SIMD2<Float>(0, 9), SIMD2(9, 0), SIMD2(0, -9)].map { Self.meadow + $0 }
+        let before = try dry.look(at: Self.meadow, fires: fires), after = try wet.look(at: Self.meadow, fires: fires)
+        #expect(before.covered(0..<0.95) > 0.05)
+        #expect(after.covered(0..<0.95) < 0.002, "\(after.covered(0..<0.95))")
+        let (was, still) = (before.covered(1.8..<2.4), after.covered(1.8..<2.4))
+        #expect(was > 0.01 && abs(still - was) < was * 0.02, "\(still) of \(was) beside it")
+    }
+
+    /// There can be three of them, and more than that once two people have each built
+    /// their own. The ones you are near are the ones you can see into.
+    @Test func nothingGrowsInAnyOfTheFires() throws {
+        let field = try Field(springs: [Self.meadow + SIMD2(0, 60)]), aside: [SIMD2<Float>] = [SIMD2(0.2, 0), SIMD2(-1.6, 0.8), SIMD2(1.5, 1.2)]
+        field.only(Shaders.bladeShape)
+        let elsewhere = [SIMD2<Float>(0, 9), SIMD2(12, 0)]
+        let before = try field.look(at: Self.meadow), after = try field.look(at: Self.meadow, fires: (elsewhere + aside).map { Self.meadow + $0 })
+        for fire in aside {
+            #expect(before.covered(0..<0.75, of: fire) > 0.01, "\(fire)")
+            #expect(after.covered(0..<0.75, of: fire) < 0.002, "\(fire): \(after.covered(0..<0.75, of: fire))")
+        }
+    }
+
+    /// Whatever can be walked through is cleared away before a fire is laid there, if
+    /// only its leaves are in the way, and is where it was if the fire is put out.
+    /// Nothing else can be in the way: a fire is never laid on it.
+    @Test(arguments: [IslandThing.Kind.fern, .shrub, .driftwood, .shell, .rock]) func aFireIsLaidOnClearGround(_ kind: IslandThing.Kind) throws {
+        let fire = SIMD2<Float>(32, 32), scale = kind == .rock ? 0.3 : 1, edge = FireKit.radius + 0.4 * scale
+        let things = [edge, -1.9].map { IslandThing(kind: kind, x: 32 + $0, z: 32, turn: 0.4, scale: scale, variant: 0) }
+        #expect(things[0].girth == 0)
+        // On sand, where there is no grass to look for it in.
+        let beach = try Field(things, high: 0.5)
+        func covered(_ fires: [SIMD2<Float>]) throws -> [Double] {
+            let seen = try beach.look(at: fire, fires: fires)
+            return [Float(edge), -1.9].map { seen.covered(0..<0.55, of: SIMD2($0, 0)) }
+        }
+        let before = try covered([]), burning = try covered([fire]), out = try covered([])
+        #expect(before[0] > 0.002 && before[1] > 0.002, "\(before): or there is nothing to clear")
+        #expect(burning[0] == 0 && burning[1] == before[1], "\(burning), \(before) before")
+        #expect(out == before, "\(out), \(before) before")
+    }
+
+    /// From across the island a plant is a picture of itself, and a fire is what they
+    /// look for.
+    @Test func aFireSeenFromFarOffHasNoShrubInIt() throws {
+        let fire = SIMD2<Float>(32, 32)
+        let beach = try Field([IslandThing(kind: .shrub, x: 32.3, z: 32, turn: 0, scale: 1.2, variant: 0),
+                               IslandThing(kind: .tall, x: 33.4, z: 32, turn: 0, scale: 1.9, variant: 0)], high: 0.5)
+        let before = try beach.look(.farOff, at: fire), after = try beach.look(.farOff, at: fire, fires: [fire])
+        #expect(before.covered(0..<0.4) > 0.1)
+        #expect(after.covered(0..<0.4) < 0.002, "\(after.covered(0..<0.4))")
+        let tree = SIMD2<Float>(1.4, -1.5)
+        #expect(after.covered(0..<0.3, of: tree) > 0.02 && after.covered(0..<0.3, of: tree) == before.covered(0..<0.3, of: tree), "a tree is not")
+    }
+}

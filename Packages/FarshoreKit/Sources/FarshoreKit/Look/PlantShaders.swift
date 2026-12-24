@@ -224,13 +224,15 @@ extension Shaders {
     /// grass is painted.
     ///
     /// meadow: x metres between plants, y how far they reach, z how tall, w where
-    /// they start. meadowIsle: x extent, y height scale, z sea level. plantReach
-    /// says something else here than it does for a tree: where the player is
-    /// standing (x, y), and the nearest spring (z, w), which nothing grows in.
+    /// they start. meadowIsle: x extent, y height scale, z sea level. meadowBare: up
+    /// to four places nothing grows in, where (x, y) and how far round (z): water,
+    /// and fires. plantReach says something else here than it does for a tree: where
+    /// the player is standing (x, y).
     private static let meadowArguments = """
     \(plantArguments)
     float4 meadow;
     float4 meadowIsle;
+    float4x4 meadowBare;
     texture2d<float> meadowGround;
     texture2d<float> meadowCover;
     texture2d<float> meadowNoise;
@@ -253,14 +255,21 @@ extension Shaders {
         float3 broad = noise.sample(fsOver, spot * 0.0113, level(0)).rgb;
         float3 mid = noise.sample(fsOver, spot * 0.071, level(0)).rgb;
         float above = s.y - isle.z;
-        s.sand = smoothstep(3.0, 1.5, above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
-        float rock = smoothstep(0.17, 0.28, 1.0 - s.up.y + (mid.g - 0.5) * 0.16 + (kind.g - 0.5) * 0.10);
-        s.wood = smoothstep(0.30, 0.62, kind.r + (mid.r - 0.5) * 0.55);
+        s.sand = smoothstep(\(GroundCover.sand.none), \(GroundCover.sand.all), above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
+        // It gives out a little before the rock comes through.
+        float rock = smoothstep(0.17, 0.28, 1.0 - s.up.y + (mid.g - 0.5) * 0.16 + (kind.g - 0.5) * \(GroundCover.bare));
+        s.wood = smoothstep(\(GroundCover.wood.none), \(GroundCover.wood.all), kind.r + (mid.r - 0.5) * 0.55);
         s.thick = (1.0 - s.sand) * (1.0 - rock) * (1.0 - s.wood * 0.72) * (0.55 + 0.75 * mid.g);
         s.thick = max(s.thick, s.sand * smoothstep(0.95, 1.7, above) * smoothstep(0.50, 0.78, mid.b) * 0.75);
         s.broad = broad.r;
         s.lush = broad.g;
         return s;
+    }
+    /// 0 for whatever stands in one of the bare places or within `clear` metres of it.
+    static float fsRoom(float2 spot, float clear, float4x4 bare) {
+        float room = 1.0;
+        for (int i = 0; i < 4; i++) { room *= step(bare[i].z + clear, distance(spot, bare[i].xy)); }
+        return room;
     }
     """
 
@@ -290,7 +299,7 @@ extension Shaders {
     float fsGround = fsS.y - dot(fsS.up.xz, fsSpot - fsTuft) / fsS.up.y;
     float fsAway = distance(fsSpot, plantEye.xz);
     float fsHere = step(fsRoll(fsCell + 41.9), fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
-        * step(1.06 + 0.30 * fsB.x, distance(fsSpot, plantReach.zw));
+        * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
     float fsTall = meadow.z * (0.45 + 0.75 * fsB.z) * (0.62 + 0.75 * fsS.lush) * (0.35 + 0.65 * fsRim) * (1.0 + 0.85 * fsS.sand);
     float fsTurn = fsB.w * 6.2831853;
@@ -350,7 +359,7 @@ extension Shaders {
     float fsPick = fsDrift > 0.5 ? (fsH.w > 0.35 ? 6.0 : 4.0) : 5.0;
     float fsWanted = max(smoothstep(0.58, 0.74, fsDrift), smoothstep(0.36, 0.24, fsDrift) * 0.6) * fsS.thick * (1.0 - fsS.sand);
     float fsAway = distance(fsSpot, plantEye.xz);
-    float fsHere = step(fsH.z, fsWanted) * step(fsAway, meadow.y) * step(1.5, distance(fsSpot, plantReach.zw));
+    float fsHere = step(fsH.z, fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare);
     float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0);
     float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;
     float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));

@@ -54,7 +54,7 @@ final class Greenery {
     private var pool: [IslandThing.Kind: [Model]] = [:]
     private var models: [IslandThing.Kind: (near: [SCNGeometry], mid: [SCNGeometry])] = [:]
     private var ferns: [SIMD2<Int32>: [Standing]] = [:]
-    private var fernNodes: [SIMD2<Int32>: (node: SCNNode, isNear: Bool)] = [:]
+    private var fernNodes: [SIMD2<Int32>: (node: SCNNode, isNear: Bool, count: Int)] = [:]
     private var fernMeshes: [(near: MeshPack.Mesh, mid: MeshPack.Mesh)] = []
     private static let fernCell: Float = 9
 
@@ -64,12 +64,18 @@ final class Greenery {
     private let wood: SCNMaterial
     private let stone: SCNMaterial
     private let meadow: Meadow
+    /// What is simply lying there, and the pictures of whatever is far off.
+    private var litter: [(thing: IslandThing, node: SCNNode)] = []
+    private let distance = SCNNode()
+    private let outlines: [String: MeshPack.Entry]
+    private var fires: [FirePosition] = []
     private var lastEye = SIMD3<Float>(repeating: .infinity)
 
     /// Everything here that fades with distance.
     var materials: [SCNMaterial] { [leaves, undergrowthLeaves, pictures, wood, stone] + meadow.materials }
 
     init(things: [IslandThing], springs: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
+        outlines = props.pack.entries
         leaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
         undergrowthLeaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.undergrowth - 7, Self.undergrowth, 1, 0))
         pictures = props.leafy(props.pictures, shape: Shaders.farShape, reach: SIMD4(Self.far - 6, Self.far - 3, 0, 0))
@@ -94,15 +100,12 @@ final class Greenery {
         let sticks = ["a", "b", "c"].map { geometry("branch\($0)", wood) }
         let log = (geometry("log", stone), geometry("log-mid", stone)), shell = geometry("shell", wood)
 
-        var far = Far()
         for thing in things {
             let stance = thing.stance(on: terrain), foot = stance.columns.3
             let at = SIMD3(foot.x, foot.y, foot.z)
             switch thing.kind {
             case .tall, .windbent, .bush, .shrub:
-                let standing = Standing(thing: thing, transform: stance, at: at)
-                plants.append(standing)
-                far.add(standing, picture: pack.entries[Self.pictureName(thing.kind)]?.far)
+                plants.append(Standing(thing: thing, transform: stance, at: at))
             case .fern:
                 let standing = Standing(thing: thing, transform: stance, at: at)
                 ferns[Self.cell(at), default: []].append(standing)
@@ -119,26 +122,40 @@ final class Greenery {
                 }
                 node.simdTransform = stance
                 root.addChildNode(node)
+                litter.append((thing, node))
             }
         }
-        let distance = SCNNode(geometry: far.geometry(pictures))
+        distance.geometry = asSeenFromFarOff()
         distance.castsShadow = false
         root.addChildNode(distance)
     }
 
-    /// `player` parts the grass; `eye` decides what is worth drawing.
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>) {
-        meadow.apply(eye: eye, player: player)
-        guard simd_distance(eye, lastEye) > 0.8 else { return }
+    /// `player` parts the grass; `eye` decides what is worth drawing; and nothing
+    /// that can be walked through is left standing in one of the `fires`.
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition]) {
+        meadow.apply(eye: eye, player: player, fires: fires)
+        if fires != self.fires {
+            self.fires = fires
+            for (thing, node) in litter { node.isHidden = isCleared(thing) }
+            distance.geometry = asSeenFromFarOff()
+        } else if simd_distance(eye, lastEye) < 0.8 {
+            return
+        }
         lastEye = eye
         for i in plants.indices { settle(&plants[i], eye: eye) }
         settleFerns(eye: eye)
     }
 
+    /// Whether that was in the way of a fire. What cannot be walked through never is,
+    /// however near it stands: no fire is laid on it. Nor on a bush with berries on it.
+    private func isCleared(_ thing: IslandThing) -> Bool {
+        thing.girth == 0 && fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) }
+    }
+
     // MARK: - Lending out models
 
     private func settle(_ plant: inout Standing, eye: SIMD3<Float>) {
-        let away = simd_distance(plant.at, eye)
+        let away = isCleared(plant.thing) ? .infinity : simd_distance(plant.at, eye)
         guard away < Self.far + 1 else {
             if let node = plant.node {
                 node.removeFromParentNode()
@@ -171,21 +188,22 @@ final class Greenery {
         for x in (here.x - reach)...(here.x + reach) {
             for z in (here.y - reach)...(here.y + reach) {
                 let cell = SIMD2(x, z)
-                guard let standing = ferns[cell], !fernMeshes.isEmpty else { continue }
+                guard let all = ferns[cell], !fernMeshes.isEmpty else { continue }
+                let standing = all.filter { !isCleared($0.thing) }
                 let isNear = abs(x - here.x) <= 1 && abs(z - here.y) <= 1
-                guard fernNodes[cell]?.isNear != isNear else { continue }
+                if let held = fernNodes[cell], held.isNear == isNear, held.count == standing.count { continue }
                 var mesh = MeshPack.Mesh()
                 for fern in standing {
                     let shape = fernMeshes[fern.thing.variant % fernMeshes.count]
                     mesh.add(isNear ? shape.near : shape.mid, fern.transform)
                 }
-                let geometry = mesh.geometry()
-                geometry.materials = [undergrowthLeaves]
+                let geometry = standing.isEmpty ? nil : mesh.geometry()
+                geometry?.materials = [undergrowthLeaves]
                 let node = fernNodes[cell]?.node ?? SCNNode()
                 node.geometry = geometry
                 node.castsShadow = false
                 if node.parent == nil { root.addChildNode(node) }
-                fernNodes[cell] = (node, isNear)
+                fernNodes[cell] = (node, isNear, standing.count)
             }
         }
     }
@@ -213,6 +231,12 @@ final class Greenery {
         case .bush: return 2
         default: return 3
         }
+    }
+
+    private func asSeenFromFarOff() -> SCNGeometry {
+        var far = Far()
+        for plant in plants where !isCleared(plant.thing) { far.add(plant, picture: outlines[Self.pictureName(plant.thing.kind)]?.far) }
+        return far.geometry(pictures)
     }
 
     /// The pictures of trees, all of them, as one mesh.
@@ -285,22 +309,30 @@ final class Meadow {
               Self.crowd(Self.flowers, of: Self.crossedCards()))
     }
 
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>) {
-        // The one spring near enough to be looked into; no two are this close.
-        let here = SIMD2(eye.x, eye.z)
-        let pool = springs.min { simd_distance_squared($0, here) < simd_distance_squared($1, here) } ?? SIMD2(repeating: -10_000)
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition]) {
+        func nearest(_ spots: [SIMD2<Float>], _ most: Int, clear: Float) -> [SIMD4<Float>] {
+            let here = SIMD2(eye.x, eye.z)
+            return spots.sorted { simd_distance_squared($0, here) < simd_distance_squared($1, here) }.prefix(most).map { SIMD4($0.x, $0.y, clear, 0) }
+        }
+        // The one spring near enough to be looked into, since no two are that close;
+        // and the fires.
+        let bare = nearest(springs, 1, clear: Float(ForageField.pool) - 0.06) + nearest(fires.map { SIMD2(Float($0.x), Float($0.z)) }, Firelight.most, clear: Float(FireKit.radius) + 0.06)
+        var places = simd_float4x4(columns: (Self.nowhere, Self.nowhere, Self.nowhere, Self.nowhere))
+        for (i, place) in bare.enumerated() { places[i] = place }
         for ring in rings {
             ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)
-            ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, pool.x, pool.y)), forKey: "plantReach")
+            ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, 0, 0)), forKey: "plantReach")
+            ring.material.setValue(NSValue(scnMatrix4: SCNMatrix4(places)), forKey: "meadowBare")
         }
     }
+    private static let nowhere = SIMD4<Float>(0, 0, -10, 0)
 
     private static func bladed() -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .lambert
         material.isDoubleSided = true
         material.shaderModifiers = [.geometry: Shaders.bladeShape, .surface: Shaders.blade,
-                                    .lightingModel: Shaders.leafLight, .fragment: Shaders.distance]
+                                    .lightingModel: Shaders.leafLight, .fragment: Shaders.outdoors]
         return material
     }
 

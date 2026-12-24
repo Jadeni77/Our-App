@@ -19,11 +19,11 @@ struct GroundCover: Sendable {
     enum Kind: String, CaseIterable, Sendable { case sand, grass, leaves, rock, water }
 
     /// Where one kind of ground gives way to the next, from none of it to nothing
-    /// else: metres above the sea, how far from level, how wooded. **The shader
-    /// that paints the ground is written with these same three**, so nobody walks
-    /// on sand that sounds of leaves. It frays the edges as well, which a foot knows
-    /// nothing of: for a step or two between one kind and the next it may be on the
-    /// other already.
+    /// else: metres above the sea, how far from level, how wooded. **The shaders
+    /// that paint the ground and grow the grass are written with the same numbers**,
+    /// so nobody walks on sand that sounds of leaves. They fray the edges as well,
+    /// which a foot knows nothing of: for a step or two between one kind and the next
+    /// it may be on the other already.
     static let sand = (none: 3.0, all: 1.5)
     static let rock = (none: 0.20, all: 0.34)
     static let wood = (none: 0.30, all: 0.62)

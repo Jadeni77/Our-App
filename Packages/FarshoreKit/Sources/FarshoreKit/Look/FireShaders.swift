@@ -1,12 +1,16 @@
 import Foundation
 
-/// The Metal for a fire: what burns, the flames, what flies off them, and the
-/// smoke that says from across the island where camp is.
+/// The Metal for a fire: what burns, the flames, what flies off them, the glow of
+/// the air round them, and the smoke that says from across the island where camp is.
 ///
 /// fireClock: seconds, how strongly it burns, how bright that has to be to be
 /// seen at this hour, and the wind.
-/// fireEye: the camera, and how much light there is for smoke to be seen by.
+/// fireEye: the camera, and how dark it is, from 0 to 1.
+///
+/// One that has just been lit is drawn small, and how small is how far it has got:
+/// see `CampfireNode`.
 extension Shaders {
+    private static let howBig = "length(scn_node.modelTransform[1].xyz)"
     private static let fireArguments = """
     float4 fireClock;
     float4 fireEye;
@@ -27,7 +31,8 @@ extension Shaders {
     _surface.roughness = mix(_surface.roughness, 0.95, fsSoot);
     float fsCrack = saturate(1.35 - fsGrey * 5.0) + 0.25;
     float fsPulse = 0.62 + 0.38 * sin(fireClock.x * 1.9 + fsWhere.x * 9.0 + fsWhere.z * 5.0) * sin(fireClock.x * 1.1 + fsWhere.z * 11.0);
-    _surface.emission = float4(float3(1.9, 0.27, 0.03) * smoothstep(0.55, 1.0, fsHot) * fsPulse * fsCrack * fireClock.y * fireClock.z, 1.0);
+    float fsCaught = smoothstep(\(CampfireNode.kindling) - 0.15, 1.0, \(howBig));
+    _surface.emission = float4(float3(1.9, 0.27, 0.03) * smoothstep(0.55, 1.0, fsHot) * fsPulse * fsCrack * fsCaught * fireClock.y * fireClock.z, 1.0);
     """
 
     /// A card to each tongue. The mesh says where its foot is; texcoord 0 is
@@ -40,13 +45,13 @@ extension Shaders {
     float3 fsTongue;
     #pragma body
     float3 fsFoot = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
-    float2 fsCorner = _geometry.texcoords[0], fsSize = _geometry.texcoords[1];
-    float fsSeed = _geometry.normal.x, fsT = fireClock.x;
+    float fsBig = \(howBig), fsSeed = _geometry.normal.x, fsT = fireClock.x;
+    float2 fsCorner = _geometry.texcoords[0], fsSize = _geometry.texcoords[1] * fsBig;
     float2 fsTo = normalize(fireEye.xz - fsFoot.xz + 1e-4);
     float3 fsRight = float3(fsTo.y, 0.0, -fsTo.x);
     float fsLeap = 0.86 + 0.17 * sin(fsT * 6.7 + fsSeed * 40.0) + 0.12 * sin(fsT * 11.3 + fsSeed * 71.0);
     float3 fsAt = fsFoot + fsRight * (fsCorner.x * fsSize.x) + float3(0.0, fsCorner.y * fsSize.y * fsLeap * fireClock.y, 0.0);
-    fsAt.xz += float2(0.86, -0.51) * (fsCorner.y * fsCorner.y * 0.10 * fireClock.w * (1.0 + 0.6 * sin(fsT * 1.3)));
+    fsAt.xz += float2(0.86, -0.51) * (fsCorner.y * fsCorner.y * 0.10 * fsBig * fireClock.w * (1.0 + 0.6 * sin(fsT * 1.3)));
     out.fsTongue = float3(fsCorner.x * 2.0, fsCorner.y, fsSeed);
     _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
     """
@@ -90,8 +95,9 @@ extension Shaders {
     float fsLife = fract(fsT * (0.22 + 0.30 * fsSeed.x) + fsSeed.y * 7.0);
     float fsRise = 0.20 + fsLife * (1.3 + 1.9 * fsSeed.z);
     float fsRound = fsSeed.y * 40.0 + fsLife * (3.0 + 5.0 * fsSeed.x);
-    float3 fsAt = fsFoot + float3(sin(fsRound) * (0.10 + 0.24 * fsLife), fsRise, cos(fsRound * 1.3) * (0.10 + 0.24 * fsLife));
-    fsAt.xz += float2(0.86, -0.51) * fsLife * fsLife * 0.7 * fireClock.w;
+    float3 fsUp = float3(sin(fsRound) * (0.10 + 0.24 * fsLife), fsRise, cos(fsRound * 1.3) * (0.10 + 0.24 * fsLife));
+    fsUp.xz += float2(0.86, -0.51) * fsLife * fsLife * 0.7 * fireClock.w;
+    float3 fsAt = fsFoot + fsUp * \(howBig);
     float fsSize = 0.011 * (1.0 - fsLife * 0.6) * step(fsSeed.z, 0.25 + 0.75 * fireClock.y);
     float3 fsRight = scn_frame.inverseViewTransform[0].xyz, fsOver = scn_frame.inverseViewTransform[1].xyz;
     fsAt += (fsRight * fsCorner.x + fsOver * fsCorner.y) * fsSize;
@@ -108,6 +114,37 @@ extension Shaders {
     _output.color = float4(float3(3.4, 1.05, 0.18) * fsGlow * fireClock.z, 0.0);
     """
 
+    /// The damp in the air, lit up. One card that always faces the camera, with the
+    /// middle of the flames in the middle of it.
+    ///
+    /// It is let out as the camera comes near. From inside it would be a fog, over
+    /// everything there is to see.
+    static let glowShape = """
+    #pragma arguments
+    \(fireArguments)
+    #pragma varyings
+    float4 fsHalo;
+    #pragma body
+    float3 fsFoot = scn_node.modelTransform[3].xyz, fsHeart = fsFoot + float3(0.0, \(Firelight.height), 0.0);
+    float2 fsCorner = _geometry.texcoords[0];
+    float3 fsRight = scn_frame.inverseViewTransform[0].xyz, fsOver = scn_frame.inverseViewTransform[1].xyz;
+    float3 fsAt = fsHeart + (fsRight * fsCorner.x + fsOver * fsCorner.y) * 2.6;
+    float fsT = fireClock.x + fsFoot.x + fsFoot.z;
+    float fsFlicker = 0.90 + 0.06 * sin(fsT * 9.1) + 0.04 * sin(fsT * 15.7);
+    out.fsHalo = float4(fsCorner, fsAt.y - fsFoot.y, fireEye.w * fsFlicker * \(howBig) * smoothstep(1.4, 4.2, distance(fireEye.xyz, fsHeart)));
+    _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
+    """
+
+    static let glow = """
+    #pragma transparent
+    #pragma body
+    float fsIn = saturate(1.0 - length(in.fsHalo.xy));
+    // Gone before it gets down to the ground, or there would be a line where the
+    // card goes into it.
+    float fsLit = (0.35 * fsIn * fsIn + 0.65 * pow(fsIn, 5.0)) * smoothstep(0.0, 0.8, in.fsHalo.z) * in.fsHalo.w;
+    _output.color = float4(float3(0.25, 0.10, 0.027) * fsLit, 0.0);
+    """
+
     static let smokeShape = """
     #pragma arguments
     \(fireArguments)
@@ -119,9 +156,10 @@ extension Shaders {
     float3 fsSeed = _geometry.normal;
     float fsLife = fract(fireClock.x / 17.0 + fsSeed.x);
     float fsHigh = 0.75 + 17.0 * pow(fsLife, 0.86);
-    float3 fsAt = fsFoot + float3(sin(fsSeed.y * 30.0 + fsLife * 4.0) * 0.5 * fsLife, fsHigh, cos(fsSeed.z * 30.0 + fsLife * 3.0) * 0.5 * fsLife);
-    fsAt.xz += float2(0.86, -0.51) * pow(fsLife, 1.6) * 6.5 * fireClock.w;
-    float fsSize = 0.24 + 2.7 * fsLife;
+    float3 fsUp = float3(sin(fsSeed.y * 30.0 + fsLife * 4.0) * 0.5 * fsLife, fsHigh, cos(fsSeed.z * 30.0 + fsLife * 3.0) * 0.5 * fsLife);
+    fsUp.xz += float2(0.86, -0.51) * pow(fsLife, 1.6) * 6.5 * fireClock.w;
+    float fsBig = \(howBig), fsSize = (0.24 + 2.7 * fsLife) * fsBig;
+    float3 fsAt = fsFoot + fsUp * fsBig;
     float fsTurn = fsSeed.y * 6.28 + fsLife * (fsSeed.z - 0.5) * 3.0;
     float2 fsC = float2(fsCorner.x * cos(fsTurn) - fsCorner.y * sin(fsTurn), fsCorner.x * sin(fsTurn) + fsCorner.y * cos(fsTurn));
     float3 fsRight = scn_frame.inverseViewTransform[0].xyz, fsOver = scn_frame.inverseViewTransform[1].xyz;
@@ -155,11 +193,13 @@ extension Shaders {
     #pragma transparent
     #pragma arguments
     \(airArguments)
+    \(firelightArguments)
     float4 poolLight;
     texture2d<float> poolRipples;
     texture2d<float> poolNoise;
     #pragma declaration
     \(sky)
+    \(firelight)
     #pragma body
     float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 eye = scn_frame.inverseViewTransform[3].xyz;
@@ -187,8 +227,7 @@ extension Shaders {
     float3 bed = mix(float3(0.055, 0.043, 0.028), float3(0.150, 0.124, 0.082), smoothstep(0.34, 0.70, pebble)) * (0.78 + 0.44 * grit);
     float gather = pow(saturate(1.0 - 1.5 * abs(r1.x + r2.y)), 5.0);
     bed *= 1.0 + 0.9 * gather * skySun.w * saturate(skySun.y * 2.0);
-    float3 body = bed * exp(-deep * float3(3.0, 1.55, 1.75)) + float3(0.004, 0.017, 0.014) * deep;
-    body *= poolLight.rgb;
+    float3 under = bed * exp(-deep * float3(3.0, 1.55, 1.75)) + float3(0.004, 0.017, 0.014) * deep, body = under * poolLight.rgb;
 
     // Low down, what lies on the water is the trees; higher up, the sky.
     float mirror = 0.045 + 0.955 * pow(1.0 - saturate(dot(n, v)), 3.6);
@@ -203,9 +242,11 @@ extension Shaders {
     c += above * 0.10 * smoothstep(0.90, 0.98, rim) * water;
 
     float a = water * mix(0.80, 1.0, smoothstep(1.0, 0.86, rim));
-    c = c * a + float3(0.030, 0.022, 0.014) * poolLight.rgb * mud;
+    float3 earth = float3(0.030, 0.022, 0.014);
+    c = c * a + earth * poolLight.rgb * mud;
     a += mud;
-    c = fsDistance(c / max(a, 0.01), world, eye, skySun, skyZenith, skyHorizon, skyGlow) * a;
+    float3 lit = fsByFire(world, n, v, mix(earth, under, water), mix(0.55, 0.16, water), 0.0, fires);
+    c = fsDistance(fsWithFire(c / max(a, 0.01), lit, outdoorLook.x), world, eye, skySun, skyZenith, skyHorizon, skyGlow) * a;
     _output.color = float4(c, a);
     """
 

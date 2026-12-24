@@ -53,7 +53,7 @@ final class Props {
         let material = SCNMaterial()
         material.lightingModel = .lambert
         material.isDoubleSided = true
-        material.shaderModifiers = [.geometry: shape, .surface: surface, .lightingModel: Shaders.leafLight, .fragment: Shaders.distance]
+        material.shaderModifiers = [.geometry: shape, .surface: surface, .lightingModel: Shaders.leafLight, .fragment: Shaders.outdoors]
         material.setValue(sheets, forKey: "leafSheets")
         return alive(material, reach)
     }

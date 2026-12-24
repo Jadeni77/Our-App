@@ -299,14 +299,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         settleIn(heading: outlook)
         // Before there is a frame, because the shaders are made ready before
         // there is one, and a shader with a gap in it is an error in the log.
-        light(cinema.hour ?? 0, seconds: 0)
+        light(cinema.hour ?? 0, seconds: 0, dt: 0)
     }
 
     // MARK: - Who you are
 
     private func dress(as person: Person) {
         player.wear(person)
-        atmosphere.dress(under: person.node)
+        atmosphere.dress(player: person.node)
     }
 
     /// Somebody else, from the next frame on. Reading a whole person takes a
@@ -519,7 +519,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let r = FireKit.radius
         let slope = hypot(height(r, 0) - height(-r, 0), height(0, r) - height(0, -r)) / (2 * r)
         return BuildSpot(x: spot.x, z: spot.z, height: height(0, 0),
-                         isOpen: slope < BuildSpot.steepest && obstacles.isClear(x: spot.x, z: spot.z, radius: r + 0.1))
+                         isOpen: slope < BuildSpot.steepest && obstacles.isClear(x: spot.x, z: spot.z, radius: r + 0.1)
+                             && !forage.contains { $0.isUnder(fireAtX: spot.x, z: spot.z) })
     }
 
     /// The player asked for a fire in front of them.
@@ -748,7 +749,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         hour = Stage.current?["hour"] ?? hour
         #endif
         weather += dt * cinema.haste
-        light(hour, seconds: time - began)
+        light(hour, seconds: time - began, dt: dt)
         sound(hour)
         let action = isPlaying ? contextualAction : nil
         marks.show(action, at: buildSpot, fires: fires, isHolding: inbox.isHolding, eye: camera.simdWorldPosition, seconds: time, dt: dt) {
@@ -772,12 +773,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Tells everything that is drawn what time it is and where it is seen from.
-    private func light(_ hour: Double, seconds: Double) {
+    private func light(_ hour: Double, seconds: Double, dt: Double) {
         let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
-        greenery?.apply(eye: eye, player: feet)
-        placementNodes.burn(seconds: seconds, eye: eye, sky: atmosphere.state)
+        greenery?.apply(eye: eye, player: feet, fires: fires)
+        placementNodes.burn(seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
+        atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0)))
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
     }
 
