@@ -389,9 +389,10 @@ struct FirelightTests {
         private let fire = FirePosition(id: UUID(), x: 0, z: 0), sky = SkyState(timeOfDay: night)
         private var time = 10.0
 
-        init(isDrawn: Bool = false) throws {
+        init(isDrawn: Bool = false, isNew: Bool = false) throws {
             kit = isDrawn ? FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module))) : nil
             fires = PlacementNodes(on: Ground.flat(), kit: kit)
+            if isNew { fires.reconcile([]) }
             fires.reconcile([(id: fire.id, kind: .campfire, x: 0, z: 0)])
         }
 
@@ -402,6 +403,13 @@ struct FirelightTests {
                 fires.burn([Hearth(fire, left: left)], seconds: time, dt: 1.0 / 30, eye: .zero, sky: sky)
             }
         }
+
+        /// They have taken it apart.
+        func takeApart() { fires.reconcile([]) }
+        var isThere: Bool { fires.isPresent(id: fire.id) }
+
+        /// What there is of it for anybody to see.
+        var drawn: [SCNGeometry] { fires.childNodes { node, _ in node.geometry != nil && !node.isHidden }.compactMap(\.geometry) }
 
         /// How bright it is now, whatever the flicker, beside one that burns well.
         func bright() -> Float {
@@ -492,8 +500,8 @@ struct FirelightTests {
         #expect(abs(try #require(burning.size(\.flames)).x - then.x) < 0.02)
     }
 
-    /// **One that is put out is out**, and there is no smoke over it any more by the time that they
-    /// have taken it apart. One that has run out of wood takes longer about it.
+    /// **One that is put out is out** by the time that they have taken it apart. One that has run
+    /// out of wood takes longer about it.
     @Test func aFireThatIsPutOutIsOutAtOnce() throws {
         let doused = try Burning(isDrawn: true), spent = try Burning(isDrawn: true)
         doused.go(8, left: 600)
@@ -501,8 +509,55 @@ struct FirelightTests {
         for fire in [doused, spent] { fire.go(0.4, left: 0) }
         #expect(doused.bright() < 0.12 && spent.bright() > 0.15, "\(doused.bright()), \(spent.bright())")
         for fire in [doused, spent] { fire.go(1.5, left: 0) }
-        #expect(doused.fires.lights.isEmpty && doused.size(\.flames) == nil && doused.size(\.smoke) == nil)
-        #expect(spent.size(\.smoke) != nil)
+        #expect(doused.fires.lights.isEmpty && doused.size(\.flames) == nil)
+    }
+
+    /// **Its smoke does not go with the stones.** All that is left of it then is what was in the air
+    /// already, and that goes on up until there is none of it.
+    @Test func theSmokeOfAFireOutlastsIt() throws {
+        let burning = try Burning(isDrawn: true), smoke = try #require(burning.kit?.smoke)
+        burning.go(8, left: 600)
+        burning.go(2, left: 0)
+        #expect(burning.drawn.count > 2, "the ring, and what is left of the wood")
+        burning.takeApart()
+        #expect(!burning.isThere && burning.drawn == [smoke])
+        let much = try #require(burning.size(\.smoke))
+        burning.go(6, left: 0)
+        let less = try #require(burning.size(\.smoke))
+        #expect(burning.drawn == [smoke] && less.x == much.x && less.y < much.y * 0.8 && less.y > much.y * 0.4, "\(much), and then \(less)")
+        burning.go(10, left: 0)
+        #expect(burning.fires.childNodes.isEmpty)
+    }
+
+    /// Off again before their hands were at it, it has been put out all the same.
+    @Test func aFireThatIsGoneBurnsNoMore() throws {
+        let burning = try Burning(isDrawn: true), smoke = try #require(burning.kit?.smoke)
+        burning.go(8, left: 600)
+        burning.takeApart()
+        #expect(burning.fires.lights.isEmpty && burning.drawn == [smoke])
+        burning.go(0.1, left: 600)
+        #expect(burning.fires.lights.isEmpty && burning.drawn == [smoke])
+    }
+
+    /// It takes no longer to be gone than it took to get up there.
+    @Test func thereIsLessSmokeOverANewFire() throws {
+        let burning = try Burning(isDrawn: true, isNew: true)
+        burning.go(4, left: 300)
+        burning.takeApart()
+        burning.go(3, left: 0)
+        #expect(!burning.drawn.isEmpty)
+        burning.go(1.5, left: 0)
+        #expect(burning.fires.childNodes.isEmpty)
+    }
+
+    /// Nothing smokes that went out long ago, whether they saw it or not.
+    @Test func coldAshesDoNotSmoke() throws {
+        let burning = try Burning(isDrawn: true), found = try Burning(isDrawn: true)
+        burning.go(20, left: 0)
+        found.go(1.0 / 30, left: 0)
+        #expect(burning.size(\.smoke) == nil && found.size(\.smoke) == nil)
+        for fire in [burning, found] { fire.takeApart() }
+        #expect(burning.fires.childNodes.isEmpty && found.fires.childNodes.isEmpty)
     }
 
     /// What there was of it goes on up, and nothing comes after it.
@@ -567,6 +622,15 @@ struct FirelightTests {
         let wood = try burning.wood()
         #expect(burning.bright() == 1 && wood == SIMD2(1, 1))
         #expect(burning.size(\.flames) == SIMD2(1, 1) && burning.size(\.smoke) == SIMD2(1, 1))
+    }
+
+    /// Nor is there anything in the air of one that they took apart the day before.
+    @Test func inTheMorningTheAirIsClear() throws {
+        let burning = try Burning(isDrawn: true)
+        burning.go(8, left: 600)
+        burning.takeApart()
+        burning.fires.settle()
+        #expect(burning.fires.childNodes.isEmpty)
     }
 
     /// SceneKit lights a leaf by another law than a stone, and left to it the

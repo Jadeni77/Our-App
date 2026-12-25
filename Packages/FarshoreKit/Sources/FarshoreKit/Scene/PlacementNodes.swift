@@ -18,6 +18,8 @@ public final class PlacementNodes: SCNNode {
     /// Keyed by the placement's own id, so `reconcile` and `isPresent` can
     /// answer in a lookup rather than a walk of the child list.
     private var nodesByID: [UUID: SCNNode] = [:]
+    /// Those that have been taken apart, as long as there is any of their smoke in the air.
+    private var smoking: [CampfireNode] = []
 
     /// Whether it has been told once what there is. All of that was alight before
     /// there was anybody to see it; whatever comes after that has just been lit.
@@ -56,8 +58,8 @@ public final class PlacementNodes: SCNNode {
     public func reconcile(_ live: [(id: UUID, kind: PlacementKind, x: Double, z: Double)]) {
         let liveIDs = Set(live.map(\.id))
         for (id, node) in nodesByID where !liveIDs.contains(id) {
-            node.removeFromParentNode()
             nodesByID.removeValue(forKey: id)
+            if let fire = node as? CampfireNode, fire.clear() { smoking.append(fire) } else { node.removeFromParentNode() }
         }
         for placement in live where nodesByID[placement.id] == nil {
             guard let node = makeNode(kind: placement.kind, x: placement.x, z: placement.z) else { continue }
@@ -78,10 +80,17 @@ public final class PlacementNodes: SCNNode {
             let left = hearths.first { $0.fire.id == id }?.left ?? FireRules.full
             (node as? CampfireNode)?.burn(left: left, seconds: seconds, dt: dt, sky: sky)
         }
+        for fire in smoking {
+            fire.burn(left: 0, seconds: seconds, dt: dt, sky: sky)
+            if !fire.isSmoking { fire.removeFromParentNode() }
+        }
+        smoking.removeAll { !$0.isSmoking }
     }
 
-    /// Another day: see `CampfireNode.settle`.
+    /// Another day: see `CampfireNode.settle`. The air is clear by then.
     func settle() {
+        for fire in smoking { fire.removeFromParentNode() }
+        smoking = []
         for child in childNodes { (child as? CampfireNode)?.settle() }
     }
 

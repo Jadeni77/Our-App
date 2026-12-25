@@ -362,7 +362,9 @@ struct IslandErrandTests: DrivesAnIsland {
             isle.frame()
             let engine = isle.engine
             #expect(engine.seen == engine.driver.hearths && isle.harness.shown == engine.driver.belongings.carried, "\(what): \(engine.seen), and on their back \(isle.harness.shown)")
-            #expect(Set(engine.fires.map(\.id)) == Set(engine.fires.map(\.id).filter(engine.placementNodes.isPresent)) && engine.placementNodes.childNodes.count == engine.fires.count, "\(what)")
+            // Of one that they have taken apart there is only the smoke.
+            let fires = engine.placementNodes.childNodes.filter { $0.childNodes.count > 1 }
+            #expect(fires.count == engine.fires.count && engine.fires.allSatisfy { engine.placementNodes.isPresent(id: $0.id) }, "\(what)")
             #expect(!isle.isHolding && engine.player.errands.isEmpty, "\(what)")
         }
         try isle.stand(2.3, from: SIMD2(stick.x, stick.z))

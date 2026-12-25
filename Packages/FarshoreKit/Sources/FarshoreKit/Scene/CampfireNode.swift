@@ -28,8 +28,8 @@ public final class CampfireNode: SCNNode {
     private var stood: Double
     /// Seconds since there was last a stick put on it.
     private var stoked = Double.infinity
-    /// Whether somebody has put it out, and it has not just run out of wood. They take it apart
-    /// then, and nobody ever lights that one again.
+    /// Whether somebody has put it out, and it has not just run out of wood. Then its flames are
+    /// gone as fast as they can be, because next it is taken apart.
     private var isDoused = false
     /// What was left in it a frame ago, or `nil` if there has been no such frame: then it has
     /// been burning like this since long before.
@@ -97,7 +97,8 @@ public final class CampfireNode: SCNNode {
     ///   - seconds: what the flames move by. They leap on behind a menu, as the sea does.
     ///   - dt: how much of the game has gone by since the last one.
     func burn(left: Double, seconds: Double, dt: Double, sky: SkyState) {
-        let isOut = left <= 0
+        rise(by: max(seconds - looked, 0), isOut: left <= 0, dt)
+        looked = seconds
         run(down: left, dt)
         // A flame goes up at once and sinks as it runs out of wood.
         let caught = Float(simd_smoothstep(0, Self.catching, age)), t = seconds + beat
@@ -112,9 +113,6 @@ public final class CampfireNode: SCNNode {
         let laid = Self.kindling + (1 - Self.kindling) * Float(simd_smoothstep(0, Self.catching, stood))
         let tall = simd_mix(simd_mix(Self.coals, 1, Float(pile)), Self.ashes, Float(ash)), wide = simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash))
         wood?.simdScale = SIMD3(wide, tall, wide) * laid
-
-        rise(by: max(seconds - looked, 0), isOut: isOut, dt)
-        looked = seconds
 
         let flicker = 0.86 + 0.09 * sin(t * 9.1) + 0.06 * sin(t * 15.7 + 1.3) + 0.07 * sin(t * 3.3 + 0.6)
         let sway = SIMD3(Float(sin(t * 7.3)), Float(sin(t * 11.9)), Float(sin(t * 8.7 + 2))) * 0.05
@@ -149,11 +147,21 @@ public final class CampfireNode: SCNNode {
         return Float(t * exp(1 - t))
     }
 
+    /// They have taken it apart. What is in the air by then stays there, and goes on up.
+    /// - Returns: whether there is anything in the air.
+    func clear() -> Bool {
+        for part in childNodes where part !== smoke { part.removeFromParentNode() }
+        (wood, fire, glow, high, blaze) = (nil, [], nil, 0, .zero)
+        return isSmoking
+    }
+
+    /// Whether any of its smoke is still in the air.
+    var isSmoking: Bool { smoke?.isHidden == false }
+
     /// The smoke of a new fire has to get up there first. When one goes out nothing more comes
-    /// off it, and what there was goes on up. One that is put out has none left by the time that
-    /// they have taken it apart.
+    /// off it, and what there was goes on up, which takes as long as it took to get that far.
     private func rise(by seconds: Double, isOut: Bool, _ dt: Double) {
-        if isOut { gone = had == nil ? 1 : min(gone + seconds / (isDoused ? 1.8 : Self.climbing), 1) } else {
+        if isOut { gone = had == nil ? 1 : min(gone + seconds / (Self.climbing * climbed), 1) } else {
             if gone >= 1 { (climbed, gone) = (0.02, 0) }
             gone = max(gone - dt / 4, 0)
             climbed = min(climbed + dt / Self.climbing, 1)
