@@ -148,14 +148,15 @@ extension DrivesAnIsland {
 
     /// What a player does to put a fire down at a spot: stand a step short of
     /// it, let a frame see them standing there, tap the button, let the next
-    /// frame handle the tap.
+    /// frame handle the tap. It is there in the frame after that: with nobody to
+    /// be seen there are no hands to wait for.
     func tapBuild(_ engine: IslandEngine,
                           at spot: (x: Double, z: Double), on terrain: Terrain,
                           renderer: SCNRenderer, frame: TimeInterval) {
         stand(engine, short: spot, on: terrain)
         engine.renderer(renderer, updateAtTime: frame)
         engine.ask(.build)
-        engine.renderer(renderer, updateAtTime: frame + 0.1)
+        for later in [0.1, 0.2] { engine.renderer(renderer, updateAtTime: frame + later) }
     }
 
     /// Where to stand so that a fire built now would go down on the spot.
@@ -163,7 +164,8 @@ extension DrivesAnIsland {
         engine.player.place(x: spot.x, z: spot.z - BuildSpot.ahead, facing: 0, on: terrain)
     }
 
-    /// The same, for putting a fire out: stand at it, tap, handle.
+    /// The same, for putting a fire out: stand at it, tap, handle, and it is gone in the frame
+    /// after.
     func tapPutOut(_ engine: IslandEngine,
                            fire: UUID,
                            at spot: (x: Double, z: Double), on terrain: Terrain,
@@ -171,7 +173,7 @@ extension DrivesAnIsland {
         engine.player.place(x: spot.x, z: spot.z, on: terrain)
         engine.renderer(renderer, updateAtTime: frame)
         engine.ask(.putOut(fire))
-        engine.renderer(renderer, updateAtTime: frame + 0.1)
+        for later in [0.1, 0.2] { engine.renderer(renderer, updateAtTime: frame + later) }
     }
 
     /// Runs frames one after another, at the pace the screen asks for them.

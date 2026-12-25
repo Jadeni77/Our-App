@@ -56,6 +56,8 @@ the app beside the files it covers. Do not remove it while either person is here
 | `sound-step-water.m4a` | Freesound 342932 — ryansitz | CC0 |
 | `sound-pick.m4a` | Freesound 437356 — giddster, Freesound 552006 — ZoshP | CC0 |
 | `sound-drink.m4a` | Freesound 390006 — morganveilleux, Freesound 422263 — seenms | CC0 |
+| `sound-stick.m4a` | Freesound 59319 — vibe_crc, Freesound 119765 — spenceomatic | CC0 |
+| `sound-feed.m4a` | Freesound 59319 — vibe_crc, Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |
 | `sound-wood.m4a` | Freesound 59319 — vibe_crc, Freesound 552006 — ZoshP | CC0 |
 | `sound-stone.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound | CC0 |
 | `sound-light.m4a` | Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |

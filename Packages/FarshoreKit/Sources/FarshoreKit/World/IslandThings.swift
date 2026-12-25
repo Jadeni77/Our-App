@@ -28,6 +28,9 @@ public struct IslandThing: Equatable, Sendable {
         }
     }
 
+    /// How far from its centre its leaves reach, if it is something low that grows.
+    var spread: Double { 0.55 * scale }
+
     /// What it is good for, if it can be picked up.
     public var supply: Supply? {
         switch kind {

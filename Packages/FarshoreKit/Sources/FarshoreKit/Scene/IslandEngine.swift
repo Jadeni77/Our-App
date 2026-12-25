@@ -167,8 +167,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
     private let heard: (by: Loudspeaker, from: Listener)?
-    /// What it will sound of when the player's hands get to what they knelt for.
-    private var inHand: Noise?
 
     /// Where fires are kept — the store and the world they are kept under,
     /// **both or neither**. `nil` is "playable, not placeable" (spec §8). Used
@@ -312,7 +310,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         scene.rootNode.addChildNode(marks)
         scene.rootNode.addChildNode(breath)
 
-        placementNodes.reconcile(Self.drawn(placed))
+        raise(seen)
 
         // You start the session at your own camp: the oldest fire still burning,
         // which is the one at the landing unless you moved it.
@@ -321,7 +319,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         settleIn(heading: outlook)
         // Before there is a frame, because the shaders are made ready before
         // there is one, and a shader with a gap in it is an error in the log.
-        light(cinema.hour ?? 0, seconds: 0, dt: 0)
+        light(cinema.hour ?? 0, seen, seconds: 0, dt: 0)
     }
 
     // MARK: - Who you are
@@ -504,11 +502,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             .map { FirePosition(id: $0.id, x: $0.x, z: $0.z) }
     }
 
-    private static func drawn(_ placed: [Placed])
-        -> [(id: UUID, kind: PlacementKind, x: Double, z: Double)] {
-        placed.map { (id: $0.id, kind: $0.kind, x: $0.x, z: $0.z) }
-    }
-
     /// What is live when the engine is built, after writing the spawn
     /// fire if no fire is burning.
     ///
@@ -557,10 +550,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Brings everything that follows the store back in line with it —
-    /// the fires the rules and the button see, the fires warmth is
-    /// measured against, and the nodes that are drawn — from **one read**,
-    /// so the three cannot disagree. A no-op when the store cannot be
-    /// read, which leaves all three as they were.
+    /// the fires the rules and the button see, and the fires warmth is
+    /// measured against — from **one read**, so they cannot disagree. What is
+    /// drawn is worked out from those on every frame: see `seen`. A no-op when
+    /// the store cannot be read, which leaves all of it as it was.
     ///
     /// Called from the render loop only: `driver.setFires` is a single
     /// array assignment and is not thread-safe, and this is where `step`
@@ -571,7 +564,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         home = Self.home(among: fires, on: terrain)
         obstacles.fires = Self.stones(of: fires)
         driver.setFires(fires)
-        placementNodes.reconcile(Self.drawn(placed))
     }
 
     /// Where a fire would go if the player asked for one now.
@@ -606,10 +598,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // because building is a choice, and two fires built by two
         // hands are two fires: deriving this id would make them one.
         // Only the spawn fire is derived (`openingPlacements`).
-        if written("a fire", { try $0.place(kind: .campfire, x: spot.x, z: spot.z, worldID: $1, for: price, now: now) }) {
+        var new: UUID?
+        if written("a fire", { new = try $0.place(kind: .campfire, x: spot.x, z: spot.z, worldID: $1, for: price, now: now).id }), let new {
             driver.use(price)
-            busy(with: .tend, at: SIMD2(spot.x, spot.z), .wood)
-            heard?.by.play(.light)
+            player.see(to: Errand(act: .tend, spot: SIMD2(spot.x, spot.z), noises: [.wood, .light], fire: .lays(new), uses: price))
         }
         refresh()
     }
@@ -623,18 +615,19 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func putOut(_ tapped: UUID, now: Date) {
         guard kept != nil,
               PlacementRules.fireToPutOut(atX: player.worldX, z: player.worldZ,
-                                          fires: fires) == tapped else { return }
+                                          fires: fires) == tapped,
+              let hearth = hearths.first(where: { $0.fire.id == tapped }) else { return }
         let back = driver.comesBack(of: FireRules.price)
         written("that a fire was put out") { store, worldID in
             // Any copy will do as the handle: `remove` tombstones every row
             // that carries the id, which is what makes a fire that two
             // devices both wrote actually go out.
             guard let row = try store.livePlacements(worldID: worldID).first(where: { $0.id == tapped }) else { return }
-            let spot = SIMD2(row.x, row.z)
             try store.remove(row, givingBack: back, now: now)
             driver.gain(back)
-            busy(with: .tend, at: spot, nil)
-            heard?.by.play(.hiss)
+            // One that is cold is only stones.
+            player.see(to: Errand(act: .tend, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, noises: [hearth.isOut ? .stone : .hiss],
+                                  fire: .clears(hearth), brings: back))
         }
         refresh()
     }
@@ -647,7 +640,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let hearth = PlacementRules.fireToFeed(atX: player.worldX, z: player.worldZ, hearths: driver.hearths, carried: driver.belongings.carried),
               hearth.fire.id == tapped,
               driver.feed(tapped, spend: { wood in written("wood on a fire") { try $0.spend(wood, worldID: $1, now: now) } }) else { return }
-        busy(with: .tend, at: SIMD2(hearth.fire.x, hearth.fire.z), hearth.isOut ? .light : .wood)
+        player.see(to: Errand(act: .stoke, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.reach, noises: [hearth.isOut ? .light : .feed],
+                              fire: .feeds(tapped), uses: FireRules.helping))
     }
 
     /// The player asked for what they left where they fell. Nothing is written down: the store
@@ -656,7 +650,16 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let dropped = driver.belongings.dropped,
               hypot(dropped.x - player.worldX, dropped.z - player.worldZ) <= ProximityRules.reachDistance else { return }
         driver.takeBack()
-        busy(with: .gather, at: SIMD2(dropped.x, dropped.z), .wood)
+        player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, noises: [.wood], heap: dropped, brings: dropped.stock))
+    }
+
+    /// What it takes of them to do that.
+    private static func act(for action: ForageAction) -> Person.Act {
+        switch action {
+        case .drink, .eat: return .eat
+        case .pickUp(.wood): return .stick
+        case .pickUp(.stone): return .stone
+        }
     }
 
     /// What it sounds of to do that.
@@ -664,16 +667,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         switch action {
         case .drink: return .drink
         case .eat: return .pick
-        case .pickUp(.wood): return .wood
+        case .pickUp(.wood): return .stick
         case .pickUp(.stone): return .stone
         }
-    }
-
-    /// Down on one knee at something, and what that will sound of when their hands
-    /// get to it.
-    private func busy(with act: Person.Act, at spot: SIMD2<Double>, _ noise: Noise?) {
-        player.busy(with: act, at: spot)
-        inHand = noise
     }
 
     /// What the one button offers this frame: the rules' answer, minus
@@ -709,15 +705,43 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return carried
     }
 
+    /// What they have been asked to do and their hands have not got to yet.
+    private var unreached: some Sequence<Errand> { player.errands.lazy.filter { !$0.isReached } }
+
+    /// Every fire there is as far as anybody can see, and how much is left in it. None is there
+    /// before their hands have laid it, none has a stick before they have put it there, and one
+    /// that they put out is there until they have taken it apart.
+    var seen: [Hearth] {
+        var seen = hearths
+        for errand in player.errands {
+            if case .clears(let hearth)? = errand.fire { seen.append(Hearth(hearth.fire, left: errand.isReached ? 0 : hearth.left)) }
+        }
+        for errand in unreached {
+            switch errand.fire {
+            case .feeds(let id)?:
+                guard let i = seen.firstIndex(where: { $0.fire.id == id }) else { continue }
+                seen[i].left = max(seen[i].left - FireRules.secondsPerStick, 0)
+            case .lays(let id)?: seen.removeAll { $0.fire.id == id }
+            case .clears?, nil: continue
+            }
+        }
+        return seen
+    }
+
+    /// Puts those there, and takes away whatever else there was.
+    private func raise(_ seen: [Hearth]) {
+        placementNodes.reconcile(seen.map { (id: $0.fire.id, kind: .campfire, x: $0.fire.x, z: $0.fire.z) })
+    }
+
     /// What they have on their back, and what lies where they left it. Whoever goes down does it
     /// with everything on their back, and it is only when they have woken somewhere else that it
     /// lies there.
     private func carry() {
         guard !driver.state.isDead else { return }
         // Before anybody is looking, all there can be: see `framesUnseen`.
-        let isSeen = framesDrawn >= Self.framesUnseen, isReaching = player.person?.isReaching == true
-        player.person?.harness?.show(isSeen ? carried : Stock(wood: PackRules.most, stone: PackRules.most), isReaching: isReaching)
-        heap.show(cinema.isPlaying ? dropped : nil, isInHand: isReaching, on: terrain)
+        let isSeen = framesDrawn >= Self.framesUnseen, missing = player.errands.reduce(Stock.none) { $0 + $1.missing }
+        player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most))
+        heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
     }
 
     /// How high whatever lies there lies: on the ground, or on the sea.
@@ -878,17 +902,19 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if cinema.isPlaying { survive(inbox, dt, now) }
         carry()
 
-        // After the take, so a bush picked on this very frame is gone on this
-        // very frame rather than one late.
-        forageNodes.reconcile(pickedAt: driver.pickedAt, under: fires, now: now)
+        // After what was asked for, so that whatever has been picked waits for their hands from
+        // this very frame on, and is not gone for one.
+        let seen = seen
+        raise(seen)
+        forageNodes.reconcile(pickedAt: driver.pickedAt, under: seen.map(\.fire), now: now, unreached: Set(unreached.compactMap(\.thing)))
 
         var hour = cinema.hour ?? clock.timeOfDay(at: now)
         #if DEBUG
         hour = Stage.current?["hour"] ?? hour
         #endif
         weather += dt * cinema.haste
-        light(hour, seconds: time - began, dt: dt)
-        sound(hour)
+        light(hour, seen, seconds: time - began, dt: dt)
+        sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: surface)
@@ -912,25 +938,25 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Tells everything that is drawn what time it is and where it is seen from.
-    private func light(_ hour: Double, seconds: Double, dt: Double) {
+    private func light(_ hour: Double, _ seen: [Hearth], seconds: Double, dt: Double) {
         let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
-        greenery?.apply(eye: eye, player: feet, fires: fires)
+        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire))
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
-        placementNodes.burn(hearths, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
+        placementNodes.burn(seen, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
     }
 
     /// Tells whoever makes the sound what there is to hear now, and what has just
     /// been done to hear.
-    private func sound(_ hour: Double) {
+    private func sound(_ hour: Double, _ seen: [Hearth]) {
         guard let heard else { return }
         let place = SIMD2(player.worldX, player.worldZ), body = player.heard
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
-        if body.isAtIt, let inHand { heard.by.play(inHand) }
-        heard.by.hear(heard.from.ear(at: place, looking: look.heading, hour: hour, hearths: hearths,
+        for noise in Set(player.reached.flatMap(\.noises)) { heard.by.play(noise) }
+        heard.by.hear(heard.from.ear(at: place, looking: look.heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }
 
@@ -944,9 +970,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.person?.chill = NeedSignalRules.intensity(needs.warmth)
 
         // After `driver.step`, so the rules see where the player stands THIS
-        // frame, and before the nodes and the report, so a fire built or put out
-        // on this frame is drawn, lit and offered on this frame rather than one
-        // late. Warmth follows from the next `step`.
+        // frame, and before the nodes and the report, so what is done on this
+        // frame is seen and offered on this frame rather than one late. Warmth
+        // follows from the next `step`.
         if driver.state.isDead, !isDown {
             isDown = true
             driver.goDown(atX: player.worldX, z: player.worldZ)
@@ -960,7 +986,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 // when they have since walked off it, instead of silently
                 // substituting whatever is in reach now.
                 if driver.take(point, now: now, keep: { found in written("what was picked up") { try $0.gather(found, worldID: $1, now: now) } }) {
-                    busy(with: .gather, at: SIMD2(point.x, point.z), Self.noise(of: point.action))
+                    player.see(to: Errand(act: Self.act(for: point.action), spot: SIMD2(point.x, point.z), edge: point.edge, reach: point.reach,
+                                          noises: [Self.noise(of: point.action)], thing: point.id, grasp: forageNodes.grasp(of: point.id),
+                                          brings: point.supply.map(Stock.one) ?? .none))
                 }
             case .takeBack: takeBack()
             case .feed(let fire): feed(fire, now: now)

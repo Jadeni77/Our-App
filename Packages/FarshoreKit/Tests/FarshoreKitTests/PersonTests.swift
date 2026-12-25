@@ -428,7 +428,7 @@ struct PersonTests {
     }
 
     /// Down on one knee first, and only then are they at it.
-    @Test(arguments: [Person.Act.gather, .tend]) func theHandsGetThereOnce(act: Person.Act) throws {
+    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .tend]) func theHandsGetThereOnce(act: Person.Act) throws {
         let person = try #require(Person(.man, in: .module))
         #expect(try reached(person, 1) == [])
         person.perform(act)
@@ -447,21 +447,14 @@ struct PersonTests {
         #expect(again.count == 1 && again[0] < 0.1, "\(again)")
     }
 
-    /// Off again before their hands were there, they do it in passing. They have
-    /// what they pressed for, and it must not happen without a sound.
-    @Test func whoWalksOnDoesItInPassing() throws {
+    /// Off again before their hands were there, they never get there. What becomes of it then
+    /// is for `PlayerNode` to say.
+    @Test func whoWalksOffIsDoneWithIt() throws {
         let person = try #require(Person(.man, in: .module))
         person.perform(.gather)
         #expect(try reached(person, 0.4) == [])
         person.leave()
-        #expect(!person.isBusy)
-        #expect(try reached(person, 3, at: 1) == [0])
-
-        // Not when it has been done already.
-        person.perform(.gather)
-        #expect(try reached(person, 1.3).count == 1)
-        person.leave()
-        #expect(!person.isBusy)
+        #expect(!person.isBusy && !person.isReaching)
         #expect(try reached(person, 3, at: 1) == [])
     }
 

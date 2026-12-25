@@ -62,6 +62,18 @@ struct PackKitTests {
         }
     }
 
+    /// **Nothing is made while somebody is looking.** What the first of them was made of is what
+    /// every other is made of. But it is a shape of its own with its own paint, because what is
+    /// wet on the one is dry on the other.
+    @Test(arguments: Supply.allCases) func aSecondOneCostsNothing(_ supply: Supply) throws {
+        let one = PackKit(try props(), in: .module), other = PackKit(try props(), in: .module)
+        for count in 1...PackRules.most {
+            let a = try #require(one.geometry(supply, count)), b = try #require(other.geometry(supply, count))
+            #expect(a !== b && a.sources(for: .vertex)[0] === b.sources(for: .vertex)[0])
+            #expect(zip(a.materials, b.materials).allSatisfy { $0 !== $1 } && a.materials.count == a.elements.count)
+        }
+    }
+
     /// It is made to lie on a back, or on the ground.
     @Test(arguments: Supply.allCases, [1, 4, PackRules.most]) func itLiesAgainstWhatIsBehindIt(_ supply: Supply, _ count: Int) throws {
         let points = try places(PackKit(try props(), in: .module).geometry(supply, count)), back = points.map(\.z).max()!
@@ -154,19 +166,6 @@ struct HarnessTests {
         #expect(try !isSeen(.wood) && !isSeen(.stone))
     }
 
-    /// What they use is in their hands at once, and what they pick up gets on their back when
-    /// their hands are done.
-    @Test func whatIsPickedUpGetsThereWhenTheirHandsAreDone() throws {
-        let (_, harness) = try someone(.woman)
-        harness.show(Stock(wood: 3, stone: 5))
-        harness.show(Stock(wood: 4, stone: 5), isReaching: true)
-        #expect(harness.shown == Stock(wood: 3, stone: 5))
-        harness.show(Stock(wood: 4, stone: 5))
-        #expect(harness.shown == Stock(wood: 4, stone: 5))
-        harness.show(Stock(wood: 0, stone: 0), isReaching: true)
-        #expect(harness.shown == .none)
-    }
-
     /// Two phones can use the last of it before they hear of each other, and old stores can hold
     /// more than fits.
     @Test func itShowsWhatThereIsRoomFor() throws {
@@ -211,16 +210,14 @@ struct HeapTests {
         #expect(heap.loads[.wood]?.isHidden == false && heap.loads[.stone]?.isHidden == true)
     }
 
-    /// Whoever takes it has to get down to it first.
-    @Test func itGoesWhenTheirHandsGetThere() throws {
+    /// They have it again, and then it is left there once more.
+    @Test func itIsThereForAsLongAsItLiesThere() throws {
         let heap = try heap(), terrain = Ground.flat(), things = Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4))
-        heap.show(things, on: terrain)
-        heap.show(nil, isInHand: true, on: terrain)
-        #expect(!heap.isHidden && heap.hasActions)
-        // Somebody passes out again before it is gone. It lies there again, and stays.
-        heap.show(things, on: terrain)
-        #expect(!heap.isHidden && !heap.hasActions)
-        heap.show(nil, on: terrain)
-        #expect(heap.isHidden)
+        for _ in 0..<2 {
+            heap.show(things, on: terrain)
+            #expect(!heap.isHidden)
+            heap.show(nil, on: terrain)
+            #expect(heap.isHidden)
+        }
     }
 }

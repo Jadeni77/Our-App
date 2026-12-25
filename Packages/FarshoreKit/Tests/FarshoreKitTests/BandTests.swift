@@ -83,8 +83,9 @@ struct BandTests {
     /// With nothing in the middle there is nothing to pull it against.
     @Test func roundNothingThereIsNone() {
         let box = box(SIMD3(0.15, 0.4, 0.08))
-        #expect(Band(round: box.points, box.indices, middle: SIMD3(0.4, 0, 0), axis: SIMD3(0, 1, 0), wide: 0.04, thick: 0.005) == nil)
-        #expect(Band(round: box.points, box.indices, middle: SIMD3(-0.4, 0, 0), axis: SIMD3(0, 1, 0), wide: 0.04, thick: 0.005) == nil)
+        for beside in [SIMD3<Float>(0.4, 0, 0), SIMD3(-0.4, 0, 0), SIMD3(0, 0, 0.4), SIMD3(0, 0, -0.4)] {
+            #expect(Band(round: box.points, box.indices, middle: beside, axis: SIMD3(0, 1, 0), wide: 0.04, thick: 0.005) == nil, "\(beside)")
+        }
         // It is only as high as that, and half of the strip would hang in the air.
         #expect(Band(round: box.points, box.indices, middle: SIMD3(0, 0.39, 0), axis: SIMD3(0, 1, 0), wide: 0.04, thick: 0.005) == nil)
         #expect(Band(round: [], [], middle: .zero, axis: SIMD3(0, 1, 0), wide: 0.04, thick: 0.005) == nil)

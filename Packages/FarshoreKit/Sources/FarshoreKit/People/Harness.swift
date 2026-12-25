@@ -13,6 +13,10 @@ final class Harness {
     private let strap: SCNMaterial
     private(set) var straps: [Supply: SCNNode] = [:], loads: [Supply: SCNNode] = [:]
     private(set) var shown = Stock.none
+    /// Where a hand takes a stick out of the bundle, in the space of that.
+    static let top = SIMD3<Float>(-0.01, 0.22, -0.03)
+    /// One of the sticks by itself, as it is in a hand.
+    var stick: SCNGeometry? { kit.stick }
 
     /// What gets wet as clothes do: see `PlayerNode`.
     var cloth: [SCNMaterial] { [kit.cloth, strap] }
@@ -47,14 +51,11 @@ final class Harness {
         }
     }
 
-    /// What they have now.
-    ///
-    /// What is used is gone from their back at once: it is in their hands. What is new gets there
-    /// when their hands are done with picking it up.
-    func show(_ carried: Stock, isReaching: Bool = false) {
+    /// What they have there now.
+    func show(_ carried: Stock) {
         for supply in Supply.allCases {
             let now = min(max(carried[supply], 0), PackRules.most)
-            guard now != shown[supply], now < shown[supply] || !isReaching else { continue }
+            guard now != shown[supply] else { continue }
             shown[supply] = now
             loads[supply]?.geometry = kit.geometry(supply, now) ?? loads[supply]?.geometry
             for node in [straps[supply], loads[supply]] { node?.isHidden = now == 0 }

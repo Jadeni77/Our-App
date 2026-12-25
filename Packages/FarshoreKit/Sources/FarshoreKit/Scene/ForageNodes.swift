@@ -12,6 +12,8 @@ import UIKit
 public final class ForageNodes: SCNNode {
     /// Keyed by `ForagePoint.id`, so taking one is a look-up and not a search.
     private var nodesByID: [Int: SCNNode] = [:]
+    /// How a hand takes each of those that can be taken away.
+    private var grasps: [Int: Grasp] = [:]
     /// What each of them is, for `reconcile` to ask about.
     private let points: [ForagePoint]
     /// What is lit by the sun and fades with distance, for `Atmosphere`.
@@ -43,18 +45,31 @@ public final class ForageNodes: SCNNode {
             add(child, for: point)
         }
 
-        var shapes: [String: SCNGeometry] = [:]
+        var shapes: [String: SCNGeometry] = [:], holds: [String: (at: SIMD3<Float>, half: SIMD3<Float>)] = [:]
         for (point, thing) in loose.map({ ($0.point, $0.thing) }) {
             let name = Self.shape(of: thing), made = shapes[name] ?? (thing.supply == .wood ? wood : stone).flatMap { props?.geometry(name, $0) }
             shapes[name] = made
+            let hold = holds[name] ?? props?.pack.mesh(name).map { Self.hold($0.points, isLong: thing.supply == .wood) }
+            holds[name] = hold
             let child = SCNNode(geometry: made?.toItself())
             // Farther off it would be a speck.
             child.geometry?.levelsOfDetail = [SCNLevelOfDetail(geometry: nil, worldSpaceDistance: CGFloat(Greenery.far))]
             child.simdTransform = thing.stance(on: terrain)
             add(child, for: point)
             lying.append((child, SIMD2(point.x, point.z)))
+            grasps[point.id] = hold.map { Grasp(node: child, at: $0.at, along: thing.supply == .wood ? SIMD3(0, 0, 1) : nil, half: $0.half) }
         }
     }
+
+    /// A stick is taken round the middle, wherever that is of something crooked, and a stone
+    /// from both sides. And how far out either of them is from its middle.
+    private static func hold(_ points: [SIMD3<Float>], isLong: Bool) -> (at: SIMD3<Float>, half: SIMD3<Float>) {
+        let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), ring = points.filter { abs($0.z) < 0.1 }
+        guard isLong, !ring.isEmpty else { return ((low + high) / 2, (high - low) / 2) }
+        return ((ring.reduce(ring[0], simd_min) + ring.reduce(ring[0], simd_max)) / 2 * SIMD3(1, 1, 0), (high - low) / 2)
+    }
+
+    func grasp(of id: Int) -> Grasp? { grasps[id] }
 
     /// What it is called in the pack.
     static func shape(of thing: IslandThing) -> String {
@@ -94,25 +109,15 @@ public final class ForageNodes: SCNNode {
     /// that stayed on screen for fifteen minutes while the action button
     /// silently refused to appear for it, which on an island with no meters
     /// is simply unexplainable.
-    public func reconcile(pickedAt: [Int: Date], under fires: [FirePosition], now: Date) {
+    ///
+    /// - Parameter unreached: what has been picked and is seen there all the same, because
+    ///   nobody's hands have got to it yet.
+    public func reconcile(pickedAt: [Int: Date], under fires: [FirePosition], now: Date, unreached: Set<Int> = []) {
         for point in points {
-            setAvailable(ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now), id: point.id)
+            let isThere = ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) || unreached.contains(point.id)
+            guard let node = nodesByID[point.id], node.isHidden == isThere else { continue }
+            node.isHidden = !isThere
         }
-    }
-
-    /// Takes the fruit off a picked bush, or puts it back on a regrown one, and the same
-    /// with a stick on the ground. Never `false` for a spring, which is always there.
-    private func setAvailable(_ available: Bool, id: Int) {
-        guard let node = nodesByID[id], node.isHidden == available else { return }
-        node.isHidden = !available
-        guard !available else { return }
-        // What was there comes away in the hand rather than blinking out: it is
-        // gone as far as the rules go, and this is its memory.
-        let going = SCNNode(geometry: node.geometry)
-        going.simdTransform = node.simdTransform
-        going.castsShadow = node.castsShadow
-        addChildNode(going)
-        going.runAction(.sequence([.wait(duration: 0.7), .fadeOut(duration: 0.01), .removeFromParentNode()]))
     }
 
     /// Whether that point has nothing on it at the moment. `nil` for an id this

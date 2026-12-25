@@ -37,30 +37,38 @@ final class PackKit {
 
     /// So many of them, as a shape of its own: see `SCNGeometry.toItself`. `nil` for none.
     func geometry(_ supply: Supply, _ count: Int) -> SCNGeometry? {
-        guard count > 0 else { return nil }
+        let count = min(count, PackRules.most)
+        guard count > 0, let shape = Self.shapes[supply]?[count - 1] else { return nil }
         if let known = made[supply]?[count] { return known }
-        let made: SCNGeometry?
-        switch supply {
-        case .wood:
-            let (sticks, cords) = Self.bundle(count)
-            made = Self.geometry([(sticks, wood), (cords, cloth)])
-        case .stone:
-            made = Self.geometry([(Self.sack(count), cloth)])
-        }
-        self.made[supply, default: [:]][count] = made
-        return made
+        let geometry = SCNGeometry(sources: shape.sources, elements: shape.elements)
+        geometry.materials = supply == .wood ? [wood, cloth] : [cloth]
+        made[supply, default: [:]][count] = geometry
+        return geometry
     }
 
-    private static func geometry(_ parts: [(mesh: MeshPack.Mesh, paint: SCNMaterial)]) -> SCNGeometry {
+    /// One stick, and no cord round it.
+    private(set) lazy var stick: SCNGeometry? = geometry(.wood, 1).map {
+        let stick = SCNGeometry(sources: $0.sources, elements: Array($0.elements.prefix(1)))
+        stick.materials = [wood]
+        return stick
+    }
+
+    /// Every bundle and every sack there can be, all made with the first of them.
+    ///
+    /// One takes a few thousandths of a second, which on a frame is a third of all there is. And
+    /// it would be the frame in which a stick lands on the others.
+    private static let shapes: [Supply: [(sources: [SCNGeometrySource], elements: [SCNGeometryElement])]] = [
+        .wood: (1...PackRules.most).map { shape(bundle($0)) }, .stone: (1...PackRules.most).map { shape([sack($0)]) }]
+
+    /// - Parameter parts: what each of its materials is on.
+    private static func shape(_ parts: [MeshPack.Mesh]) -> (sources: [SCNGeometrySource], elements: [SCNGeometryElement]) {
         var all = MeshPack.Mesh(), elements: [SCNGeometryElement] = []
-        for (mesh, _) in parts {
+        for mesh in parts {
             let from = all.indices.count
             all.add(mesh, matrix_identity_float4x4)
             elements.append(SCNGeometryElement(indices: Array(all.indices[from...]), primitiveType: .triangles))
         }
-        let geometry = SCNGeometry(sources: [.points(all.points), .normals(all.normals), .uvs(all.uvs), .uvs(all.extras)], elements: elements)
-        geometry.materials = parts.map(\.paint)
-        return geometry
+        return ([.points(all.points), .normals(all.normals), .uvs(all.uvs), .uvs(all.extras)], elements)
     }
 
     // MARK: - The bundle
@@ -69,7 +77,8 @@ final class PackKit {
     /// rest in the hollows between those.
     private static let places: [SIMD2<Float>] = [SIMD2(0, 0), SIMD2(1, 0), SIMD2(0.5, 0.87), SIMD2(-0.5, 0.87), SIMD2(-1, 0), SIMD2(1.5, 0.87), SIMD2(0, 1.74), SIMD2(1, 1.74)]
 
-    private static func bundle(_ count: Int) -> (sticks: MeshPack.Mesh, cords: MeshPack.Mesh) {
+    /// - Returns: the sticks, and the cords round them.
+    private static func bundle(_ count: Int) -> [MeshPack.Mesh] {
         var all = MeshPack.Mesh(), random = SeededRandom(seed: 0x57C5)
         func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }
         let places = places.prefix(count).map { SIMD3(($0.x - 0.25) * thick, 0, -($0.y + 0.5) * thick) }
@@ -97,7 +106,7 @@ final class PackKit {
             guard let cord = Band(round: all.points, all.indices, middle: middle + SIMD3(0, at * half, 0), axis: SIMD3(0, 1, 0), wide: 0.030, thick: 0.005) else { continue }
             cords.add(cord.mesh, matrix_identity_float4x4)
         }
-        return (all, cords)
+        return [all, cords]
     }
 
     /// The bark of thin branches, which is a strip down the side of a sheet: which one, where on

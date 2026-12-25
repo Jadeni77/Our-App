@@ -17,7 +17,7 @@ final class SoundGraph {
     static let rate = 44_100.0
     /// One of each, for whoever has to go through them all.
     static let everyNoise: [Noise] = GroundCover.Kind.allCases.map { .step($0, hurry: 0) }
-        + [.pick, .drink, .wood, .stone, .light, .hiss, .gull, .owl, .tap, .heartOne, .heartTwo]
+        + [.pick, .drink, .stick, .stone, .feed, .wood, .light, .hiss, .gull, .owl, .tap, .heartOne, .heartTwo]
 
     let engine = AVAudioEngine()
     var cover = SoundMix.Cover.open
@@ -208,8 +208,10 @@ private extension Noise {
         case .step(let kind, _): return "sound-step-\(kind.rawValue)"
         case .pick: return "sound-pick"
         case .drink: return "sound-drink"
-        case .wood: return "sound-wood"
+        case .stick: return "sound-stick"
         case .stone: return "sound-stone"
+        case .feed: return "sound-feed"
+        case .wood: return "sound-wood"
         case .light: return "sound-light"
         case .hiss: return "sound-hiss"
         case .gull: return "sound-gull"

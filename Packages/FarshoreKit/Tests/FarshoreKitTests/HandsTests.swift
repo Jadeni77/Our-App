@@ -1,0 +1,365 @@
+import Foundation
+import SceneKit
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// Somebody with sticks and stones on their back, and what is there for their hands, picture by
+/// picture. All of it is in their own space: +z is in front of them, and +x is their left.
+@MainActor private final class Handy {
+    static let frame = 1.0 / 60
+    /// Once for all of them: it is a hundred megabytes of pictures.
+    private static let island = Props(terrain: Ground.flat(), in: .module)
+
+    /// What there is to see in one picture.
+    struct Look {
+        /// Since their hands were at it.
+        var time: Double
+        let joints: Figure.Joints
+        /// The middle of the right palm and of the left one, and where the middle fingers end.
+        let palms: [SIMD3<Float>], tips: [SIMD3<Float>]
+        /// How what they have in their hand lies there, and the corners of it.
+        let lie: simd_float4x4?, thing: [SIMD3<Float>]
+        let heard: Person.Sounds
+        var middle: SIMD3<Float> { thing.reduce(.zero, +) / Float(max(thing.count, 1)) }
+    }
+
+    let person: Person, harness: Harness
+    private let figure: Figure, bones: [SCNNode]
+    /// How far the ground rises in front of them, per metre.
+    var slope: Float = 0
+    private(set) var looks: [Look] = []
+
+    init(_ who: Person.Who) throws {
+        let island = try #require(Self.island)
+        person = try #require(Person(who, in: .module))
+        harness = try #require(Harness(island, on: person, in: .module))
+        harness.show(Stock(wood: 3, stone: 2))
+        person.harness = harness
+        (figure, bones) = (person.figure, person.bones)
+        stand()
+    }
+
+    /// On their feet, and nothing in their hands.
+    func stand() {
+        person.getUp()
+        for _ in 0..<15 { step() }
+        looks = []
+    }
+
+    func bone(_ name: String) -> Int { figure.bone(name)! }
+
+    func step(to grasp: Grasp? = nil, aim: Hands.Aim? = nil, at speed: Double = 0) {
+        let heard = person.live(travelled: speed * Self.frame, seconds: Self.frame, gaze: 0, aim: aim ?? grasp?.aim(for: person.node)) { [slope] in $0.y * slope }
+        if heard.isAtIt, let grasp { person.hands?.take(grasp) }
+        // As SceneKit has it, only sooner than it would say.
+        var joints: Figure.Joints = ([], [])
+        for (bone, node) in zip(figure.bones, bones) {
+            let above = bone.parent < 0 ? (turn: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), at: SIMD3<Float>.zero) : (joints.turns[bone.parent], joints.places[bone.parent])
+            joints.places.append(above.at + above.turn.act(node.simdPosition))
+            joints.turns.append(above.turn * node.simdOrientation)
+        }
+        func at(_ name: String, _ spot: SIMD3<Float>) -> SIMD3<Float> { let bone = bone(name); return joints.places[bone] + joints.turns[bone].act(spot) }
+        let thing = person.hands?.thing
+        var corners: [SIMD3<Float>] = []
+        if let thing {
+            let (low, high) = thing.boundingBox, lie = thing.simdWorldTransform
+            for i in 0..<8 {
+                let corner = SIMD4<Float>(i & 1 == 0 ? low.x : high.x, i & 2 == 0 ? low.y : high.y, i & 4 == 0 ? low.z : high.z, 1), there = lie * corner
+                corners.append(SIMD3(there.x, there.y, there.z))
+            }
+        }
+        let time = heard.isAtIt ? 0 : (looks.last?.time ?? -100) + Self.frame
+        looks.append(Look(time: time, joints: joints, palms: ["R Hand", "L Hand"].map { at($0, SIMD3(0.095, 0.035, 0)) },
+                          tips: ["R Finger22", "L Finger22"].map { at($0, SIMD3(0.025, 0, 0)) }, lie: thing?.simdWorldTransform, thing: corners, heard: heard))
+    }
+
+    /// From standing down for it, and up again.
+    /// - Returns: every picture of that, the ones before their hands were at it as well.
+    func go(_ act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7, seconds: Double = 2.9) throws -> [Look] {
+        stand()
+        person.perform(act)
+        let (grasp, aim) = there(for: act, away, turned: turned)
+        for _ in 0..<Int(seconds / Self.frame) {
+            let isTaken = looks.contains { $0.time >= 0 }
+            step(to: isTaken ? nil : grasp, aim: isTaken ? nil : aim)
+        }
+        let first = try #require(looks.firstIndex { $0.heard.isAtIt })
+        return looks.indices.map { i in
+            var look = looks[i]
+            look.time = Double(i - first) * Self.frame
+            return look
+        }
+    }
+
+    /// What there is for that, that far in front of them: a stick or a stone that lies there turned
+    /// by so much, the water of a spring, or a fire.
+    func there(for act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7) -> (grasp: Grasp?, aim: Hands.Aim?) {
+        let ground = away * slope
+        switch act {
+        case .stick, .stone:
+            let isStick = act == .stick, size = isStick ? SIMD3<Float>(0.05, 0.05, 1.2) : Self.stone
+            let node = SCNNode(geometry: SCNBox(width: CGFloat(size.x), height: CGFloat(size.y), length: CGFloat(size.z), chamferRadius: 0))
+            node.simdPosition = Self.spot(for: act, away, ground)
+            node.simdOrientation = simd_quatf(angle: turned, axis: SIMD3(0, 1, 0))
+            return (Grasp(node: node, at: .zero, along: isStick ? SIMD3(0, 0, 1) : nil, half: size / 2), nil)
+        case .eat: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground)))
+        default: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), along: SIMD3(0, -0.25, 1)))
+        }
+    }
+    static let stone = SIMD3<Float>(0.25, 0.17, 0.37)
+    static func spot(for act: Person.Act, _ away: Float, _ ground: Float) -> SIMD3<Float> {
+        switch act {
+        case .stick: SIMD3(0.03, 0.03 + ground, away)
+        case .stone: SIMD3(0, 0.06 + ground, away)
+        case .eat: SIMD3(0, 0.05 + ground, away)
+        default: SIMD3(0, 0.34 + ground, away)
+        }
+    }
+}
+
+/// How far a spot is from the line between two others.
+private func distance(_ spot: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+    let way = b - a, part = min(max(simd_dot(spot - a, way) / simd_length_squared(way), 0), 1)
+    return simd_distance(spot, a + way * part)
+}
+
+private extension simd_float4x4 {
+    /// Which way its sides go, each as long as it is, and where it is.
+    var sides: [SIMD3<Float>] { [columns.0, columns.1, columns.2].map { SIMD3($0.x, $0.y, $0.z) } }
+    var at: SIMD3<Float> { SIMD3(columns.3.x, columns.3.y, columns.3.z) }
+}
+
+/// What their hands do with what is there: down to it, and with it to where it belongs.
+@MainActor
+struct HandsTests {
+    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke]
+
+    // MARK: - Down to it
+
+    /// **A hand is where the thing is at the moment that it is taken**, near their feet or as far
+    /// off as they get down for it, on the flat and on a slope. A stone is taken from both sides.
+    @Test(arguments: Person.Who.allCases) func theirHandsAreAtItWhenItIsTaken(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        for act in Self.everything {
+            for (away, slope) in [(0.35, 0), (0.6, 0), (0.8, 0), (0.6, 0.35), (0.6, -0.35)] as [(Float, Float)] {
+                somebody.slope = slope
+                let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope)
+                guard act == .stone else {
+                    #expect(simd_distance(there.palms[0], spot) < 0.03, "\(act): \(there.palms[0] - spot) off it, \(away) m away, rising \(slope)")
+                    continue
+                }
+                let sides = simd_float3x3(simd_quatf(angle: 0.7, axis: SIMD3(0, 1, 0))), half = Handy.stone / 2
+                let wide = simd_length(SIMD2(sides.columns.0.x * half.x, sides.columns.2.x * half.z))
+                for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
+                    let off = there.palms[palm] - spot - SIMD3(side * wide, 0, 0)
+                    // Right at their feet one of them gets it from a little higher up.
+                    #expect(simd_length(off) < (away < 0.5 ? 0.075 : 0.05), "\(act): palm \(palm) is \(off) off it, \(away) m away, rising \(slope)")
+                }
+            }
+        }
+    }
+
+    /// Round a stick, whichever way it lies: with the thumb along it.
+    @Test(arguments: Person.Who.allCases) func theyCloseTheirHandRoundAStick(_ who: Person.Who) throws {
+        let somebody = try Handy(who), hand = somebody.bone("R Hand")
+        for angle in stride(from: Float(0), to: .pi, by: 0.5) {
+            let there = try #require(somebody.go(.stick, turned: angle, seconds: 1.3).first { $0.time >= 0.05 })
+            let thumb = there.joints.turns[hand].act(SIMD3(0, 0, 1)), along = SIMD3(sin(angle), 0, cos(angle))
+            #expect(abs(simd_dot(thumb, along)) > 0.97, "\(thumb) for one that lies along \(along)")
+        }
+    }
+
+    /// **They go round themselves and not through.** Going down, her hands went through her
+    /// thighs; the stone came up through his leg, and then his hand went through his hip.
+    @Test(arguments: Person.Who.allCases) func nothingGoesThroughThem(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        // From the middle of a bone to the skin, less what a hand may press it in.
+        let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
+        for act in Self.everything {
+            var closest = (off: Float.infinity, what: "")
+            for look in try somebody.go(act, act == .eat ? 0.67 : 0.6) where look.time > -0.4 && look.time < (act == .stoke ? 0.4 : 0.9) {
+                for limb in limbs {
+                    let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
+                    func see(_ spot: SIMD3<Float>, _ thick: Float, _ what: String) {
+                        let off = distance(spot, a, b) - thick
+                        if off < closest.off { closest = (off, "\(act): the \(what) is \(-off) m into the \(limb.from) after \(look.time) s") }
+                    }
+                    for hand in act == .stone ? ["R Hand", "L Hand"] : ["R Hand"] {
+                        see(look.joints.places[somebody.bone(hand)] + look.joints.turns[somebody.bone(hand)].act(SIMD3(0.07, 0, 0)), limb.thick, hand)
+                    }
+                    // The middle of a stone, and that is a hand's breadth inside it.
+                    if act == .stone, look.lie != nil { see(look.middle, limb.thick + 0.05, "stone") }
+                }
+            }
+            #expect(closest.off > 0, "\(closest.what)")
+        }
+    }
+
+    // MARK: - What is in them
+
+    /// **What they hold stays where they hold it**, and does not swim about in the hand or beside
+    /// it: in the right one a stick, and against the left one a stone.
+    @Test(arguments: Person.Who.allCases) func whatTheyHoldStaysInTheirHand(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        for act in [Person.Act.stick, .stone] {
+            let looks = try somebody.go(act).filter { $0.lie != nil && $0.time > 0.2 }, hand = somebody.bone(act == .stick ? "R Hand" : "L Hand")
+            #expect(looks.count > 20, "or there is nothing in it")
+            var most: (off: Float, turned: Float) = (0, 0)
+            for look in looks {
+                let turn = look.joints.turns[hand], palm = look.joints.places[hand] + turn.act(SIMD3(0.095, act == .stick ? 0.035 : 0.012, 0)), lie = look.lie!
+                // Where the palm is within it, as long as it is by now.
+                let off = palm - lie.at, sides = lie.sides, within = SIMD3(simd_dot(off, simd_normalize(sides[0])), simd_dot(off, simd_normalize(sides[1])), simd_dot(off, simd_normalize(sides[2])))
+                let half = act == .stick ? .zero : Handy.stone / 2 * SIMD3(simd_length(sides[0]), simd_length(sides[1]), simd_length(sides[2]))
+                most.off = max(most.off, simd_length(simd_max(simd_abs(within) - half, .zero)))
+                if act == .stick { most.turned = max(most.turned, 1 - abs(simd_dot(simd_normalize(sides[2]), turn.act(SIMD3(0, 0, 1))))) }
+            }
+            #expect(most.off < (act == .stick ? 0.01 : 0.05) && most.turned < 0.01, "\(act): \(most)")
+        }
+    }
+
+    /// Both hands bring a stone up in front of them, and only then does the left one take it.
+    @Test(arguments: Person.Who.allCases) func aStoneComesUpBetweenTheirHands(_ who: Person.Who) throws {
+        let somebody = try Handy(who), looks = try somebody.go(.stone), chest = somebody.bone("Spine2")
+        let was = try #require(looks.first { $0.time >= 0.1 }), up = try #require(looks.first { $0.time >= 0.47 })
+        func apart(_ look: Handy.Look) -> Float { simd_distance(look.palms[0], look.palms[1]) }
+        let wider = looks.filter { $0.time >= 0.1 && $0.time < 0.5 }.map { abs(apart($0) - apart(was)) }.max()!
+        #expect(wider < 0.06, "\(wider) m")
+        let from = up.middle - up.joints.places[chest]
+        #expect(from.z > 0.2 && abs(from.x) < 0.1 && from.y > -0.2 && from.y < 0.3, "\(from) from their chest")
+        #expect(simd_distance(up.thing[0], up.thing[7]) > 0.95 * simd_distance(was.thing[0], was.thing[7]), "and it is as big as it was")
+    }
+
+    /// Down there and up to the mouth, with the fingertips. And there for a moment, or nobody
+    /// would see it.
+    @Test(arguments: Person.Who.allCases) func whatTheyEatGetsToTheirMouth(_ who: Person.Who) throws {
+        let somebody = try Handy(who), head = somebody.bone("Head")
+        let far = try somebody.go(.eat, 0.67).filter { $0.time > 0.55 && $0.time < 0.76 }.map { simd_distance($0.tips[0], $0.joints.places[head] + $0.joints.turns[head].act(SIMD3(0.044, 0.118, 0))) }
+        #expect(far.count > 10 && far.max()! < 0.07, "\(far.max()!) m from it")
+    }
+
+    // MARK: - Where it belongs
+
+    /// **A stick is with the others when it is out of their hand**: over the shoulder and down
+    /// their back, the way those lie, and no longer than they are. One picture later it is one of
+    /// them, and nobody should see it jump.
+    @Test(arguments: Person.Who.allCases) func aStickEndsUpInTheBundle(_ who: Person.Who) throws {
+        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.wood])
+        for angle in [0.2, 1.2, 2.4] as [Float] {
+            somebody.stand()
+            somebody.person.perform(.stick)
+            let grasp = somebody.there(for: .stick, turned: angle).grasp
+            var last: (stick: simd_float4x4, bundle: simd_float4x4)?
+            for _ in 0..<120 {
+                somebody.step(to: somebody.looks.contains { $0.time >= 0 } ? nil : grasp)
+                if let lie = somebody.looks.last!.lie { last = (lie, bundle.simdWorldTransform) } else if last != nil { break }
+            }
+            let end = try #require(last), way = end.stick.sides[2], along = simd_normalize(end.bundle.sides[1]), middle = end.bundle.at
+            let off = distance(end.stick.at, middle - along * PackKit.half, middle + along * PackKit.half), long = simd_length(way) * 1.2
+            #expect(off < 0.12 && abs(simd_dot(simd_normalize(way), along)) > 0.94, "\(off) m off, \(way) and the bundle \(along)")
+            #expect(abs(long - 2 * PackKit.half) < 0.1, "\(long) m long")
+        }
+    }
+
+    /// **A stick for a fire comes off their back.** In the first picture it is where the bundle
+    /// is, and there it is taken away in the same picture. The fire has it in the picture in which
+    /// they are there, so in that one it is out of their hand.
+    @Test(arguments: Person.Who.allCases) func aStickForAFireComesOutOfTheBundle(_ who: Person.Who) throws {
+        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.wood]), looks: [Handy.Look]
+        var off = Float.infinity
+        somebody.person.perform(.stoke)
+        for _ in 0..<90 {
+            somebody.step(aim: somebody.there(for: .stoke).aim)
+            let look = somebody.looks.last!
+            if look.heard.hasDrawn, let lie = look.lie { off = zip(lie.sides + [lie.at], bundle.simdWorldTransform.sides + [bundle.simdWorldTransform.at]).map { simd_distance($0, $1) }.max()! }
+        }
+        looks = somebody.looks
+        #expect(off < 0.01, "\(off)")
+        #expect(looks.filter(\.heard.hasDrawn).count == 1 && looks.first { $0.lie != nil }?.heard.hasDrawn == true)
+        let last = try #require(looks.lastIndex { $0.lie != nil }), there = try #require(looks.firstIndex { $0.heard.isAtIt })
+        #expect(last == there - 1, "\(last - there) pictures after they got there")
+        #expect(simd_distance(looks[last].palms[0], Handy.spot(for: .stoke, 0.6, 0)) < 0.03)
+    }
+
+    // MARK: - The rest of them
+
+    /// **No hand is anywhere else from one picture to the next**, not even when they are asked for
+    /// something else in the middle of it, or walk off.
+    @Test(arguments: Person.Who.allCases) func noHandJumps(_ who: Person.Who) throws {
+        let somebody = try Handy(who), names = ["R Hand", "L Hand", "R Forearm", "L Forearm"], joints = names.map(somebody.bone)
+        for (i, act) in Self.everything.enumerated() {
+            for (j, after) in [0.3, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0].enumerated() {
+                for next in [nil, Self.everything[(i + j) % 4]] {
+                    somebody.stand()
+                    somebody.person.perform(act)
+                    func step(_ act: Person.Act?, _ speed: Double = 0) {
+                        let there = act.map { somebody.there(for: $0) }
+                        somebody.step(to: there?.grasp, aim: there?.aim, at: speed)
+                    }
+                    for _ in 0..<Int(after / Handy.frame) { step(act) }
+                    var speed = 0.0
+                    if let next { somebody.person.perform(next) } else { somebody.person.leave() }
+                    for _ in 0..<70 {
+                        if next == nil { speed += (2.8 - speed) * (1 - exp(-Handy.frame / 0.085)) }
+                        step(next, speed)
+                    }
+                    /// The most there is of something, and where that is.
+                    var most: (step: Float, jerk: Float) = (0, 0), what = ""
+                    for (joint, name) in zip(joints, names) {
+                        let steps = zip(somebody.looks, somebody.looks.dropFirst()).map { $1.joints.places[joint] - $0.joints.places[joint] }
+                        for (i, step) in steps.enumerated() {
+                            let long = simd_length(step), jerk = i > 0 ? simd_distance(step, steps[i - 1]) : 0
+                            if long > most.step { (most.step, what) = (long, what + " \(name) goes \(long) at \(Double(i) * Handy.frame)") }
+                            if jerk > most.jerk { (most.jerk, what) = (jerk, what + " \(name) jerks \(jerk) at \(Double(i) * Handy.frame)") }
+                        }
+                    }
+                    #expect(most.step < 0.16 && most.jerk < 0.08, "\(act), and \(next.map { "\($0)" } ?? "off") after \(after) s: \(what.suffix(110))")
+                }
+            }
+        }
+    }
+
+    /// An elbow bends the one way, and only so far.
+    @Test(arguments: Person.Who.allCases) func anElbowIsAHinge(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        for act in Self.everything {
+            var aside: Float = 0, bent: (least: Float, most: Float) = (0, -.pi)
+            for look in try somebody.go(act) {
+                for side in ["R", "L"] {
+                    let turn = look.joints.turns[somebody.bone(side + " UpperArm")].inverse * look.joints.turns[somebody.bone(side + " Forearm")]
+                    let angle = remainder(2 * atan2(turn.imag.z, turn.real), 2 * .pi)
+                    aside = max(aside, simd_length(SIMD2(turn.imag.x, turn.imag.y)))
+                    bent = (min(bent.least, angle), max(bent.most, angle))
+                }
+            }
+            #expect(aside < 0.02 && bent.most < 0.02 && bent.least > -2.7, "\(act): \(aside) aside, \(bent)")
+        }
+    }
+
+    /// **However far they lean, their feet stay where they are**, and as they are: a boot does not
+    /// tip over with the body.
+    @Test(arguments: Person.Who.allCases) func theirFeetStayWhereTheyAre(_ who: Person.Who) throws {
+        // Nobody leans in what was recorded.
+        let somebody = try Handy(who), plain = try Handy(who), feet = ["R Foot", "L Foot", "R Toe0", "L Toe0"].map(somebody.bone)
+        for act in Self.everything {
+            for away in [0.35, 0.8] as [Float] {
+                let looks = try somebody.go(act, away), usual = try plain.go(.gather)
+                // Up again they are done with one of them sooner than with the other.
+                let off = zip(looks, usual).filter { $0.0.time < 0.3 }.map { look, usually in feet.map { simd_distance(look.joints.places[$0], usually.joints.places[$0]) }.max()! }
+                #expect(off.max()! < 0.02, "\(act), \(away) m away: \(off.max()!) m, \(looks[off.firstIndex(of: off.max()!)!].time) s after")
+            }
+        }
+    }
+
+    /// Nobody goes on holding their arms like that.
+    @Test(arguments: Person.Who.allCases) func afterwardsTheyStandAsBefore(_ who: Person.Who) throws {
+        for act in Self.everything {
+            let somebody = try Handy(who), plain = try Handy(who), count = try somebody.go(act, seconds: 3.4).count
+            plain.stand()
+            for _ in 0..<count { plain.step() }
+            let apart = zip(somebody.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!
+            #expect(apart < 0.002, "\(act): \(apart) m")
+            #expect(somebody.person.hands?.isAtWork == false && somebody.person.hands?.thing == nil)
+        }
+    }
+}

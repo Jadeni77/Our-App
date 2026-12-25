@@ -492,6 +492,19 @@ struct FirelightTests {
         #expect(abs(try #require(burning.size(\.flames)).x - then.x) < 0.02)
     }
 
+    /// **One that is put out is out**, and there is no smoke over it any more by the time that they
+    /// have taken it apart. One that has run out of wood takes longer about it.
+    @Test func aFireThatIsPutOutIsOutAtOnce() throws {
+        let doused = try Burning(isDrawn: true), spent = try Burning(isDrawn: true)
+        doused.go(8, left: 600)
+        spent.go(8, left: 0.5)
+        for fire in [doused, spent] { fire.go(0.4, left: 0) }
+        #expect(doused.bright() < 0.12 && spent.bright() > 0.15, "\(doused.bright()), \(spent.bright())")
+        for fire in [doused, spent] { fire.go(1.5, left: 0) }
+        #expect(doused.fires.lights.isEmpty && doused.size(\.flames) == nil && doused.size(\.smoke) == nil)
+        #expect(spent.size(\.smoke) != nil)
+    }
+
     /// What there was of it goes on up, and nothing comes after it.
     @Test func theLastOfTheSmokeDriftsAway() throws {
         let clearing = Clearing()
@@ -505,6 +518,9 @@ struct FirelightTests {
         }
         let low = try smoke(2.6, after: 1), high = try smoke(7, after: 3)
         #expect(low > 0.004 && high > 0.004, "or there is none to look for: \(low), \(high)")
+        // It has run out of wood, and nobody has put it out.
+        clearing.left = 0.5
+        _ = try clearing.see(SIMD3(0, 2, 0), from: SIMD3(0, 2, -12), hour: 0.36, after: 4.6)
         clearing.left = 0
         _ = try smoke(2.6, after: 5)
         #expect(try smoke(7, after: 7) > high * 0.4, "what was up there still is")
@@ -523,6 +539,22 @@ struct FirelightTests {
         let half = burning.bright()
         burning.go(5, left: 75)
         #expect(half > 0.1 && burning.bright() > half * 1.5 && abs(burning.bright() - Float(FireRules.strength(75))) < 0.03, "\(half), \(burning.bright())")
+    }
+
+    /// The stick lies on what is left of the last one, and that has not gone anywhere: from
+    /// picture to picture there is a little more of it and never any less.
+    @Test func aStickOnAshesDoesNotMakeThemLess() throws {
+        let burning = try Burning(isDrawn: true)
+        burning.go(30, left: 0)
+        let ashes = try burning.wood()
+        var before = ashes
+        for picture in 1...90 {
+            burning.go(1.0 / 30, left: 75)
+            let now = try burning.wood()
+            #expect(now.x >= before.x && now.y >= before.y && now.x < before.x + 0.06, "picture \(picture): \(before), and then \(now)")
+            before = now
+        }
+        #expect(before.x > ashes.x * 1.4, "\(ashes), and \(before) once it burns")
     }
 
     /// Another morning. Whatever it was last night, it has been burning since before they

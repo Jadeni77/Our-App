@@ -127,7 +127,7 @@ struct PlayerNodeStepFacingTests {
         let terrain = Ground.flat(), (player, person) = try player(on: terrain)
         _ = walk(player, terrain, input: .zero, seconds: 1)
         let standing = try height(person, of: "Head")
-        player.busy(with: .gather, at: SIMD2(34, 32))
+        player.see(to: Errand(act: .gather, spot: SIMD2(34, 32)))
         _ = walk(player, terrain, input: .zero, seconds: 1.3)
         #expect(try height(person, of: "Head") < standing - 0.3)
         // Turned to what they are reaching for.
@@ -140,7 +140,7 @@ struct PlayerNodeStepFacingTests {
     /// Nobody is ever stuck on one knee: walking off is always allowed.
     @Test func walkingOffLeavesItUnfinished() throws {
         let terrain = Ground.flat(), (player, person) = try player(on: terrain)
-        player.busy(with: .tend, at: SIMD2(32, 34))
+        player.see(to: Errand(act: .tend, spot: SIMD2(32, 34)))
         _ = walk(player, terrain, input: .zero, seconds: 1.2)
         #expect(person.isBusy)
         let went = walk(player, terrain, input: SIMD2(1, 0), seconds: 1)

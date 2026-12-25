@@ -23,8 +23,14 @@ public final class CampfireNode: SCNNode {
     /// Seconds it has been alight **in the game**, where nothing burns while a menu is
     /// open. One that was there before anybody was has been alight for ever.
     private var age: Double
+    /// Seconds since they laid the wood for it, by the same clock. That is done once: whoever
+    /// lights it again puts a stick on what is still lying there.
+    private var stood: Double
     /// Seconds since there was last a stick put on it.
     private var stoked = Double.infinity
+    /// Whether somebody has put it out, and it has not just run out of wood. They take it apart
+    /// then, and nobody ever lights that one again.
+    private var isDoused = false
     /// What was left in it a frame ago, or `nil` if there has been no such frame: then it has
     /// been burning like this since long before.
     private var had: Double?
@@ -45,6 +51,7 @@ public final class CampfireNode: SCNNode {
         worldX = x
         worldZ = z
         age = isNew ? 0 : .infinity
+        stood = age
         climbed = isNew ? 0.02 : 1
         beat = (x * 1.7 + z * 2.3).truncatingRemainder(dividingBy: 10)
         super.init()
@@ -79,7 +86,7 @@ public final class CampfireNode: SCNNode {
 
     /// Another day. Whatever burns has been burning for hours.
     func settle() {
-        (age, stoked, had, climbed, gone) = (.infinity, .infinity, nil, 1, 0)
+        (age, stood, stoked, had, climbed, gone) = (.infinity, .infinity, .infinity, nil, 1, 0)
     }
 
     /// One frame: what hour it is, how much there is left in it, and how the flames happen to
@@ -102,7 +109,7 @@ public final class CampfireNode: SCNNode {
         // By day there is nothing to see of it, and it is the biggest thing here to draw.
         if FireKit.darkness(sky) <= 0 { glow?.isHidden = true }
 
-        let laid = Self.kindling + (1 - Self.kindling) * caught
+        let laid = Self.kindling + (1 - Self.kindling) * Float(simd_smoothstep(0, Self.catching, stood))
         let tall = simd_mix(simd_mix(Self.coals, 1, Float(pile)), Self.ashes, Float(ash)), wide = simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash))
         wood?.simdScale = SIMD3(wide, tall, wide) * laid
 
@@ -118,14 +125,17 @@ public final class CampfireNode: SCNNode {
     private func run(down left: Double, _ dt: Double) {
         let isOut = left <= 0
         age += dt
+        stood += dt
         stoked += dt
-        // Only a stick ever puts more in than there was.
+        // Only a stick ever puts more in than there was, and only whoever puts it out takes all of
+        // it at once.
         if let had, left > had + 1 { if had <= 0 { age = 0 } else { stoked = 0 } }
+        if let had, isOut, had > 1 { isDoused = true }
         let now = (high: FireRules.strength(left), pile: simd_smoothstep(0, FireRules.full * 0.75, left), ash: isOut ? 1.0 : 0)
         func follow(_ value: inout Double, _ to: Double, up: Double, down: Double) {
             value += (to - value) * (had == nil ? 1 : 1 - exp(-dt * (to > value ? up : down)))
         }
-        follow(&high, now.high, up: 4, down: 1.2)
+        follow(&high, now.high, up: 4, down: isDoused ? 6 : 1.2)
         follow(&pile, now.pile, up: 3, down: 3)
         follow(&ash, now.ash, up: 1, down: 4)
         // It dies away for ever, and somebody has to say when that is.
@@ -140,9 +150,10 @@ public final class CampfireNode: SCNNode {
     }
 
     /// The smoke of a new fire has to get up there first. When one goes out nothing more comes
-    /// off it, and what there was goes on up.
+    /// off it, and what there was goes on up. One that is put out has none left by the time that
+    /// they have taken it apart.
     private func rise(by seconds: Double, isOut: Bool, _ dt: Double) {
-        if isOut { gone = had == nil ? 1 : min(gone + seconds / Self.climbing, 1) } else {
+        if isOut { gone = had == nil ? 1 : min(gone + seconds / (isDoused ? 1.8 : Self.climbing), 1) } else {
             if gone >= 1 { (climbed, gone) = (0.02, 0) }
             gone = max(gone - dt / 4, 0)
             climbed = min(climbed + dt / Self.climbing, 1)

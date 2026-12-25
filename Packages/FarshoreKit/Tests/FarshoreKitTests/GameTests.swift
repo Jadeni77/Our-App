@@ -542,14 +542,18 @@ struct GameTests {
     /// At a fire a tap puts a stick on it. It can only be known to have been one when the
     /// finger leaves, and until then nothing on the screen says otherwise.
     @Test func aTapAtAFirePutsAStickOnIt() async {
-        let (game, asked) = standing(at: Self.atAFire, pace: 1)
+        // Slowly, so that a finger can be there for a moment on any machine.
+        let (game, asked) = standing(at: Self.atAFire, pace: 10)
         game.lean(on: Self.atAFire)
+        try? await Task.sleep(for: .milliseconds(100))
         #expect(asked.all.isEmpty && !game.isHolding)
         game.lift()
         #expect(asked.all == [.feed(Self.fire)])
         #expect(!game.isHolding && game.reply == nil)
         try? await Task.sleep(for: .milliseconds(60))
         #expect(asked.all.count == 1)
+        // Longer than anybody taps, and no longer than anybody waits.
+        #expect((0.25...0.4).contains(Game.tapping))
     }
 
     /// And leaning on it puts the fire out. The stick stays in their hand.

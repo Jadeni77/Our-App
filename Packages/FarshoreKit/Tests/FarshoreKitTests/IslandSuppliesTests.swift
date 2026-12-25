@@ -46,6 +46,8 @@ struct IslandSuppliesTests: DrivesAnIsland {
         let engine = makeEngine(terrain, camp: camp)
         ask(.take(thing), of: engine, atX: thing.x, z: thing.z, on: terrain, frame: 1)
         #expect(engine.driver.belongings.carried == .one(supply))
+        // As soon as their hands are there. With nobody to be seen that is the next frame.
+        engine.renderer(renderer, updateAtTime: 1.2)
         #expect(engine.forageNodes.isHidden(id: thing.id) == true)
         #expect(try camp.stock() == .one(supply))
         // The app is closed, and opened again tomorrow.
@@ -92,13 +94,13 @@ struct IslandSuppliesTests: DrivesAnIsland {
         engine.renderer(renderer, updateAtTime: 1)
         engine.player.place(x: stick.x, z: stick.z - 1.5, facing: 0, on: terrain)
         engine.write { $0.heading = 0; $0.input = SIMD2(0, 0.5) }
-        run(engine, for: 0.4, from: 1.05, renderer: renderer)
-        await landed()
-        let first = heard.reports.count
-        run(engine, for: 0.5, from: 1.5, renderer: renderer)
-        await landed()
-        #expect(engine.driver.noRoomFor == .wood, "or this proves nothing")
-        #expect(heard.reports.dropFirst(first).allSatisfy { $0.noRoomFor == nil })
+        // It is only told what has changed, so the last it has heard is how things are.
+        for time in [1.05, 1.35, 1.65] {
+            run(engine, for: 0.27, from: time, renderer: renderer)
+            await landed()
+            #expect(engine.driver.noRoomFor == .wood, "or this proves nothing")
+            #expect(heard.last.noRoomFor == nil, "at \(time)")
+        }
         engine.write { $0.input = .zero }
         run(engine, for: 1, from: 2.05, renderer: renderer)
         await landed()

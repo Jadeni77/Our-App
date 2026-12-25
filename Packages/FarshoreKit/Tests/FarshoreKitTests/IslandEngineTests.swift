@@ -133,6 +133,8 @@ struct IslandEngineTests: DrivesAnIsland {
         engine.renderer(renderer, updateAtTime: 2)
 
         #expect(engine.driver.pickedAt[bush.id] != nil)
+        // As soon as their hands are there. With nobody to be seen that is the next frame.
+        engine.renderer(renderer, updateAtTime: 2.1)
         #expect(engine.forageNodes.isHidden(id: bush.id) == true)
 
         // And it comes back on its own. Availability is derived from a
@@ -1058,7 +1060,7 @@ struct IslandEngineTests: DrivesAnIsland {
             let lights = engine.placementNodes.lights, isHome = { (light: SIMD4<Float>) in hypot(Double(light.x) - home.x, Double(light.z) - home.z) < 0.5 }
             return try #require(lights.first { !isHome($0) }).w / (try #require(lights.first(where: isHome))).w
         }
-        run(engine, for: 0.3, from: 1.1, renderer: renderer)
+        run(engine, for: 0.3, from: 1.2, renderer: renderer)
         #expect(try share() < 0.4)
         // Half a minute of looking at something else.
         engine.renderer(renderer, updateAtTime: 31.5)
@@ -1132,10 +1134,12 @@ struct IslandEngineTests: DrivesAnIsland {
     @Test func aFireThatIsOutThrowsNoLight() throws {
         let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
+        run(engine, for: 3, from: 1.3, renderer: renderer)
         let built = try #require(engine.fires.last), lit = try told(ground(engine)).fires
         #expect(lit.count == 2 && Set(lit) == Set(engine.placementNodes.lights))
         #expect(hypot(Double(lit[0].x) - built.x, Double(lit[0].z) - built.z) < 0.15, "the one they are standing at, first")
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 2)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 5)
+        run(engine, for: 3, from: 5.3, renderer: renderer)
         let left = try told(ground(engine)).fires, home = try #require(engine.fires.first)
         #expect(left.count == 1 && engine.fires.count == 1)
         #expect(hypot(Double(left[0].x) - home.x, Double(left[0].z) - home.z) < 0.15)
@@ -1174,8 +1178,12 @@ struct IslandEngineTests: DrivesAnIsland {
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 2)
         let built = try #require(engine.fires.last)
         #expect(built != home)
+        #expect(try !isBare(built), "nobody has laid it yet")
+        run(engine, for: 3, from: 2.3, renderer: renderer)
         #expect(try isBare(built) && isBare(home))
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 3)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 6)
+        #expect(try isBare(built), "and it is not gone before they have taken it apart")
+        run(engine, for: 3, from: 6.3, renderer: renderer)
         #expect(try !isBare(built) && isBare(home))
     }
 
@@ -1684,6 +1692,8 @@ struct IslandEngineTests: DrivesAnIsland {
         // `refresh()` does.
         let putOut = await frame { engine.ask(.putOut(builtID)) }
         #expect(putOut == [spawnID])
+        // Nobody to be seen, so there are no hands to wait for: it is gone in the next one.
+        _ = await frame()
 
         // From the main thread, between frames: the scene agrees with the store,
         // and the store — read past its live filter, through a context of its

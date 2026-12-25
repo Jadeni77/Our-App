@@ -96,6 +96,26 @@ import Testing
         for (noise, loudness) in all { #expect(abs(loudness - usual) < 1, "\(noise): \(loudness), and \(usual) is usual") }
     }
 
+    /// Sticks, stones, berries, and one stick after the other on a fire: with one recording of
+    /// it, that would soon be all there is to hear.
+    @Test(arguments: [Noise.stick, .stone, .feed, .pick]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
+        let takes = try samples(of: SoundGraph.takes(of: noise)), graph = try graph()
+        #expect(takes.count > 1 && Set(takes).count == takes.count)
+        let heard = try (0..<12).map { _ in try #require(graph.play(noise)) }
+        #expect(zip(heard, heard.dropFirst()).allSatisfy { $0 != $1 } && Set(heard).count == takes.count, "\(heard)")
+    }
+
+    /// **It is heard when it is seen.** A stick lands on the others and a stone in the sack a good
+    /// while after they were taken off the ground, and both are in the one recording.
+    @Test(arguments: [(Noise.stick, Person.Act.stick), (.stone, .stone)]) func whatTheyPutAwayIsHeardWhenItGetsThere(_ noise: Noise, _ act: Person.Act) throws {
+        let there = try #require(Hands.away(for: act)), hundredth = Int(SoundGraph.rate / 100)
+        for take in try samples(of: SoundGraph.takes(of: noise)) {
+            let loud = stride(from: 0, to: take.count - hundredth, by: hundredth).map { from in take[from..<(from + hundredth)].map(abs).max() ?? 0 }, most = loud.max() ?? 0
+            let before = Int(there * 100) - 25, lands = try #require(loud.indices.first { $0 >= before && loud[$0] > most * 0.25 })
+            #expect(abs(Double(lands) / 100 - there) < 0.06, "it is there after \(there) s, and heard after \(Double(lands) / 100)")
+        }
+    }
+
     /// A heart is lower than a phone's own loudspeaker goes, which is to about two
     /// hundred hertz. Some of it has to be higher than that, or it is only heard by
     /// whoever has headphones.

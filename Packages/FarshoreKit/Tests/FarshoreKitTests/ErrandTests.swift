@@ -1,0 +1,168 @@
+import Foundation
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// How they go about what they have been asked to do with their hands: up to it, down on one
+/// knee, and on to the next.
+///
+/// What there is to see of it on the island, on the ground and on their back, is in
+/// `IslandErrandTests`.
+@MainActor
+struct ErrandTests {
+    /// Somebody standing in a meadow, looking along +z.
+    @MainActor private final class Someone {
+        static let start = SIMD2(32.0, 32.0)
+        static let frame = 1.0 / 30
+        let player = PlayerNode(), terrain: Terrain
+        var obstacles = Obstacles.none
+        /// How near they came to the spot asked about, at any time.
+        private(set) var nearest = Double.infinity
+        var place: SIMD2<Double> { SIMD2(player.worldX, player.worldZ) }
+
+        init(_ who: Person.Who? = .woman, on terrain: Terrain = Ground.flat()) throws {
+            self.terrain = terrain
+            if let who { player.wear(try #require(Person(who, in: .module))) }
+            player.place(x: Self.start.x, z: Self.start.y, facing: 0, on: terrain)
+        }
+
+        /// - Returns: what their hands got to, after how many seconds, and where they were then.
+        @discardableResult
+        func go(_ seconds: Double, input: SIMD2<Double> = .zero, past spot: SIMD2<Double>? = nil) -> [(what: Errand, after: Double, from: SIMD2<Double>)] {
+            var got: [(what: Errand, after: Double, from: SIMD2<Double>)] = []
+            for i in 1...max(Int((seconds / Self.frame).rounded()), 1) {
+                player.step(input: input, heading: 0, dt: Self.frame, terrain: terrain, obstacles: obstacles)
+                got += player.reached.map { ($0, Double(i) * Self.frame, place) }
+                if let spot { nearest = min(nearest, simd_distance(place, spot)) }
+            }
+            return got
+        }
+    }
+
+    /// Something small, that far from where they stand and that way.
+    private func stick(_ away: Double, _ way: Double = 0, thing: Int = 1) -> Errand {
+        Errand(act: .stick, spot: Someone.start + SIMD2(sin(way), cos(way)) * away, edge: 0.15, thing: thing)
+    }
+
+    // MARK: - Up to it
+
+    /// **Nothing comes to anybody's hands from two metres off.** They go up to it, wherever it
+    /// is from them, stop where their hands reach it, and only then get down.
+    @Test(arguments: Person.Who.allCases, [0.0, 1.3, -2.2, .pi]) func theyGoUpToIt(who: Person.Who, way: Double) throws {
+        let someone = try Someone(who), stick = stick(2.4, way)
+        someone.player.see(to: stick)
+        let got = someone.go(4, past: stick.spot)
+        #expect(got.map(\.what.thing) == [1])
+        let there = try #require(got.first), away = simd_distance(there.from, stick.spot)
+        #expect(abs(away - 0.15 - PlayerNode.arm) < 0.06, "\(away) from it")
+        #expect(someone.nearest > 0.15 + PlayerNode.arm - 0.06, "and not over it and back: \(someone.nearest)")
+        #expect((1.2...2.4).contains(there.after), "after \(there.after)")
+        let looking = SIMD2(sin(someone.player.facing), cos(someone.player.facing))
+        #expect(simd_dot(looking, simd_normalize(stick.spot - someone.place)) > 0.99)
+        #expect(someone.player.errands.isEmpty && someone.player.person?.isBusy == false, "and up again")
+    }
+
+    /// For less than a step nobody gets going.
+    @Test(arguments: [0.05, 0.4, 0.8]) func whatIsAtTheirFeetIsNotWalkedTo(away: Double) throws {
+        let someone = try Someone(), stick = stick(away)
+        someone.player.see(to: stick)
+        let got = someone.go(3)
+        #expect(got.count == 1 && (0.7...1.0).contains(got.first?.after ?? 0), "\(got)")
+        #expect(someone.place == Someone.start)
+    }
+
+    /// A fire is laid in front of them, from where they are.
+    @Test func whatHasNoEdgeIsDoneFromWhereTheyAre() throws {
+        let someone = try Someone()
+        someone.player.see(to: Errand(act: .tend, spot: Someone.start + SIMD2(0, 1.6)))
+        #expect(someone.go(1.2).count == 1)
+        #expect(someone.place == Someone.start)
+    }
+
+    /// Whatever is in the way, they do not lean on it for ever: they get down where they have
+    /// got to. And nobody goes into a rock for a stick, or over a cliff.
+    @Test func whoCannotGetThereGetsDownWhereTheyAre() throws {
+        let behind = try Someone(), stick = stick(2.4)
+        behind.obstacles = Obstacles([Obstacle(x: stick.spot.x, z: stick.spot.y, radius: 1.3)])
+        behind.player.see(to: stick)
+        let got = behind.go(4, past: stick.spot)
+        #expect(got.count == 1 && (got.first?.after ?? 9) < 2.6, "\(got)")
+        #expect(behind.nearest >= 1.3 + Obstacles.body - 1e-9)
+
+        let above = try Someone(on: Ground.drawn { _, z in z < 33.6 ? 50 : 30 })
+        above.player.see(to: stick)
+        #expect(above.go(4).count == 1)
+        #expect(above.player.position.y > 49.9)
+    }
+
+    // MARK: - More than one thing
+
+    /// They are asked faster than anybody can bend down. They go from one to the other, and are
+    /// at each of them when they take it.
+    @Test func oneThingAfterTheOther() throws {
+        let someone = try Someone(), all = [stick(2.2, 0.2, thing: 1), stick(2.0, 1.8, thing: 2), stick(1.0, -1.5, thing: 3)]
+        for stick in all { someone.player.see(to: stick) }
+        let got = someone.go(12)
+        #expect(got.map(\.what.thing) == [1, 2, 3])
+        for (there, stick) in zip(got, all) { #expect(simd_distance(there.from, stick.spot) < 0.15 + PlayerNode.arm + 0.26) }
+        #expect((got.last?.after ?? 99) < 7.5, "\(got.map(\.after))")
+        #expect(someone.player.errands.isEmpty)
+    }
+
+    /// Another stick on the same fire, another mouthful from the same spring: they are down
+    /// there already, and it only takes as long as their hands do.
+    @Test(arguments: Person.Who.allCases) func theSameAgainIsDoneThereAndThen(who: Person.Who) throws {
+        let someone = try Someone(who), fire = Errand(act: .stoke, spot: Someone.start + SIMD2(0, 1.3), edge: 0.8)
+        someone.player.see(to: fire)
+        #expect(someone.go(1.1).count == 1)
+        for _ in 0..<2 {
+            someone.player.see(to: fire)
+            let again = someone.go(Hands.least(for: .stoke) + 0.1)
+            #expect(again.count == 1, "\(again.map(\.after))")
+        }
+        #expect(someone.place == Someone.start)
+        #expect(someone.go(3).isEmpty && someone.player.errands.isEmpty)
+    }
+
+    // MARK: - Off again
+
+    /// Nobody is ever kept from walking off. What they had not got to yet they take in passing.
+    @Test(arguments: [0.1, 0.5, 1.4]) func aPushTakesTheRestInPassing(after seconds: Double) throws {
+        let someone = try Someone()
+        for stick in [stick(2.2, thing: 1), stick(2.0, 1.8, thing: 2)] { someone.player.see(to: stick) }
+        #expect(someone.go(seconds).isEmpty, "or this is about something else")
+        let was = someone.place, got = someone.go(1, input: SIMD2(1, 0))
+        #expect(got.map(\.what.thing) == [1, 2] && got.allSatisfy { $0.after == Someone.frame })
+        #expect(someone.player.errands.isEmpty && someone.player.person?.isBusy == false)
+        #expect(someone.place.x < was.x - 2, "they go where they are pushed")
+    }
+
+    /// What their hands have been at is not taken twice.
+    @Test func aPushDoesNotTakeItAgain() throws {
+        let someone = try Someone()
+        someone.player.see(to: stick(0.6))
+        #expect(someone.go(1.1).count == 1)
+        #expect(someone.go(1, input: SIMD2(1, 0)).isEmpty)
+    }
+
+    /// Whoever goes down, or is put somewhere else, has nothing left to do there.
+    @Test(arguments: [true, false]) func thatIsTheEndOfIt(byFalling isFalling: Bool) throws {
+        let someone = try Someone()
+        for stick in [stick(2.2, thing: 1), stick(2.0, 1.8, thing: 2)] { someone.player.see(to: stick) }
+        someone.go(0.4)
+        if isFalling { someone.player.fall() } else { someone.player.place(x: 20, z: 20, on: someone.terrain) }
+        let was = someone.place
+        #expect(someone.player.errands.isEmpty)
+        #expect(someone.go(3).isEmpty)
+        #expect(simd_distance(someone.place, was) < 0.25)
+    }
+
+    /// Nobody to be seen is nobody to wait for.
+    @Test func withoutAFigureItIsDoneAllTheSame() throws {
+        let someone = try Someone(nil), stick = stick(2.4)
+        someone.player.see(to: stick)
+        let got = someone.go(3)
+        #expect(got.map(\.what.thing) == [1] && someone.player.errands.isEmpty)
+        #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.06)
+    }
+}

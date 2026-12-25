@@ -65,6 +65,25 @@ public struct ForagePoint: Hashable, Sendable {
         }
     }
 
+    /// How far from the middle of it their hands go to it: to the leaves of a bush, and to the
+    /// water of a spring.
+    var edge: Double {
+        switch kind {
+        case .berries: return ForageField.bush(for: self).spread
+        case .spring: return ForageField.pool
+        case .loose: return 0.15
+        }
+    }
+
+    /// And how far in from there, and above the ground.
+    var reach: Errand.Reach? {
+        switch kind {
+        case .berries: return Errand.Reach(into: 0.12, above: 0.6)
+        case .spring: return Errand.Reach(into: 0.22, above: 0.05)
+        case .loose: return nil
+        }
+    }
+
     /// Whether a fire can be laid on it. Whatever only lies about makes way, like all that
     /// grows, and is there again when the fire is gone. What somebody lives on does not.
     var makesWay: Bool { supply != nil }

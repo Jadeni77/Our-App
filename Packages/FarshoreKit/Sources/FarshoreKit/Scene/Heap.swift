@@ -10,6 +10,8 @@ final class Heap: SCNNode {
     private(set) var lying: Dropped?
     var outdoors: [SCNMaterial] { kit?.outdoors ?? [] }
 
+    /// How far from the middle of it their hands go to it.
+    static let edge = 0.2
     /// Which way the bundle points, and how far to the side of it the sack lies, in metres. It
     /// is only that they do not lie as if somebody had put them there.
     private static let turned = 0.9, beside = 0.30
@@ -25,17 +27,11 @@ final class Heap: SCNNode {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// - Parameter isInHand: whether somebody has just gone down for it. Then it goes when their
-    ///   hands get there, as everything does that is picked up.
-    func show(_ dropped: Dropped?, isInHand: Bool = false, on terrain: Terrain) {
+    func show(_ dropped: Dropped?, on terrain: Terrain) {
         guard dropped != lying else { return }
         lying = dropped
-        removeAllActions()
-        guard let dropped else {
-            if isInHand { runAction(.sequence([.wait(duration: 0.7), .hide()])) } else { isHidden = true }
-            return
-        }
-        isHidden = false
+        isHidden = dropped == nil
+        guard let dropped else { return }
         let way = SIMD2(sin(Self.turned), cos(Self.turned))
         for (supply, load) in loads {
             let many = min(dropped.stock[supply], PackRules.most)

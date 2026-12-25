@@ -49,10 +49,10 @@ public final class PlacementNodes: SCNNode {
     /// failure structurally impossible for a fire that was just built or put
     /// out: there is no event to forget to send, only a set to be handed.
     ///
-    /// The engine hands it that set at construction and after every
-    /// build and put-out (`IslandEngine.refresh()`), not on
-    /// every frame: a fetch per frame is a cost, and on the render thread a
-    /// hazard, for a set that only that loop changes.
+    /// The engine hands it that set on every frame, but reads the store only after
+    /// something has been built or put out (`IslandEngine.refresh()`): a fetch per
+    /// frame is a cost, and on the render thread a hazard. In between it is what
+    /// the player's hands are at that changes it (`IslandEngine.seen`).
     public func reconcile(_ live: [(id: UUID, kind: PlacementKind, x: Double, z: Double)]) {
         let liveIDs = Set(live.map(\.id))
         for (id, node) in nodesByID where !liveIDs.contains(id) {
