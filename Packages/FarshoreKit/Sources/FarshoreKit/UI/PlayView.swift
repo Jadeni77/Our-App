@@ -14,17 +14,28 @@ struct PlayView: View {
 
             ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
                 Color.clear
-                if let action = game.island.action {
-                    ActionButton(game: game, action: action, isLeftHanded: isLeftHanded)
+                if game.island.offer != .nothing {
+                    ActionButton(game: game, offer: game.island.offer, isLeftHanded: isLeftHanded)
                         // A new thing to do is a new button: it comes in as one,
                         // and a press begun on the last one is not a press on it.
-                        .id(action)
+                        .id(game.island.offer)
                         .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
             .padding(.horizontal, 22)
             .padding(.bottom, 20)
-            .animation(.spring(duration: 0.32, bounce: 0.25), value: game.island.action)
+            .animation(.spring(duration: 0.32, bounce: 0.25), value: game.island.offer)
+
+            ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
+                Color.clear
+                if game.isPackShown {
+                    PackView(carried: game.island.carried, isFull: game.island.noRoomFor != nil, isLeftHanded: isLeftHanded).transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 30)
+            .padding(.bottom, 20 + ActionButton.size + 18)
+            .allowsHitTesting(false)
+            .animation(.easeInOut(duration: 0.35), value: game.isPackShown)
 
             if let hint = game.hint {
                 HintView(lesson: hint, isLeftHanded: isLeftHanded).transition(.opacity).allowsHitTesting(false)
@@ -47,156 +58,12 @@ struct PlayView: View {
             .padding(.horizontal, 12)
             .padding(.top, 10)
 
-            if let need = game.card { NeedCard(need: need) { game.putCardAway() }.transition(.opacity) }
+            if let lesson = game.card { LessonCard(lesson: lesson) { game.putCardAway() }.transition(.opacity) }
             if game.isOut { BlackoutView(game: game) }
         }
         .animation(.easeInOut(duration: 0.6), value: game.hint)
         .animation(.easeInOut(duration: 0.9), value: game.moment)
         .animation(.easeInOut(duration: 0.45), value: game.card)
-    }
-}
-
-/// The one button. It turns "there is a spring in reach" into "you drank from
-/// it", and "there is room for a fire here" into a fire.
-///
-/// Some of what it offers has to be held (`ContextualAction.isHeld`), and shows
-/// on the ground what it is about to do for as long as it is.
-///
-/// It does not assume it worked: `SurvivalDriver.take` and the engine's build
-/// and put-out are the only authority on that (Moonshot M45).
-struct ActionButton: View {
-    let game: Game
-    let action: ContextualAction
-    let isLeftHanded: Bool
-
-    @GestureState private var isDown = false
-    @State private var filled = 0.0
-    @State private var needsTelling = false
-
-    /// A fire can go down almost anywhere, almost always. The offer is there and
-    /// does not insist, or say a word, until the light goes or the cold gets in.
-    private var isQuiet: Bool {
-        guard case .buildFire = action else { return false }
-        return game.island.hour < Moment.lowSunHour && game.island.needs.warmth > 0.6 && !isDown
-    }
-    private var size: CGFloat { isQuiet ? 62 : 78 }
-
-    var body: some View {
-        HStack(spacing: 14) {
-            if !isLeftHanded { words }
-            ZStack {
-                GlassDisc(isPressed: isDown)
-                Circle().trim(from: 0, to: filled)
-                    .stroke(Theme.ember, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(1.5)
-                ActionGlyph(action: action)
-                    .foregroundStyle(isDown ? Theme.ember : Theme.bone)
-                    .frame(width: size * 0.42, height: size * 0.42)
-            }
-            .frame(width: size, height: size)
-            .opacity(isQuiet ? 0.72 : 1)
-            .scaleEffect(isDown ? 0.92 : 1)
-            .frame(width: 84, height: 84)
-            .contentShape(Circle())
-            .gesture(DragGesture(minimumDistance: 0).updating($isDown) { _, down, _ in down = true })
-            if isLeftHanded { words }
-        }
-        .animation(.spring(duration: 0.25), value: isDown)
-        .animation(.easeInOut(duration: 0.5), value: isQuiet)
-        .onChange(of: isDown) { _, down in down ? press() : release() }
-        .onDisappear { release() }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(label, bundle: .module))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { game.press(action) }
-    }
-
-    private var words: some View {
-        VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 3) {
-            Text(label, bundle: .module).lettering(18, .medium, relativeTo: .headline).tracking(1)
-            if action.isHeld, needsTelling || isDown {
-                Text("farshore.action.hold", bundle: .module).font(.footnote.weight(.medium)).foregroundStyle(Theme.ember)
-                    .transition(.opacity)
-            }
-        }
-        .foregroundStyle(Theme.bone)
-        .smoked()
-        .opacity(isQuiet && !needsTelling ? 0 : 1)
-        .animation(.easeInOut(duration: 0.2), value: needsTelling || isDown)
-        .allowsHitTesting(false)
-    }
-
-    private func press() {
-        game.lean(on: action)
-        guard action.isHeld else { return }
-        withAnimation(.linear(duration: Game.holding)) { filled = 1 }
-    }
-
-    private func release() {
-        withAnimation(.easeOut(duration: 0.22)) { filled = 0 }
-        // Let go too soon: say what it wants, once, and stop saying it.
-        guard game.letGoOfTheButton() else { return }
-        needsTelling = true
-        Task {
-            try? await Task.sleep(for: .seconds(1.8))
-            needsTelling = false
-        }
-    }
-
-    /// Exhaustive over `ContextualAction`, so a fourth verb is a compiler error
-    /// here until it is given a name.
-    private var label: LocalizedStringKey {
-        switch action {
-        case .take(let point):
-            switch point.action {
-            case .drink: return "farshore.action.drink"
-            case .eat: return "farshore.action.eat"
-            case .pickUp(.wood): return "farshore.action.stick"
-            case .pickUp(.stone): return "farshore.action.stone"
-            }
-        case .takeBack: return "farshore.action.takeBack"
-        case .feed(_, let isOut): return isOut ? "farshore.action.light" : "farshore.action.feed"
-        case .buildFire: return "farshore.action.buildFire"
-        case .putOut(_, let isOut): return isOut ? "farshore.action.remove" : "farshore.action.putOut"
-        }
-    }
-}
-
-struct ActionGlyph: View {
-    let action: ContextualAction
-
-    var body: some View {
-        switch action {
-        case .take(let point):
-            switch point.action {
-            case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
-            case .eat: Berries()
-            case .pickUp: Image(systemName: "hand.raised").resizable().scaledToFit()
-            }
-        case .takeBack: Image(systemName: "shippingbox").resizable().scaledToFit()
-        case .feed: Image(systemName: "flame.fill").resizable().scaledToFit()
-        case .buildFire: Image(systemName: "flame.fill").resizable().scaledToFit()
-        case .putOut:
-            Image(systemName: "flame").resizable().scaledToFit()
-                .overlay { Capsule().frame(width: 2.5).rotationEffect(.degrees(45)).scaleEffect(1.12) }
-        }
-    }
-}
-
-/// Three berries and a leaf. There is no symbol for what grows here.
-struct Berries: Shape {
-    func path(in box: CGRect) -> Path {
-        var path = Path()
-        let r = min(box.width, box.height)
-        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.midX + (x - 0.5) * r, y: box.midY + (y - 0.5) * r) }
-        for (x, y, size) in [(0.27, 0.66, 0.40), (0.70, 0.76, 0.40), (0.60, 0.38, 0.36)] as [(CGFloat, CGFloat, CGFloat)] {
-            let middle = at(x, y), half = size * r / 2
-            path.addEllipse(in: CGRect(x: middle.x - half, y: middle.y - half, width: half * 2, height: half * 2))
-        }
-        path.move(to: at(0.40, 0.30))
-        path.addQuadCurve(to: at(0.02, 0.06), control: at(0.08, 0.34))
-        path.addQuadCurve(to: at(0.40, 0.30), control: at(0.36, 0.02))
-        return path
     }
 }
 
@@ -278,29 +145,21 @@ struct HintView: View {
     }
 }
 
-/// The first time a need runs low: what it feels like, and what to do about it.
+/// The first time a need runs low, or a fire does: what is wrong, and what to do about it.
 ///
 /// The one piece of teaching here that stops the game, and it *does* stop it: a
 /// lesson you could die of while reading would teach something else.
-struct NeedCard: View {
-    let need: Need
+struct LessonCard: View {
+    let lesson: Lesson
     let onDismiss: () -> Void
-
-    private var symbol: String {
-        switch need {
-        case .water: return "drop"
-        case .food: return "leaf"
-        case .warmth: return "flame"
-        }
-    }
 
     var body: some View {
         ZStack {
             RadialGradient(colors: [Theme.ink.opacity(0.66), Theme.ink.opacity(0.88)], center: .center, startRadius: 40, endRadius: 460)
                 .ignoresSafeArea()
             VStack(spacing: 22) {
-                Image(systemName: symbol).font(.system(size: 34, weight: .ultraLight)).foregroundStyle(Theme.ember).accessibilityHidden(true)
-                Text(named: "farshore.need.\(need.rawValue).first")
+                mark.foregroundStyle(Theme.ember).frame(height: 44).accessibilityHidden(true)
+                Text(named: "farshore.need.\(lesson.rawValue).first")
                     .lettering(23, .light, relativeTo: .title2)
                     .tracking(0.5)
                     .lineSpacing(9)
@@ -316,4 +175,15 @@ struct NeedCard: View {
         .contentShape(Rectangle())
         .accessibilityAddTraits(.isModal)
     }
+
+    @ViewBuilder private var mark: some View {
+        switch lesson {
+        case .food: symbol("leaf")
+        case .warmth: symbol("flame")
+        case .fire: Campfire(isLine: true).frame(width: 46)
+        default: symbol("drop")
+        }
+    }
+
+    private func symbol(_ name: String) -> some View { Image(systemName: name).font(.system(size: 34, weight: .ultraLight)) }
 }

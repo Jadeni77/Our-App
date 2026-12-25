@@ -56,8 +56,9 @@ struct ReadableWordsTests {
     static func contrast(_ words: some View, on back: Double, in language: String) throws -> Double {
         let letters = try Picture(words, on: 0, in: language), picture = try Picture(words, on: back, in: language)
         var (inside, dots, round, others) = (0.0, 0, 0.0, 0)
+        let isLetter = (letters.light.max() ?? 1) * 0.7
         for row in 0..<picture.high {
-            let line = row * picture.wide..<(row + 1) * picture.wide, at = line.filter { letters.light[$0] > 0.6 }
+            let line = row * picture.wide..<(row + 1) * picture.wide, at = line.filter { letters.light[$0] > isLetter }
             guard !at.isEmpty else { continue }
             for dot in at { inside += picture.light[dot]; dots += 1 }
             var next = 0
@@ -78,9 +79,16 @@ struct ReadableWordsTests {
     }
 
     /// And small ones four and a half times.
-    @Test(arguments: ["action.drink", "action.buildFire", "hint.look", "hint.run"], ["en", "zh-Hans"]) func aLabelCanBeReadOnSand(_ name: String, _ language: String) throws {
+    @Test(arguments: ["action.drink", "action.buildFire", "action.takeBack", "hint.look", "hint.run"], ["en", "zh-Hans"]) func aLabelCanBeReadOnSand(_ name: String, _ language: String) throws {
         let label = Text(named: "farshore." + name).lettering(17, .medium, relativeTo: .body).tracking(1).foregroundStyle(Theme.bone).smoked()
         let contrast = try Self.contrast(label, on: Self.sand, in: language)
+        #expect(contrast > 4.5)
+    }
+
+    /// Nor may what else a button can do, or why it did not, be lost on it. Those are smaller
+    /// still, and one of them is the colour of embers.
+    @Test(arguments: [("action.putOut.hold", false), ("action.putOut.hold", true), ("missing.both", true)], ["en", "zh-Hans"]) func aSmallLineCanBeReadOnSand(_ note: (name: String, isLoud: Bool), _ language: String) throws {
+        let contrast = try Self.contrast(ButtonNote(name: "farshore." + note.name, isLoud: note.isLoud).smoked(), on: Self.sand, in: language)
         #expect(contrast > 4.5)
     }
 

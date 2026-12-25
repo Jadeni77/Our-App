@@ -36,10 +36,10 @@ final class Game {
     private(set) var pages: [Page] = [] {
         didSet { sound?.put(cover) }
     }
-    /// The need whose card is on the screen, **latched**: the card that appears
+    /// The lesson whose card is on the screen, **latched**: the card that appears
     /// is the card that gets put away. A second need running out while the first
     /// is being read gets a card of its own afterwards.
-    private(set) var card: Need? {
+    private(set) var card: Lesson? {
         didSet { sound?.put(cover) }
     }
     private(set) var hint: Lesson?
@@ -55,8 +55,35 @@ final class Game {
     }
     /// Whether everything is dark, while the scene behind it is changed.
     private(set) var isDark = false
-    /// Whether they are leaning on a button that has to be held.
+    /// Whether they are leaning on a button that has to be held, and have been for long
+    /// enough to mean it.
     private(set) var isHolding = false
+    /// What the button has to say for itself, for a moment after a press that did nothing.
+    private(set) var reply: Reply?
+    enum Reply: Hashable {
+        /// It has to be held, and was let go of.
+        case hold
+        /// There is too little of something for it.
+        case missing(Missing)
+
+        enum Missing: String, CaseIterable {
+            case wood, stone, both
+
+            /// `nil` if there is enough of everything.
+            init?(for price: Stock, of carried: Stock) {
+                switch (carried.wood < price.wood, carried.stone < price.stone) {
+                case (true, true): self = .both
+                case (true, false): self = .wood
+                case (false, true): self = .stone
+                case (false, false): return nil
+                }
+            }
+        }
+    }
+    /// Whether what they carry is on the screen: for a moment after there is more of it, and
+    /// for as long as they stand at something there is no room for.
+    var isPackShown: Bool { hasMore || island.noRoomFor != nil }
+    private var hasMore = false
     /// Whether this island has been played before: the title offers to go on
     /// with it, and nobody is told twice what the game is about.
     private(set) var hasPlayed: Bool {
@@ -91,6 +118,12 @@ final class Game {
     @ObservationIgnored private var momentTask: Task<Void, Never>?
     @ObservationIgnored private var heartTask: Task<Void, Never>?
     @ObservationIgnored private var holdTask: Task<Void, Never>?
+    @ObservationIgnored private var replyTask: Task<Void, Never>?
+    @ObservationIgnored private var packTask: Task<Void, Never>?
+    /// What the finger on the button will have done if it leaves now.
+    @ObservationIgnored private var tapped: ContextualAction?
+    /// Where presses go: to the island, once there is one.
+    @ObservationIgnored var ask: (IslandEngine.Request) -> Void = { _ in }
     /// Whether the app is the one in front, and not behind a call.
     @ObservationIgnored private var isInFront = true
     @ObservationIgnored private var pushed: (stick: SIMD2<Double>, since: Date)?
@@ -138,6 +171,7 @@ final class Game {
     /// The island is there.
     func adopt(_ built: IslandEngine) {
         engine = built
+        ask = built.ask
         look = (built.outlook, FollowCamera.restingPitch)
         passOn()
         #if DEBUG
@@ -193,14 +227,15 @@ final class Game {
             letGo()
         }
         if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying { say(passed) }
-        if card == nil, !isOut, !isRehearsing, let need = NeedSignalRules.needForFirstTimeCard(state: news.needs, taught: taught) {
-            card = need
+        if card == nil, !isOut, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, learned: settings.learned) {
+            card = lesson
             letGo()
         }
+        // What it says is about what is on it.
+        if news.offer != before.offer, !isRehearsing { reply = nil }
+        if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
         listenToHeart()
     }
-
-    private var taught: Set<Need> { Set(Need.allCases.filter { settings.learned.contains(Lesson($0)) }) }
 
     // MARK: - From the title to the island
 
@@ -257,6 +292,8 @@ final class Game {
         card = nil
         moment = nil
         hint = nil
+        reply = nil
+        hasMore = false
         hintTask?.cancel()
         momentTask?.cancel()
         isOut = false
@@ -369,32 +406,61 @@ final class Game {
         letGoOfTheButton()
     }
 
-    /// Seconds.
+    /// Seconds that something has to be held for.
     static let holding = 0.75
+    /// Seconds a finger can be on the button and still have meant a tap, where it could have
+    /// meant either.
+    static let tapping = 0.3
 
     /// A finger comes down on the button. What is taken is taken at once; what
     /// has to be meant has to be held for a moment — see `ContextualAction.isHeld`.
-    func lean(on action: ContextualAction) {
-        guard action.isHeld else { return press(action) }
+    ///
+    /// Where there is one of each, nobody can know yet which of them it is. The tap waits for
+    /// the finger to leave, and nothing begins to count until it has been there for too long
+    /// to have been one.
+    func lean(on offer: Offer) {
+        letGoOfTheButton()
+        reply = nil
+        guard let held = offer.hold else { offer.tap.map(press); return }
+        tapped = offer.tap
+        if tapped == nil {
+            guard !refuses(held) else { return }
+            hold(true)
+        }
         haptics.play(.light)
-        hold(true)
         holdTask = Task { [weak self, pace] in
+            if offer.tap != nil {
+                try? await Task.sleep(for: .seconds(Self.tapping * pace))
+                guard let self, !Task.isCancelled else { return }
+                tapped = nil
+                haptics.play(.light)
+                hold(true)
+            }
             try? await Task.sleep(for: .seconds(Self.holding * pace))
             guard let self, !Task.isCancelled else { return }
             holdTask = nil
-            press(action)
+            press(held)
             hold(false)
         }
     }
 
-    /// And off it again.
+    /// It leaves again. That was a tap, if it could have been one and was as short as one;
+    /// if not, it was too soon for anything to have been done.
+    func lift() {
+        let tapped = tapped
+        guard letGoOfTheButton() else { return }
+        if let tapped { press(tapped) } else { answer(.hold) }
+    }
+
+    /// Whatever it had begun is not done.
     ///
-    /// - Returns: whether that was too soon for anything to have been done.
+    /// - Returns: whether there was anything.
     @discardableResult
     func letGoOfTheButton() -> Bool {
         guard let unfinished = holdTask else { return false }
         unfinished.cancel()
         holdTask = nil
+        tapped = nil
         hold(false)
         return true
     }
@@ -407,22 +473,51 @@ final class Game {
     /// The button. **What was on it goes with the press** — see
     /// `IslandEngine.Request`.
     func press(_ action: ContextualAction) {
+        guard !refuses(action) else { return }
         switch action {
         case .take(let point):
             haptics.play(.done)
-            engine?.ask(.take(point))
+            ask(.take(point))
         case .buildFire:
             haptics.play(.heavy)
-            engine?.ask(.build)
+            ask(.build)
         case .putOut(let fire, _):
             haptics.play(.heavy)
-            engine?.ask(.putOut(fire))
+            ask(.putOut(fire))
         case .takeBack:
             haptics.play(.done)
-            engine?.ask(.takeBack)
+            ask(.takeBack)
         case .feed(let fire, _):
             haptics.play(.done)
-            engine?.ask(.feed(fire))
+            ask(.feed(fire))
+        }
+    }
+
+    /// Whether there is too little for it, and if there is, it is said what of.
+    private func refuses(_ action: ContextualAction) -> Bool {
+        guard let missing = Reply.Missing(for: action.price, of: island.carried) else { return false }
+        haptics.play(.light)
+        answer(.missing(missing))
+        return true
+    }
+
+    private func answer(_ reply: Reply) {
+        replyTask?.cancel()
+        self.reply = reply
+        replyTask = Task { [weak self] in
+            await self?.wait(2)
+            guard !Task.isCancelled else { return }
+            self?.reply = nil
+        }
+    }
+
+    private func showThePack() {
+        packTask?.cancel()
+        hasMore = true
+        packTask = Task { [weak self] in
+            await self?.wait(2.4)
+            guard !Task.isCancelled else { return }
+            self?.hasMore = false
         }
     }
 
@@ -433,7 +528,7 @@ final class Game {
     func wake() {
         look = (look.heading, FollowCamera.restingPitch)
         send(isLooking: false)
-        engine?.ask(.wake)
+        ask(.wake)
         isComingRound = true
         listenToHeart()
     }
@@ -451,7 +546,7 @@ final class Game {
         guard let card else { return }
         // Learned HERE and never when it appears: a lesson that was shown and
         // not put away may not have been seen at all (Moonshot M38).
-        settings.learned.insert(Lesson(card))
+        settings.learned.insert(card)
         tap()
         self.card = nil
     }
@@ -592,6 +687,7 @@ final class Game {
         card = nil
         hint = nil
         moment = nil
+        reply = nil
         isOut = false
         hintTask?.cancel()
         momentTask?.cancel()
@@ -623,9 +719,11 @@ final class Game {
             case "water": card = .water
             case "food": card = .food
             case "warmth": card = .warmth
+            case "fire": card = .fire
             case "out": isOut = true
             default: break
             }
+            if let said = stage.word("reply") { reply = Reply.Missing(rawValue: said).map(Reply.missing) ?? .hold }
             hint = stage.word("hint").flatMap(Lesson.init)
             moment = stage.word("moment").flatMap(Moment.init)
         }

@@ -137,22 +137,47 @@ struct SettingsList: View {
 struct GuideList: View {
     let isLeftHanded: Bool
 
+    enum Mark: Equatable, Sendable {
+        case symbol(String)
+        /// The game's own, where there is no symbol for it.
+        case supplies, campfire, wood
+    }
+
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
-    nonisolated static func lines(isLeftHanded: Bool) -> [(symbol: String, key: String)] {
-        [("figure.walk", isLeftHanded ? "walk.mirrored" : "walk"), ("hand.draw", isLeftHanded ? "look.mirrored" : "look"),
-         ("drop.fill", "water"), ("leaf.fill", "food"), ("flame.fill", "fire"), ("moon.stars.fill", "night"), ("sunrise.fill", "out")]
+    nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
+        [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"),
+         (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             ForEach(Self.lines(isLeftHanded: isLeftHanded), id: \.key) { line in
                 HStack(alignment: .firstTextBaseline, spacing: 16) {
-                    Image(systemName: line.symbol).font(.body).foregroundStyle(Theme.ember).frame(width: 26)
+                    // Every one of them is in line with the first row of its text.
+                    ZStack {
+                        Text(verbatim: "0").font(.body).hidden()
+                        mark(line.mark).foregroundStyle(Theme.ember)
+                    }
+                    .frame(width: 26)
                     Text(named: "farshore.guide." + line.key).font(.body).fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)
             }
+        }
+    }
+
+    @ViewBuilder private func mark(_ mark: Mark) -> some View {
+        switch mark {
+        case .symbol(let name): Image(systemName: name).font(.body)
+        case .supplies:
+            HStack(alignment: .bottom, spacing: 2) {
+                Stick().frame(width: 8, height: 19)
+                Stone().frame(width: 14, height: 12)
+            }
+        case .campfire: Campfire().frame(width: 24, height: 24)
+        case .wood: Campfire(sticks: 1).frame(width: 24, height: 24)
         }
     }
 }

@@ -6,6 +6,14 @@ import Testing
 import UIKit
 @testable import FarshoreKit
 
+/// A finger, wherever it is told to be.
+final class Finger: UITouch {
+    var at = CGPoint.zero
+    var when = 0.0
+    override func location(in view: UIView?) -> CGPoint { at }
+    override var timestamp: TimeInterval { when }
+}
+
 /// The game with a real island under it: what a thumb, a setting or a button
 /// does out there, and what comes back.
 ///
@@ -64,14 +72,6 @@ struct GameAndIslandTests {
             let front = engine.camera.simdWorldFront
             return atan2(Double(front.x), Double(front.z))
         }
-    }
-
-    /// A finger, wherever it is told to be.
-    private final class Finger: UITouch {
-        var at = CGPoint.zero
-        var when = 0.0
-        override func location(in view: UIView?) -> CGPoint { at }
-        override var timestamp: TimeInterval { when }
     }
 
     /// The glass of a phone on its side, eight hundred points across.
@@ -237,20 +237,60 @@ struct GameAndIslandTests {
         await both.go(0.2)
         #expect(both.game.island.action == .buildFire)
 
-        both.game.lean(on: .buildFire)
+        both.game.lean(on: both.game.island.offer)
         #expect(both.engine.told.isHolding, "or there is no ring on the ground to say where")
-        both.game.letGoOfTheButton()
+        both.game.lift()
         #expect(!both.engine.told.isHolding)
         // For longer than it would have had to be held.
         try await Task.sleep(for: .milliseconds(80))
         await both.go(0.2)
         #expect(both.engine.fires.count == 1, "let go too soon")
 
-        both.game.lean(on: .buildFire)
+        both.game.lean(on: both.game.island.offer)
         #expect(await eventually { !both.game.isHolding })
         await both.go(0.2)
         #expect(both.engine.fires.count == 2)
         #expect(!both.engine.told.isHolding)
+    }
+
+    /// The same finger at the same fire: a tap is a stick on it, and leaning is an end to it.
+    @Test func aTapAtAFireFeedsItAndHoldingPutsItOut() async throws {
+        let landing = IslandDefinition.farshore02.landing!, both = try Both(fires: [landing, landing + SIMD2(14, 0)], with: Stock(wood: 6))
+        await both.play()
+        let fire = try #require(both.engine.fires.first)
+        // It takes no more until some of it has burnt.
+        await both.go(FireRules.secondsPerStick + 2)
+        both.engine.player.place(x: fire.x, z: fire.z - 1.6, facing: 0, on: Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02))
+        await both.go(0.2)
+        #expect(both.game.island.offer == Offer(tap: .feed(fire.id, isOut: false), hold: .putOut(fire.id, isOut: false)))
+        both.game.lean(on: both.game.island.offer)
+        both.game.lift()
+        await both.go(0.2)
+        #expect(both.game.island.carried == Stock(wood: 5))
+        #expect(try #require(both.engine.driver.hearths.first).left > FireRules.full - 5)
+
+        // It is full again, and all there is left to do with it is to put it out.
+        #expect(both.game.island.offer == Offer(hold: .putOut(fire.id, isOut: false)))
+        both.game.lean(on: both.game.island.offer)
+        #expect(await eventually { !both.game.isHolding })
+        await both.go(0.2)
+        #expect(both.engine.fires.map(\.id) != [fire.id] && both.engine.fires.count == 1)
+    }
+
+    /// What they went down with is on the button where they fell, and one press has it back.
+    @Test func whatLiesWhereTheyFellIsTakenBackWithAPress() async throws {
+        let both = try Both(with: Stock(wood: 6, stone: 2))
+        await both.play()
+        let spot = SIMD2(both.engine.player.worldX, both.engine.player.worldZ)
+        both.engine.driver.goDown(atX: spot.x, z: spot.y)
+        await both.go(0.2)
+        #expect(both.game.island.carried == .none)
+        #expect(both.game.island.offer.tap == .takeBack)
+        both.game.lean(on: both.game.island.offer)
+        both.game.lift()
+        await both.go(0.2)
+        #expect(both.game.island.carried == Stock(wood: 6, stone: 2))
+        #expect(both.game.isPackShown)
     }
 
     /// A fire is one of three there will ever be, so where it is about to go is

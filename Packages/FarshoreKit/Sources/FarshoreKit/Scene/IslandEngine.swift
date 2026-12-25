@@ -20,6 +20,8 @@ struct IslandReport: Equatable, Sendable {
     /// Whether the fire they are at is burning down and wants wood, or has gone out for want
     /// of it.
     var isFireLow = false
+    /// Whether what they were carrying lies where they fell.
+    var hasDropped = false
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
@@ -686,6 +688,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return carried
     }
 
+    /// Whoever walks past a stick with their hands full has not asked about it.
+    private var isStanding: Bool { simd_length(player.velocity) < 0.4 }
+
     /// Whether they are where a fire would warm them that wants wood.
     private var isFireLow: Bool {
         hearths.contains { hearth in
@@ -863,7 +868,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if framesDrawn > 60 { governor.note(frame: elapsed) }
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
-                          carried: carried, noRoomFor: isPlaying ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
+                          carried: carried, noRoomFor: isPlaying && isStanding ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
+                          hasDropped: driver.belongings.dropped != nil,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,

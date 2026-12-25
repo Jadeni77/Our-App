@@ -85,6 +85,26 @@ struct IslandSuppliesTests: DrivesAnIsland {
         #expect(heard.last.carried == Stock(wood: PackRules.most, stone: 1))
     }
 
+    /// They went past it. That was not a question, and is not answered.
+    @Test func whoeverWalksPastWithTheirHandsFullIsNotTold() async throws {
+        let terrain = try island(), heard = Heard(), stick = try lying(.wood, on: terrain)
+        let engine = makeEngine(terrain, camp: try camp(with: Stock(wood: PackRules.most)), heard: heard)
+        engine.renderer(renderer, updateAtTime: 1)
+        engine.player.place(x: stick.x, z: stick.z - 1.5, facing: 0, on: terrain)
+        engine.write { $0.heading = 0; $0.input = SIMD2(0, 0.5) }
+        run(engine, for: 0.4, from: 1.05, renderer: renderer)
+        await landed()
+        let first = heard.reports.count
+        run(engine, for: 0.5, from: 1.5, renderer: renderer)
+        await landed()
+        #expect(engine.driver.noRoomFor == .wood, "or this proves nothing")
+        #expect(heard.reports.dropFirst(first).allSatisfy { $0.noRoomFor == nil })
+        engine.write { $0.input = .zero }
+        run(engine, for: 1, from: 2.05, renderer: renderer)
+        await landed()
+        #expect(heard.last.noRoomFor == .wood, "and now it is one")
+    }
+
     /// Two phones can use the last of it before they hear of each other. What is picked up then
     /// makes up for it first.
     @Test func whoeverHasUsedTooMuchHasNothing() throws {
@@ -250,8 +270,9 @@ struct IslandSuppliesTests: DrivesAnIsland {
         #expect(engine.driver.belongings.dropped == Dropped(x: engine.player.worldX, z: engine.player.worldZ, stock: had))
         engine.ask(.wake)
         engine.renderer(renderer, updateAtTime: 2)
+        await landed()
         #expect(isBeside(terrain.landing.x, terrain.landing.z, engine.player))
-        #expect(engine.driver.belongings.carried == .none)
+        #expect(engine.driver.belongings.carried == .none && heard.last.hasDropped)
         #expect(try camp.stock() == had)
 
         tapBuild(engine, at: spots[1], on: terrain, renderer: renderer, frame: 3)
@@ -268,7 +289,7 @@ struct IslandSuppliesTests: DrivesAnIsland {
         engine.ask(.takeBack)
         engine.renderer(renderer, updateAtTime: 6)
         await landed()
-        #expect(heard.last.carried == had && heard.last.offer.tap != .takeBack)
+        #expect(heard.last.carried == had && heard.last.offer.tap != .takeBack && !heard.last.hasDropped)
         #expect(try camp.stock() == had && engine.driver.belongings.dropped == nil)
     }
 

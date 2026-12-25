@@ -1,0 +1,204 @@
+import SwiftUI
+
+/// The one button. It turns "there is a spring in reach" into "you drank from
+/// it", and "there is room for a fire here" into a fire.
+///
+/// Some of what it offers has to be held (`ContextualAction.isHeld`), and shows
+/// on the ground what it is about to do for as long as it is. At a fire it is two things
+/// at once: a tap puts a stick on it, and holding puts it out.
+///
+/// It does not assume it worked: `SurvivalDriver` and the engine's build
+/// and put-out are the only authority on that (Moonshot M45).
+struct ActionButton: View {
+    static let size: CGFloat = 84
+
+    let game: Game
+    let offer: Offer
+    let isLeftHanded: Bool
+
+    @State private var isDown = false
+    @State private var filled = 0.0
+
+    /// What it is about: what a tap does, and once it is being held, what that does.
+    private var action: ContextualAction? { game.isHolding ? offer.hold : offer.main }
+
+    /// A fire can go down almost anywhere, almost always. The offer is there and
+    /// does not insist, or say a word, until the light goes or the cold gets in.
+    private var isQuiet: Bool {
+        guard offer.main == .buildFire else { return false }
+        return game.island.hour < Moment.lowSunHour && game.island.needs.warmth > 0.6 && !isDown && game.reply == nil
+    }
+    /// Whether they have what it takes. The button is there all the same, or it could not say
+    /// what is missing.
+    private var isWithinReach: Bool { action.map { game.island.carried.covers($0.price) } ?? true }
+    private var size: CGFloat { isQuiet ? 62 : 78 }
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if !isLeftHanded { words }
+            ZStack {
+                GlassDisc(isPressed: isDown)
+                Circle().trim(from: 0, to: filled)
+                    .stroke(Theme.ember, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90)).padding(1.5)
+                if let action {
+                    ActionGlyph(action: action)
+                        .foregroundStyle(isDown ? Theme.ember : Theme.bone)
+                        .opacity(isWithinReach ? 1 : 0.5)
+                        .frame(width: size * 0.42, height: size * 0.42)
+                        .id(action)
+                        .transition(.opacity)
+                }
+            }
+            .frame(width: size, height: size)
+            .opacity(isQuiet ? 0.72 : 1)
+            .scaleEffect(isDown ? 0.92 : 1)
+            .frame(width: Self.size, height: Self.size)
+            .overlay { PressPad(isDown: { isDown = true; game.lean(on: offer) }, isLifted: { isDown = false; game.lift() }, isTaken: letGo) }
+            if isLeftHanded { words }
+        }
+        .animation(.spring(duration: 0.25), value: isDown)
+        .animation(.easeInOut(duration: 0.5), value: isQuiet)
+        .animation(.easeInOut(duration: 0.18), value: game.isHolding)
+        .onChange(of: game.isHolding) { _, isHolding in
+            withAnimation(isHolding ? .linear(duration: Game.holding) : .easeOut(duration: 0.22)) { filled = isHolding ? 1 : 0 }
+        }
+        .onDisappear(perform: letGo)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(named: "farshore.action." + (offer.main?.name ?? "")))
+        .accessibilityValue(Text(verbatim: offer.main.flatMap { StockRow(about: $0, carried: game.island.carried)?.said } ?? ""))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { offer.main.map(game.press) }
+        .accessibilityActions {
+            if offer.tap != nil, let held = offer.hold { Button { game.press(held) } label: { Text(named: "farshore.action." + held.name) } }
+        }
+    }
+
+    private func letGo() {
+        isDown = false
+        game.letGoOfTheButton()
+    }
+
+    private var words: some View {
+        VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 6) {
+            Text(named: "farshore.action." + (action?.name ?? "")).lettering(18, .medium, relativeTo: .headline).tracking(1)
+                .contentTransition(.opacity)
+            // It keeps its place while something else is said, or the words would jump.
+            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.opacity(game.isHolding && offer.tap != nil ? 0 : 1) }
+            if let note = Self.note(for: offer, reply: game.reply, isDown: isDown) {
+                ButtonNote(name: note.name, isLoud: note.isLoud).id(note.name).transition(.opacity)
+            }
+        }
+        .foregroundStyle(Theme.bone)
+        .smoked()
+        .opacity(isQuiet ? 0 : 1)
+        .animation(.easeInOut(duration: 0.2), value: isDown)
+        .animation(.easeInOut(duration: 0.2), value: game.reply)
+        .allowsHitTesting(false)
+    }
+
+    /// The small line under what it does: why it did not, or what else it can do.
+    static func note(for offer: Offer, reply: Game.Reply?, isDown: Bool) -> (name: String, isLoud: Bool)? {
+        switch reply {
+        case .missing(let what): return ("farshore.missing." + what.rawValue, true)
+        case .hold where offer.tap == nil: return ("farshore.action.hold", true)
+        case .hold, nil: break
+        }
+        guard let held = offer.hold else { return nil }
+        if offer.tap != nil { return ("farshore.action.\(held.name).hold", isDown || reply == .hold) }
+        return isDown ? ("farshore.action.hold", true) : nil
+    }
+}
+
+/// The small line itself.
+struct ButtonNote: View {
+    let name: String, isLoud: Bool
+
+    var body: some View { Text(named: name).font(.subheadline.weight(.semibold)).foregroundStyle(isLoud ? Theme.ember : Theme.bone.opacity(0.92)) }
+}
+
+extension ContextualAction {
+    /// What the texts call it, after `farshore.action.`. Exhaustive, so that another verb is a
+    /// compiler error here until it has a name.
+    var name: String {
+        switch self {
+        case .take(let point):
+            switch point.action {
+            case .drink: return "drink"
+            case .eat: return "eat"
+            case .pickUp(.wood): return "stick"
+            case .pickUp(.stone): return "stone"
+            }
+        case .takeBack: return "takeBack"
+        case .feed(_, let isOut): return isOut ? "light" : "feed"
+        case .buildFire: return "buildFire"
+        case .putOut(_, let isOut): return isOut ? "remove" : "putOut"
+        }
+    }
+}
+
+/// Where the finger is, told apart from where it only was. A tap at a fire is not known to
+/// have been one until the finger leaves (`Game.lean`), and a call that comes in is not the
+/// finger leaving. SwiftUI's own gestures say that it is over, and not which of the two it was.
+struct PressPad: UIViewRepresentable {
+    let isDown: () -> Void, isLifted: () -> Void, isTaken: () -> Void
+
+    func makeUIView(context: Context) -> Pad { Pad() }
+    func updateUIView(_ pad: Pad, context: Context) { (pad.isDown, pad.isLifted, pad.isTaken) = (isDown, isLifted, isTaken) }
+
+    final class Pad: UIView {
+        var isDown: () -> Void = {}, isLifted: () -> Void = {}, isTaken: () -> Void = {}
+        /// How far off the button a finger can have slid and still have meant it, in points.
+        static let slack: CGFloat = 40
+
+        /// It is round.
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { away(point) <= bounds.width / 2 }
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { isDown() }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            let isOnIt = touches.first.map { away($0.location(in: self)) <= bounds.width / 2 + Self.slack } ?? false
+            isOnIt ? isLifted() : isTaken()
+        }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isTaken() }
+
+        private func away(_ point: CGPoint) -> CGFloat { hypot(point.x - bounds.midX, point.y - bounds.midY) }
+    }
+}
+
+struct ActionGlyph: View {
+    let action: ContextualAction
+
+    var body: some View {
+        switch action {
+        case .take(let point):
+            switch point.action {
+            case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
+            case .eat: Berries()
+            case .pickUp(.wood): Stick().aspectRatio(0.42, contentMode: .fit).rotationEffect(.degrees(38))
+            case .pickUp(.stone): Stone(hasEdge: true).aspectRatio(1.18, contentMode: .fit)
+            }
+        case .takeBack: SticksInABundle()
+        case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
+        case .buildFire: Campfire()
+        case .putOut(_, let isOut):
+            Group { if isOut { Campfire(hasFlame: false) } else { Image(systemName: "flame").resizable().scaledToFit() } }
+                .overlay { Capsule().frame(width: 2.5).rotationEffect(.degrees(45)).scaleEffect(1.12) }
+        }
+    }
+}
+
+/// Three berries and a leaf. There is no symbol for what grows here.
+struct Berries: Shape {
+    func path(in box: CGRect) -> Path {
+        var path = Path()
+        let r = min(box.width, box.height)
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.midX + (x - 0.5) * r, y: box.midY + (y - 0.5) * r) }
+        for (x, y, size) in [(0.27, 0.66, 0.40), (0.70, 0.76, 0.40), (0.60, 0.38, 0.36)] as [(CGFloat, CGFloat, CGFloat)] {
+            let middle = at(x, y), half = size * r / 2
+            path.addEllipse(in: CGRect(x: middle.x - half, y: middle.y - half, width: half * 2, height: half * 2))
+        }
+        path.move(to: at(0.40, 0.30))
+        path.addQuadCurve(to: at(0.02, 0.06), control: at(0.08, 0.34))
+        path.addQuadCurve(to: at(0.40, 0.30), control: at(0.36, 0.02))
+        return path
+    }
+}

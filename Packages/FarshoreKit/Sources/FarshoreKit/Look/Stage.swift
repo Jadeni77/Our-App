@@ -16,7 +16,8 @@ import os
 /// forage (stand at that bush or spring), hold (lean on the button), left (1 for
 /// left-handed mode, 0 for the other, and it stays as it is set), stats. water,
 /// food and warmth say how much of each is left, wood and stone how many of them are
-/// carried, and fuel how many seconds are left in every fire. screen is what is over it —
+/// carried, and fuel how many seconds are left in every fire. reply is what the button has to
+/// say: hold, wood, stone or both. screen is what is over it —
 /// see `Game.show`, where "bare" is the title with no title on it; hint and
 /// moment are the line of text. ef, er, eu, af, ar, au and fov move the title's
 /// camera — see `Staging` — and hour is what time it is there. clearing leaves

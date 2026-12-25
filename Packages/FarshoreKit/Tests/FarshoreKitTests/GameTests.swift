@@ -33,8 +33,10 @@ struct GameTests {
         return Game(container: nil, defaults: defaults, pace: pace, sound: sound)
     }
 
-    private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
-        IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
+    private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, offer: Offer = .nothing, carried: Stock = .none, noRoomFor: Supply? = nil,
+                      isFireLow: Bool = false, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
+        IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), offer: offer, carried: carried, noRoomFor: noRoomFor,
+                     isFireLow: isFireLow, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
     }
 
     private func playing(pace: Double = 0.02, sound: Recorder? = nil) -> Game {
@@ -476,7 +478,7 @@ struct GameTests {
         #expect(taps { game.putCardAway() } == 1)
         #expect(taps { game.forgetLessons() } == 1)
         #expect(taps { game.press(.buildFire) } == 0)
-        #expect(taps { game.lean(on: .buildFire) } == 0)
+        #expect(taps { game.lean(on: Offer(hold: .buildFire)) } == 0)
         game.letGoOfTheButton()
         sound.rewind()
         await game.leave()
@@ -491,30 +493,204 @@ struct GameTests {
         #expect(first.phase == .arriving)
     }
 
-    // MARK: - Holding the button
+    // MARK: - The button
+
+    private static let fire = UUID()
+    /// What there is to do at a fire that burns: a stick on it, or an end to it.
+    private static let atAFire = Offer(tap: .feed(fire, isOut: false), hold: .putOut(fire, isOut: false))
+    private static let plenty = Stock(wood: 8, stone: 8)
+
+    /// The game with that on its button, and everything it goes on to ask of the island.
+    private func standing(at offer: Offer, with carried: Stock = plenty, pace: Double = 0.02) -> (game: Game, asked: Asked) {
+        let game = playing(pace: pace), asked = Asked()
+        game.settings.learned = Set(Lesson.allCases)
+        game.ask = { asked.all.append($0) }
+        game.hear(news(offer: offer, carried: carried, hour: 0))
+        return (game, asked)
+    }
+    private final class Asked { var all: [IslandEngine.Request] = [] }
 
     /// A finger on a fire has to mean it.
     @Test func aFireIsHeldForAndNotTapped() async {
-        let game = playing()
-        game.lean(on: .buildFire)
+        let (game, asked) = standing(at: Offer(hold: .buildFire))
+        game.lean(on: Offer(hold: .buildFire))
         #expect(game.isHolding)
-        #expect(game.letGoOfTheButton(), "too soon")
+        game.lift()
         #expect(!game.isHolding)
-        #expect(!game.letGoOfTheButton(), "there is nothing left to let go of")
+        #expect(game.reply == .hold, "let go too soon, and told so")
+        #expect(asked.all.isEmpty)
+        #expect(await eventually { game.reply == nil }, "it goes on saying it")
 
-        game.lean(on: .buildFire)
+        game.lean(on: Offer(hold: .buildFire))
         #expect(await eventually { !game.isHolding })
-        #expect(!game.letGoOfTheButton(), "it was held for long enough")
+        #expect(asked.all == [.build])
+        game.lift()
+        #expect(game.reply == nil && asked.all == [.build], "it was held for long enough")
+    }
+
+    /// What is taken is taken as the finger comes down, and not when it leaves.
+    @Test func whatIsTakenIsTakenAtOnce() {
+        let (game, asked) = standing(at: Offer(tap: .takeBack))
+        game.lean(on: Offer(tap: .takeBack))
+        #expect(asked.all == [.takeBack])
+        #expect(!game.isHolding)
+        game.lift()
+        #expect(asked.all == [.takeBack], "once")
+        #expect(game.reply == nil)
+    }
+
+    /// At a fire a tap puts a stick on it. It can only be known to have been one when the
+    /// finger leaves, and until then nothing on the screen says otherwise.
+    @Test func aTapAtAFirePutsAStickOnIt() async {
+        let (game, asked) = standing(at: Self.atAFire, pace: 1)
+        game.lean(on: Self.atAFire)
+        #expect(asked.all.isEmpty && !game.isHolding)
+        game.lift()
+        #expect(asked.all == [.feed(Self.fire)])
+        #expect(!game.isHolding && game.reply == nil)
+        try? await Task.sleep(for: .milliseconds(60))
+        #expect(asked.all.count == 1)
+    }
+
+    /// And leaning on it puts the fire out. The stick stays in their hand.
+    @Test func holdingAtAFirePutsItOut() async {
+        let (game, asked) = standing(at: Self.atAFire)
+        game.lean(on: Self.atAFire)
+        #expect(await eventually { game.isHolding }, "it never begins to count")
+        #expect(asked.all.isEmpty)
+        #expect(await eventually { !game.isHolding })
+        #expect(asked.all == [.putOut(Self.fire)])
+        game.lift()
+        #expect(asked.all == [.putOut(Self.fire)])
+    }
+
+    /// Once the ring has begun to go round, letting go is a change of mind. It is neither
+    /// what the ring was about nor what a tap would have been.
+    @Test func lettingGoOfARingDoesNothing() async {
+        let (game, asked) = standing(at: Self.atAFire, pace: 0.4)
+        game.lean(on: Self.atAFire)
+        #expect(await eventually { game.isHolding })
+        game.lift()
+        #expect(!game.isHolding && game.reply == .hold)
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(asked.all.isEmpty)
     }
 
     /// The phone rings with a finger on the button, and nothing must be built by
     /// a hand that is answering it.
     @Test func pausingLetsGoOfTheButton() {
+        for offer in [Offer(hold: .buildFire), Self.atAFire] {
+            let (game, asked) = standing(at: offer)
+            game.lean(on: offer)
+            game.pause()
+            #expect(!game.isHolding)
+            game.lift()
+            #expect(asked.all.isEmpty && game.reply == nil)
+        }
+    }
+
+    /// Four sticks and five stones, or there is no fire. It says at once what there is too
+    /// little of, and not after a second of holding.
+    @Test func whatCannotBePaidForIsRefusedAndSaysWhy() async {
+        for (carried, missing) in [(Stock.none, Game.Reply.Missing.both), (Stock(wood: 8, stone: 4), .stone), (Stock(wood: 3, stone: 8), .wood)] {
+            let offer = Offer(hold: .buildFire), (game, asked) = standing(at: offer, with: carried)
+            game.lean(on: offer)
+            #expect(!game.isHolding, "with \(carried)")
+            #expect(game.reply == .missing(missing), "with \(carried)")
+            game.lift()
+            #expect(game.reply == .missing(missing), "letting go is not what was wrong")
+            #expect(asked.all.isEmpty)
+            #expect(await eventually { game.reply == nil })
+        }
+        // One of three ways to press it, and all of them ask the same.
+        let (game, asked) = standing(at: Self.atAFire, with: Stock(stone: 8))
+        game.lean(on: Self.atAFire)
+        game.lift()
+        #expect(game.reply == .missing(.wood) && asked.all.isEmpty)
+        game.press(.buildFire)
+        #expect(game.reply == .missing(.wood) && asked.all.isEmpty)
+    }
+
+    /// Without a stick to their name they can still put it out.
+    @Test func puttingAFireOutCostsNothing() async {
+        let (game, asked) = standing(at: Self.atAFire, with: .none)
+        game.lean(on: Self.atAFire)
+        #expect(await eventually { asked.all == [.putOut(Self.fire)] })
+    }
+
+    /// It is about one thing, and gone with it.
+    @Test func whatTheButtonSaysGoesWithWhatItIsAbout() {
+        let (game, _) = standing(at: Offer(hold: .buildFire), with: .none, pace: 1)
+        game.lean(on: Offer(hold: .buildFire))
+        #expect(game.reply != nil)
+        game.hear(news(offer: Offer(hold: .buildFire), carried: Stock(wood: 1), hour: 0))
+        #expect(game.reply != nil, "it is still the same button")
+        game.hear(news(offer: Self.atAFire, hour: 0))
+        #expect(game.reply == nil)
+    }
+
+    // MARK: - What they carry
+
+    /// There is no number for it anywhere. It is shown when there is more of it than there
+    /// was, and gone again.
+    @Test func whatTheyCarryIsShownWhenItGrows() async {
         let game = playing()
-        game.lean(on: .buildFire)
-        game.pause()
-        #expect(!game.isHolding)
-        #expect(!game.letGoOfTheButton())
+        game.hear(news(carried: Stock(wood: 1), hour: 0))
+        #expect(game.isPackShown)
+        #expect(await eventually { !game.isPackShown }, "it stays")
+        game.hear(news(carried: Stock(wood: 1, stone: 1), hour: 0))
+        #expect(game.isPackShown)
+        #expect(await eventually { !game.isPackShown })
+        game.hear(news(carried: Stock(stone: 1), hour: 0))
+        #expect(!game.isPackShown, "a stick on the fire is shown beside the button")
+        game.hear(news(water: 0.9, carried: Stock(stone: 1), hour: 0))
+        #expect(!game.isPackShown)
+    }
+
+    /// What they had on them from the last time is no news.
+    @Test func whatTheyBeginWithIsNotNews() {
+        let game = game()
+        game.hear(news(carried: Stock(wood: 5), isPlaying: false))
+        game.begin()
+        game.hear(news(carried: Stock(wood: 8), hour: 0))
+        #expect(game.phase == .playing && !game.isPackShown)
+    }
+
+    /// Standing at a stick with no button is a question, and it is answered for as long as
+    /// they stand there.
+    @Test func fullHandsAreShownForAsLongAsTheyStandAtOneMore() {
+        let game = playing()
+        game.hear(news(carried: Stock(wood: 8), noRoomFor: .wood, hour: 0))
+        #expect(game.island.noRoomFor == .wood)
+        #expect(game.isPackShown)
+        game.hear(news(carried: Stock(wood: 8), hour: 0))
+        #expect(game.island.noRoomFor == nil)
+    }
+
+    // MARK: - A fire that wants wood
+
+    /// It is the one thing here that has to be looked after, and it is said once, when there
+    /// is a fire to look at that shows it.
+    @Test func aFireRunningOutForTheFirstTimeStopsTheGame() {
+        let game = playing()
+        game.hear(news(isFireLow: true, hour: 0))
+        #expect(game.card == .fire)
+        #expect(!game.isRunning)
+        game.putCardAway()
+        #expect(game.settings.learned.contains(.fire))
+        #expect(game.card == nil && game.isRunning)
+        game.hear(news(water: 0.9, isFireLow: true, hour: 0))
+        #expect(game.card == nil, "once")
+    }
+
+    /// Somebody who is dying of thirst hears about that first.
+    @Test func theBodyComesBeforeTheFire() {
+        let game = playing()
+        game.hear(news(water: 0.2, isFireLow: true))
+        #expect(game.card == .water)
+        game.putCardAway()
+        game.hear(news(water: 0.19, isFireLow: true))
+        #expect(game.card == .fire)
     }
 
     // MARK: - Being shown how

@@ -279,10 +279,12 @@ struct WorldStoreTests {
     /// Asked twice about one fire. It was out already, and its stones are not lying there any
     /// more.
     @Test func aFireThatIsAlreadyOutGivesNothingBack() throws {
-        let store = try store(), world = UUID(), now = Date()
+        let (store, container) = try storeAndContainer()
+        let world = UUID(), now = Date()
         let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, now: now)
         for _ in 0..<2 { try store.remove(fire, givingBack: Stock(stone: 5), now: now) }
         #expect(try store.stock(worldID: world) == Stock(stone: 5))
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<FarshoreGather>()) == 1)
     }
 
     /// **Two phones, one island, and one fire that both of them put out** before either had
