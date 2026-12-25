@@ -161,6 +161,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     private let marks = Marks()
     private let breath = Breath()
+    /// Not `private`, for the same reason as the fires.
+    let heap: Heap
 
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
@@ -285,6 +287,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let kit = props.map(FireKit.init)
         placementNodes = PlacementNodes(on: terrain, kit: kit)
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
+        heap = Heap(props.map { PackKit($0, in: .module) })
         obstacles.fires = Self.stones(of: fires)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept))
         outlook = terrain.definition.outlook
@@ -298,10 +301,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
+        heap.outdoors.forEach(atmosphere.dress)
         forageNodes.water.map(atmosphere.lightPool)
         scene.rootNode.addChildNode(placementNodes)
         scene.rootNode.addChildNode(forageNodes)
-        if isDressed, let person = Person(who, in: .module) { dress(as: person) }
+        scene.rootNode.addChildNode(heap)
+        if isDressed, let person = someone(who) { dress(as: person) }
         scene.rootNode.addChildNode(player)
         scene.rootNode.addChildNode(camera)
         scene.rootNode.addChildNode(marks)
@@ -321,9 +326,16 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     // MARK: - Who you are
 
+    /// Them, and what they carry things with.
+    private func someone(_ who: Person.Who) -> Person? {
+        guard let person = Person(who, in: .module) else { return nil }
+        person.harness = props.flatMap { Harness($0, on: person, in: .module) }
+        return person
+    }
+
     private func dress(as person: Person) {
         player.wear(person)
-        atmosphere.dress(player: person.node)
+        atmosphere.dress(player: person.node, load: person.harness?.load ?? [])
     }
 
     /// Somebody else, from the next frame on. Reading a whole person takes a
@@ -335,7 +347,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     func become(_ who: Person.Who) {
         wanted.withLock { $0 = who }
         wardrobe.async { [self] in
-            guard wanted.withLock({ $0 == who }), let person = Person(who, in: .module) else { return }
+            guard wanted.withLock({ $0 == who }), let person = someone(who) else { return }
             nonisolated(unsafe) let arrived = person
             waiting.withLock { $0 = arrived }
         }
@@ -652,7 +664,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         switch action {
         case .drink: return .drink
         case .eat: return .pick
-        case .pickUp: return .wood
+        case .pickUp(.wood): return .wood
+        case .pickUp(.stone): return .stone
         }
     }
 
@@ -666,19 +679,27 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// What the one button offers this frame: the rules' answer, minus
     /// anything that needs somewhere to write when there is nowhere.
     private var offer: Offer {
-        let dropped = driver.belongings.dropped.map { SIMD2($0.x, $0.z) }
-        var offer = PlacementRules.offer(driver.offer, dropped: dropped, playerX: player.worldX, playerZ: player.worldZ, spot: buildSpot,
+        var offer = PlacementRules.offer(driver.offer, dropped: dropped.map { SIMD2($0.x, $0.z) }, playerX: player.worldX, playerZ: player.worldZ, spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, carried: carried)
         if kept == nil { offer.hold = nil }
         return offer
     }
 
-    /// What is left in each fire, and what they carry — or what a script says is and they do.
-    private var hearths: [Hearth] {
+    /// What they left behind, what is left in each fire, and what they carry — or what a
+    /// script says.
+    private var dropped: Dropped? {
         #if DEBUG
-        if let fuel = Stage.current?["fuel"] { return driver.hearths.map { Hearth($0.fire, left: fuel) } }
+        if let far = Stage.current?["dropped"] { return Dropped(x: player.ahead(far).x, z: player.ahead(far).z, stock: Stock(wood: 5, stone: 4)) }
         #endif
-        return driver.hearths
+        return driver.belongings.dropped
+    }
+    private var hearths: [Hearth] {
+        var hearths = driver.hearths
+        #if DEBUG
+        if let fuel = Stage.current?["fuel"] { hearths = hearths.map { Hearth($0.fire, left: fuel) } }
+        if Stage.current?["spare"] == 1 { hearths.append(Hearth(FirePosition(id: UUID(uuidString: "00000000-0000-0000-0000-000000000000")!, x: -900, z: -900), left: FireRules.full)) }
+        #endif
+        return hearths
     }
     private var carried: Stock {
         let carried = driver.belongings.carried
@@ -687,6 +708,20 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #endif
         return carried
     }
+
+    /// What they have on their back, and what lies where they left it. Whoever goes down does it
+    /// with everything on their back, and it is only when they have woken somewhere else that it
+    /// lies there.
+    private func carry() {
+        guard !driver.state.isDead else { return }
+        // Before anybody is looking, all there can be: see `framesUnseen`.
+        let isSeen = framesDrawn >= Self.framesUnseen, isReaching = player.person?.isReaching == true
+        player.person?.harness?.show(isSeen ? carried : Stock(wood: PackRules.most, stone: PackRules.most), isReaching: isReaching)
+        heap.show(cinema.isPlaying ? dropped : nil, isInHand: isReaching, on: terrain)
+    }
+
+    /// How high whatever lies there lies: on the ground, or on the sea.
+    private func surface(_ x: Double, _ z: Double) -> Double { max(terrain.height(atX: x, z: z), terrain.definition.seaLevel) }
 
     /// Whoever walks past a stick with their hands full has not asked about it.
     private var isStanding: Bool { simd_length(player.velocity) < 0.4 }
@@ -777,7 +812,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if stage.number != posed {
             posed = stage.number
             isCut = true
-            if let who = stage["who"], let person = Person(who == 0 ? .woman : .man, in: .module) { dress(as: person) }
+            if let who = stage["who"], let person = someone(who == 0 ? .woman : .man) { dress(as: person) }
             if stage["x"] != nil || stage["forage"] != nil || stage["facing"] != nil || stage["heading"] != nil {
                 let thing = stage["forage"].map { forage[Int($0)] }, turned = stage["heading"] ?? 0
                 player.place(x: stage["x"] ?? thing.map { $0.x - sin(turned) * 1.7 } ?? player.worldX,
@@ -841,6 +876,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         frame(inbox, dt)
 
         if cinema.isPlaying { survive(inbox, dt, now) }
+        carry()
 
         // After the take, so a bush picked on this very frame is gone on this
         // very frame rather than one late.
@@ -854,9 +890,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         light(hour, seconds: time - began, dt: dt)
         sound(hour)
         let offer = isPlaying ? offer : .nothing
-        marks.show(offer, at: buildSpot, fires: fires, isHolding: inbox.isHolding, eye: camera.simdWorldPosition, seconds: time, dt: dt) {
-            terrain.height(atX: $0, z: $1)
-        }
+        marks.show(offer, at: buildSpot, fires: fires, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
+                   eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: surface)
         if let mouth = player.person?.mouth {
             let ahead = SIMD3(Float(sin(player.facing)), 0, Float(cos(player.facing)))
             breath.breathe(from: mouth, ahead: ahead, bite: Breath.bite(at: hour), chill: NeedSignalRules.intensity(needs.warmth),
@@ -869,7 +904,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
                           carried: carried, noRoomFor: isPlaying && isStanding ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
-                          hasDropped: driver.belongings.dropped != nil,
+                          hasDropped: dropped != nil,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
@@ -884,7 +919,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         greenery?.apply(eye: eye, player: feet, fires: fires)
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         placementNodes.burn(hearths, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
-        atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0)))
+        atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
     }
 

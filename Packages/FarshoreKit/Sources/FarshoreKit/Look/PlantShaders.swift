@@ -161,8 +161,9 @@ extension Shaders {
 
     // MARK: - Wood and stone
 
-    /// solidLook: x moss on top, y how far toward the island's own grey, z sea
-    /// level (for the tide line), w how much paler than its picture: 1 is twice as light.
+    /// solidLook: x moss on top, y how far toward the island's own grey, or away from it if it
+    /// is less than nothing, z sea level (for the tide line), w how much paler than its
+    /// picture: 1 is twice as light.
     static let solidArguments = """
     texture2d_array<float> solidColors;
     texture2d_array<float> solidShapes;
@@ -204,8 +205,28 @@ extension Shaders {
     \(solidBody)
     """
 
+    /// Wood on somebody's back, and between them and the sun its edges are lit as theirs are.
+    static let carried = """
+    #pragma arguments
+    \(solidArguments)
+    float4 personSun;
+    #pragma declaration
+    \(solidWorkings)
+    \(fold)
+    #pragma body
+    \(solidBody)
+    float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
+    _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
+    """
+
     /// For wood and stone that never moves and is always all there.
-    static let stillShape = """
+    static let stillShape = solidShape(tint: "fsRoll(floor(fsAt.xz * 1.3))", heat: "fsPack.y")
+
+    /// For wood that is carried about. Each stick has a shade of its own and keeps it: by where
+    /// it is, as with what never moves, it would change at every other step.
+    static let carriedShape = solidShape(tint: "fsPack.y", heat: "0.0")
+
+    private static func solidShape(tint: String, heat: String) -> String { """
     #pragma varyings
     \(plantVaryings)
     #pragma declaration
@@ -215,11 +236,12 @@ extension Shaders {
     float fsSheet = floor(fsPack.x * 0.5);
     float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
     out.fsUV = float3(_geometry.texcoords[0], fsSheet);
-    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fsRoll(floor(fsAt.xz * 1.3)), 1.0, fsPack.y);
+    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, \(tint), 1.0, \(heat));
     out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
     out.fsFrom = float4(0.0);
     out.fsLine = float3(0.0);
     """
+    }
 
     /// Fruit, hung among the leaves and moving with them.
     static let berries = """

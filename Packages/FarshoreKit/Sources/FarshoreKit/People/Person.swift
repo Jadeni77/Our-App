@@ -36,9 +36,9 @@ final class Person {
     let materials: [SCNMaterial]
 
     let who: Who
-    private let figure: Figure
+    let figure: Figure
     private let footing: Footing?
-    private let bones: [SCNNode]
+    let bones: [SCNNode]
     private let neck: Int?, head: Int?
     private let shoulders: [Int]
     /// When in each way of going along each foot comes down.
@@ -67,6 +67,8 @@ final class Person {
     var isWeary = false
     /// How cold they are, 0 to 1. It shows as shivering.
     var chill = 0.0
+    /// What they carry, once somebody has given them something to carry it with.
+    var harness: Harness?
 
     init?(_ who: Who, in bundle: Bundle) {
         guard let figure = Figure(named: "person-\(who.rawValue)", in: bundle), figure.clips["idle"] != nil,
@@ -136,6 +138,12 @@ final class Person {
 
     /// How far down whatever they are doing has got: 0 standing, 1 at work.
     var isBusy: Bool { act != nil }
+
+    /// Whether their hands are not done yet with what they went down for.
+    var isReaching: Bool {
+        guard let act, let (down, busy, _) = times(of: act.what) else { return false }
+        return act.elapsed < down + busy
+    }
 
     /// One frame.
     ///
@@ -303,25 +311,13 @@ final class Person {
         for (i, bone) in figure.bones.enumerated() where bone.parent >= 0 { bones[bone.parent].addChildNode(bones[i]) }
 
         let sources: [SCNGeometrySource] = [.points(figure.points), .normals(figure.normals), .uvs(figure.uvs)]
-        let weights = SCNGeometrySource(data: figure.weights.withUnsafeBytes { Data($0) }, semantic: .boneWeights,
-                                        vectorCount: figure.weights.count, usesFloatComponents: true, componentsPerVector: 4,
-                                        bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
-        let holds = SCNGeometrySource(data: figure.holds.withUnsafeBytes { Data($0) }, semantic: .boneIndices,
-                                      vectorCount: figure.holds.count, usesFloatComponents: false, componentsPerVector: 4,
-                                      bytesPerComponent: 2, dataOffset: 0, dataStride: MemoryLayout<SIMD4<UInt16>>.stride)
         let skins = [false, true].map { isHair in
             let worn = zip(figure.parts, paints).filter { ($0.0.material == hair) == isHair }
             let geometry = SCNGeometry(sources: sources, elements: worn.map { part, _ in
                 SCNGeometryElement(indices: Array(figure.indices[part.first..<(part.first + part.count)]), primitiveType: .triangles)
             })
             geometry.materials = worn.map(\.1)
-            let skin = SCNNode(geometry: geometry)
-            skin.skinner = SCNSkinner(baseGeometry: geometry, bones: bones,
-                                      boneInverseBindTransforms: figure.unposed.map { NSValue(scnMatrix4: SCNMatrix4($0)) },
-                                      boneWeights: weights, boneIndices: holds)
-            skin.skinner?.skeleton = bones[0]
-            // Modelled with arms out; what they are doing now fits in the same box.
-            skin.boundingBox = (SCNVector3(-1.1, -0.6, -1.1), SCNVector3(1.1, 2.2, 1.1))
+            let skin = Self.skin(geometry, weights: figure.weights, holds: figure.holds, bones: bones, unposed: figure.unposed)
             // Hair stands up in strips, and each would draw a dark line across the next.
             // The head under it has a shadow already.
             skin.castsShadow = !isHair
@@ -330,20 +326,45 @@ final class Person {
         return (skins, bones)
     }
 
+    /// Something that is held by bones, and moves as they do.
+    static func skin(_ geometry: SCNGeometry, weights: [SIMD4<Float>], holds: [SIMD4<UInt16>], bones: [SCNNode], unposed: [simd_float4x4]) -> SCNNode {
+        let parts = SCNGeometrySource(data: weights.withUnsafeBytes { Data($0) }, semantic: .boneWeights,
+                                      vectorCount: weights.count, usesFloatComponents: true, componentsPerVector: 4,
+                                      bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
+        let which = SCNGeometrySource(data: holds.withUnsafeBytes { Data($0) }, semantic: .boneIndices,
+                                      vectorCount: holds.count, usesFloatComponents: false, componentsPerVector: 4,
+                                      bytesPerComponent: 2, dataOffset: 0, dataStride: MemoryLayout<SIMD4<UInt16>>.stride)
+        let skin = SCNNode(geometry: geometry)
+        skin.skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: unposed.map { NSValue(scnMatrix4: SCNMatrix4($0)) },
+                                  boneWeights: parts, boneIndices: which)
+        skin.skinner?.skeleton = bones[0]
+        // Modelled with arms out; what they are doing now fits in the same box.
+        skin.boundingBox = (SCNVector3(-1.1, -0.6, -1.1), SCNVector3(1.1, 2.2, 1.1))
+        return skin
+    }
+
     /// What the file of a figure calls that part of it.
     static let hair = "opacity"
 
+    /// What something they are made of, or have on, is painted as.
+    enum Stuff { case skin, hair, cloth }
+
     private static func paint(_ who: Who, _ part: String, in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial()
-        material.lightingModel = .physicallyBased
+        let material = paint("person-\(who.rawValue)-\(part)", as: part == hair ? .hair : .skin, in: bundle)
         material.name = part
-        let isHair = part == hair
-        let name = "person-\(who.rawValue)-\(part)"
+        return material
+    }
+
+    /// A colour, how it is folded, and wet up to where the water has been.
+    static func paint(_ name: String, as stuff: Stuff, in bundle: Bundle) -> SCNMaterial {
+        let material = SCNMaterial(), isHair = stuff == .hair
+        material.lightingModel = .physicallyBased
         material.setValue(Textures.property(Textures.color(name, isHair ? "png" : "jpg", in: bundle)), forKey: "personColor")
         material.setValue(Textures.property(isHair ? nil : Textures.data(name + "-n", in: bundle)), forKey: "personShape")
         material.setValue(NSValue(scnVector4: SCNVector4(isHair ? 1 : 0, -1000, 0, 0)), forKey: "personLook")
         // Nowhere, until somebody says.
         material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
-        return IslandLook.outdoors(material, surface: Shaders.person, geometry: Shaders.personShape)
+        return stuff == .cloth ? IslandLook.outdoors(material, surface: Shaders.cloth, geometry: Shaders.clothShape)
+            : IslandLook.outdoors(material, surface: Shaders.person, geometry: Shaders.personShape)
     }
 }

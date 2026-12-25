@@ -658,13 +658,14 @@ struct GameTests {
 
     /// Standing at a stick with no button is a question, and it is answered for as long as
     /// they stand there.
-    @Test func fullHandsAreShownForAsLongAsTheyStandAtOneMore() {
+    @Test func fullHandsAreShownForAsLongAsTheyStandAtOneMore() async {
         let game = playing()
+        game.hear(news(carried: Stock(wood: 8), hour: 0))
+        #expect(await eventually { !game.isPackShown }, "that they have more than before is another matter")
         game.hear(news(carried: Stock(wood: 8), noRoomFor: .wood, hour: 0))
-        #expect(game.island.noRoomFor == .wood)
         #expect(game.isPackShown)
         game.hear(news(carried: Stock(wood: 8), hour: 0))
-        #expect(game.island.noRoomFor == nil)
+        #expect(!game.isPackShown)
     }
 
     // MARK: - A fire that wants wood

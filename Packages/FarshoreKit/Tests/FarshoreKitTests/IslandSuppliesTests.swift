@@ -293,6 +293,30 @@ struct IslandSuppliesTests: DrivesAnIsland {
         #expect(try camp.stock() == had && engine.driver.belongings.dropped == nil)
     }
 
+    /// **It is on their back until they wake.** While the screen goes dark they lie there with
+    /// it, and nobody sees it get from their back to the ground.
+    @Test func itLiesThereOnceTheyAreSomewhereElse() throws {
+        let terrain = try island(), had = Stock(wood: 5, stone: 6), engine = makeEngine(terrain, camp: try camp(with: had), isDressed: true)
+        engine.player.place(x: terrain.landing.x + 30, z: terrain.landing.z, on: terrain)
+        // The first pictures have all of it there can be in them, so that none of it is new later.
+        engine.renderer(renderer, updateAtTime: 1)
+        let harness = try #require(engine.player.person?.harness)
+        #expect(harness.shown == Stock(wood: PackRules.most, stone: PackRules.most))
+        for frame in 1...IslandEngine.framesUnseen + 1 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
+        #expect(harness.shown == had && engine.heap.lying == nil)
+        die(engine, frame: 2)
+        engine.renderer(renderer, updateAtTime: 2.1)
+        #expect(harness.shown == had && engine.heap.lying == nil && engine.heap.isHidden)
+        engine.ask(.wake)
+        for frame in 0..<3 { engine.renderer(renderer, updateAtTime: 3 + Double(frame) / 30) }
+        #expect(harness.shown == .none)
+        #expect(engine.heap.lying == engine.driver.belongings.dropped && !engine.heap.isHidden)
+        // On the title there is nobody it could belong to.
+        engine.write { $0.framing = .title; $0.glide = 0 }
+        engine.renderer(renderer, updateAtTime: 4)
+        #expect(engine.heap.isHidden)
+    }
+
     /// A session is all that going out ever costs (F3).
     @Test func theNextSessionBeginsWithAllOfItOnTheirBack() throws {
         let terrain = try island(), had = Stock(wood: 5, stone: 6), engine = makeEngine(terrain, camp: try camp(with: had))

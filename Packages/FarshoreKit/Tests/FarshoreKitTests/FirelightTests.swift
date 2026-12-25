@@ -93,19 +93,22 @@ struct FirelightTests {
             return node
         }
 
+        /// That is part of whoever is playing, or what they carry.
+        func belong(_ thing: SCNNode, isLoad: Bool) { atmosphere.dress(player: thing, load: isLoad ? thing.geometry?.materials ?? [] : []) }
+
         /// What is seen there from over there: red, green and blue, where 1 is as
         /// bright as the screen goes.
-        func see(_ spot: SIMD3<Float>, from: SIMD3<Float>, hour: Double = night, after seconds: Double = 0, fires: [SIMD4<Float>] = [fire], body: SIMD4<Float> = .zero, across: Int = 32) throws -> SIMD3<Double> {
-            let picture = try photograph(spot, from: from, hour: hour, after: seconds, fires: fires, body: body, across: across), near = across / 2 - 2..<across / 2 + 2
+        func see(_ spot: SIMD3<Float>, from: SIMD3<Float>, hour: Double = night, after seconds: Double = 0, fires: [SIMD4<Float>] = [fire], body: SIMD4<Float> = .zero, facing: Double = 0, across: Int = 32) throws -> SIMD3<Double> {
+            let picture = try photograph(spot, from: from, hour: hour, after: seconds, fires: fires, body: body, facing: facing, across: across), near = across / 2 - 2..<across / 2 + 2
             let middle = near.flatMap { y in near.map { x in picture[y * across + x] } }
             return middle.reduce(SIMD3(0, 0, 0), +) / Double(middle.count)
         }
 
-        func photograph(_ spot: SIMD3<Float>, from: SIMD3<Float>, hour: Double = night, after seconds: Double = 0, fires: [SIMD4<Float>] = [fire], body: SIMD4<Float> = .zero, across: Int) throws -> [SIMD3<Double>] {
+        func photograph(_ spot: SIMD3<Float>, from: SIMD3<Float>, hour: Double = night, after seconds: Double = 0, fires: [SIMD4<Float>] = [fire], body: SIMD4<Float> = .zero, facing: Double = 0, across: Int) throws -> [SIMD3<Double>] {
             eye.simdPosition = Self.floor + from
             eye.simdOrientation = Self.turned(back: from - spot)
             atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
-            atmosphere.light(by: Firelight(fires: fires, seenFrom: eye.simdPosition, body: body))
+            atmosphere.light(by: Firelight(fires: fires, seenFrom: eye.simdPosition, body: body, facing: facing))
             built?.burn([Hearth(fire, left: left)], seconds: seconds, dt: seconds - (last ?? seconds), eye: eye.simdPosition, sky: atmosphere.state)
             last = seconds
             built?.isHidden = fires.isEmpty
@@ -138,8 +141,8 @@ struct FirelightTests {
     private func brightness(_ color: SIMD3<Double>) -> Double { color.x * 0.2126 + color.y * 0.7152 + color.z * 0.0722 }
 
     /// How much of what is seen there is the fire's doing.
-    private func firelight(_ clearing: Clearing, _ spot: SIMD3<Float>, from: SIMD3<Float>, body: SIMD4<Float> = .zero) throws -> Double {
-        brightness(try clearing.see(spot, from: from, body: body)) - brightness(try clearing.see(spot, from: from, fires: []))
+    private func firelight(_ clearing: Clearing, _ spot: SIMD3<Float>, from: SIMD3<Float>, body: SIMD4<Float> = .zero, facing: Double = 0) throws -> Double {
+        brightness(try clearing.see(spot, from: from, body: body, facing: facing)) - brightness(try clearing.see(spot, from: from, fires: []))
     }
 
     /// **A face by the fire is still a face.** Burnt out, the cheek turned to the
@@ -592,6 +595,24 @@ struct FirelightTests {
         }
         let behind = SIMD3<Float>(0, 0, 4)
         #expect(try firelight(clearing, behind, from: behind + SIMD3(0, 2, 0), body: body) < (try firelight(clearing, behind, from: behind + SIMD3(0, 2, 0))) * 0.1)
+    }
+
+    /// **Nobody stands in their own light, and what is on their back does.** By night a bundle
+    /// had bright seams in it, from a fire on the other side of whoever carried it. But when
+    /// they turn round, there is nothing between the fire and what they carry, however close to
+    /// them it lies.
+    @Test func whatTheyCarryIsInTheirShadow() throws {
+        let body = SIMD4(Clearing.floor + SIMD3(0, 0, 2), 1.75), high: Float = 1.2
+        /// Something a hand's breadth behind them, looking at the fire.
+        func lit(isLoad: Bool, facing: Double) throws -> Double {
+            let spot = SIMD3(0, high, 2 - 0.17 * Float(cos(facing))), clearing = Clearing()
+            clearing.belong(clearing.stand(solid(), at: spot, facing: SIMD3(0, 0, -1), size: 0.3), isLoad: isLoad)
+            let from = spot - SIMD3(0, 0, 1)
+            return try firelight(clearing, spot, from: from, body: body, facing: facing) / firelight(clearing, spot, from: from)
+        }
+        #expect(try lit(isLoad: true, facing: .pi) < 0.1, "the fire is in front of them")
+        #expect(try lit(isLoad: true, facing: 0) > 0.9, "and now it is behind them")
+        #expect(try lit(isLoad: false, facing: .pi) > 0.99)
     }
 
     /// A wall is as bright from one side as it is from the front, all the way to its

@@ -17,11 +17,11 @@ struct IslandSoundTests {
         private var time: TimeInterval = 100
         private var now: Date
 
-        init(opening framing: Cinema.Framing = .follow, isKept: Bool = true) throws {
+        init(with stock: Stock = Stock(wood: 40, stone: 40), opening framing: Cinema.Framing = .follow, isKept: Bool = true) throws {
             terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
             let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
-            try store.gather(Stock(wood: 40, stone: 40), worldID: world.id, now: Date())
+            if stock != .none { try store.gather(stock, worldID: world.id, now: Date()) }
             engine = IslandEngine(terrain: terrain, store: isKept ? store : nil, worldID: isKept ? world.id : nil, isDressed: false, opening: framing, sound: sound)
             // The camp's own fire is as old as the island, and what is done here comes after it.
             now = Date()
@@ -98,13 +98,14 @@ struct IslandSoundTests {
     // MARK: - Hands
 
     /// At the moment their hands are there, and not at the press.
-    @Test(arguments: [ForagePoint.Kind.spring, .berries]) func whatIsTakenIsHeardWhenTheHandsGetThere(kind: ForagePoint.Kind) throws {
-        let isle = try Isle(), point = try #require(isle.engine.forage.first { $0.kind == kind })
+    @Test(arguments: [(ForagePoint.Kind.spring, Noise.drink), (.berries, .pick), (.loose(.wood), .wood), (.loose(.stone), .stone)])
+    func whatIsTakenIsHeardWhenTheHandsGetThere(kind: ForagePoint.Kind, as noise: Noise) throws {
+        let isle = try Isle(with: .none), point = try #require(isle.engine.forage.first { $0.kind == kind })
         isle.stand(point.x, point.z)
         isle.go(0.2)
         isle.engine.ask(.take(point))
         let heard = isle.go(4), when = heard.indices.filter { !heard[$0].isEmpty }
-        #expect(Array(heard.joined()) == [kind == .spring ? .drink : .pick])
+        #expect(Array(heard.joined()) == [noise])
         #expect((18...33).contains(when.first ?? 0), "after \(when) frames")
     }
 

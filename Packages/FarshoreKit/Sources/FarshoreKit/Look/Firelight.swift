@@ -18,6 +18,8 @@ struct Firelight {
     /// Whoever stands in it: where their feet are, and how high their head is above
     /// them. No height, nobody.
     let body: SIMD4<Float>
+    /// Which way they look.
+    private let ahead: SIMD3<Float>
 
     /// How many of them a material has room for.
     static let most = 3
@@ -42,17 +44,26 @@ struct Firelight {
         simd_mix(byNight, byDay, simd_smoothstep(0.1, 1, sky.onTheGround))
     }
 
-    init(fires: [SIMD4<Float>], seenFrom eye: SIMD3<Float>, body: SIMD4<Float>) {
+    init(fires: [SIMD4<Float>], seenFrom eye: SIMD3<Float>, body: SIMD4<Float>, facing: Double = 0) {
         func away(_ fire: SIMD4<Float>) -> Float { simd_distance_squared(SIMD3(fire.x, fire.y, fire.z), eye) }
         self.fires = Array(fires.sorted { away($0) < away($1) }.prefix(Self.most))
         self.body = body
+        ahead = SIMD3(Float(sin(facing)), 0, Float(cos(facing)))
     }
+
+    /// What it falls on: anything at all, whoever stands in it, or what they have on their back.
+    enum Thing { case any, them, load }
 
     /// As a material is given it: a column for each fire, and the last for whoever
     /// is in the way.
-    func columns(isShaded: Bool) -> NSValue {
+    ///
+    /// Nobody stands in their own light, but what is on their back does. It lies closer to them
+    /// than they are wide in this, so for that they stand a little further forward: or they
+    /// would keep the light off it that comes from behind them, too.
+    func columns(for thing: Thing) -> NSValue {
         func fire(_ i: Int) -> SIMD4<Float> { i < fires.count ? fires[i] : .zero }
-        return NSValue(scnMatrix4: SCNMatrix4(simd_float4x4(fire(0), fire(1), fire(2), isShaded ? body : .zero)))
+        let body = thing == .them ? .zero : thing == .load ? self.body + SIMD4(ahead * 0.12, 0) : self.body
+        return NSValue(scnMatrix4: SCNMatrix4(simd_float4x4(fire(0), fire(1), fire(2), body)))
     }
 }
 
@@ -70,6 +81,12 @@ extension Shaders {
     static float fsBehind(float3 v, float3 l) { return smoothstep(0.1, 0.7, -dot(v, l)); }
     static float fsFold(float3 n, float3 v, float3 l) {
         return mix(1.0, smoothstep(0.0, 0.25, dot(n, v)), fsBehind(v, l));
+    }
+    // How much of such an edge a surface is. That is lit as what faces the camera is, which is
+    // what the light is behind. The top of a shoulder is edge-on as well, but it faces the
+    // sky, and there the sun belongs.
+    static float fsHem(float3 n, float3 v, float3 l, float3 sky) {
+        return (1.0 - fsFold(n, v, l)) * (1.0 - smoothstep(0.2, 0.6, dot(n, sky)));
     }
     #endif
     """

@@ -1192,6 +1192,14 @@ struct IslandEngineTests: DrivesAnIsland {
             let own = try told(material)
             #expect(own.body == .zero && own.fires.count == 1)
         }
+        // Nor off their straps, but off what hangs from those, whichever way they turn.
+        let harness = try #require(person.harness), ahead = SIMD3(Float(sin(player.facing)), 0, Float(cos(player.facing)))
+        for material in harness.load {
+            let body = try told(material).body
+            #expect(simd_distance(SIMD3(body.x, body.y, body.z), player.simdWorldPosition + ahead * 0.12) < 0.01 && body.w == standing.w)
+        }
+        let straps = harness.cloth.filter { cloth in !harness.load.contains { $0 === cloth } }
+        #expect(try straps.count == 1 && told(straps[0]).body == .zero)
         person.perform(.tend)
         for frame in 1...45 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
         #expect(try told(ground(engine)).body.w < standing.w - 0.4)
@@ -1199,8 +1207,8 @@ struct IslandEngineTests: DrivesAnIsland {
 
     /// Whoever they were before is let go of, and not lit for the rest of the game.
     @Test func whoTheyWereBeforeIsForgotten() async throws {
-        let engine = makeEngine(try island(), camp: try camp(), isDressed: true), renderer = frames()
-        engine.renderer(renderer, updateAtTime: 1)
+        let had = Stock(wood: 3, stone: 2), engine = makeEngine(try island(), camp: try camp(with: had), isDressed: true), renderer = frames()
+        for frame in 0...IslandEngine.framesUnseen { engine.renderer(renderer, updateAtTime: 0.5 + Double(frame) / 30) }
         weak var before = engine.player.person?.materials.first
         #expect(before != nil)
         engine.become(.man)
@@ -1211,6 +1219,7 @@ struct IslandEngineTests: DrivesAnIsland {
             autoreleasepool { engine.renderer(renderer, updateAtTime: time) }
         }
         #expect(engine.player.person?.who == .man)
+        #expect(engine.player.person?.harness?.shown == had, "and has the same things on their back")
         // SceneKit holds on to what it was last told to draw until it has drawn.
         SCNTransaction.flush()
         #expect(before == nil)

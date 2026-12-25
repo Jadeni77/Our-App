@@ -72,6 +72,16 @@ final class Props {
         painted(stuff, surface: surface, shape: Shaders.stillShape)
     }
 
+    /// Wood that somebody has picked up, and carries. In its picture it is almost grey, and by
+    /// moonlight, which is blue, that was the colour of iron.
+    func carried() -> SCNMaterial {
+        let material = painted(.wood, surface: Shaders.carried, shape: Shaders.carriedShape)
+        material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(0, -0.8, seaLevel, 0.35))), forKey: "solidLook")
+        // Nowhere, until somebody says.
+        material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
+        return material
+    }
+
     func berries(reach: SIMD4<Float>) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased

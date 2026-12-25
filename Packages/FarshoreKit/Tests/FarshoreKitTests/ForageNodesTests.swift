@@ -104,7 +104,7 @@ struct ForageNodesTests {
     }
 }
 
-private extension SCNGeometrySource {
+extension SCNGeometrySource {
     /// Where every point of it is.
     var places: [SIMD3<Float>] {
         data.withUnsafeBytes { raw in

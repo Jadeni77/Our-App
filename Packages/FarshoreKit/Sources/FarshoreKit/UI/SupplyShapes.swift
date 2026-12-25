@@ -45,20 +45,15 @@ struct Stone: Shape {
 }
 
 /// Sticks tied together. What somebody was carrying, where they fell.
-struct SticksInABundle: View {
-    var body: some View {
-        GeometryReader { box in
-            let side = min(box.size.width, box.size.height)
-            ZStack {
-                Stick().frame(width: side * 0.36, height: side * 0.98).rotationEffect(.degrees(-24)).offset(x: -side * 0.05)
-                Stick().scale(x: -1).frame(width: side * 0.36, height: side * 0.98).rotationEffect(.degrees(22)).offset(x: side * 0.05)
-                Stick().frame(width: side * 0.36, height: side)
-                // The cord, let out of them.
-                Rectangle().frame(width: side * 0.6, height: side * 0.075).offset(y: side * 0.17).blendMode(.destinationOut)
-            }
-            .compositingGroup()
-            .frame(width: box.size.width, height: box.size.height)
+struct SticksInABundle: Shape {
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height)
+        func stick(_ degrees: CGFloat, to across: CGFloat, isTurned: Bool = false) -> Path {
+            let place = CGAffineTransform(translationX: box.midX + across * side, y: box.midY).rotated(by: degrees * .pi / 180).scaledBy(x: isTurned ? -1 : 1, y: 1)
+            return Stick().path(in: CGRect(x: -side * 0.18, y: -side * 0.49, width: side * 0.36, height: side * 0.98)).applying(place)
         }
+        let cord = Path(CGRect(x: box.midX - side * 0.3, y: box.midY + side * 0.13, width: side * 0.6, height: side * 0.075))
+        return stick(-24, to: -0.05).union(stick(22, to: 0.05, isTurned: true)).union(stick(0, to: 0)).subtracting(cord)
     }
 }
 

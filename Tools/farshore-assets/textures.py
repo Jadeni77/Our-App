@@ -1,4 +1,4 @@
-"""Packs the ground layers and the shared noise the shaders read.
+"""Packs the ground layers, the sackcloth and the shared noise the shaders read.
 
     python textures.py <folder of Poly Haven 1k jpgs> <Resources folder>
 
@@ -21,6 +21,15 @@ for name, source in LAYERS.items():
     normal = np.asarray(Image.open(f"{SRC}/{source}_nor_gl.jpg").convert("RGB")).copy()
     normal[..., 2] = np.asarray(Image.open(f"{SRC}/{source}_rough.jpg").convert("L"))
     Image.fromarray(normal).save(f"{OUT}/ground-{name}-n.jpg", quality=90, subsampling=0)
+
+# What the sack and the straps are made of, in the same two files. They are never seen from
+# closer than two steps, so half the size will do.
+def half(name, mode="RGB"):
+    return Image.open(f"{SRC}/hessian_380_{name}.jpg").convert(mode).resize((512, 512), Image.LANCZOS)
+half("diff").save(f"{OUT}/sack.jpg", quality=86)
+lean = np.asarray(half("nor_gl")) / 127.5 - 1
+lean = np.dstack([(lean / np.linalg.norm(lean, axis=2)[..., None])[..., :2] * 0.5 + 0.5, np.asarray(half("rough", "L")) / 255])
+Image.fromarray((lean * 255).round().astype(np.uint8)).save(f"{OUT}/sack-n.jpg", quality=88, subsampling=0)
 
 
 def tiling(cells, seed, octaves, gain=0.5, n=512):

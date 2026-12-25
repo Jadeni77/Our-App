@@ -186,8 +186,8 @@
     "farshore.need.fire.first" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Your fire needs wood. Pick up sticks and add them to keep it burning." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "火堆需要添柴。捡些树枝放进去，火才能继续烧。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "火堆需要添柴。撿些樹枝放進去，火才能繼續燒。" } }
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "火堆需要添柴。\n捡些树枝放进去，火才能继续烧。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "火堆需要添柴。\n撿些樹枝放進去，火才能繼續燒。" } }
       }
     },
     "farshore.death.title" : {

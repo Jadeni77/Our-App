@@ -12,6 +12,20 @@ struct PlayView: View {
             TouchLayer(game: game, isLeftHanded: isLeftHanded).ignoresSafeArea().accessibilityHidden(true)
             FailingView(needs: game.island.needs)
 
+            // A card is read, and nothing else is there to be read or pressed under it.
+            onTheGlass.opacity(game.card == nil ? 1 : 0).accessibilityHidden(game.card != nil)
+
+            if let lesson = game.card { LessonCard(lesson: lesson) { game.putCardAway() }.transition(.opacity) }
+            if game.isOut { BlackoutView(game: game) }
+        }
+        .animation(.easeInOut(duration: 0.6), value: game.hint)
+        .animation(.easeInOut(duration: 0.9), value: game.moment)
+        .animation(.easeInOut(duration: 0.45), value: game.card)
+    }
+
+    /// Everything that comes and goes while they play.
+    private var onTheGlass: some View {
+        ZStack {
             ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
                 Color.clear
                 if game.island.offer != .nothing {
@@ -57,13 +71,7 @@ struct PlayView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isLeftHanded ? .topLeading : .topTrailing)
             .padding(.horizontal, 12)
             .padding(.top, 10)
-
-            if let lesson = game.card { LessonCard(lesson: lesson) { game.putCardAway() }.transition(.opacity) }
-            if game.isOut { BlackoutView(game: game) }
         }
-        .animation(.easeInOut(duration: 0.6), value: game.hint)
-        .animation(.easeInOut(duration: 0.9), value: game.moment)
-        .animation(.easeInOut(duration: 0.45), value: game.card)
     }
 }
 

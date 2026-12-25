@@ -33,6 +33,7 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 |---|---|---|
 | `person-f.body`, `person-f-*.jpg`, `person-f-opacity.png` | Microsoft Rocketbox — `Female_Adult_04`, her boots with wider toes and solid heels, and the motion clips `people.py` names | MIT |
 | `person-m.body`, `person-m-*.jpg`, `person-m-opacity.png` | Microsoft Rocketbox — `Male_Adult_05`, and the motion clips `people.py` names | MIT |
+| `sack.jpg`, `sack-n.jpg`, for what they carry stones in and the straps | Poly Haven — `hessian_380` | CC0 |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 
 **MIT asks that its notice go wherever the work goes**, so the licence ships in
@@ -56,6 +57,7 @@ the app beside the files it covers. Do not remove it while either person is here
 | `sound-pick.m4a` | Freesound 437356 — giddster, Freesound 552006 — ZoshP | CC0 |
 | `sound-drink.m4a` | Freesound 390006 — morganveilleux, Freesound 422263 — seenms | CC0 |
 | `sound-wood.m4a` | Freesound 59319 — vibe_crc, Freesound 552006 — ZoshP | CC0 |
+| `sound-stone.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound | CC0 |
 | `sound-light.m4a` | Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
@@ -99,7 +101,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | Script | Writes | Needs besides |
 |---|---|---|
 | `island.py` | the island | `numba` |
-| `textures.py` | the ground, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
+| `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF; Blender's Python module (`bpy`) |
 | `people.py` | `person-*` | Rocketbox FBX and TGA; `bpy` |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |

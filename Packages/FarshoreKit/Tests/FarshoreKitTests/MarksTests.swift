@@ -1,0 +1,61 @@
+import SceneKit
+import Testing
+@testable import FarshoreKit
+
+/// What is shown on the island about what the button is for, and about what was left on it.
+@MainActor
+struct MarksTests {
+    private let marks = Marks(), nowhere = BuildSpot(x: 0, z: 0, height: 0)
+    private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
+
+    /// Long enough for what comes to have come and what goes to have gone.
+    private func show(_ offer: Offer, dropped: SIMD2<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
+        for frame in 0..<90 {
+            marks.show(offer, at: nowhere, fires: [fire], dropped: dropped, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+        }
+    }
+
+    private func isOver(_ node: SCNNode, _ x: Double, _ z: Double) -> Bool {
+        let at = node.simdPosition, up = at.y - Float(x / 10)
+        return node.opacity > 0.5 && abs(at.x - Float(x)) < 0.001 && abs(at.z - Float(z)) < 0.001 && up > 0.2 && up < 1.6
+    }
+
+    /// It is over the one thing that a tap would be about, whatever that is.
+    @Test func theGlintIsOverWhatATapIsAbout() {
+        show(Offer(tap: .take(ForagePoint(id: 1, x: 5, z: 6, kind: .loose(.wood)))))
+        #expect(isOver(marks.glint, 5, 6))
+        show(Offer(tap: .feed(fire.id, isOut: true)))
+        #expect(isOver(marks.glint, fire.x, fire.z))
+        show(Offer(tap: .takeBack), dropped: bundle)
+        #expect(isOver(marks.glint, bundle.x, bundle.y))
+    }
+
+    /// Nobody needs telling where a fire is that burns.
+    @Test func aFireThatBurnsHasNone() {
+        show(Offer(tap: .feed(fire.id, isOut: false), hold: .putOut(fire.id, isOut: false)))
+        #expect(marks.glint.opacity < 0.01 && marks.ring.opacity < 0.01)
+        show(Offer(tap: .feed(fire.id, isOut: false), hold: .putOut(fire.id, isOut: false)), isHolding: true)
+        #expect(marks.ring.opacity > 0.9)
+    }
+
+    /// From wherever on the island they are, and as large from a long way off as from close by.
+    @Test func whatWasLeftHasASignOverIt() {
+        show(.nothing)
+        #expect(marks.sign.opacity < 0.01)
+        show(.nothing, dropped: bundle, from: SIMD3(100, 11, 190))
+        #expect(isOver(marks.sign, bundle.x, bundle.y))
+        let near = marks.sign.simdScale.x / simd_distance(SIMD3(100, 11, 190), marks.sign.simdPosition)
+        show(.nothing, dropped: bundle, from: SIMD3(400, 60, 500))
+        let far = marks.sign.simdScale.x / simd_distance(SIMD3(400, 60, 500), marks.sign.simdPosition)
+        #expect(abs(near - far) < 0.0001 && near > 0.03)
+        #expect(marks.sign.geometry?.firstMaterial?.readsFromDepthBuffer == false, "there are trees and hills in between")
+        show(.nothing)
+        #expect(marks.sign.opacity < 0.01)
+    }
+
+    /// One of them, and not one over the other.
+    @Test func atTheThingItselfThereIsOnlyTheGlint() {
+        show(Offer(tap: .takeBack), dropped: bundle)
+        #expect(marks.sign.opacity < 0.01 && marks.glint.opacity > 0.5)
+    }
+}
