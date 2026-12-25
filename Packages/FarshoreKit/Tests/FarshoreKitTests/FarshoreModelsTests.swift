@@ -58,12 +58,28 @@ struct FarshoreModelsTests {
 
     /// **The F3 tripwire.** Needs, the session clock and forage availability
     /// must never reach a store: the whole reason this island can be shared
-    /// asynchronously is that time away costs you nothing. Adding a third
+    /// asynchronously is that time away costs you nothing. Nor how far a fire has
+    /// burnt down, nor where somebody dropped what they carried. Adding another
     /// model is a legitimate thing to do — this test exists so it has to be
     /// done deliberately, by someone who reads this comment first.
-    @Test func onlyTheWorldAndItsPlacementsArePersisted() {
+    @Test func onlyWhatIsBuiltAndWhatIsGatheredIsPersisted() {
         let names = FarshoreStore.models.map { String(describing: $0) }.sorted()
-        #expect(names == ["FarshorePlacement", "FarshoreWorld"])
+        #expect(names == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreWorld"])
+    }
+
+    /// What was picked up and what was used are two kinds of record and one shape, which
+    /// is what lets one be taken from the other. The kind is a word, for the same reason
+    /// that a placement's is.
+    @Test func gatheringAndSpendingAreWrittenTheSameWay() {
+        let world = UUID(), moment = Date(timeIntervalSince1970: 1_000)
+        let gathered = FarshoreGather(worldID: world, supply: .wood, amount: 1, createdAt: moment)
+        let spent = FarshoreSpend(worldID: world, supply: .stone, amount: 5, createdAt: moment)
+        #expect(gathered.worldID == world && gathered.kind == "wood" && gathered.amount == 1 && gathered.createdAt == moment)
+        #expect(spent.worldID == world && spent.kind == "stone" && spent.amount == 5 && spent.createdAt == moment)
+        #expect(gathered.authorID == nil && spent.authorID == nil)
+        // Two sticks are two sticks, on however many phones they were picked up.
+        #expect(gathered.id != FarshoreGather(worldID: world, supply: .wood, amount: 1, createdAt: moment).id)
+        #expect(spent.id != FarshoreSpend(worldID: world, supply: .stone, amount: 5, createdAt: moment).id)
     }
 
     /// A new placement is live. Tombstoning is `deletedAt`, and nothing else.

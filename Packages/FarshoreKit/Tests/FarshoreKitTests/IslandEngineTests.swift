@@ -951,7 +951,7 @@ struct IslandEngineTests {
     }
 
     /// **The button offers what the rules say, for where the player stands.**
-    /// `PlacementRules.action` has its own suite and is correct in isolation;
+    /// `PlacementRules.offer` has its own suite and is correct in isolation;
     /// what only a real engine can get wrong is what it is asked about —
     /// which fires, which position, which height. Hand it no fires and the
     /// lone spawn fire offers a second one on top of itself.
@@ -981,7 +981,7 @@ struct IslandEngineTests {
         engine.renderer(renderer, updateAtTime: 3)
         await landed()
         let builtID = try #require(try camp.live().last).id
-        #expect(heard.last.action == .putOut(builtID))
+        #expect(heard.last.action == .putOut(builtID, isOut: false))
     }
 
     /// **A session begins at your own camp**: the oldest fire still burning.

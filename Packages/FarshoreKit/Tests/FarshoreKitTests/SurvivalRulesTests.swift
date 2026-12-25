@@ -75,6 +75,24 @@ struct SurvivalRulesTests {
         #expect(byNight.warmth < byDay.warmth)
     }
 
+    /// **What makes wood worth carrying.** Somebody who goes into the night warm and stays
+    /// away from a fire comes out of it with a quarter of what they had, and knows it. The
+    /// next night is one too many.
+    @Test func oneNightInTheOpenIsSurvivedAndTheNextIsNot() {
+        func hours(_ state: SurvivalState, _ seconds: Double, isNight: Bool) -> SurvivalState {
+            (0..<Int(seconds)).reduce(state) { state, _ in SurvivalRules.step(state, dt: 1, isNight: isNight, nearFire: false, inSea: false) }
+        }
+        let night = (1 - SessionClock.duskFraction) * day
+        var state = hours(.rested, night, isNight: true)
+        #expect(abs(state.warmth - 0.25) < 0.01)
+
+        state = hours(state, day - night, isNight: false)
+        // Whatever they had to eat and drink, which is not what this is about.
+        state = SurvivalState(warmth: state.warmth, water: 1, food: 1)
+        #expect(!state.isDead)
+        #expect(hours(state, night, isNight: true).isDead)
+    }
+
     /// Only warmth. A cold night does not make you hungrier.
     @Test func nightDoesNotChangeHungerOrThirst() {
         let byDay = SurvivalRules.step(.rested, dt: 60, isNight: false, nearFire: false, inSea: false)

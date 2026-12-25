@@ -2,25 +2,40 @@ import Foundation
 import os
 import SwiftData
 
-/// The store's shape, version one.
+/// The store's shape, version one: worlds, and what is built on them.
 ///
 /// **Named from the first release, because the alternative is expensive later.**
-/// A migration plan refuses any store whose version it does not name, so a game
-/// that ships unversioned has to rescue its earliest players' islands with a
+/// A game that ships unversioned has to rescue its earliest players' islands with a
 /// fallback. Starting at V1 costs these lines and never needs one.
 ///
-/// `models` follows the live types. The first change to a model's shape, even
-/// a new property with a default, needs this version to carry a pinned copy of
-/// the old shape: two versions that resolve to the same shape make SwiftData
-/// throw "Duplicate version checksums detected", which nothing can catch.
+/// **It says what it is made of and does not look it up.** `FarshoreStore.models` is
+/// what is kept today, and a version that followed it would turn into another one with
+/// every record that is added.
+///
+/// The two records in it are the live types, because neither has changed its shape
+/// since. The first change to one, even a new property with a default, needs this
+/// version to carry a pinned copy of the old shape: two versions that resolve to the
+/// same shape make SwiftData throw "Duplicate version checksums detected", which
+/// nothing can catch.
 public enum FarshoreSchemaV1: VersionedSchema {
     public static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+    public static var models: [any PersistentModel.Type] { [FarshoreWorld.self, FarshorePlacement.self] }
+}
+
+/// Version two: and what has been gathered, and what has been used.
+public enum FarshoreSchemaV2: VersionedSchema {
+    public static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
     public static var models: [any PersistentModel.Type] { FarshoreStore.models }
 }
 
+/// How an island gets from one version to the next. Every version there has ever been
+/// stays in here for good, because somebody can come back after a year.
 enum FarshoreMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [FarshoreSchemaV1.self] }
-    static var stages: [MigrationStage] { [] }
+    static var schemas: [any VersionedSchema.Type] { [FarshoreSchemaV1.self, FarshoreSchemaV2.self] }
+    static var stages: [MigrationStage] {
+        // Two kinds of record more, and nothing changed about the others.
+        [.lightweight(fromVersion: FarshoreSchemaV1.self, toVersion: FarshoreSchemaV2.self)]
+    }
 }
 
 extension FarshoreStore {
@@ -56,7 +71,7 @@ extension FarshoreStore {
     /// decision to make on purpose. The models already satisfy its rules
     /// (`CloudKitHygieneTests`), so making it is this one word.
     static func makeContainer(at url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: FarshoreSchemaV1.self)
+        let schema = Schema(versionedSchema: FarshoreSchemaV2.self)
         return try ModelContainer(for: schema, migrationPlan: FarshoreMigrationPlan.self,
                                   configurations: [ModelConfiguration(schema: schema, url: url,
                                                                       cloudKitDatabase: .none)])

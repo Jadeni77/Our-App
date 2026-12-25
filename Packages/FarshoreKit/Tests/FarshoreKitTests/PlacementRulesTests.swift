@@ -119,44 +119,107 @@ struct PlacementRulesTests {
 
     // MARK: - Which verb
 
-    /// **Forage wins.** Standing at a bush means you meant to eat; offering
-    /// "build a fire" there would take the player's most obvious intent away
-    /// from them to make room for the newer feature.
-    ///
-    /// A fire sits at the player's own position (with a second fire so
-    /// `fireToPutOut` would not be vacuously nil for having too few fires),
-    /// so this test actually distinguishes "offer checked first" from
-    /// "putOut checked first" — with no fires in reach, both orderings
-    /// happen to answer `.take(berries)` and the precedence goes unproven.
-    @Test func forageBeatsBuilding() {
-        let berries = ForagePoint(id: 3, x: 0, z: 0, kind: .berries)
-        let fires = [fire(5_000, 0), fire(0, 0)]
-        let action = PlacementRules.action(offer: berries, playerX: 5_000, playerZ: 0,
-                                           spot: BuildSpot(x: 5_000, z: 0 + BuildSpot.ahead, height: dryLand.playerHeight),
-                                           seaLevel: dryLand.seaLevel, fires: fires)
-        #expect(action == .take(berries))
+    /// What the button says to somebody standing at the origin with open ground ahead of
+    /// them, unless told otherwise.
+    private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, hearths: [Hearth] = [], carried: Stock = Stock(wood: 8, stone: 8),
+                       height: Double = 10) -> Offer {
+        PlacementRules.offer(point, dropped: dropped, playerX: 0, playerZ: 0, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
+                             seaLevel: 0, hearths: hearths, carried: carried)
     }
+    private func hearth(_ x: Double, _ z: Double, id: UUID = UUID(), left: Double = FireRules.full) -> Hearth { Hearth(fire(x, z, id: id), left: left) }
+    private func berries(_ x: Double) -> ForagePoint { ForagePoint(id: 3, x: x, z: 0, kind: .berries) }
+    private let elsewhere = FirePosition(id: UUID(), x: 5_000, z: 0)
 
     @Test func withNothingInReachYouAreOfferedTheFire() {
-        let action = PlacementRules.action(offer: nil, playerX: 5_000, playerZ: 0,
-                                           spot: BuildSpot(x: 5_000, z: 0 + BuildSpot.ahead, height: dryLand.playerHeight),
-                                           seaLevel: dryLand.seaLevel, fires: [])
-        #expect(action == .buildFire)
+        #expect(offer() == Offer(hold: .buildFire))
     }
 
-    @Test func standingAtAFireTheVerbIsToPutItOut() {
-        let id = UUID()
-        let fires = [fire(0, 0, id: id), fire(5_000, 0)]
-        let action = PlacementRules.action(offer: nil, playerX: 0, playerZ: 0,
-                                           spot: BuildSpot(x: 0, z: 0 + BuildSpot.ahead, height: dryLand.playerHeight),
-                                           seaLevel: dryLand.seaLevel, fires: fires)
-        #expect(action == .putOut(id))
+    /// The offer is about the place. What is missing is for the button to say, and it could
+    /// not say it of something it did not offer.
+    @Test func theFireIsOfferedToWhoeverHasNothingToBuildItWith() {
+        #expect(offer(carried: .none) == Offer(hold: .buildFire))
     }
 
     @Test func inTheSeaWithNothingInReachThereIsNoVerbAtAll() {
-        let action = PlacementRules.action(offer: nil, playerX: 0, playerZ: 0,
-                                           spot: BuildSpot(x: 0, z: 0 + BuildSpot.ahead, height: -1),
-                                           seaLevel: 0, fires: [])
-        #expect(action == nil)
+        #expect(offer(height: -1) == .nothing)
+    }
+
+    /// **What can be taken comes before what can be changed.** Standing at a bush means you
+    /// meant to eat, and neither building a fire nor putting one out gets to take that away.
+    @Test func whatIsInReachBeatsBuildingAndPuttingOut() {
+        #expect(offer(berries(1)) == Offer(tap: .take(berries(1))))
+        #expect(offer(berries(2), hearths: [hearth(0, 1), Hearth(elsewhere, left: 100)]) == Offer(tap: .take(berries(2))))
+    }
+
+    /// **The nearer of the two**, when there is wood for the fire and something to eat
+    /// beside it. Whoever wants the other takes a step toward it.
+    @Test func ofAFireAndABushTheNearerIsMeant() {
+        let id = UUID()
+        let low = hearth(0, 1.5, id: id, left: 100)
+        #expect(offer(berries(1), hearths: [low]).tap == .take(berries(1)))
+        #expect(offer(berries(2), hearths: [low]).tap == .feed(id, isOut: false))
+    }
+
+    /// Where they fell is one more thing in reach, and the same goes for it.
+    @Test func whatWasDroppedIsTakenBack() {
+        #expect(offer(dropped: SIMD2(0, 1)) == Offer(tap: .takeBack))
+        #expect(offer(dropped: SIMD2(0, ProximityRules.reachDistance)).tap == .takeBack)
+        #expect(offer(dropped: SIMD2(0, ProximityRules.reachDistance + 0.01)) == Offer(hold: .buildFire))
+        #expect(offer(berries(1), dropped: SIMD2(0, 2)).tap == .take(berries(1)))
+        #expect(offer(berries(2), dropped: SIMD2(0, 1)).tap == .takeBack)
+    }
+
+    /// **A tap gives it wood and holding puts it out.** With wood on their back and no way
+    /// to put a fire out, somebody who wants to move camp would have to burn it all first.
+    @Test func atAFireATapAddsWoodAndHoldingPutsItOut() {
+        let id = UUID()
+        let fires = [hearth(0, 1, id: id, left: 300), Hearth(elsewhere, left: 300)]
+        #expect(offer(hearths: fires) == Offer(tap: .feed(id, isOut: false), hold: .putOut(id, isOut: false)))
+        // The last one there is can be fed, and that is all.
+        #expect(offer(hearths: [fires[0]]) == Offer(tap: .feed(id, isOut: false)))
+    }
+
+    @Test func aFireThatWillHoldNoMoreIsNotOfferedWood() {
+        let id = UUID()
+        let fires = [hearth(0, 1, id: id), Hearth(elsewhere, left: 300)]
+        #expect(offer(hearths: fires) == Offer(hold: .putOut(id, isOut: false)))
+        // And no fire is built on top of it.
+        #expect(offer(hearths: [fires[0]]) == .nothing)
+    }
+
+    /// With nothing to give it, a fire that burns well says nothing. One that is going out
+    /// says what it wants.
+    @Test func onlyALowFireAsksForWoodYouHaveNot() {
+        let id = UUID()
+        let stones = Stock(stone: 8)
+        #expect(offer(hearths: [hearth(0, 1, id: id, left: FireRules.low)], carried: stones) == .nothing)
+        #expect(offer(hearths: [hearth(0, 1, id: id, left: FireRules.low - 1)], carried: stones).tap == .feed(id, isOut: false))
+        #expect(offer(hearths: [hearth(0, 1, id: id, left: 0)], carried: stones).tap == .feed(id, isOut: true))
+    }
+
+    /// One that is out is lit, or cleared away.
+    @Test func aFireThatIsOutIsLitAgain() {
+        let id = UUID()
+        let fires = [hearth(0, 1, id: id, left: 0), Hearth(elsewhere, left: 300)]
+        #expect(offer(hearths: fires) == Offer(tap: .feed(id, isOut: true), hold: .putOut(id, isOut: true)))
+    }
+
+    // MARK: - What each verb is
+
+    /// **What is taken or given is a tap, what is changed is held.** Three fires are all
+    /// there will ever be, and putting one out is the only thing here that takes something
+    /// away.
+    @Test func onlyWhatChangesTheIslandHasToBeHeld() {
+        let id = UUID()
+        #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
+        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true)].contains { $0.isHeld })
+    }
+
+    /// Asked by the button, which shows it, and by the engine, which takes it.
+    @Test func everyVerbKnowsWhatItTakes() {
+        let id = UUID()
+        #expect(ContextualAction.buildFire.price == FireRules.price)
+        #expect(ContextualAction.feed(id, isOut: true).price == Stock(wood: 1))
+        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false)].allSatisfy { $0.price == .none })
     }
 }

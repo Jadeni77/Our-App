@@ -9,9 +9,10 @@ import os
 struct IslandReport: Equatable, Sendable {
     /// Everything the island has to be told apart by, to be worth looking at.
     var needs: SurvivalState = .rested
-    /// The one button's verb right now, decided by `PlacementRules.action` from
+    /// What the one button does right now, decided by `PlacementRules.offer` from
     /// where the player stands and what is burning.
-    var action: ContextualAction?
+    var offer = Offer.nothing
+    var action: ContextualAction? { offer.main }
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
@@ -596,13 +597,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// What the one button offers this frame: the rules' answer, minus
     /// anything that needs somewhere to write when there is nowhere.
-    private var contextualAction: ContextualAction? {
-        let offered = PlacementRules.action(offer: driver.offer, playerX: player.worldX, playerZ: player.worldZ,
-                                            spot: buildSpot, seaLevel: terrain.definition.seaLevel, fires: fires)
-        switch offered {
-        case .some(.take), .none: return offered
-        case .some(.buildFire), .some(.putOut): return kept == nil ? nil : offered
-        }
+    private var offer: Offer {
+        var offer = PlacementRules.offer(driver.offer, dropped: nil, playerX: player.worldX, playerZ: player.worldZ, spot: buildSpot,
+                                         seaLevel: terrain.definition.seaLevel, hearths: fires.map { Hearth($0, left: FireRules.full) }, carried: .none)
+        if kept == nil { offer.hold = nil }
+        return offer
     }
 
     // MARK: - The camera
@@ -757,8 +756,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         weather += dt * cinema.haste
         light(hour, seconds: time - began, dt: dt)
         sound(hour)
-        let action = isPlaying ? contextualAction : nil
-        marks.show(action, at: buildSpot, fires: fires, isHolding: inbox.isHolding, eye: camera.simdWorldPosition, seconds: time, dt: dt) {
+        let offer = isPlaying ? offer : .nothing
+        marks.show(offer, at: buildSpot, fires: fires, isHolding: inbox.isHolding, eye: camera.simdWorldPosition, seconds: time, dt: dt) {
             terrain.height(atX: $0, z: $1)
         }
         if let mouth = player.person?.mouth {
@@ -771,7 +770,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         governor.expect(1 / Double(inbox.framesPerSecond))
         if framesDrawn > 60 { governor.note(frame: elapsed) }
         tell(IslandReport(needs: IslandReport.rounded(needs),
-                          action: action,
+                          offer: offer,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,

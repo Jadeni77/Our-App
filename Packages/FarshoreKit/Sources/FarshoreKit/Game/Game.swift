@@ -414,9 +414,10 @@ final class Game {
         case .buildFire:
             haptics.play(.heavy)
             engine?.ask(.build)
-        case .putOut(let fire):
+        case .putOut(let fire, _):
             haptics.play(.heavy)
             engine?.ask(.putOut(fire))
+        case .takeBack, .feed: break
         }
     }
 

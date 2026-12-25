@@ -164,14 +164,65 @@ public final class FarshorePlacement {
     }
 }
 
+/// Something that was picked up.
+///
+/// **Only ever added to.** What there is, is every one of these less every
+/// `FarshoreSpend` (F5, `WorldStore.stock`), and is not written down anywhere. A
+/// total that was, would be changed on two phones at once and be wrong on one of them.
+///
+/// The same CloudKit rules as the rest: defaults everywhere, nothing unique, and the kind
+/// a word, so that one this build has never heard of stays in the store and is counted as
+/// nothing.
+@Model
+public final class FarshoreGather {
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// `Supply.rawValue`.
+    public var kind: String = ""
+    public var amount: Int = 0
+    public var createdAt: Date = Date.now
+    /// Nil until slice 6, as on a placement.
+    public var authorID: String?
+
+    /// The id is a random one: two sticks are two sticks, on however many phones they
+    /// were picked up.
+    public init(worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+        self.id = UUID()
+        self.worldID = worldID
+        self.kind = supply.rawValue
+        self.amount = amount
+        self.createdAt = createdAt
+    }
+}
+
+/// Something that was used up. The other half of `FarshoreGather`, and the same in
+/// everything.
+@Model
+public final class FarshoreSpend {
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// `Supply.rawValue`.
+    public var kind: String = ""
+    public var amount: Int = 0
+    public var createdAt: Date = Date.now
+    public var authorID: String?
+
+    public init(worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+        self.id = UUID()
+        self.worldID = worldID
+        self.kind = supply.rawValue
+        self.amount = amount
+        self.createdAt = createdAt
+    }
+}
+
 /// What this package persists — **all of it**.
 ///
-/// Referenced by the app's `SchemaV8` and by a standalone container, so the
-/// two can never disagree about which models exist. Also what the F3 tripwire
-/// test asserts against.
+/// The newest version of the store is made of these (`FarshoreSchemaV2`), and the
+/// F3 tripwire test asserts against them.
 public enum FarshoreStore {
     public static let models: [any PersistentModel.Type] = [
-        FarshoreWorld.self, FarshorePlacement.self
+        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self
     ]
 }
 

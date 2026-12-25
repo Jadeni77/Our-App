@@ -152,8 +152,10 @@ struct ActionButton: View {
             case .drink: return "farshore.action.drink"
             case .eat: return "farshore.action.eat"
             }
+        case .takeBack: return "farshore.action.takeBack"
+        case .feed(_, let isOut): return isOut ? "farshore.action.light" : "farshore.action.feed"
         case .buildFire: return "farshore.action.buildFire"
-        case .putOut: return "farshore.action.putOut"
+        case .putOut(_, let isOut): return isOut ? "farshore.action.remove" : "farshore.action.putOut"
         }
     }
 }
@@ -168,6 +170,8 @@ struct ActionGlyph: View {
             case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
             case .eat: Berries()
             }
+        case .takeBack: Image(systemName: "shippingbox").resizable().scaledToFit()
+        case .feed: Image(systemName: "flame.fill").resizable().scaledToFit()
         case .buildFire: Image(systemName: "flame.fill").resizable().scaledToFit()
         case .putOut:
             Image(systemName: "flame").resizable().scaledToFit()

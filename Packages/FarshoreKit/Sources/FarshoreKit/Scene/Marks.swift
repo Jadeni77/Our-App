@@ -40,16 +40,17 @@ final class Marks: SCNNode {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// One frame. `ground` is how high the island is at a spot.
-    func show(_ action: ContextualAction?, at spot: BuildSpot, fires: [FirePosition], isHolding: Bool,
+    func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], isHolding: Bool,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0)
         var around: SIMD2<Double>?
-        switch action {
-        case .take(let point):
+        if case .take(let point) = offer.tap {
             wanted.glint = 1
             glint.simdPosition = SIMD3(Float(point.x), Float(ground(point.x, point.z) + Self.height(over: point.kind)), Float(point.z))
+        }
+        switch offer.hold {
         case .buildFire where isHolding: around = SIMD2(spot.x, spot.z)
-        case .putOut(let id) where isHolding: around = fires.first { $0.id == id }.map { SIMD2($0.x, $0.z) }
+        case .putOut(let id, _) where isHolding: around = fires.first { $0.id == id }.map { SIMD2($0.x, $0.z) }
         default: break
         }
         if let around {
