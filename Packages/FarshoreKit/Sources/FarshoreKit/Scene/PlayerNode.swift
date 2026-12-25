@@ -141,10 +141,10 @@ public final class PlayerNode: SCNNode {
     /// Where their hands go for that.
     private func aim(for errand: Errand, _ person: Person, _ terrain: Terrain) -> Hands.Aim? {
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
-        guard let reach = errand.reach, let edge = errand.edge else { return nil }
-        let place = SIMD2(worldX, worldZ), way = errand.spot - place, away = max(simd_length(way), 1e-6), at = place + way / away * (away - edge + reach.into)
+        guard let reach = errand.reach else { return nil }
+        let place = SIMD2(worldX, worldZ), way = errand.spot - place, away = max(simd_length(way), 1e-6), at = place + way / away * (away - errand.edge + reach.into)
         let spot = person.node.simdConvertPosition(SIMD3(Float(at.x), Float(terrain.height(atX: at.x, z: at.y) + reach.above), Float(at.y)), from: nil)
-        return Hands.Aim(at: spot, along: SIMD3(0, -0.25, 1))
+        return Hands.Aim(at: spot, along: SIMD3(0, -0.25, 1), wide: Float(reach.aside))
     }
 
     /// How they go about what they have been asked to do, one thing after the other: up to it,
@@ -158,7 +158,7 @@ public final class PlayerNode: SCNNode {
         (errands[0].nearest, errands[0].stuck) = isNearer ? (away, 0) : (next.nearest, next.stuck + dt)
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
         // way, they do not lean on it for long.
-        let near = next.edge.map { $0 + Self.arm + (speed < 0.5 ? 0.25 : speed * LocomotionRules.answering) } ?? .infinity
+        let near = next.edge + Self.arm + (speed < 0.5 ? 0.25 : speed * LocomotionRules.answering)
         guard away > near, errands[0].stuck < 0.5 else {
             person?.perform(next.act)
             errands[0].isBegun = true

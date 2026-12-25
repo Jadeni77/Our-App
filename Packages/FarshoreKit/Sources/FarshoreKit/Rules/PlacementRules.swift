@@ -19,9 +19,8 @@ public struct FirePosition: Equatable, Sendable {
 /// A place a fire might go: a step ahead of you, where you can watch it being
 /// laid, and not under your own feet.
 public struct BuildSpot: Equatable, Sendable {
-    /// Metres ahead of the player: as near as it can be without their knees in it.
-    /// They lay it from where they stand, and any farther off their hands would be
-    /// laying it in the air.
+    /// Metres ahead of the player. They lay it from where they stand: any nearer their
+    /// knees would be in it, and any farther off they would have to go up to it first.
     public static let ahead: Double = 1.4
     /// Rise over run. Steeper than this and the logs would roll out of it.
     public static let steepest: Double = 0.42

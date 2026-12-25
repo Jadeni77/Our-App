@@ -71,14 +71,6 @@ struct ErrandTests {
         #expect(someone.place == Someone.start)
     }
 
-    /// A fire is laid in front of them, from where they are.
-    @Test func whatHasNoEdgeIsDoneFromWhereTheyAre() throws {
-        let someone = try Someone()
-        someone.player.see(to: Errand(act: .tend, spot: Someone.start + SIMD2(0, 1.6)))
-        #expect(someone.go(1.2).count == 1)
-        #expect(someone.place == Someone.start)
-    }
-
     /// Whatever is in the way, they do not lean on it for ever: they get down where they have
     /// got to. And nobody goes into a rock for a stick, or over a cliff.
     @Test func whoCannotGetThereGetsDownWhereTheyAre() throws {

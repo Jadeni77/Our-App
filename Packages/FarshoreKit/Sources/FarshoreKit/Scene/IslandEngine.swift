@@ -601,7 +601,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var new: UUID?
         if written("a fire", { new = try $0.place(kind: .campfire, x: spot.x, z: spot.z, worldID: $1, for: price, now: now).id }), let new {
             driver.use(price)
-            player.see(to: Errand(act: .tend, spot: SIMD2(spot.x, spot.z), noises: [.wood, .light], fire: .lays(new), uses: price))
+            player.see(to: Errand(act: .tend, spot: SIMD2(spot.x, spot.z), edge: FireKit.radius, reach: FireKit.stones, noises: [.wood, .light], fire: .lays(new), uses: price))
         }
         refresh()
     }
@@ -626,7 +626,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             try store.remove(row, givingBack: back, now: now)
             driver.gain(back)
             // One that is cold is only stones.
-            player.see(to: Errand(act: .tend, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, noises: [hearth.isOut ? .stone : .hiss],
+            player.see(to: Errand(act: .tend, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.stones, noises: [hearth.isOut ? .stone : .hiss],
                                   fire: .clears(hearth), brings: back))
         }
         refresh()
@@ -650,7 +650,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let dropped = driver.belongings.dropped,
               hypot(dropped.x - player.worldX, dropped.z - player.worldZ) <= ProximityRules.reachDistance else { return }
         driver.takeBack()
-        player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, noises: [.wood], heap: dropped, brings: dropped.stock))
+        player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, reach: Heap.reach, noises: [.wood], heap: dropped, brings: dropped.stock))
     }
 
     /// What it takes of them to do that.

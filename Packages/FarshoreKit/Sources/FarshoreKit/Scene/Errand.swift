@@ -10,12 +10,15 @@ import simd
 struct Errand {
     let act: Person.Act
     let spot: SIMD2<Double>
-    /// How far its edge is from the middle of it. `nil` for what is done from where they are.
-    var edge: Double?
-    /// Where their hands go: so far in from the edge, and so far above the ground. `nil` for
-    /// what they do as it was recorded.
+    /// How far its edge is from the middle of it.
+    let edge: Double
+    /// Where their hands go: so far in from the edge, so far above the ground, and so far to
+    /// either side for what takes both. `nil` for what they do as it was recorded.
     var reach: Reach?
-    struct Reach: Equatable { let into: Double, above: Double }
+    struct Reach: Equatable {
+        let into: Double, above: Double
+        var aside = 0.0
+    }
     /// What there is to hear when their hands get there.
     var noises: [Noise] = []
     /// What lies there until then, and how the hand takes it, if it is something to be seen in a

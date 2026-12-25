@@ -139,15 +139,18 @@ final class Person {
     /// Seconds down, at it, and up again.
     private func times(of what: Act) -> (down: Double, busy: Double, up: Double)? {
         guard let kneel = figure.clips["kneel"], let rise = figure.clips["rise"] else { return nil }
-        let busy: Double
+        return (kneel.seconds / Self.downRate(kneel), Self.busy(what), rise.seconds / Self.downRate(rise))
+    }
+
+    /// Seconds they stay down there.
+    static func busy(_ what: Act) -> Double {
         switch what {
-        case .stick, .stoke: busy = 0.35
-        case .stone: busy = 0.4
-        case .eat, .gather: busy = 0.9
-        case .tend: busy = 2.0
-        case .fall: busy = .infinity
+        case .stick, .stoke: 0.35
+        case .stone: 0.4
+        case .eat, .gather: 0.9
+        case .tend: 2.0
+        case .fall: .infinity
         }
-        return (kneel.seconds / Self.downRate(kneel), busy, rise.seconds / Self.downRate(rise))
     }
 
     /// Where the breath comes from, in the world.

@@ -75,11 +75,12 @@ import Testing
     }
 
     /// From standing down for it, and up again.
+    /// - Parameter asRecorded: with nothing there for their hands to go to.
     /// - Returns: every picture of that, the ones before their hands were at it as well.
-    func go(_ act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7, seconds: Double = 2.9) throws -> [Look] {
+    func go(_ act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7, seconds: Double = 2.9, asRecorded: Bool = false) throws -> [Look] {
         stand()
         person.perform(act)
-        let (grasp, aim) = there(for: act, away, turned: turned)
+        let (grasp, aim) = asRecorded ? (nil, nil) : there(for: act, away, turned: turned)
         for _ in 0..<Int(seconds / Self.frame) {
             let isTaken = looks.contains { $0.time >= 0 }
             step(to: isTaken ? nil : grasp, aim: isTaken ? nil : aim)
@@ -93,7 +94,7 @@ import Testing
     }
 
     /// What there is for that, that far in front of them: a stick or a stone that lies there turned
-    /// by so much, the water of a spring, or a fire.
+    /// by so much, the water of a spring, a fire that burns, or the stones round one.
     func there(for act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7) -> (grasp: Grasp?, aim: Hands.Aim?) {
         let ground = away * slope
         switch act {
@@ -104,15 +105,17 @@ import Testing
             node.simdOrientation = simd_quatf(angle: turned, axis: SIMD3(0, 1, 0))
             return (Grasp(node: node, at: .zero, along: isStick ? SIMD3(0, 0, 1) : nil, half: size / 2), nil)
         case .eat: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground)))
+        case .tend, .gather: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), wide: Self.apart))
         default: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), along: SIMD3(0, -0.25, 1)))
         }
     }
-    static let stone = SIMD3<Float>(0.25, 0.17, 0.37)
+    static let stone = SIMD3<Float>(0.25, 0.17, 0.37), apart: Float = 0.15
     static func spot(for act: Person.Act, _ away: Float, _ ground: Float) -> SIMD3<Float> {
         switch act {
         case .stick: SIMD3(0.03, 0.03 + ground, away)
         case .stone: SIMD3(0, 0.06 + ground, away)
         case .eat: SIMD3(0, 0.05 + ground, away)
+        case .tend, .gather: SIMD3(0, 0.15 + ground, away)
         default: SIMD3(0, 0.34 + ground, away)
         }
     }
@@ -133,18 +136,26 @@ private extension simd_float4x4 {
 /// What their hands do with what is there: down to it, and with it to where it belongs.
 @MainActor
 struct HandsTests {
-    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke]
+    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .tend, .gather]
 
     // MARK: - Down to it
 
     /// **A hand is where the thing is at the moment that it is taken**, near their feet or as far
-    /// off as they get down for it, on the flat and on a slope. A stone is taken from both sides.
+    /// off as they get down for it, on the flat and on a slope. A stone is taken from both sides,
+    /// and a fire is laid with both hands.
     @Test(arguments: Person.Who.allCases) func theirHandsAreAtItWhenItIsTaken(_ who: Person.Who) throws {
         let somebody = try Handy(who)
         for act in Self.everything {
             for (away, slope) in [(0.35, 0), (0.6, 0), (0.8, 0), (0.6, 0.35), (0.6, -0.35)] as [(Float, Float)] {
                 somebody.slope = slope
                 let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope)
+                if act == .tend || act == .gather {
+                    for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
+                        let off = there.palms[palm] - spot - SIMD3(side * Handy.apart, 0, 0)
+                        #expect(simd_length(off) < 0.04, "\(act): palm \(palm) is \(off) off it, \(away) m away, rising \(slope)")
+                    }
+                    continue
+                }
                 guard act == .stone else {
                     #expect(simd_distance(there.palms[0], spot) < 0.03, "\(act): \(there.palms[0] - spot) off it, \(away) m away, rising \(slope)")
                     continue
@@ -157,6 +168,43 @@ struct HandsTests {
                     #expect(simd_length(off) < (away < 0.5 ? 0.075 : 0.05), "\(act): palm \(palm) is \(off) off it, \(away) m away, rising \(slope)")
                 }
             }
+        }
+    }
+
+    /// **And they are at it when they are done with it.** That is when the stones of a fire are
+    /// gone from the ground, and what they had left behind. In between they go back and forth.
+    @Test(arguments: Person.Who.allCases) func theirHandsAreStillAtItInTheEnd(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        for act in [Person.Act.tend, .gather] {
+            somebody.stand()
+            somebody.person.perform(act)
+            let aim = somebody.there(for: act).aim, spot = Handy.spot(for: act, 0.6, 0)
+            var off: [Float] = []
+            repeat {
+                somebody.step(aim: aim)
+                if somebody.looks.last!.time >= 0 { off.append(simd_distance(somebody.looks.last!.palms[0], spot - SIMD3(Handy.apart, 0, 0))) }
+            } while somebody.person.isReaching && somebody.looks.count < 300
+            let palms = somebody.looks.last!.palms
+            for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
+                #expect(simd_distance(palms[palm], spot + SIMD3(side * Handy.apart, 0, 0)) < 0.05, "\(act): \(palms)")
+            }
+            #expect(act == .gather || off.max()! > 0.15, "they never moved: \(off.max()!)")
+        }
+    }
+
+    /// Off again, nobody's hands go on laying a fire that is behind them.
+    @Test(arguments: Person.Who.allCases) func whoWalksOffLeavesItAlone(_ who: Person.Who) throws {
+        for act in [Person.Act.tend, .gather] {
+            let somebody = try Handy(who), plain = try Handy(who)
+            for (one, aim) in [(somebody, somebody.there(for: act).aim), (plain, nil)] {
+                one.person.perform(act)
+                for _ in 0..<66 { one.step(aim: aim) }
+                one.person.leave()
+                #expect(!one.person.isReaching)
+                for _ in 0..<40 { one.step(at: 2.8) }
+            }
+            let apart = zip(somebody.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!
+            #expect(apart < 0.01, "\(act): \(apart) m from how anybody walks")
         }
     }
 
@@ -178,14 +226,15 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.everything {
             var closest = (off: Float.infinity, what: "")
-            for look in try somebody.go(act, act == .eat ? 0.67 : 0.6) where look.time > -0.4 && look.time < (act == .stoke ? 0.4 : 0.9) {
+            let last = act == .stoke ? 0.4 : act == .tend ? 2.4 : 0.9
+            for look in try somebody.go(act, act == .eat ? 0.67 : 0.6, seconds: 3.4) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
                     func see(_ spot: SIMD3<Float>, _ thick: Float, _ what: String) {
                         let off = distance(spot, a, b) - thick
                         if off < closest.off { closest = (off, "\(act): the \(what) is \(-off) m into the \(limb.from) after \(look.time) s") }
                     }
-                    for hand in act == .stone ? ["R Hand", "L Hand"] : ["R Hand"] {
+                    for hand in [.stone, .tend, .gather].contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
                         see(look.joints.places[somebody.bone(hand)] + look.joints.turns[somebody.bone(hand)].act(SIMD3(0.07, 0, 0)), limb.thick, hand)
                     }
                     // The middle of a stone, and that is a hand's breadth inside it.
@@ -289,7 +338,7 @@ struct HandsTests {
         let somebody = try Handy(who), names = ["R Hand", "L Hand", "R Forearm", "L Forearm"], joints = names.map(somebody.bone)
         for (i, act) in Self.everything.enumerated() {
             for (j, after) in [0.3, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0].enumerated() {
-                for next in [nil, Self.everything[(i + j) % 4]] {
+                for next in [nil, Self.everything[(i + j) % Self.everything.count]] {
                     somebody.stand()
                     somebody.person.perform(act)
                     func step(_ act: Person.Act?, _ speed: Double = 0) {
@@ -343,7 +392,7 @@ struct HandsTests {
         let somebody = try Handy(who), plain = try Handy(who), feet = ["R Foot", "L Foot", "R Toe0", "L Toe0"].map(somebody.bone)
         for act in Self.everything {
             for away in [0.35, 0.8] as [Float] {
-                let looks = try somebody.go(act, away), usual = try plain.go(.gather)
+                let looks = try somebody.go(act, away), usual = try plain.go(act, asRecorded: true)
                 // Up again they are done with one of them sooner than with the other.
                 let off = zip(looks, usual).filter { $0.0.time < 0.3 }.map { look, usually in feet.map { simd_distance(look.joints.places[$0], usually.joints.places[$0]) }.max()! }
                 #expect(off.max()! < 0.02, "\(act), \(away) m away: \(off.max()!) m, \(looks[off.firstIndex(of: off.max()!)!].time) s after")
@@ -354,7 +403,7 @@ struct HandsTests {
     /// Nobody goes on holding their arms like that.
     @Test(arguments: Person.Who.allCases) func afterwardsTheyStandAsBefore(_ who: Person.Who) throws {
         for act in Self.everything {
-            let somebody = try Handy(who), plain = try Handy(who), count = try somebody.go(act, seconds: 3.4).count
+            let somebody = try Handy(who), plain = try Handy(who), count = try somebody.go(act, seconds: act == .tend ? 4.6 : 3.4).count
             plain.stand()
             for _ in 0..<count { plain.step() }
             let apart = zip(somebody.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!

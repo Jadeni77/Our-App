@@ -10,8 +10,8 @@ final class Heap: SCNNode {
     private(set) var lying: Dropped?
     var outdoors: [SCNMaterial] { kit?.outdoors ?? [] }
 
-    /// How far from the middle of it their hands go to it.
-    static let edge = 0.2
+    /// How far from the middle of it their hands go to it, and where they are on it.
+    static let edge = 0.2, reach = Errand.Reach(into: 0.12, above: 0.10, aside: 0.13)
     /// Which way the bundle points, and how far to the side of it the sack lies, in metres. It
     /// is only that they do not lie as if somebody had put them there.
     private static let turned = 0.9, beside = 0.30
