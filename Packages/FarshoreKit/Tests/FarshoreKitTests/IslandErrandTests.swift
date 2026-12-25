@@ -44,12 +44,15 @@ struct IslandErrandTests: DrivesAnIsland {
 
         /// Beside it, that far off, with nothing in between.
         func stand(_ away: Double, from spot: SIMD2<Double>) throws {
-            let way = try #require(stride(from: 0.0, to: 2 * .pi, by: 0.1).first { way in
-                stride(from: FireKit.radius + 0.5, through: away + 0.2, by: 0.1).allSatisfy {
-                    engine.obstacles.isClear(x: spot.x - sin(way) * $0, z: spot.y - cos(way) * $0, radius: Obstacles.body)
+            func place(_ way: Double, _ off: Double) -> SIMD2<Double> { spot - SIMD2(sin(way), cos(way)) * off }
+            func isOpen(_ way: Double) -> Bool {
+                stride(from: FireKit.radius + 0.5, through: away + 0.2, by: 0.1).allSatisfy { (off: Double) -> Bool in
+                    let at = place(way, off)
+                    return engine.obstacles.isClear(x: at.x, z: at.y, radius: Obstacles.body)
                 }
-            })
-            engine.player.place(x: spot.x - sin(way) * away, z: spot.y - cos(way) * away, facing: way, on: terrain)
+            }
+            let ways: StrideTo<Double> = stride(from: 0, to: 2 * .pi, by: 0.1), way = try #require(ways.first(where: isOpen)), at = place(way, away)
+            engine.player.place(x: at.x, z: at.y, facing: way, on: terrain)
             frame()
         }
 

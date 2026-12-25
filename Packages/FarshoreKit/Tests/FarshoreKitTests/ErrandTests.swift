@@ -62,6 +62,20 @@ struct ErrandTests {
         #expect(someone.player.errands.isEmpty && someone.player.person?.isBusy == false, "and up again")
     }
 
+    /// To what is behind them, too: they turn round first, and nobody walks backwards.
+    @Test(arguments: [-2.2, .pi]) func theyTurnRoundBeforeTheyGo(way: Double) throws {
+        let someone = try Someone()
+        someone.player.see(to: stick(2.4, way))
+        var back = 0.0
+        for _ in 0..<45 {
+            let was = someone.place
+            someone.go(Someone.frame)
+            back = max(back, -simd_dot(someone.place - was, SIMD2(sin(someone.player.facing), cos(someone.player.facing))) / Someone.frame)
+        }
+        #expect(back < 0.05, "\(back) m/s backwards")
+        #expect(simd_distance(someone.place, Someone.start) > 1, "or they have not gone anywhere")
+    }
+
     /// For less than a step nobody gets going.
     @Test(arguments: [0.05, 0.4, 0.8]) func whatIsAtTheirFeetIsNotWalkedTo(away: Double) throws {
         let someone = try Someone(), stick = stick(away)
