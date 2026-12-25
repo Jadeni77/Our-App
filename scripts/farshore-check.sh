@@ -5,24 +5,30 @@
 #
 # Not `swift test`: SwiftPM builds for the Mac, and this package is UIKit and
 # SceneKit.
+#
+# One at a time. To check two checkouts at once, give each a build folder, or the
+# second one changes the tests the first is running: BUILD=/some/folder. That is most
+# of a gigabyte, and so there is one for all of them otherwise. And start the simulator
+# before both, xcrun simctl boot "iPhone 17 Pro": a check that had to start it stops it
+# at its end, and the other one with it.
 set -uo pipefail
 cd "$(dirname "$0")/.."
+. scripts/farshore-copy.sh
 LOGS="$(mktemp -d)"
-# Outside the repo on purpose: macOS tags files under ~/Desktop with metadata
-# that code signing refuses.
 BUILD="${BUILD:-$HOME/Library/Caches/farshore-build}"
+copy_game || exit 1
 
-xcodebuild build -project Farshore/Farshore.xcodeproj -scheme Farshore \
+xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore \
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$BUILD/app" CODE_SIGNING_ALLOWED=NO -quiet >"$LOGS/app" 2>&1 &
 APP=$!
-(cd Packages/FarshoreKit && xcodebuild test -scheme FarshoreKit \
+(cd "$SOURCE/Packages/FarshoreKit" && xcodebuild test -scheme FarshoreKit \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   -derivedDataPath "$BUILD/tests" CODE_SIGNING_ALLOWED=NO) >"$LOGS/tests" 2>&1 &
 TESTS=$!
 
 STATUS=0
-if wait $APP; then echo "App builds."; else STATUS=1; echo "App does NOT build:"; grep -E "error:" "$LOGS/app" | sort -u | head -20; fi
+if wait $APP; then echo "App builds."; else STATUS=1; echo "App does NOT build:"; errors_in "$LOGS/app"; fi
 if wait $TESTS; then grep -E "Test run with" "$LOGS/tests" | tail -1
-else STATUS=1; echo "Tests FAILED:"; grep -E "error:|✘ Test [a-z]|Test run with" "$LOGS/tests" | sort -u | head -30; fi
+else STATUS=1; echo "Tests FAILED:"; errors_in "$LOGS/tests"; grep -E "✘ Test [a-z]|Test run with" "$LOGS/tests" | sort -u | head -30; fi
 exit $STATUS

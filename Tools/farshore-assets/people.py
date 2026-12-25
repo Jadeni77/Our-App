@@ -203,9 +203,12 @@ for move, (file, span, nth, loops) in MOVES.items():
     if loops: places -= np.outer(np.arange(len(places)) / max(len(places) - 1, 1), (face @ gone) * [1, 0, 1])
     centre = places.mean(0) if loops else places[0]; places[:, [0, 2]] -= centre[[0, 2]]
     for q in quats: q[0] = face @ q[0]
-    # Feet on the ground: in a walk, the lowest they ever get; standing, all the time.
+    # Feet on the ground. In what goes round and round, a walk for one, where they are at their
+    # lowest. In what is done once and in one place, the whole time: those were recorded with the
+    # feet up to 2.7 centimetres over the floor.
     low = np.array([lowest(q, p) for q, p in zip(quats, places)])
-    places[:, 1] -= np.percentile(low, 6)
+    ground = np.percentile(low, 6) if loops else low
+    places[:, 1] -= ground; low -= ground
     seconds = len(quats) * nth / 30
     speed = float(np.hypot(gone[0], gone[2]) / (seconds - nth / 30)) if walked else 0.0
     if speed > 0.4:
@@ -218,7 +221,7 @@ for move, (file, span, nth, loops) in MOVES.items():
     if len(blob) % 4: blob += b"\0" * (4 - len(blob) % 4)
     clips.append(dict(name=move, frames=len(Q), fps=30 / nth, loops=loops, speed=round(speed, 3), at=len(blob)))
     blob += places.astype("<f4").tobytes() + np.round(Q * 32767).astype("<i2").tobytes()
-    print(f"  {move}: {len(Q)} frames, {seconds:.2f} s, {speed:.2f} m/s, feet {low.min() - np.percentile(low, 6):+.3f} m", flush=True)
+    print(f"  {move}: {len(Q)} frames, {seconds:.2f} s, {speed:.2f} m/s, feet {low.min():+.3f} to {low.max():+.3f} m", flush=True)
 
 head = dict(bones=[dict(name=n, parent=p, offset=[float(x) for x in o]) for n, p, o in zip(names, parent, offset)],
             vertices=len(V), indices=len(idx), indicesAt=at_indices, inverseAt=at_inverse, parts=parts, clips=clips,

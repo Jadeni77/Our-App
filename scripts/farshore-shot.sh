@@ -10,16 +10,18 @@
 # ARGS="-AppleLanguages (zh-Hans)".
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/farshore-copy.sh
 OUT="$1"; shift
 DEVICE="${DEVICE:-iPhone 17 Pro}"
 BUNDLE=com.jadeni77.Farshore
 BUILD="${BUILD:-$HOME/Library/Caches/farshore-build}"
 if [ "${BUILD_FIRST:-0}" = 1 ]; then
   LOG="$(mktemp)"
-  xcodebuild build -project Farshore/Farshore.xcodeproj -scheme Farshore \
+  copy_game
+  xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$BUILD/app" \
     ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet >"$LOG" 2>&1 \
-    || { grep -E "error:" "$LOG" | sort -u | head -20; exit 1; }
+    || { errors_in "$LOG"; exit 1; }
 fi
 xcrun simctl bootstatus "$DEVICE" -b >/dev/null 2>&1
 xcrun simctl install "$DEVICE" "$BUILD/app/Build/Products/Debug-iphonesimulator/Farshore.app"

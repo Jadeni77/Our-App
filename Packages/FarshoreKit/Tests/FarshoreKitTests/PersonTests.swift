@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 import Testing
 @testable import FarshoreKit
 
@@ -61,6 +62,267 @@ struct PersonTests {
         // The legs go on for a moment, the way they do.
         _ = try walk(1.6, 0.2)
         #expect(try walk(0, 2.5) < upright - 0.4)
+    }
+
+    /// **They get up, and do not jump up.** Whoever walks off from their knees starts from rest. At
+    /// full speed at once they were ten centimetres higher in the very next picture.
+    @Test(arguments: Person.Who.allCases) func whoeverWalksOffFromTheirKneesStartsGently(who: Person.Who) throws {
+        let person = try #require(Person(who, in: .module)), frame = 1.0 / 60
+        let hips = try #require(person.node.childNode(withName: "Bip01 Pelvis", recursively: true))
+        func height(after pictures: Int, at speed: Double = 0) -> [Float] {
+            (0..<pictures).map { _ in
+                person.live(travelled: speed * frame, seconds: frame, gaze: 0) { _ in 0 }
+                return hips.simdWorldPosition.y
+            }
+        }
+        let standing = height(after: 30).last!
+        person.perform(.gather)
+        let down = height(after: 80)
+        person.leave()
+        let up = height(after: 40, at: 1.4), steps = zip([down.last!] + up, up).map { $1 - $0 }
+        #expect(down.last! < standing - 0.3, "or they are not on their knees")
+        #expect(steps[0] < 0.04 && zip(steps, steps.dropFirst()).allSatisfy { $1 - $0 < 0.04 }, "\(steps.prefix(8))")
+        #expect(up[17] > standing - 0.08, "and they are not slow about it")
+    }
+
+    /// **And at the end of it they are up, without a jerk.** Their ankles stay where they are, and so
+    /// the knee of a leg that is all but straight takes up whatever the hips do: when these came up
+    /// the last half centimetre at once, it went back by nearly five in one picture.
+    @Test(arguments: Person.Who.allCases, [0.05, 0.1, 0.2])
+    func noKneeJerksWhenTheyAreUpAgain(who: Person.Who, havingPushedFor push: Double) throws {
+        let figure = try #require(Figure(named: "person-\(who.rawValue)", in: .module)), frame = 1.0 / 60
+        let knees = try ["L Calf", "R Calf"].map { try #require(figure.bone($0)) }
+        for moment in 0..<8 {
+            let person = try #require(Person(who, in: .module))
+            for _ in 0..<(10 + moment * 3) { person.live(travelled: 0, seconds: 0.1, gaze: 0) { _ in 0 } }
+            person.perform(.gather)
+            for _ in 0..<(60 + moment * 5) { person.live(travelled: 0, seconds: frame, gaze: 0) { _ in 0 } }
+            person.leave()
+            var now = 0.0
+            let places = try looks(person, (0..<60).map { i in
+                now += ((Double(i) * frame < push ? 2.8 : 0) - now) * (1 - exp(-frame / 0.085))
+                return now
+            }, every: frame).map(\.places)
+            for knee in knees {
+                // The first quarter of a second is the getting up itself.
+                let steps = zip(places, places.dropFirst()).map { $1[knee] - $0[knee] }.dropFirst(14)
+                let jerk = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }.max()!
+                #expect(jerk < 0.01, "\(jerk) m, moment \(moment)")
+            }
+        }
+    }
+
+    /// **Asked again when they are hardly up, they go down from where they are.** From standing, and
+    /// held the way they had knelt, they first dropped by a quarter of a metre, came up again, and
+    /// only then went down. Nor is anything of them somewhere else in the very next picture.
+    @Test(arguments: Person.Who.allCases) func onTheWayUpTheyGoDownFromWhereTheyAre(who: Person.Who) throws {
+        let frame = 1.0 / 60
+        for pictures in stride(from: 1, to: 40, by: 3) {
+            let person = try #require(Person(who, in: .module))
+            person.perform(.gather)
+            _ = try looks(person, Array(repeating: 0, count: 80), every: frame)
+            person.leave()
+            let off = try looks(person, Array(repeating: 1.4, count: pictures), every: frame)
+            person.perform(.gather)
+            let seen = try [off.last!] + looks(person, Array(repeating: 0, count: 45), every: frame)
+            var lowest = seen[0].hips.y, up: Float = 0
+            for height in seen.map(\.hips.y) { (lowest, up) = (min(lowest, height), max(up, height - lowest)) }
+            #expect(up < 0.03, "\(up) m up again, asked after \(pictures) pictures")
+            #expect(seen.last!.hips.y < 0.6, "or they are not down")
+            let first = zip(seen[0].places, seen[1].places).map { simd_distance($0, $1) }.max()!
+            #expect(first < 0.01, "\(first) m at once, asked after \(pictures) pictures")
+        }
+    }
+
+    /// **What they once broke off does not come back.** A second later they kneel the way they did the
+    /// first time. Whoever had pressed twice and was off at once started from how they had been held
+    /// then, however long ago that was.
+    @Test(arguments: Person.Who.allCases, [1.0, 7]) func theNextTimeTheyKneelAsTheyDidTheFirst(who: Person.Who, later: Double) throws {
+        func kneels(havingBrokenOneOff hasBrokenOff: Bool) throws -> [Look] {
+            let person = try #require(Person(who, in: .module)), frame = 1.0 / 60
+            func stand(_ seconds: Double) throws -> [Look] { try looks(person, Array(repeating: 0, count: Int((seconds / frame).rounded())), every: frame) }
+            if hasBrokenOff { person.perform(.gather) }
+            _ = try stand(1.2)
+            if hasBrokenOff { person.perform(.gather) }
+            _ = try stand(0.1)
+            person.leave()
+            _ = try stand(later)
+            person.perform(.gather)
+            return try stand(1)
+        }
+        let first = try kneels(havingBrokenOneOff: false), next = try kneels(havingBrokenOneOff: true)
+        let apart = zip(first, next).map { a, b in zip(a.places, b.places).map { simd_distance($0, $1) }.max()! }.max()!
+        #expect(first.last!.hips.y < 0.6 && apart < 0.01, "\(apart) m")
+    }
+
+    /// Put somewhere else in the middle of getting down, they stand there, and stay standing. Also
+    /// when they had only just got up and were on their way down again.
+    @Test(arguments: Person.Who.allCases) func whoeverIsPutBackOnTheirFeetStands(who: Person.Who) throws {
+        let person = try #require(Person(who, in: .module))
+        let standing = try #require(try heights(person, over: 1).last)
+        for (down, up, again) in [(0.1, 0, 0), (0.9, 0, 0), (0.9, 0.1, 0.1), (0.9, 0.3, 0.1)] {
+            person.perform(.gather)
+            _ = try heights(person, over: down)
+            if up > 0 {
+                person.leave()
+                _ = try heights(person, over: up)
+                person.perform(.gather)
+                _ = try heights(person, over: again)
+            }
+            person.getUp()
+            let after = try heights(person, over: 0.5)
+            #expect(after.allSatisfy { abs($0 - standing) < 0.01 }, "\(after.map { $0 - standing }) after \(down), \(up) and \(again) s")
+        }
+    }
+
+    // MARK: - Boots and the ground
+
+    /// The lowest point of both boots, where every joint is, and how far the point they stand on
+    /// has slid since the picture before. The ground is at zero.
+    private struct Look {
+        let boots: Float, places: [SIMD3<Float>], slid: Float
+        var hips: SIMD3<Float> { places[0] }
+    }
+
+    /// How they look after each picture, going at so many metres a second.
+    private func looks(_ person: Person, _ speeds: [Double], every frame: Double = Self.frame) throws -> [Look] {
+        let figure = try #require(Figure(named: "person-\(person.who.rawValue)", in: .module))
+        let bones = try figure.bones.map { try #require(person.node.childNode(withName: $0.name, recursively: true)) }
+        let soles = figure.points.indices.filter { figure.points[$0].y < 0.04 }
+        var stood: (on: Int, at: SIMD3<Float>)?
+        return try speeds.map { speed in
+            person.live(travelled: speed * frame, seconds: frame, gaze: 0) { _ in 0 }
+            let joints = (turns: bones.map(\.simdWorldOrientation), places: bones.map(\.simdWorldPosition))
+            let heights = soles.map { figure.skin($0, joints).y }, lowest = try #require(heights.min())
+            // The ground goes back under them as fast as they go on.
+            let slid = stood.map { figure.skin($0.on, joints) - $0.at + SIMD3(0, 0, Float(speed * frame)) } ?? .zero
+            let on = soles[heights.firstIndex(of: lowest)!]
+            stood = lowest < 0.012 ? (on, figure.skin(on, joints)) : nil
+            return Look(boots: lowest, places: joints.places, slid: simd_length(SIMD2(slid.x, slid.z)))
+        }
+    }
+
+    /// Off from standing, on for a while, and to a stop again, as fast as legs get going in the
+    /// game. It begins at one of ten moments, because nobody ever stands quite still.
+    private func thereAndBack(_ who: Person.Who, _ speed: Double, _ moment: Int) throws -> (going: [Look], stopping: [Look]) {
+        let person = try #require(Person(who, in: .module)), frame = 1.0 / 60, letsGo = 60 + moment * 4
+        for _ in 0..<(10 + moment * 3) { person.live(travelled: 0, seconds: 0.1, gaze: 0) { _ in 0 } }
+        var now = 0.0
+        let all = try looks(person, (0..<(letsGo + 50)).map { i in
+            now += ((i > 1 && i < letsGo ? speed : 0) - now) * (1 - exp(-frame / 0.085))
+            return now
+        }, every: frame)
+        return (Array(all[..<letsGo]), Array(all[letsGo...]))
+    }
+
+    /// **Nobody wades through the ground.** Kneeling they are on it, and walking too, but half
+    /// way from one to the other the hips are still low and the legs already long. Whoever
+    /// walked off from what they had knelt down for went in up to 15 centimetres.
+    @Test(arguments: Person.Who.allCases, [0, 1.4, 2.8])
+    func theirBootsStayOutOfTheGround(who: Person.Who, goingOnAt speed: Double) throws {
+        for moment in stride(from: 0.1, to: 2.7, by: 0.2) {
+            let person = try #require(Person(who, in: .module))
+            person.perform(.gather)
+            for _ in 0..<Int(moment / Self.frame) { person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 } }
+            // Off again, or asked for something else before they are done.
+            if speed > 0 { person.leave() } else { person.perform(.tend) }
+            let lowest = try #require(try looks(person, Array(repeating: speed, count: 30)).map(\.boots).min())
+            #expect(lowest > -0.002, "\(lowest) m, \(moment) s after they went down")
+        }
+    }
+
+    /// Nor does anybody on the way from standing to walking and back: that was up to 4
+    /// centimetres. And nobody floats there: who walks slowly always has a foot on the ground.
+    @Test(arguments: Person.Who.allCases, [0.42, 1.4, 2.8])
+    func settingOffAndStoppingTheyAreOnTheGround(who: Person.Who, at speed: Double) throws {
+        for moment in 0..<10 {
+            let (going, stopping) = try thereAndBack(who, speed, moment), boots = (going + stopping).map(\.boots)
+            #expect(boots.min()! > -0.002, "\(boots.min()!) m, moment \(moment)")
+            #expect(speed > 1 || boots.max()! < 0.015, "\(boots.max()!) m, moment \(moment)")
+            #expect(boots.last! < 0.002, "\(boots.last!) m when they stand again, moment \(moment)")
+        }
+    }
+
+    /// **Whoever stops, stops.** The body comes up to where it stands and no higher. To keep the
+    /// boots out of the ground by bringing up the hips makes it hop, by 3 centimetres.
+    @Test(arguments: Person.Who.allCases, [0.56, 1.4]) func nobodyHopsWhenTheyStop(who: Person.Who, from speed: Double) throws {
+        for moment in 0..<10 {
+            let hips = try thereAndBack(who, speed, moment).stopping.map(\.hips.y), highest = max(hips[0], hips.last!)
+            #expect(hips.max()! < highest + 0.01, "\(hips.max()! - highest) m, moment \(moment)")
+        }
+    }
+
+    /// **No knee twitches.** Walking slowly and worn out, one of her legs is straight for a moment
+    /// in every stride. A knee that is bent another way then than just before is a centimetre
+    /// aside for one picture.
+    @Test(arguments: Person.Who.allCases, [false, true]) func noKneeTwitchesInASlowWalk(who: Person.Who, isWeary: Bool) throws {
+        let person = try #require(Person(who, in: .module)), frame = 1.0 / 60
+        person.isWeary = isWeary
+        let knees = try ["L Calf", "R Calf"].map { try #require(person.node.childNode(withName: "Bip01 " + $0, recursively: true)) }
+        for _ in 0..<60 { person.live(travelled: 0.028, seconds: 0.1, gaze: 0) { _ in 0 } }
+        let places = (0..<600).map { _ in
+            person.live(travelled: 0.28 * frame, seconds: frame, gaze: 0) { _ in 0 }
+            return knees.map(\.simdWorldPosition)
+        }
+        for knee in knees.indices {
+            let steps = zip(places, places.dropFirst()).map { $1[knee] - $0[knee] }
+            let twitch = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }.max()!
+            #expect(twitch < 0.005, "\(twitch) m")
+        }
+    }
+
+    /// **The foot they stand on stays where it is.** Half way between standing and walking the
+    /// joints alone put the feet somewhere else, and in a slow walk she slid along farther than
+    /// she went. At a crawl of 0.14 metres a second they still slide nearly all the way: rather
+    /// that than tiny quick steps, see `GaitRules`.
+    @Test(arguments: Person.Who.allCases, [(0.42, 0.45), (0.56, 0.25), (1.4, 0.07)])
+    func nobodySlidesAlong(who: Person.Who, going: (speed: Double, most: Float)) throws {
+        let person = try #require(Person(who, in: .module))
+        for _ in 0..<60 { person.live(travelled: going.speed * 0.1, seconds: 0.1, gaze: 0) { _ in 0 } }
+        let slid = try looks(person, Array(repeating: going.speed, count: 240)).map(\.slid).reduce(0, +)
+        let part = slid / Float(going.speed * 240 * Self.frame)
+        #expect(part < going.most, "\(part) of the way")
+    }
+
+    /// Left alone they look around. Whoever walks off in the middle of that sets off like anybody
+    /// else, and does not have their arms down from one picture to the next.
+    @Test(arguments: Person.Who.allCases) func whoeverSetsOffWhileLookingAroundDoesNotJump(who: Person.Who) throws {
+        /// The farthest any joint goes in one picture.
+        func farthest(havingStoodFor stood: Double) throws -> Float {
+            let person = try #require(Person(who, in: .module)), frame = 1.0 / 60
+            let joints = try #require(Figure(named: "person-\(who.rawValue)", in: .module)).bones.map {
+                try #require(person.node.childNode(withName: $0.name, recursively: true))
+            }
+            for _ in 0..<Int(stood / frame) { person.live(travelled: 0, seconds: frame, gaze: 0) { _ in 0 } }
+            var now = 0.0
+            let places = (0..<20).map { i in
+                now += ((i > 0 ? 1.4 : 0) - now) * (1 - exp(-frame / 0.085))
+                person.live(travelled: now * frame, seconds: frame, gaze: 0) { _ in 0 }
+                return joints.map(\.simdWorldPosition)
+            }
+            return zip(places, places.dropFirst()).map { was, now in zip(was, now).map { simd_distance($0, $1) }.max()! }.max()!
+        }
+        let usual = try farthest(havingStoodFor: 7)
+        for stood in [9.7, 10.5, 11, 12, 13] {
+            let step = try farthest(havingStoodFor: stood)
+            #expect(step < usual * 1.2, "\(step) m, usually \(usual), having stood for \(stood) s")
+        }
+    }
+
+    /// And standing still again, they stand like somebody who never looked around.
+    @Test(arguments: Person.Who.allCases) func whoeverWasCalledAwayFromLookingAroundIsDoneWithIt(who: Person.Who) throws {
+        /// Where their hands and their head are after doing one thing after another.
+        func after(_ plan: [(seconds: Double, speed: Double)]) throws -> [SIMD3<Float>] {
+            let person = try #require(Person(who, in: .module))
+            for (seconds, speed) in plan {
+                for _ in 0..<Int((seconds / Self.frame).rounded()) { person.live(travelled: speed * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 } }
+            }
+            return try ["L Hand", "R Hand", "Head"].map { try #require(person.node.childNode(withName: "Bip01 " + $0, recursively: true)).simdWorldPosition }
+        }
+        func apart(_ one: [SIMD3<Float>], _ other: [SIMD3<Float>]) -> Float { zip(one, other).map { simd_distance($0, $1) }.max()! }
+        #expect(apart(try after([(11, 0)]), try after([(6, 0), (0.5, 1.4), (4.5, 0)])) > 0.08, "or nobody is looking around")
+        let called = apart(try after([(11, 0), (0.5, 1.4), (1, 0)]), try after([(6, 0), (0.5, 1.4), (6, 0)]))
+        #expect(called < 0.002, "\(called) m")
     }
 
     // MARK: - What there is to hear of them
@@ -133,7 +395,7 @@ struct PersonTests {
         var stops = 0
         for frames in 40..<148 {
             let (_, up) = try went(person, Array(repeating: 1, count: frames) + Array(repeating: 0, count: 1))
-            let height = up[up.count - 1], isMidStep = max(height.x, height.y) > 0.05
+            let height = up[up.count - 1], isMidStep = max(height.x, height.y) > 0.03
             let (heard, after) = try went(person, Array(repeating: 0, count: 60))
             let steps = heard.indices.filter { heard[$0].feet > 0 }
             guard isMidStep else { #expect(steps.count <= 1); continue }
