@@ -49,9 +49,11 @@ enum SoundMix {
         /// As `SessionClock` has it.
         var hour = 0.0
         var sea = Source(away: .infinity)
-        /// The nearest spring and the nearest fire, if there are any.
+        /// The nearest spring and the nearest fire that burns, if there are any.
         var spring: Source?
         var fire: Source?
+        /// How high that fire burns, as `FireRules.strength` has it.
+        var blaze = 1.0
         /// 0 in the open, 1 under the trees.
         var wood = 0.0
         /// Metres above the sea.
@@ -96,7 +98,7 @@ enum SoundMix {
         case .spring:
             return nearby(ear.spring, times(-5))
         case .fire:
-            return nearby(ear.fire, times(-3))
+            return nearby(ear.fire, times(-3) * ear.blaze)
         }
     }
 

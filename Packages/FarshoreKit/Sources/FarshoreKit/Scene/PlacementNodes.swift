@@ -69,13 +69,25 @@ public final class PlacementNodes: SCNNode {
 
     /// One frame, for every fire there is: one built anywhere on the island
     /// brightens after dark exactly like the one at spawn.
-    func burn(seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
+    ///
+    /// - Parameter hearths: how much is left in each. One that it is told nothing about burns
+    ///   as well as any.
+    func burn(_ hearths: [Hearth] = [], seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
         kit?.apply(seconds: seconds, eye: eye, sky: sky)
-        for child in childNodes { (child as? CampfireNode)?.burn(seconds: seconds, dt: dt, sky: sky) }
+        for (id, node) in nodesByID {
+            let left = hearths.first { $0.fire.id == id }?.left ?? FireRules.full
+            (node as? CampfireNode)?.burn(left: left, seconds: seconds, dt: dt, sky: sky)
+        }
     }
 
-    /// The light each of them throws, in no order: see `Firelight`.
-    var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze } }
+    /// Another day: see `CampfireNode.settle`.
+    func settle() {
+        for child in childNodes { (child as? CampfireNode)?.settle() }
+    }
+
+    /// The light each of them throws, in no order: see `Firelight`. One that is out throws
+    /// none, and is not among them.
+    var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze }.filter { $0.w > 0 } }
 
     /// Whether that placement currently has a node in the scene. `false` for
     /// an id nothing has ever placed and for one `reconcile` has since

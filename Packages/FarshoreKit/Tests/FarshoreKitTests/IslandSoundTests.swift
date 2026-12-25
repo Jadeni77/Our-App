@@ -21,6 +21,7 @@ struct IslandSoundTests {
             terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
             let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
+            try store.gather(Stock(wood: 40, stone: 40), worldID: world.id, now: Date())
             engine = IslandEngine(terrain: terrain, store: isKept ? store : nil, worldID: isKept ? world.id : nil, isDressed: false, opening: framing, sound: sound)
             // The camp's own fire is as old as the island, and what is done here comes after it.
             now = Date()
@@ -164,6 +165,25 @@ struct IslandSoundTests {
         isle.engine.ask(.build)
         #expect(isle.go(3).joined().isEmpty)
         #expect(isle.engine.fires.count == 2)
+    }
+
+    /// Wood knocks on wood, when their hands get there; and one that was out catches.
+    @Test func aStickIsHeardGoingOnAFire() throws {
+        let isle = try Isle(), home = try #require(isle.engine.fires.first)
+        func feed(after seconds: Double) -> [Noise] {
+            isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: seconds, isNight: false, now: Date())
+            isle.stand(home.x + 1.5, home.z)
+            isle.go(0.2)
+            isle.engine.ask(.feed(home.id))
+            let heard = isle.go(4)
+            #expect(heard[0].isEmpty, "not before they have bent down")
+            return Array(heard.joined())
+        }
+        #expect(feed(after: 300) == [.wood])
+        #expect(feed(after: FireRules.full) == [.light])
+        // It is full, and nothing has been done to it.
+        isle.engine.driver.rekindle()
+        #expect(feed(after: 0).isEmpty)
     }
 
     @Test func aFirePutOutHisses() throws {

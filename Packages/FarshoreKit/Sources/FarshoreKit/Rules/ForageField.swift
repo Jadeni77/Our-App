@@ -4,6 +4,8 @@ import Foundation
 public struct ForagePoint: Hashable, Sendable {
     public enum Kind: Sendable, Hashable {
         case berries, spring
+        /// Lying about, to be picked up and carried off.
+        case loose(Supply)
     }
 
     public let id: Int
@@ -18,44 +20,54 @@ public struct ForagePoint: Hashable, Sendable {
         self.kind = kind
     }
 
-    public var need: Need {
-        switch kind {
-        case .berries: return .food
-        case .spring: return .water
-        }
+    /// What somebody has from it once they have been to it.
+    public enum Gain: Hashable, Sendable {
+        /// That much of a need, there and then.
+        case relief(Need, Double)
+        /// One of these, to carry.
+        case supply(Supply)
     }
 
     /// A handful of berries is a snack, a spring is a proper drink. The
     /// asymmetry is the point: water is easy once you have found it, food is
     /// a running errand until farming (slice 5) makes it stop being one.
-    public var nourishment: Double {
+    public var gain: Gain {
         switch kind {
-        case .berries: return 0.18
-        case .spring: return 0.6
+        case .berries: return .relief(.food, 0.18)
+        case .spring: return .relief(.water, 0.6)
+        case .loose(let supply): return .supply(supply)
         }
     }
 
-    /// The verb `ActionButton` labels itself with. Switched on
-    /// `kind` rather than on `need`: `Kind` has exactly two cases and this
-    /// switch is exhaustive over them, so a third forage kind added later is
-    /// a compiler error here until it is given a verb, rather than silently
-    /// falling through to whichever `Need` case it happens to map to.
+    /// What it is one of, if it is something to carry.
+    public var supply: Supply? {
+        if case .supply(let supply) = gain { return supply }
+        return nil
+    }
+
+    /// The verb `ActionButton` labels itself with. A switch over every kind, so that one
+    /// added later is a compiler error here until it is given a verb.
     public var action: ForageAction {
         switch kind {
         case .berries: return .eat
         case .spring: return .drink
+        case .loose(let supply): return .pickUp(supply)
         }
     }
 
     /// Whether a fire that was there would be on top of it: in the bush the berries
-    /// grow on, or with its stones in the wet. Whatever else grows makes way for a
-    /// fire. What they live on does not.
+    /// grow on, with its stones in the wet, or over what lies there.
     func isUnder(fireAtX x: Double, z: Double) -> Bool {
         switch kind {
         case .berries: return FireKit.covers(ForageField.bush(for: self), x: x, z: z)
         case .spring: return hypot(x - self.x, z - self.z) < FireKit.radius + ForageField.bank
+        case .loose(let supply): return hypot(x - self.x, z - self.z) < FireKit.radius + (supply == .wood ? 1.0 : 0.25)
         }
     }
+
+    /// Whether a fire can be laid on it. Whatever only lies about makes way, like all that
+    /// grows, and is there again when the fire is gone. What somebody lives on does not.
+    var makesWay: Bool { supply != nil }
 }
 
 /// What tapping `ActionButton` does, in words a player reads rather than a
@@ -63,7 +75,13 @@ public struct ForagePoint: Hashable, Sendable {
 /// mapping from `ForagePoint.kind` to a verb is one switch statement a test
 /// can pin, instead of a string literal copied wherever a label is drawn.
 public enum ForageAction: Sendable, Equatable {
-    case drink, eat
+    case drink, eat, pickUp(Supply)
+}
+
+/// Something lying about, and how it lies there.
+public struct Loose: Equatable, Sendable {
+    public let point: ForagePoint
+    public let thing: IslandThing
 }
 
 /// Where the food and water are.
@@ -81,24 +99,20 @@ public enum ForageField {
     /// this were its own number.
     public static let regrowthSeconds: Double = SessionClock.dayLength * 0.75
 
-    /// How each kind likes its ground: how steep it may be, how far above the
-    /// tide it must stand, and how much room it wants to itself.
-    private static func wants(_ kind: ForagePoint.Kind) -> (slope: Double, above: Double, room: Double) {
-        switch kind {
-        case .berries: return (slope: 0.45, above: 1.0, room: 0.9)
-        case .spring: return (slope: 0.13, above: 2.2, room: 2.1)
-        }
-    }
+    /// How a kind likes its ground.
+    private struct Liking {
+        let kind: ForagePoint.Kind
+        /// How steep it may be, how far above the tide it must stand, and how much room it
+        /// wants to itself.
+        let slope: Double, above: Double, room: Double
+        /// The first few of each are somewhere you will find them on the first
+        /// day, whatever the dice say: a handful of bushes inside a minute's walk
+        /// of where you wash up, and one spring a little farther. Metres from the
+        /// landing. A game nobody can start is not a hard game.
+        let first: Int, within: ClosedRange<Double>
 
-    /// The first few of each are somewhere you will find them on the first
-    /// day, whatever the dice say: a handful of bushes inside a minute's walk
-    /// of where you wash up, and one spring a little farther. Metres from the
-    /// landing. A game nobody can start is not a hard game.
-    private static func welcome(_ kind: ForagePoint.Kind) -> (count: Int, within: ClosedRange<Double>) {
-        switch kind {
-        case .berries: return (count: 7, within: 12...46)
-        case .spring: return (count: 1, within: 26...60)
-        }
+        static let berries = Liking(kind: .berries, slope: 0.45, above: 1.0, room: 0.9, first: 7, within: 12...46)
+        static let springs = Liking(kind: .spring, slope: 0.13, above: 2.2, room: 2.1, first: 1, within: 26...60)
     }
 
     /// No two closer than this, or one press of the button is about to be
@@ -119,7 +133,7 @@ public enum ForageField {
     ///
     /// Berries greatly outnumber springs on purpose: water is easy once
     /// you have found it, food is a running errand until farming makes it
-    /// stop being one (see `ForagePoint.nourishment`).
+    /// stop being one (see `ForagePoint.gain`).
     public static let berriesPerIsland = 40
     public static let springsPerIsland = 6
 
@@ -144,12 +158,12 @@ public enum ForageField {
         // it is what lets two devices agree without exchanging anything.
         var random = SeededRandom(seed: seed &+ UInt64(terrain.field.width))
         append(.berries, berries, in: terrain, clearOf: obstacles, using: &random, into: &result)
-        append(.spring, springs, in: terrain, clearOf: obstacles, using: &random, into: &result)
+        append(.springs, springs, in: terrain, clearOf: obstacles, using: &random, into: &result)
         // Nobody gets up to a ledge in the cliffs. What has come to lie on one is thrown for
         // again, and last of all, so that everything else stays where it is.
         for i in result.indices where !leadsAnywhere(from: result[i], in: terrain) {
             for _ in 0..<600 {
-                guard let spot = spot(for: result[i].kind, near: false, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
+                guard let spot = spot(for: result[i].kind == .spring ? .springs : .berries, near: false, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
                 let other = ForagePoint(id: result[i].id, x: spot.x, z: spot.y, kind: result[i].kind)
                 guard leadsAnywhere(from: other, in: terrain) else { continue }
                 result[i] = other
@@ -159,31 +173,29 @@ public enum ForageField {
         return result
     }
 
-    private static func append(_ kind: ForagePoint.Kind, _ count: Int, in terrain: Terrain, clearOf obstacles: Obstacles,
+    private static func append(_ liking: Liking, _ count: Int, in terrain: Terrain, clearOf obstacles: Obstacles,
                                using random: inout SeededRandom, into result: inout [ForagePoint]) {
-        let welcome = welcome(kind)
         var placed = 0, attempts = 0, close = 0
         // Bounded so a pathological island cannot hang the loop. Falling short
         // is survivable; spinning forever is not.
         while placed < count && attempts < count * 600 {
             attempts += 1
             // Near the landing if there is anywhere near it to be.
-            let isNear = placed < welcome.count && close < welcome.count * 300
+            let isNear = placed < liking.first && close < liking.first * 300
             if isNear { close += 1 }
-            guard let spot = spot(for: kind, near: isNear, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
-            result.append(ForagePoint(id: result.count, x: spot.x, z: spot.y, kind: kind))
+            guard let spot = spot(for: liking, near: isNear, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
+            result.append(ForagePoint(id: result.count, x: spot.x, z: spot.y, kind: liking.kind))
             placed += 1
         }
     }
 
     /// One throw of the dice: somewhere on the island, if that is ground this kind likes.
-    private static func spot(for kind: ForagePoint.Kind, near isNear: Bool, in terrain: Terrain, clearOf obstacles: Obstacles,
+    private static func spot(for liking: Liking, near isNear: Bool, in terrain: Terrain, clearOf obstacles: Obstacles,
                              besides others: [ForagePoint], using random: inout SeededRandom) -> SIMD2<Double>? {
-        let extent = terrain.extent, landing = terrain.landing, wants = wants(kind)
+        let extent = terrain.extent, landing = terrain.landing
         let x: Double, z: Double
         if isNear {
-            let within = welcome(kind).within
-            let away = within.lowerBound + random.nextDouble() * (within.upperBound - within.lowerBound)
+            let away = liking.within.lowerBound + random.nextDouble() * (liking.within.upperBound - liking.within.lowerBound)
             let around = random.nextDouble() * 2 * .pi
             x = landing.x + cos(around) * away
             z = landing.z + sin(around) * away
@@ -192,10 +204,10 @@ public enum ForageField {
             z = random.nextDouble() * extent
         }
         guard (0...extent).contains(x), (0...extent).contains(z),
-              terrain.height(atX: x, z: z) > terrain.definition.seaLevel + wants.above,
-              terrain.steepness(atX: x, z: z, within: terrain.definition.cellSize) < wants.slope,
+              terrain.height(atX: x, z: z) > terrain.definition.seaLevel + liking.above,
+              terrain.steepness(atX: x, z: z, within: terrain.definition.cellSize) < liking.slope,
               hypot(x - landing.x, z - landing.z) > clearing,
-              obstacles.isClear(x: x, z: z, radius: wants.room),
+              obstacles.isClear(x: x, z: z, radius: liking.room),
               others.allSatisfy({ hypot($0.x - x, $0.z - z) > spacing }) else { return nil }
         return SIMD2(x, z)
     }
@@ -204,15 +216,30 @@ public enum ForageField {
         LocomotionRules.leadsAnywhere(fromX: point.x, z: point.z, on: terrain, trying: 1)
     }
 
+    /// What there is to pick up among the things the island was drawn with.
+    ///
+    /// Where it lies was settled when the island was drawn (`Tools/farshore-assets/island.py`),
+    /// and there are no dice in it: it is where somebody can walk to and will see it. What would
+    /// lie in reach along with food or water is left out, and then it is not drawn either.
+    public static func loose(among things: [IslandThing], besides food: [ForagePoint]) -> [Loose] {
+        var loose: [Loose] = []
+        for thing in things {
+            guard let supply = thing.supply, food.allSatisfy({ hypot($0.x - thing.x, $0.z - thing.z) > spacing }) else { continue }
+            loose.append(Loose(point: ForagePoint(id: food.count + loose.count, x: thing.x, z: thing.z, kind: .loose(supply)), thing: thing))
+        }
+        return loose
+    }
+
     /// Whatever was growing where a spring comes up, taken out.
     public static func cleared(_ things: [IslandThing], for points: [ForagePoint]) -> [IslandThing] {
         let springs = points.filter { $0.kind == .spring }
         return things.filter { thing in !springs.contains { hypot($0.x - thing.x, $0.z - thing.z) < 2.6 } }
     }
 
-    /// The island with its food and water put into it.
+    /// The island with its food and water put into it, and without what can be picked up: that
+    /// is not always there, and `ForageNodes` draws it.
     public static func dressed(_ things: [IslandThing], for points: [ForagePoint]) -> [IslandThing] {
-        cleared(things, for: points) + dressing(for: points)
+        cleared(things, for: points).filter { $0.supply == nil } + dressing(for: points)
     }
 
     /// What stands round each point to show it is there: the bush the berries
@@ -245,6 +272,13 @@ public enum ForageField {
         var random = SeededRandom(seed: 0xB0_5A &+ UInt64(point.id) &* 104_729)
         return IslandThing(kind: .shrub, x: point.x, z: point.z, turn: random.nextDouble() * 2 * .pi,
                            scale: 0.95 + random.nextDouble() * 0.3, variant: 0)
+    }
+
+    /// Whether it is there to be had: nobody has been to it lately, and there is no fire on it.
+    /// Asked by the button and by whoever draws it, so the two cannot disagree.
+    static func isThere(_ point: ForagePoint, pickedAt: Date?, under fires: [FirePosition], now: Date) -> Bool {
+        isAvailable(point.kind, pickedAt: pickedAt, now: now)
+            && !(point.makesWay && fires.contains { point.isUnder(fireAtX: $0.x, z: $0.z) })
     }
 
     /// **Availability derives from a timestamp; nothing counts anything.**

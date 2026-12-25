@@ -20,6 +20,12 @@ public struct Stock: Hashable, Sendable {
 
     public static let none = Stock()
 
+    public static func one(_ supply: Supply) -> Stock {
+        var stock = none
+        stock[supply] = 1
+        return stock
+    }
+
     public subscript(_ supply: Supply) -> Int {
         get {
             switch supply {

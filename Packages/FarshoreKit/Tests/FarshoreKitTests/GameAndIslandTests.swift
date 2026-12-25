@@ -20,7 +20,7 @@ struct GameAndIslandTests {
         private var time: TimeInterval = 100
         private var now: Date
 
-        init(settings change: (inout Settings) -> Void = { _ in }, fires: [SIMD2<Double>] = []) throws {
+        init(settings change: (inout Settings) -> Void = { _ in }, fires: [SIMD2<Double>] = [], with stock: Stock = Stock(wood: 40, stone: 40)) throws {
             let defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
             var settings = Settings()
             settings.who = .woman
@@ -28,6 +28,7 @@ struct GameAndIslandTests {
             settings.save(to: defaults)
             let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
+            try store.gather(stock, worldID: world.id, now: Date())
             for (i, fire) in fires.enumerated() {
                 try store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: world.id, now: Date(timeIntervalSinceNow: Double(i) - 1000))
             }

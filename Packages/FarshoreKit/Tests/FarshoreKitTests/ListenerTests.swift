@@ -10,7 +10,7 @@ struct ListenerTests {
         Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
     }
 
-    private func fire(_ at: SIMD2<Double>) -> FirePosition { FirePosition(id: UUID(), x: at.x, z: at.y) }
+    private func fire(_ at: SIMD2<Double>, left: Double = FireRules.full) -> Hearth { Hearth(FirePosition(id: UUID(), x: at.x, z: at.y), left: left) }
 
     /// Which way is right on the screen, as the camera itself has it.
     private func right(looking heading: Double) -> SIMD2<Double> {
@@ -27,7 +27,7 @@ struct ListenerTests {
         let listener = Listener(on: Ground.flat(), springs: [], cover: nil), here = SIMD2(32.0, 32.0)
         let ahead = SIMD2(sin(heading), cos(heading)), right = right(looking: heading)
         func side(_ way: SIMD2<Double>) -> Double {
-            listener.ear(at: here, looking: heading, hour: 0, fires: [fire(here + way * 5)]).fire?.side ?? .nan
+            listener.ear(at: here, looking: heading, hour: 0, hearths: [fire(here + way * 5)]).fire?.side ?? .nan
         }
         #expect(abs(side(right) - 1) < 1e-4)
         #expect(abs(side(-right) + 1) < 1e-4)
@@ -39,7 +39,7 @@ struct ListenerTests {
     @Test func turningRoundTheSeaGoesTheOtherWay() throws {
         let terrain = try island(), listener = Listener(on: terrain, springs: [], cover: nil)
         let out = terrain.definition.outlook, here = SIMD2(terrain.landing.x, terrain.landing.z)
-        func sea(_ heading: Double) -> SoundMix.Source { listener.ear(at: here, looking: heading, hour: 0, fires: []).sea }
+        func sea(_ heading: Double) -> SoundMix.Source { listener.ear(at: here, looking: heading, hour: 0, hearths: []).sea }
         #expect(sea(out).away < 40)
         #expect(abs(sea(out).side) < 0.35)
         #expect(sea(out + .pi / 2).side > 0.5, "turned to the left of it, it is on the right")
@@ -50,7 +50,7 @@ struct ListenerTests {
     /// From inland there is less of it, and from up on the hill less again.
     @Test func theSeaIsAsFarAwayAsItIs() throws {
         let terrain = try island(), listener = Listener(on: terrain, springs: [], cover: nil)
-        func away(_ x: Double, _ z: Double) -> Double { listener.ear(at: SIMD2(x, z), looking: 0, hour: 0, fires: []).sea.away }
+        func away(_ x: Double, _ z: Double) -> Double { listener.ear(at: SIMD2(x, z), looking: 0, hour: 0, hearths: []).sea.away }
         let landing = terrain.landing
         #expect(away(landing.x + 60, landing.z) > away(landing.x, landing.z) + 15)
     }
@@ -60,18 +60,30 @@ struct ListenerTests {
     @Test func onlyTheNearestSpringAndFireAreHeard() {
         let here = SIMD2(32.0, 32.0), near = here + SIMD2(0, 4), far = here + SIMD2(-9, 0)
         for order in [[near, far], [far, near]] {
-            let ear = Listener(on: Ground.flat(), springs: order, cover: nil).ear(at: here, looking: 0, hour: 0, fires: order.map(fire))
+            let ear = Listener(on: Ground.flat(), springs: order, cover: nil).ear(at: here, looking: 0, hour: 0, hearths: order.map { fire($0) })
             #expect(ear.spring?.away == 4)
             #expect(ear.fire?.away == 4)
         }
-        let nothing = Listener(on: Ground.flat(), springs: [], cover: nil).ear(at: here, looking: 0, hour: 0, fires: [])
+        let nothing = Listener(on: Ground.flat(), springs: [], cover: nil).ear(at: here, looking: 0, hour: 0, hearths: [])
         #expect(nothing.spring == nil && nothing.fire == nil)
         #expect(nothing.sea.away == .infinity)
     }
 
+    /// The one that burns, though they are standing at the other; and one that burns low is
+    /// heard to.
+    @Test func aFireThatIsOutIsNotHeard() {
+        let here = SIMD2(32.0, 32.0), listener = Listener(on: Ground.flat(), springs: [], cover: nil)
+        func ear(_ hearths: [Hearth]) -> SoundMix.Ear { listener.ear(at: here, looking: 0, hour: 0, hearths: hearths) }
+        let out = fire(here + SIMD2(0, 1), left: 0), low = fire(here + SIMD2(0, 6), left: 40)
+        #expect(ear([out, low]).fire?.away == 6 && ear([low, out]).fire?.away == 6)
+        #expect(ear([out, low]).blaze == FireRules.strength(40))
+        #expect(ear([out]).fire == nil && ear([out]).blaze == 0)
+        #expect(ear([low, fire(here + SIMD2(0, 3))]).blaze == 1, "of the one that is heard, and not of another")
+    }
+
     /// Standing in it is nowhere to be to the left or the right of.
     @Test func whatIsUnderfootIsInTheMiddle() {
-        let here = SIMD2(32.0, 32.0), ear = Listener(on: Ground.flat(), springs: [here], cover: nil).ear(at: here, looking: 1, hour: 0, fires: [])
+        let here = SIMD2(32.0, 32.0), ear = Listener(on: Ground.flat(), springs: [here], cover: nil).ear(at: here, looking: 1, hour: 0, hearths: [])
         #expect(ear.spring == SoundMix.Source(away: 0, side: 0))
     }
 
@@ -80,12 +92,12 @@ struct ListenerTests {
     @Test func theHourTheHeightAndTheWoodAreAllThere() {
         let cover = GroundCover(width: 2, reach: 64, wood: [0, 255, 0, 255], rock: [0, 0, 0, 0])
         let listener = Listener(on: Ground.drawn(seaLevel: 20) { _, _ in 27 }, springs: [], cover: cover)
-        let ear = listener.ear(at: SIMD2(50, 20), looking: 0, hour: 0.3, fires: [], swimming: 0.4)
+        let ear = listener.ear(at: SIMD2(50, 20), looking: 0, hour: 0.3, hearths: [], swimming: 0.4)
         #expect(ear.hour == 0.3)
         #expect(abs(ear.height - 7) < 0.01)
         #expect(ear.wood == 1)
         #expect(ear.swimming == 0.4)
-        #expect(listener.ear(at: SIMD2(10, 20), looking: 0, hour: 0, fires: []).wood == 0)
+        #expect(listener.ear(at: SIMD2(10, 20), looking: 0, hour: 0, hearths: []).wood == 0)
         #expect(listener.underfoot(at: SIMD2(50, 20)) == .leaves)
         #expect(listener.underfoot(at: SIMD2(10, 20)) == .grass)
     }

@@ -97,7 +97,6 @@ final class Greenery {
         let stones = (0..<6).map { k in
             (geometry("rock\(k)", stone), geometry("rock\(k)-mid", stone))
         }
-        let sticks = ["a", "b", "c"].map { geometry("branch\($0)", wood) }
         let log = (geometry("log", stone), geometry("log-mid", stone)), shell = geometry("shell", wood)
 
         for thing in things {
@@ -109,8 +108,11 @@ final class Greenery {
             case .fern:
                 let standing = Standing(thing: thing, transform: stance, at: at)
                 ferns[Self.cell(at), default: []].append(standing)
-            case .rock, .log, .driftwood, .shell:
-                let node = SCNNode(geometry: thing.kind == .shell ? shell : sticks[thing.variant % 3])
+            case .driftwood, .stone:
+                // Whoever can be asked whether it is still there draws it: `ForageNodes`.
+                break
+            case .rock, .log, .shell:
+                let node = SCNNode(geometry: shell)
                 node.castsShadow = false
                 if thing.kind == .rock || thing.kind == .log {
                     // Near and far, a shape of its own, because it casts a shadow
@@ -394,7 +396,7 @@ extension IslandThing {
         switch kind {
         case .windbent: foot.y -= 0.17 * Float(scale)
         case .tall, .bush, .shrub: foot.y -= 0.06 * Float(scale)
-        case .fern, .rock, .log, .driftwood, .shell:
+        case .fern, .rock, .log, .driftwood, .shell, .stone:
             up = simd_normalize(SIMD3(Float(terrain.height(atX: x - 0.6, z: z) - terrain.height(atX: x + 0.6, z: z)), 1.2,
                                       Float(terrain.height(atX: x, z: z - 0.6) - terrain.height(atX: x, z: z + 0.6))))
         }

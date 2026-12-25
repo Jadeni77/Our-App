@@ -38,7 +38,7 @@ enum TemporaryStores {
     }
 }
 
-/// A store with one fire in it that has stopped accepting writes.
+/// A store with one fire in it, and enough to build another, that has stopped accepting writes.
 ///
 /// Seeded through an ordinary container, then reopened `allowsSave: false` —
 /// which, to `save()`, is what a full disk or a locked file looks like: it
@@ -54,7 +54,7 @@ struct UnwritableStore {
     /// The one fire that really is in the store.
     let seededID: UUID
 
-    init(fireAtX x: Double, z: Double) throws {
+    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5)) throws {
         let url = try TemporaryStores.newStoreURL()
         let schema = Schema(FarshoreStore.models)
 
@@ -68,6 +68,7 @@ struct UnwritableStore {
             worldID = world.id
             seededID = try seeding.place(kind: .campfire, x: x, z: z,
                                          worldID: world.id, now: Date()).id
+            try seeding.gather(stock, worldID: world.id, now: Date())
         }
 
         let readOnly = try oneAtATime { try ModelContainer(for: schema, configurations: [

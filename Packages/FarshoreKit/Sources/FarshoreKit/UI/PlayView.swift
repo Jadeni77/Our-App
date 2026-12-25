@@ -151,6 +151,8 @@ struct ActionButton: View {
             switch point.action {
             case .drink: return "farshore.action.drink"
             case .eat: return "farshore.action.eat"
+            case .pickUp(.wood): return "farshore.action.stick"
+            case .pickUp(.stone): return "farshore.action.stone"
             }
         case .takeBack: return "farshore.action.takeBack"
         case .feed(_, let isOut): return isOut ? "farshore.action.light" : "farshore.action.feed"
@@ -169,6 +171,7 @@ struct ActionGlyph: View {
             switch point.action {
             case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
             case .eat: Berries()
+            case .pickUp: Image(systemName: "hand.raised").resizable().scaledToFit()
             }
         case .takeBack: Image(systemName: "shippingbox").resizable().scaledToFit()
         case .feed: Image(systemName: "flame.fill").resizable().scaledToFit()

@@ -16,7 +16,13 @@ final class Marks: SCNNode {
     private var ringed: SIMD2<Double>?
 
     /// Metres above the ground, over each kind of thing.
-    private static func height(over kind: ForagePoint.Kind) -> Double { kind == .berries ? 1.42 : 0.72 }
+    private static func height(over kind: ForagePoint.Kind) -> Double {
+        switch kind {
+        case .berries: return 1.42
+        case .spring: return 0.72
+        case .loose: return 0.38
+        }
+    }
 
     override init() {
         glow = Self.paint(UIColor(red: 1, green: 0.72, blue: 0.42, alpha: 1))

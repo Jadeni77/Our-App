@@ -162,7 +162,7 @@ extension Shaders {
     // MARK: - Wood and stone
 
     /// solidLook: x moss on top, y how far toward the island's own grey, z sea
-    /// level (for the tide line).
+    /// level (for the tide line), w how much paler than its picture: 1 is twice as light.
     static let solidArguments = """
     texture2d_array<float> solidColors;
     texture2d_array<float> solidShapes;
@@ -182,7 +182,7 @@ extension Shaders {
     float3 fsUp = normalize((scn_frame.inverseViewTransform * float4(fsN, 0.0)).xyz);
     float3 fsWhere = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float fsGrey = dot(fsC, float3(0.30, 0.55, 0.15));
-    fsC = mix(fsC, fsGrey * float3(1.02, 0.96, 0.88), solidLook.y);
+    fsC = mix(fsC, fsGrey * float3(1.02, 0.96, 0.88), solidLook.y) * (1.0 + solidLook.w);
     float fsMoss = smoothstep(0.35, 0.80, fsUp.y + fsGrey * 0.5) * solidLook.x * smoothstep(1.5, 5.0, fsWhere.y - solidLook.z);
     fsC = mix(fsC, fsGrey * float3(0.62, 0.78, 0.30), fsMoss);
     float fsWet = smoothstep(0.85, 0.25, fsWhere.y - solidLook.z);

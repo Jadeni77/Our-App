@@ -21,6 +21,9 @@ struct FirelightTests {
         private let scene = SCNScene(), eye = SCNNode(), atmosphere: Atmosphere
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         private var built: PlacementNodes?
+        private let fire = FirePosition(id: UUID(), x: 0, z: 0)
+        /// Seconds there are left in it.
+        var left = FireRules.full
         /// When it was last looked at.
         private var last: Double?
         nonisolated static let floor = SIMD3<Float>(0, 40, 0)
@@ -56,7 +59,7 @@ struct FirelightTests {
             let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module)))
             let fires = PlacementNodes(on: Ground.flat(at: Double(Self.floor.y)), kit: kit)
             if isNew { fires.reconcile([]) }
-            fires.reconcile([(id: UUID(), kind: .campfire, x: 0, z: 0)])
+            fires.reconcile([(id: fire.id, kind: .campfire, x: 0, z: 0)])
             fires.enumerateHierarchy { node, _ in
                 guard let material = node.geometry?.firstMaterial else { return }
                 switch part {
@@ -103,7 +106,7 @@ struct FirelightTests {
             eye.simdOrientation = Self.turned(back: from - spot)
             atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
             atmosphere.light(by: Firelight(fires: fires, seenFrom: eye.simdPosition, body: body))
-            built?.burn(seconds: seconds, dt: seconds - (last ?? seconds), eye: eye.simdPosition, sky: atmosphere.state)
+            built?.burn([Hearth(fire, left: left)], seconds: seconds, dt: seconds - (last ?? seconds), eye: eye.simdPosition, sky: atmosphere.state)
             last = seconds
             built?.isHidden = fires.isEmpty
             let size = CGSize(width: across, height: across)
@@ -373,6 +376,162 @@ struct FirelightTests {
         let first = high(after: 0), later = high(after: 1.3)
         #expect((0.4...0.75).contains(first) && later > first + 0.1 && later < 0.95, "\(first), \(later)")
         #expect(high(after: 1.7) == 1)
+    }
+
+    // MARK: - One that runs out
+
+    /// A fire with nothing drawn of it but what a frame says of it.
+    @MainActor private final class Burning {
+        let fires: PlacementNodes, kit: FireKit?
+        private let fire = FirePosition(id: UUID(), x: 0, z: 0), sky = SkyState(timeOfDay: night)
+        private var time = 10.0
+
+        init(isDrawn: Bool = false) throws {
+            kit = isDrawn ? FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module))) : nil
+            fires = PlacementNodes(on: Ground.flat(), kit: kit)
+            fires.reconcile([(id: fire.id, kind: .campfire, x: 0, z: 0)])
+        }
+
+        /// So long with that much left in it.
+        func go(_ seconds: Double, left: Double) {
+            for _ in 0..<Int((seconds * 30).rounded()) {
+                time += 1.0 / 30
+                fires.burn([Hearth(fire, left: left)], seconds: time, dt: 1.0 / 30, eye: .zero, sky: sky)
+            }
+        }
+
+        /// How bright it is now, whatever the flicker, beside one that burns well.
+        func bright() -> Float {
+            let usual = PlacementNodes(on: Ground.flat())
+            usual.reconcile([(id: fire.id, kind: .campfire, x: 0, z: 0)])
+            usual.burn(seconds: time, dt: 0, eye: .zero, sky: sky)
+            return (fires.lights.first?.w ?? 0) / usual.lights[0].w
+        }
+
+        /// How big that part of it is drawn, up and across, or `nil` if it is not drawn at all.
+        func size(_ part: KeyPath<FireKit, SCNGeometry>) -> SIMD2<Float>? {
+            fires.childNodes { node, _ in node.geometry === kit?[keyPath: part] }.first.flatMap { $0.isHidden ? nil : SIMD2($0.simdScale.y, $0.simdScale.x) }
+        }
+
+        func wood() throws -> SIMD2<Float> {
+            let logs = try #require(kit?.logs?.materials.first)
+            let burnt = fires.childNodes { node, _ in node.geometry?.materials.contains(logs) == true }, pile = try #require(burnt.first)
+            return SIMD2(pile.simdScale.y, pile.simdScale.x)
+        }
+    }
+
+    /// There are no numbers on the screen, so this is all that says how long it will last. It
+    /// burns as high as ever until there is some reason to look for wood, and never so low that
+    /// it could be taken for one that is out.
+    @Test func aFireThatRunsOutBurnsLower() throws {
+        let bright = try [FireRules.full, FireRules.low + 1, FireRules.low / 2, 5].map { left -> Float in
+            let burning = try Burning()
+            burning.go(6, left: left)
+            return burning.bright()
+        }
+        #expect(abs(bright[0] - 1) < 0.02 && abs(bright[1] - 1) < 0.02, "\(bright)")
+        #expect(bright[2] < 0.75 && bright[3] < bright[2] - 0.2 && bright[3] > 0.25, "\(bright)")
+        // And it does not drop from one frame to the next.
+        let sinking = try Burning()
+        sinking.go(1, left: FireRules.full)
+        sinking.go(0.1, left: 5)
+        #expect(sinking.bright() > 0.85)
+    }
+
+    @Test func theWoodOfAFireBurnsDown() throws {
+        let sizes = try [FireRules.full, FireRules.low, 5, 0].map { left -> SIMD2<Float> in
+            let burning = try Burning(isDrawn: true)
+            burning.go(8, left: left)
+            return try burning.wood()
+        }
+        #expect(sizes[0].x > 0.99 && sizes[0].y > 0.99, "\(sizes)")
+        #expect(zip(sizes, sizes.dropFirst()).allSatisfy { $0.x > $1.x + 0.05 && $0.y >= $1.y }, "\(sizes)")
+        #expect(sizes[3].x > 0.3 && sizes[3].y > 0.6, "there is still something lying there: \(sizes)")
+    }
+
+    /// Dark, cold, and black: no flames, no light, no glow in the air or in the coals.
+    @Test func aFireThatIsOutIsOnlyAshes() throws {
+        let burning = try Burning(isDrawn: true)
+        burning.go(1, left: 3)
+        #expect(burning.fires.lights.count == 1 && burning.size(\.flames) != nil && burning.size(\.glow) != nil)
+        burning.go(5, left: 0)
+        #expect(burning.fires.lights.isEmpty)
+        #expect(burning.size(\.flames) == nil && burning.size(\.sparks) == nil && burning.size(\.glow) == nil)
+
+        let elsewhere = [SIMD4<Float>(500, 0, 0, 1)]
+        func embers(_ left: Double) throws -> Double {
+            let clearing = Clearing()
+            try clearing.build(only: .wood)
+            clearing.left = left
+            _ = try clearing.photograph(SIMD3(0, 0.2, 0), from: SIMD3(0, 1.4, -2), after: 0, fires: elsewhere, across: 32)
+            let seen = try clearing.photograph(SIMD3(0, 0.2, 0), from: SIMD3(0, 1.4, -2), after: 8, fires: elsewhere, across: 96)
+            return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
+        }
+        let usual = try embers(FireRules.full), low = try embers(30), out = try embers(0)
+        #expect(usual > 0.01 && out < usual * 0.02, "\(out), and \(usual) is usual")
+        #expect(low > usual * 0.3, "one that is nearly out is a heap of coals: \(low), and \(usual) is usual")
+    }
+
+    /// It has caught, and it says so. A moment later it burns as it does with that much in it.
+    @Test func aStickMakesAFireLeapUp() throws {
+        let burning = try Burning(isDrawn: true), usual = try Burning(isDrawn: true)
+        usual.go(8, left: 180)
+        burning.go(8, left: 105)
+        let before = try #require(burning.size(\.flames)), pile = try burning.wood(), then = try #require(usual.size(\.flames))
+        burning.go(0.4, left: 180)
+        let up = try #require(burning.size(\.flames))
+        #expect(up.x > then.x * 1.12 && up.x > before.x * 1.25, "\(before), \(up), and \(then) in the end")
+        burning.go(5, left: 180)
+        #expect(abs(try #require(burning.size(\.flames)).x - then.x) < 0.02)
+        #expect(try burning.wood().x > pile.x)
+        // It is the stick that does it, and not that somebody has looked at it again.
+        burning.go(0.4, left: 180)
+        #expect(abs(try #require(burning.size(\.flames)).x - then.x) < 0.02)
+    }
+
+    /// What there was of it goes on up, and nothing comes after it.
+    @Test func theLastOfTheSmokeDriftsAway() throws {
+        let clearing = Clearing()
+        try clearing.build()
+        func smoke(_ up: Float, after seconds: Double) throws -> Double {
+            let spot = SIMD3<Float>(up * 0.12, up, -up * 0.07), from = SIMD3<Float>(up * 0.12, up * 0.7, -12)
+            return try (0..<5).map { turn in
+                let when = seconds + Double(turn) * 0.3
+                return abs(brightness(try clearing.see(spot, from: from, hour: 0.36, after: when)) - brightness(try clearing.see(spot, from: from, hour: 0.36, after: when, fires: [])))
+            }.max()!
+        }
+        let low = try smoke(2.6, after: 1), high = try smoke(7, after: 3)
+        #expect(low > 0.004 && high > 0.004, "or there is none to look for: \(low), \(high)")
+        clearing.left = 0
+        _ = try smoke(2.6, after: 5)
+        #expect(try smoke(7, after: 7) > high * 0.4, "what was up there still is")
+        #expect(try smoke(2.6, after: 9) < low * 0.15, "and none comes off it any more")
+        #expect(try smoke(7, after: 24) < high * 0.05)
+        #expect(try smoke(2.6, after: 26) < low * 0.05)
+    }
+
+    /// Cold wood takes as long to catch the second time.
+    @Test func litAgainItCatchesLikeANewOne() throws {
+        let burning = try Burning(isDrawn: true)
+        burning.go(30, left: 0)
+        burning.go(0.1, left: 75)
+        #expect(burning.bright() < 0.25 && burning.fires.lights.count == 1)
+        burning.go(1, left: 75)
+        let half = burning.bright()
+        burning.go(5, left: 75)
+        #expect(half > 0.1 && burning.bright() > half * 1.5 && abs(burning.bright() - Float(FireRules.strength(75))) < 0.03, "\(half), \(burning.bright())")
+    }
+
+    /// Another morning. Whatever it was last night, it has been burning since before they
+    /// opened their eyes.
+    @Test func inTheMorningItHasBeenBurningForHours() throws {
+        let burning = try Burning(isDrawn: true)
+        burning.go(30, left: 0)
+        burning.fires.settle()
+        burning.go(1.0 / 30, left: FireRules.full)
+        let wood = try burning.wood()
+        #expect(burning.bright() == 1 && wood == SIMD2(1, 1))
+        #expect(burning.size(\.flames) == SIMD2(1, 1) && burning.size(\.smoke) == SIMD2(1, 1))
     }
 
     /// SceneKit lights a leaf by another law than a stone, and left to it the
