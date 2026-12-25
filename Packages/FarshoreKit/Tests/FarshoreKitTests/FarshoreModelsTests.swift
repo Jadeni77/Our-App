@@ -121,20 +121,24 @@ struct FarshoreModelsTests {
     /// **Pinned, because a derived id is frozen the moment a row carries it.**
     /// Every other test here compares a derivation with itself, which a changed
     /// namespace, a different name encoding or a swapped hash would all pass.
-    /// These two literals were computed by a different implementation entirely,
+    /// These literals were computed by a different implementation entirely,
     /// Python's `uuid.uuid5` (RFC 4122 §4.3), with the namespaces in
-    /// `FarshoreWorld.derivedID` and `FarshorePlacement.spawnFireID`:
+    /// `FarshoreWorld.derivedID`, `FarshorePlacement.spawnFireID` and
+    /// `FarshoreGather.returnedID`:
     ///
     ///     uuid5(F0A25000-0000-4000-8000-000000000001, "farshore-01")
     ///     uuid5(F0A25000-0000-4000-8000-000000000002, <that world id, uppercase>)
+    ///     uuid5(F0A25000-0000-4000-8000-000000000003, <that fire's id, uppercase>/wood) and /stone
     ///
     /// If this fails, do not update the literals: a row already written under
     /// the old id can never be converged with one written under the new.
     @Test func theDerivedIdsAreExactlyWhatRFC4122SaysTheyAre() throws {
         let world = FarshoreWorld.derivedID(islandAsset: "farshore-01")
         #expect(world == UUID(uuidString: "157BC339-F56B-5B46-82D1-01BB3CBED99D"))
-        #expect(FarshorePlacement.spawnFireID(worldID: world)
-                == UUID(uuidString: "C9B61D79-CCF8-5769-890E-919EBFD4C462"))
+        let fire = FarshorePlacement.spawnFireID(worldID: world)
+        #expect(fire == UUID(uuidString: "C9B61D79-CCF8-5769-890E-919EBFD4C462"))
+        #expect(FarshoreGather.returnedID(from: fire, .wood) == UUID(uuidString: "E6B0CEB6-4427-516B-8AE1-05F8DD12B7F4"))
+        #expect(FarshoreGather.returnedID(from: fire, .stone) == UUID(uuidString: "12BDDF96-CC23-5608-BB6A-353B56672BAC"))
     }
 
     /// **A placement is random unless it is told otherwise**, so a fire built

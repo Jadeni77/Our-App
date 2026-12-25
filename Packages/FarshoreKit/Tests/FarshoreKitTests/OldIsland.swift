@@ -14,9 +14,13 @@ enum OldIsland {
     static let landing = (x: 240.0, z: 262.0), second = (x: 251.5, z: 270.25)
     static let secondID = UUID(uuidString: "9429B3FB-EF76-43F8-82DF-70595EC733AB")!
     static let putOutID = UUID(uuidString: "8C7A6BFE-633C-414E-B4F5-2CFDC1F0787D")!
+    /// When the world on it was made, in seconds since 1970.
+    static let began = 1_798_222_910.238515
 
     /// A copy of the file, for a test to open and write in.
-    static func copy() throws -> URL {
+    static func copy() throws -> URL { try unpacked(file) }
+
+    static func unpacked(_ file: String) throws -> URL {
         let packed = try #require(Data(base64Encoded: file, options: .ignoreUnknownCharacters))
         let url = try TemporaryStores.newStoreURL()
         try (packed as NSData).decompressed(using: .zlib).write(to: url)

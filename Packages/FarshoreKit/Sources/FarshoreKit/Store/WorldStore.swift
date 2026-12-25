@@ -135,13 +135,22 @@ public final class WorldStore {
     /// makes up for it. A kind this build does not know counts for nothing here and is
     /// left where it is.
     public func stock(worldID: UUID) throws -> Stock {
+        let gathered = try context.fetch(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID }))
+        let spent = try context.fetch(FetchDescriptor<FarshoreSpend>(predicate: #Predicate { $0.worldID == worldID }))
+        return Self.sum(gathered) - Self.sum(spent)
+    }
+
+    /// Every record once, however many copies of it there are (F14): the oldest, and of two
+    /// that are as old as each other the one for more. What both phones have to agree on is
+    /// decided by what the records say, as it is for placements.
+    private static func sum(_ rows: [some Counted]) -> Stock {
+        var counted: [UUID: (at: Date, kind: String, amount: Int)] = [:]
+        for row in rows {
+            if let held = counted[row.id], (held.at, -held.amount) <= (row.createdAt, -row.amount) { continue }
+            counted[row.id] = (row.createdAt, row.kind, row.amount)
+        }
         var stock = Stock.none
-        for row in try context.fetch(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID })) {
-            if let supply = Supply(rawValue: row.kind) { stock[supply] += row.amount }
-        }
-        for row in try context.fetch(FetchDescriptor<FarshoreSpend>(predicate: #Predicate { $0.worldID == worldID })) {
-            if let supply = Supply(rawValue: row.kind) { stock[supply] -= row.amount }
-        }
+        for row in counted.values { if let supply = Supply(rawValue: row.kind) { stock[supply] += row.amount } }
         return stock
     }
 
@@ -156,10 +165,11 @@ public final class WorldStore {
     }
 
     /// Not saved yet: what is gathered or used along with something else is saved along
-    /// with it.
-    private func write(gathered: Stock = .none, spent: Stock = .none, worldID: UUID, now: Date) {
+    /// with it. `from` is what was taken down, if that is where it comes from.
+    private func write(gathered: Stock = .none, from placementID: UUID? = nil, spent: Stock = .none, worldID: UUID, now: Date) {
         for supply in Supply.allCases where gathered[supply] > 0 {
-            context.insert(FarshoreGather(worldID: worldID, supply: supply, amount: gathered[supply], createdAt: now))
+            let id = placementID.map { FarshoreGather.returnedID(from: $0, supply) } ?? UUID()
+            context.insert(FarshoreGather(id: id, worldID: worldID, supply: supply, amount: gathered[supply], createdAt: now))
         }
         for supply in Supply.allCases where spent[supply] > 0 {
             context.insert(FarshoreSpend(worldID: worldID, supply: supply, amount: spent[supply], createdAt: now))
@@ -201,17 +211,20 @@ public final class WorldStore {
     /// out is burning still. A row already tombstoned is left as it is, so the
     /// moment a thing was torn down stays the moment it was torn down.
     ///
-    /// `givingBack` is what can be used again of it, in the same save.
+    /// `givingBack` is what can be used again of it, in the same save, and only from what was
+    /// still standing: what is taken down twice does not come back twice.
     public func remove(_ placement: FarshorePlacement, givingBack: Stock = .none, now: Date) throws {
         let id = placement.id, worldID = placement.worldID
         let rows = try context.fetch(
             FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == id }))
         guard !rows.isEmpty else { throw WorldStoreError.placementNotFound(id) }
-        for row in rows where row.deletedAt == nil {
+        let standing = rows.filter { $0.deletedAt == nil }
+        guard !standing.isEmpty else { return }
+        for row in standing {
             row.deletedAt = now
             row.updatedAt = now
         }
-        write(gathered: givingBack, worldID: worldID, now: now)
+        write(gathered: givingBack, from: id, worldID: worldID, now: now)
         try commit()
     }
 
@@ -241,6 +254,16 @@ public final class WorldStore {
         }
     }
 }
+
+/// A record of how much of something there came to be, or went.
+private protocol Counted {
+    var id: UUID { get }
+    var kind: String { get }
+    var amount: Int { get }
+    var createdAt: Date { get }
+}
+extension FarshoreGather: Counted {}
+extension FarshoreSpend: Counted {}
 
 public enum WorldStoreError: Error, Equatable {
     /// `remove` was handed a placement this store has no row for.

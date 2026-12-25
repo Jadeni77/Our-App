@@ -233,13 +233,16 @@ struct WorldStoreTests {
     @Test func aKindThisVersionDoesNotKnowIsLeftAlone() throws {
         let (store, container) = try storeAndContainer()
         let world = UUID(), context = ModelContext(container)
-        let rope = FarshoreGather(worldID: world, supply: .wood, amount: 7, createdAt: Date())
+        let rope = FarshoreGather(worldID: world, supply: .wood, amount: 7, createdAt: Date()), used = FarshoreSpend(worldID: world, supply: .wood, amount: 3, createdAt: Date())
         rope.kind = "rope"
+        used.kind = "rope"
         context.insert(rope)
+        context.insert(used)
         try context.save()
         try store.gather(Stock(wood: 1), worldID: world, now: Date())
         #expect(try store.stock(worldID: world) == Stock(wood: 1))
         #expect(try ModelContext(container).fetch(FetchDescriptor<FarshoreGather>()).map(\.kind).sorted() == ["rope", "wood"])
+        #expect(try ModelContext(container).fetch(FetchDescriptor<FarshoreSpend>()).map(\.kind) == ["rope"])
     }
 
     /// Two people can each spend the last of it while out of touch. The store says so, and
@@ -251,9 +254,6 @@ struct WorldStoreTests {
         #expect(try store.stock(worldID: world) == Stock(wood: -1))
     }
 
-    /// **A fire and what it cost are one save.** Two would leave a moment between them in
-    /// which the phone can go flat: a fire for nothing, or nothing for a fire's worth of
-    /// wood.
     @Test func buildingUsesWhatItCosts() throws {
         let store = try store(), world = UUID(), now = Date()
         try store.gather(Stock(wood: 6, stone: 6), worldID: world, now: now)
@@ -265,13 +265,82 @@ struct WorldStoreTests {
         #expect(try store.stock(worldID: world) == Stock(wood: 2, stone: 1))
     }
 
-    /// The ring of stones goes back on whoever takes the fire away, in the same save.
+    /// The ring of stones goes back on whoever takes the fire away, and every fire has one.
     @Test func puttingAFireOutGivesTheStonesBack() throws {
         let store = try store(), world = UUID(), now = Date()
-        let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, now: now)
+        let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, now: now), other = try store.place(kind: .campfire, x: 50, z: 2, worldID: world, now: now)
         try store.remove(fire, givingBack: Stock(stone: 5), now: now)
-        #expect(try store.livePlacements(worldID: world).isEmpty)
+        #expect(try store.livePlacements(worldID: world).map(\.id) == [other.id])
         #expect(try store.stock(worldID: world) == Stock(stone: 5))
+        try store.remove(other, givingBack: Stock(wood: 1, stone: 5), now: now)
+        #expect(try store.stock(worldID: world) == Stock(wood: 1, stone: 10))
+    }
+
+    /// Asked twice about one fire. It was out already, and its stones are not lying there any
+    /// more.
+    @Test func aFireThatIsAlreadyOutGivesNothingBack() throws {
+        let store = try store(), world = UUID(), now = Date()
+        let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, now: now)
+        for _ in 0..<2 { try store.remove(fire, givingBack: Stock(stone: 5), now: now) }
+        #expect(try store.stock(worldID: world) == Stock(stone: 5))
+    }
+
+    /// **Two phones, one island, and one fire that both of them put out** before either had
+    /// heard of the other. There was one ring of stones, and once the two have come together
+    /// both of them count it once, though they had not both had room for all of it. The one
+    /// that put it out first is the one that counts, and if neither did, the one that got more.
+    @Test(arguments: [60.0, 0]) func aFireThatTwoPhonesPutOutGivesItsStonesOnce(_ apart: Double) throws {
+        let (here, container) = try storeAndContainer(), (there, other) = try storeAndContainer()
+        let world = UUID(), fire = FarshorePlacement.spawnFireID(worldID: world), now = Date()
+        for (store, stones, later) in [(here, 2, apart), (there, 5, 0)] {
+            let row = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, id: fire, now: now)
+            try store.remove(row, givingBack: Stock(stone: stones), now: now + later)
+        }
+        func bring(_ rows: [FarshoreGather], to container: ModelContainer) throws {
+            let context = ModelContext(container)
+            for row in rows {
+                let copy = FarshoreGather(worldID: row.worldID, supply: .stone, amount: row.amount, createdAt: row.createdAt)
+                copy.id = row.id
+                context.insert(copy)
+            }
+            try context.save()
+        }
+        let ours = ModelContext(container), theirs = ModelContext(other)
+        let mine = try ours.fetch(FetchDescriptor<FarshoreGather>()), yours = try theirs.fetch(FetchDescriptor<FarshoreGather>())
+        try bring(mine, to: other)
+        try bring(yours, to: container)
+        #expect(try ModelContext(container).fetchCount(FetchDescriptor<FarshoreGather>()) == 2, "or this proves nothing")
+        #expect(try here.stock(worldID: world) == Stock(stone: 5))
+        #expect(try there.stock(worldID: world) == Stock(stone: 5))
+    }
+
+    // MARK: - One save
+
+    /// What went into a file each time something was saved there.
+    private final class Saves: @unchecked Sendable {
+        private(set) var all: [[String]] = []
+        private var token: (any NSObjectProtocol)?
+
+        init(in container: ModelContainer) {
+            token = NotificationCenter.default.addObserver(forName: ModelContext.didSave, object: nil, queue: nil) { [weak self] note in
+                guard let context = note.object as? ModelContext, context.container === container else { return }
+                let changed = [ModelContext.NotificationKey.insertedIdentifiers, .updatedIdentifiers].flatMap { note.userInfo?[$0.rawValue] as? [PersistentIdentifier] ?? [] }
+                self?.all.append(changed.map(\.entityName).sorted())
+            }
+        }
+        deinit { token.map(NotificationCenter.default.removeObserver) }
+    }
+
+    /// **A fire and what it cost are one save.** Two would leave a moment between them in
+    /// which the phone can go flat: a fire for nothing, or nothing for a fire's worth of
+    /// wood. And the same with a fire that is put out, and the stones that come back.
+    @Test func aFireAndWhatItCostAreOneSave() throws {
+        let (store, container) = try storeAndContainer()
+        let world = UUID(), now = Date(), saves = Saves(in: container)
+        let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, for: Stock(wood: 4, stone: 5), now: now)
+        #expect(saves.all == [["FarshorePlacement", "FarshoreSpend", "FarshoreSpend"]])
+        try store.remove(fire, givingBack: Stock(stone: 5), now: now)
+        #expect(saves.all.dropFirst() == [["FarshoreGather", "FarshorePlacement"]])
     }
 
     // MARK: - Copies
@@ -356,9 +425,9 @@ struct WorldStoreTests {
 /// fire that was never saved must not be drawn, must not be counted, and must
 /// not be quietly written by the next save that happens to work.
 struct WorldStoreSaveFailureTests {
-    /// One fire in the store, and then no more writes — see `UnwritableStore`.
+    /// One fire in the store and nothing else, and then no more writes — see `UnwritableStore`.
     private func unwritable() throws -> UnwritableStore {
-        try UnwritableStore(fireAtX: 1, z: 1)
+        try UnwritableStore(fireAtX: 1, z: 1, with: .none)
     }
 
     /// The row that was refused must not be in the live set afterwards — not
@@ -422,6 +491,15 @@ struct WorldStoreSaveFailureTests {
         #expect(throws: (any Error).self) {
             try kept.store.place(kind: .campfire, x: 50, z: 50, worldID: kept.worldID, for: Stock(wood: 4, stone: 5), now: Date())
         }
+        #expect(try kept.store.livePlacements(worldID: kept.worldID).map(\.id) == [kept.seededID])
+        #expect(try kept.store.stock(worldID: kept.worldID) == .none)
+    }
+
+    /// And a fire that could not be put out has given nothing back.
+    @Test func aFireThatWasNotPutOutGaveNothingBack() throws {
+        let kept = try unwritable()
+        let row = try #require(try kept.store.livePlacements(worldID: kept.worldID).first)
+        #expect(throws: (any Error).self) { try kept.store.remove(row, givingBack: Stock(stone: 5), now: Date()) }
         #expect(try kept.store.livePlacements(worldID: kept.worldID).map(\.id) == [kept.seededID])
         #expect(try kept.store.stock(worldID: kept.worldID) == .none)
     }

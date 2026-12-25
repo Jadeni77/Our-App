@@ -8,15 +8,17 @@ import SwiftData
 /// A game that ships unversioned has to rescue its earliest players' islands with a
 /// fallback. Starting at V1 costs these lines and never needs one.
 ///
-/// **It says what it is made of and does not look it up.** `FarshoreStore.models` is
-/// what is kept today, and a version that followed it would turn into another one with
-/// every record that is added.
+/// **It says what it is made of and does not look it up**, and so does every version.
+/// `FarshoreStore.models` is what is kept today, and a version that followed it would turn
+/// into another one with every record that is added.
 ///
-/// The two records in it are the live types, because neither has changed its shape
-/// since. The first change to one, even a new property with a default, needs this
-/// version to carry a pinned copy of the old shape: two versions that resolve to the
-/// same shape make SwiftData throw "Duplicate version checksums detected", which
-/// nothing can catch.
+/// The records in it are the live types, because none of them has changed its shape
+/// since. The first change to one, even a new property with a default, needs a new version,
+/// and needs every version before it to carry a pinned copy of the old shape. Without the
+/// new version, every island there is would be of a version the plan has never heard of, and
+/// SwiftData does not open those. Without the copies, two versions come out as the same
+/// shape, and SwiftData throws "Duplicate version checksums detected", which nothing can
+/// catch.
 public enum FarshoreSchemaV1: VersionedSchema {
     public static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
     public static var models: [any PersistentModel.Type] { [FarshoreWorld.self, FarshorePlacement.self] }
@@ -25,7 +27,7 @@ public enum FarshoreSchemaV1: VersionedSchema {
 /// Version two: and what has been gathered, and what has been used.
 public enum FarshoreSchemaV2: VersionedSchema {
     public static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
-    public static var models: [any PersistentModel.Type] { FarshoreStore.models }
+    public static var models: [any PersistentModel.Type] { [FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self] }
 }
 
 /// How an island gets from one version to the next. Every version there has ever been

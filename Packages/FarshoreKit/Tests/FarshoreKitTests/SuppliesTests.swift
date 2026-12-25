@@ -29,7 +29,7 @@ struct SuppliesTests {
     /// than nothing.
     @Test func lessThanNothingIsNothing() {
         #expect(Stock(wood: -2, stone: 3).atLeastNothing == Stock(wood: 0, stone: 3))
-        #expect(Stock(wood: 1, stone: 3).atLeastNothing == Stock(wood: 1, stone: 3))
+        #expect(Stock(wood: 1, stone: -1).atLeastNothing == Stock(wood: 1, stone: 0))
     }
 
     @Test func thereIsRoomForEightOfEach() {

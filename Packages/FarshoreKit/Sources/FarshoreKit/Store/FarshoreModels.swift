@@ -149,7 +149,7 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…0003`.
+    /// fire anyone has written. The next derived thing takes `…0004`.
     ///
     /// **One known edge.** Put the spawn fire out, and if the island later has
     /// no fire burning at all (two devices can each put out a different fire
@@ -184,14 +184,27 @@ public final class FarshoreGather {
     /// Nil until slice 6, as on a placement.
     public var authorID: String?
 
-    /// The id is a random one: two sticks are two sticks, on however many phones they
-    /// were picked up.
-    public init(worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
-        self.id = UUID()
+    /// The id is a random one unless one is given, and only what comes back of something
+    /// that was taken down is given one: two sticks are two sticks, on however many phones
+    /// they were picked up.
+    public init(id: UUID = UUID(), worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+        self.id = id
         self.worldID = worldID
         self.kind = supply.rawValue
         self.amount = amount
         self.createdAt = createdAt
+    }
+
+    /// The id of what comes back of something that is taken down.
+    ///
+    /// **Derived from it, for the same reason as the spawn fire's** (F14): two phones can
+    /// each put out the same fire before either has heard of the other, and there was only
+    /// ever one ring of stones round it. Both write down the same record, and
+    /// `WorldStore.stock` counts it once. One for each kind, because what comes back can be
+    /// of more than one.
+    static func returnedID(from placementID: UUID, _ supply: Supply) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000003")!
+        return uuidV5(namespace: namespace, name: placementID.uuidString + "/" + supply.rawValue)
     }
 }
 
@@ -218,8 +231,8 @@ public final class FarshoreSpend {
 
 /// What this package persists — **all of it**.
 ///
-/// The newest version of the store is made of these (`FarshoreSchemaV2`), and the
-/// F3 tripwire test asserts against them.
+/// The newest version of the store has to be made of these, and says so itself: see
+/// `FarshoreSchemaV1`. The F3 tripwire test asserts against them.
 public enum FarshoreStore {
     public static let models: [any PersistentModel.Type] = [
         FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self
