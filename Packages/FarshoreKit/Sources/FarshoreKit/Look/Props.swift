@@ -67,6 +67,15 @@ final class Props {
         alive(painted(stuff, surface: Shaders.solid, shape: Shaders.plantShape, isLoose: isLoose), reach)
     }
 
+    /// What a tree is that does not stand where it grew any more: its wood, and its leaves. Where that was
+    /// it has to be told.
+    func falling(reach: SIMD4<Float>) -> (wood: SCNMaterial, leaves: SCNMaterial) {
+        (alive(painted(.wood, surface: Shaders.solid, shape: Shaders.fallingWood), reach), leafy(leaves, shape: Shaders.fallingLeaves, reach: reach))
+    }
+
+    /// What is left of a tree that was cut down.
+    func timber(reach: SIMD4<Float>) -> SCNMaterial { alive(painted(.wood, surface: Shaders.solid, shape: Shaders.timberShape), reach) }
+
     /// Wood and stone that a fire is made of.
     func charred(_ stuff: Stuff) -> SCNMaterial { painted(stuff, surface: Shaders.charred, shape: Shaders.fireShape) }
 

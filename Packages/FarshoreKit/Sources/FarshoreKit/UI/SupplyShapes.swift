@@ -44,6 +44,71 @@ struct Stone: Shape {
     }
 }
 
+/// A stone bound to the end of a stick, standing up, with its edge to the left.
+struct StoneAxe: Shape {
+    /// Its width by its height.
+    static let shape: CGFloat = 0.66
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        var handle = Path()
+        handle.move(to: at(0.54, 0.02))
+        handle.addQuadCurve(to: at(0.75, 0.02), control: at(0.65, -0.03))
+        handle.addQuadCurve(to: at(0.72, 0.55), control: at(0.735, 0.28))
+        handle.addQuadCurve(to: at(0.81, 0.98), control: at(0.72, 0.80))
+        handle.addQuadCurve(to: at(0.59, 1), control: at(0.70, 1.03))
+        handle.addQuadCurve(to: at(0.54, 0.55), control: at(0.53, 0.80))
+        handle.closeSubpath()
+        var stone = Path()
+        stone.move(to: at(0.07, 0.05))
+        stone.addQuadCurve(to: at(0.09, 0.45), control: at(-0.06, 0.26))
+        stone.addQuadCurve(to: at(0.52, 0.335), control: at(0.33, 0.345))
+        stone.addLine(to: at(0.90, 0.335))
+        stone.addQuadCurve(to: at(1, 0.245), control: at(1, 0.32))
+        stone.addQuadCurve(to: at(0.89, 0.155), control: at(1, 0.16))
+        stone.addLine(to: at(0.52, 0.16))
+        stone.addQuadCurve(to: at(0.07, 0.05), control: at(0.32, 0.15))
+        stone.closeSubpath()
+        // The cord goes over the stone from corner to corner, and round the handle under it.
+        var cord = Path()
+        for (from, to) in [(at(0.49, 0.125), at(0.80, 0.37)), (at(0.47, 0.42), at(0.84, 0.42)), (at(0.47, 0.49), at(0.84, 0.49))] {
+            cord.move(to: from)
+            cord.addLine(to: to)
+        }
+        return handle.union(stone).subtracting(cord.strokedPath(StrokeStyle(lineWidth: box.height * 0.036)))
+    }
+}
+
+/// A slim tree on its way down, and its stump.
+struct FallingTree: Shape {
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height), corner = CGPoint(x: box.midX - side / 2, y: box.midY - side / 2)
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: corner.x + x * side, y: corner.y + y * side) }
+        var stump = Path()
+        stump.move(to: at(0.10, 0.80))
+        stump.addLine(to: at(0.30, 0.74))
+        stump.addQuadCurve(to: at(0.36, 1), control: at(0.31, 0.92))
+        stump.addLine(to: at(0.02, 1))
+        stump.addQuadCurve(to: at(0.10, 0.80), control: at(0.09, 0.93))
+        stump.closeSubpath()
+        // Standing up, with its foot at the origin.
+        func own(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * side, y: y * side) }
+        var tree = Path()
+        tree.addLines([own(-0.05, 0.02), own(0.05, -0.03), own(0.035, -0.5), own(-0.035, -0.5)])
+        tree.closeSubpath()
+        for (x, y, r) in [(-0.19, -0.47, 0.12), (-0.13, -0.62, 0.13), (0.02, -0.71, 0.14), (0.16, -0.60, 0.13), (0.19, -0.45, 0.11), (0, -0.55, 0.15)] as [(CGFloat, CGFloat, CGFloat)] {
+            tree = tree.union(Path(ellipseIn: CGRect(x: (x - r) * side, y: (y - r) * side, width: 2 * r * side, height: 2 * r * side)))
+        }
+        // The trunk goes on into the crown, and there is a branch to it. Without them it is a club.
+        var wood = Path()
+        wood.addLines([own(0, -0.34), own(0, -0.60)])
+        wood.addLines([own(0, -0.45), own(0.083, -0.558)])
+        tree = tree.subtracting(wood.strokedPath(StrokeStyle(lineWidth: side * 0.034)))
+        let foot = at(0.31, 0.72)
+        return stump.union(tree.applying(CGAffineTransform(translationX: foot.x, y: foot.y).rotated(by: 42 * .pi / 180)))
+    }
+}
+
 /// Sticks tied together. What somebody was carrying, where they fell.
 struct SticksInABundle: Shape {
     func path(in box: CGRect) -> Path {
@@ -103,9 +168,9 @@ struct StockRow: View {
     /// on it, or the one that is missing.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
-        case .buildFire: (have, places) = (carried, action.price)
+        case .buildFire, .makeAxe: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .take, .takeBack, .putOut: return nil
+        case .take, .takeBack, .putOut, .cutDown, .stop: return nil
         }
     }
 

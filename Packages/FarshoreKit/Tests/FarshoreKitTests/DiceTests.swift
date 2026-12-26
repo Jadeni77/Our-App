@@ -25,6 +25,18 @@ struct DiceTests {
         for (fell, known) in zip(fallen, known) { #expect(fell * 16_777_216 == known.of16777216, "at \(known.place)") }
     }
 
+    /// **Worked out here it is the same number**, or a stump has another shade than the tree that it was.
+    @Test func theyFallTheSameWayHere() throws {
+        let places = (0..<500).map { n -> SIMD2<Float> in
+            let x = Float(n) * 7.3 - 900, z = Float((n * 37) % 501) * 11.1 - 300
+            return SIMD2(x, z)
+        }
+        let fallen = try rolls(places)
+        for (place, fell) in zip(places, fallen) { #expect(Shaders.roll(place) == fell, "at \(place)") }
+        let shade = try answers(to: "fsRoll(floor(spot * 7.0))", at: places, from: Shaders.dice)
+        for (place, shade) in zip(places, shade) { #expect(Shaders.tint(ofRoot: SIMD3(place.x, 3, place.y)) == shade, "at \(place)") }
+    }
+
     /// Every number as often as any other, wherever that is: a meadow has no bald half.
     @Test(arguments: [Float(0), 900, 2400]) func noNumberComesUpMoreOftenThanAnother(_ from: Float) throws {
         let along = stride(from: from, to: from + 200, by: 1)

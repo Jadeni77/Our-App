@@ -42,6 +42,17 @@ extension Shaders {
     }
     """
 
+    /// The same, for what is worked out here.
+    static func roll(_ p: SIMD2<Float>) -> Float {
+        func whole(_ x: Float) -> UInt32 { UInt32(bitPattern: Int32((x * 10).rounded(.toNearestOrEven))) }
+        var n = whole(p.x) &* 374_761_393 &+ whole(p.y) &* 668_265_263
+        n = (n ^ (n >> 13)) &* 1_274_126_177
+        return Float((n ^ (n >> 16)) >> 8) / 16_777_216
+    }
+
+    /// The shade of whatever has grown there: `plantShape` gives it that one.
+    static func tint(ofRoot root: SIMD3<Float>) -> Float { roll((SIMD2(root.x, root.z) * 7).rounded(.down)) }
+
     /// fsUV: texture coordinates and sheet. fsLook: shade, tint, how much of it
     /// is still there, height above the root. fsOut: normal, in the world.
     /// fsFrom: where it is from the camera, and whether it parts at all. fsLine:
@@ -66,30 +77,76 @@ extension Shaders {
     }
     """
 
-    static let plantShape = """
+    static let plantShape = plant(root: "scn_node.modelTransform[3].xyz")
+
+    /// For a tree on its way down, which is not where its node is any more: its shade, and how the wind
+    /// takes it, go by where it stood.
+    ///
+    /// plantRoot: where that was, and 1 and how much of it is gone. Its branches sink into the grass and thin out,
+    /// and its leaves come off, one twig after the other: each corner knows the middle of the twig that it
+    /// is part of, and when that comes off, 0 to 1.
+    ///
+    /// plantFloor: the ground that it has come down on. The way up from there is one long: here are x and z of
+    /// it, and how far along it the ground is. Then how far down to there everything has gone, 0 to 1.
+    static let fallingWood = plant(arguments: falling, workings: loosening, root: "plantRoot.xyz", loose: """
+    fsAt = fsDown(fsAt, plantFloor);
+    fsAt.y -= pow(max(plantRoot.w - 1.0, 0.0), 2.0) * 0.6;
+    """, left: "saturate((2.0 - plantRoot.w) * 1.8)")
+    static let fallingLeaves = plant(arguments: falling, workings: loosening, root: "plantRoot.xyz", loose: """
+    fsAt = fsTwig(fsAt, (scn_node.modelTransform * float4(_geometry.texcoords[2], _geometry.texcoords[3].x, 1.0)).xyz, _geometry.texcoords[3].y, plantRoot.w - 1.0, plantFloor);
+    """)
+    private static let falling = """
+    float4 plantRoot;
+    float4 plantFloor;
+    """
+
+    static let loosening = """
+    static float3 fsLoose(float3 at, float3 knot, float when, float gone) {
+        float off = saturate((gone - 0.7 * when) / 0.3);
+        return knot + (at - knot) * (1.0 - off * off) - float3(0.0, off * off * 1.4, 0.0);
+    }
+    static float3 fsDown(float3 at, float4 ground) {
+        float3 up = float3(ground.x, sqrt(max(1.0 - dot(ground.xy, ground.xy), 0.0)), ground.y);
+        return at - up * (max(dot(up, at) - ground.z, 0.0) * ground.w);
+    }
+    // All of it as far as the middle: its leaves are not pressed flat.
+    static float3 fsTwig(float3 at, float3 knot, float when, float gone, float4 ground) {
+        return fsLoose(at, knot, when, gone) + (fsDown(knot, ground) - knot);
+    }
+    """
+
+    /// - Parameters:
+    ///   - root: where it grows. Its shade goes by that, and how the wind takes it, and how far off it is.
+    ///   - loose: what happens to it before there is any wind. `fsAt` is where it is.
+    ///   - left: how much of it there is.
+    private static func plant(arguments: String = "", workings: String = "", root: String, loose: String = "", left: String = "1.0") -> String { """
     #pragma arguments
     \(plantArguments)
+    \(arguments)
     #pragma varyings
     \(plantVaryings)
     #pragma declaration
     \(dice)
     \(wind)
+    \(workings)
     #pragma body
     float2 fsPack = _geometry.texcoords[1];
     float fsSheet = floor(fsPack.x * 0.5);
     float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
-    float3 fsRoot = plantReach.z > 0.5 ? fsAt : scn_node.modelTransform[3].xyz;
+    float3 fsRoot = plantReach.z > 0.5 ? fsAt : \(root);
     float3 fsEye = plantEye.xyz;
     float fsAway = distance(fsRoot, fsEye);
     out.fsUV = float3(_geometry.texcoords[0], fsSheet);
     out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fsRoll(floor(fsRoot.xz * (plantReach.z > 0.5 ? 0.7 : 7.0))),
-                        smoothstep(plantReach.y, plantReach.x, fsAway), fsPack.y);
+                        smoothstep(plantReach.y, plantReach.x, fsAway) * \(left), fsPack.y);
     out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
+    \(loose)
     fsAt += fsWind(fsAt, fsRoot, fsPack.y, windClock);
     out.fsFrom = float4(fsAt - fsEye, 1.0 - step(0.5, plantReach.w));
     out.fsLine = plantFocus.xyz - fsEye;
     _geometry.position.xyz = (scn_node.inverseModelTransform * float4(fsAt, 1.0)).xyz;
     """
+    }
 
     /// Seen from far enough away a tree is a picture of a tree. It turns to
     /// face the camera, and shows the side of the tree the camera would see.
@@ -183,8 +240,10 @@ extension Shaders {
     float3 fsUp = normalize((scn_frame.inverseViewTransform * float4(fsN, 0.0)).xyz);
     float3 fsWhere = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float fsGrey = dot(fsC, float3(0.30, 0.55, 0.15));
-    fsC = mix(fsC, fsGrey * float3(1.02, 0.96, 0.88), solidLook.y) * (1.0 + solidLook.w);
-    float fsMoss = smoothstep(0.35, 0.80, fsUp.y + fsGrey * 0.5) * solidLook.x * smoothstep(1.5, 5.0, fsWhere.y - solidLook.z);
+    // Wood that was cut just now is not grey yet, and has no moss on it.
+    float fsFresh = step(\(Float(Timber.pale) - 0.5), in.fsUV.z);
+    fsC = mix(fsC, fsGrey * float3(1.02, 0.96, 0.88), mix(solidLook.y, min(solidLook.y, -0.2), fsFresh)) * (1.0 + solidLook.w);
+    float fsMoss = smoothstep(0.35, 0.80, fsUp.y + fsGrey * 0.5) * solidLook.x * (1.0 - fsFresh) * smoothstep(1.5, 5.0, fsWhere.y - solidLook.z);
     fsC = mix(fsC, fsGrey * float3(0.62, 0.78, 0.30), fsMoss);
     float fsWet = smoothstep(0.85, 0.25, fsWhere.y - solidLook.z);
     fsC *= mix(1.0, 0.46, fsWet) * (0.86 + 0.28 * in.fsLook.y) * (0.45 + 0.55 * in.fsLook.x);
@@ -226,6 +285,24 @@ extension Shaders {
     /// For wood that is carried about. Each stick has a shade of its own and keeps it: by where
     /// it is, as with a tree, it would change at every other step.
     static let carriedShape = solidShape(tint: "fsPack.y", heat: "0.0")
+
+    /// For a stump, and for logs. They have the shade of the tree that they were part of, and thin out
+    /// in the distance as it did.
+    static let timberShape = """
+    #pragma arguments
+    \(plantArguments)
+    #pragma varyings
+    \(plantVaryings)
+    #pragma body
+    float2 fsPack = _geometry.texcoords[1];
+    float fsSheet = floor(fsPack.x * 0.5);
+    float3 fsEye = plantEye.xyz;
+    out.fsUV = float3(_geometry.texcoords[0], fsSheet);
+    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fsPack.y, smoothstep(plantReach.y, plantReach.x, distance(scn_node.modelTransform[3].xyz, fsEye)), 0.0);
+    out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
+    out.fsFrom = float4((scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz - fsEye, 1.0 - step(0.5, plantReach.w));
+    out.fsLine = plantFocus.xyz - fsEye;
+    """
 
     private static func solidShape(tint: String, heat: String) -> String { """
     #pragma varyings

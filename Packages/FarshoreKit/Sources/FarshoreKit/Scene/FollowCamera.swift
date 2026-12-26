@@ -40,6 +40,10 @@ public final class FollowCamera: SCNNode {
     private var reach = FollowCamera.distance
     /// How far back it wants to stand.
     var distance = FollowCamera.distance
+    /// How close it has come to what they have in their hands, down on one knee, 0 to 1: see `Vantage`. That is so
+    /// much of the way, and so many metres lower than their collarbone is when they stand.
+    var near = 0.0
+    private static let closer = 0.45, lower = 0.58
     /// What it sees from the player's shoulder, whether or not that is what it
     /// is showing.
     private(set) var shot = Shot(eye: .zero, aim: SIMD3(0, 0, 1))
@@ -59,7 +63,7 @@ public final class FollowCamera: SCNNode {
     /// it belongs, which is what a cut wants.
     public func follow(_ player: PlayerNode, heading: Double, pitch: Double = FollowCamera.restingPitch,
                        dt: Double? = nil, over terrain: Terrain? = nil, around obstacles: Obstacles = .none) {
-        let height = Double(player.position.y) + Self.lookAtHeight
+        let height = Double(player.position.y) + Self.lookAtHeight - Self.lower * near, distance = self.distance * (1 - Self.closer * near)
         let from = dt == nil ? height : aimHeight ?? height
         let eased = from + (height - from) * (1 - exp(-(dt ?? 0) * 12))
         aimHeight = eased

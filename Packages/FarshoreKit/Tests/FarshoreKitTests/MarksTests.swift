@@ -9,9 +9,9 @@ struct MarksTests {
     private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
 
     /// Long enough for what comes to have come and what goes to have gone.
-    private func show(_ offer: Offer, dropped: SIMD2<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
+    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
         for frame in 0..<90 {
-            marks.show(offer, at: nowhere, fires: [fire], dropped: dropped, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
         }
     }
 
@@ -28,6 +28,12 @@ struct MarksTests {
         #expect(isOver(marks.glint, fire.x, fire.z))
         show(Offer(tap: .takeBack), dropped: bundle)
         #expect(isOver(marks.glint, bundle.x, bundle.y))
+        let tree = IslandThing(kind: .tall, x: 50, z: 70, turn: 0, scale: 2, variant: 0)
+        show(Offer(tap: .cutDown(3), hold: .buildFire), tree: tree)
+        #expect(isOver(marks.glint, 50, 70))
+        // They are at it. There is no need to say which.
+        show(Offer(tap: .stop), tree: tree)
+        #expect(marks.glint.opacity < 0.01)
     }
 
     /// Nobody needs telling where a fire is that burns.

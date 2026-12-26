@@ -24,10 +24,14 @@ struct AxeTests {
         #expect(abs((head.low.y + head.high.y) / 2 - Axe.head) < 0.006 && abs(head.high.y - head.low.y - Axe.wide) < 0.012, "\(head)")
         // Where hands are it is as thick as it says, all the way.
         for y in stride(from: Float(0.06), through: 0.48, by: 0.06) {
-            let ring = handle.points.filter { abs($0.y - y) < 0.02 }, middle = ring.reduce(.zero, +) / Float(max(ring.count, 1))
+            let ring: [SIMD3<Float>] = handle.points.filter { abs($0.y - y) < 0.02 }, sum: SIMD3<Float> = ring.reduce(.zero, +)
+            let middle: SIMD3<Float> = sum / Float(max(ring.count, 1)), flat = SIMD3<Float>(1, 0, 1)
             #expect(!ring.isEmpty)
-            for point in ring { #expect(abs(simd_length((point - middle) * SIMD3(1, 0, 1)) - Axe.thick / 2) < 0.003, "\(point)") }
-            #expect(simd_length(middle * SIMD3(1, 0, 1)) < 0.005, "it is bent out of their hands: \(middle)")
+            for point in ring {
+                let out = simd_length((point - middle) * flat)
+                #expect(abs(out - Axe.thick / 2) < 0.003, "\(point)")
+            }
+            #expect(simd_length(middle * flat) < 0.005, "it is bent out of their hands: \(middle)")
         }
     }
 
@@ -78,7 +82,7 @@ struct AxeTests {
     /// **Nothing is made while somebody is looking.** And each has a paint of its own, because one
     /// may be in the light of a fire and the other not.
     @Test func aSecondOneCostsNothing() throws {
-        let props = try #require(island), one = PackKit(props, in: .module).axe, other = PackKit(props, in: .module).axe
+        let props = try #require(island), one = try #require(PackKit(props, in: .module).axes.last), other = try #require(PackKit(props, in: .module).axes.last)
         #expect(one !== other && one.sources(for: .vertex)[0] === other.sources(for: .vertex)[0])
         #expect(one.elements.count == 3 && one.materials.count == 3)
         #expect(zip(one.materials, other.materials).allSatisfy { $0 !== $1 })

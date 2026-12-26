@@ -189,6 +189,7 @@ struct LessonCard: View {
         case .food: symbol("leaf")
         case .warmth: symbol("flame")
         case .fire: Campfire(isLine: true).frame(width: 46)
+        case .axe: StoneAxe().stroke(lineWidth: 1).aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         default: symbol("drop")
         }
     }

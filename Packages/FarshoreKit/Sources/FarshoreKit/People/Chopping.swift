@@ -131,6 +131,12 @@ struct Chopping {
         return simd_normalize(SIMD3(way.x, 0, way.z))
     }()
 
+    /// The same as an angle from where they look, as headings go.
+    static let strike = Double(atan2(flat.x, flat.z))
+
+    /// What they have to strike at for the edge to go in there.
+    func aim(for edge: SIMD3<Float>, _ thick: Float) -> Hands.Aim { Hands.Aim(at: edge + Self.flat * (thick - Self.deep), wide: thick) }
+
     // MARK: - After so many strokes
 
     /// How many of them go by in a second. With a whole one the edge is in the wood.
@@ -202,8 +208,11 @@ struct Chopping {
     /// Smoothly from the second one to the third one.
     private static func through(_ all: [SIMD3<Float>], _ t: Float) -> SIMD3<Float> {
         let (a, b, c, d) = (all[0], all[1], all[2], all[3])
-        let once = c - a, twice: SIMD3<Float> = a * 2 - b * 5 + c * 4 - d, thrice: SIMD3<Float> = (b - c) * 3 - a + d
-        let bent = (thrice * t + twice) * t + once
+        let once: SIMD3<Float> = c - a, early: SIMD3<Float> = a * 2 - b * 5, late: SIMD3<Float> = c * 4 - d
+        let twice: SIMD3<Float> = early + late, across: SIMD3<Float> = (b - c) * 3, ends: SIMD3<Float> = d - a
+        let thrice: SIMD3<Float> = across + ends
+        let steep: SIMD3<Float> = thrice * t + twice
+        let bent: SIMD3<Float> = steep * t + once
         return b + bent * (t / 2)
     }
 
@@ -223,8 +232,10 @@ struct Chopping {
 /// On its way from one end of something to the other. It sets off, stops and turns round like something
 /// that weighs something: never at once.
 struct Slide {
-    private(set) var at: Float = 0
+    private(set) var at: Float
     private var speed: Float = 0
+
+    init(at: Float = 0) { self.at = at }
 
     /// - Parameter long: how many seconds all of the way takes.
     mutating func go(to end: Float, in long: Double, on seconds: Double) {
@@ -267,9 +278,20 @@ struct Strokes {
     /// Whether they are off as soon as the one that is as good as there has hit.
     private var isOff = false
 
+    /// How far they have gone on from where the last stroke went in to where the next one will. Not
+    /// before the axe is out of the wood, and it is settled by the time that it comes down.
+    var onward: Float { beat < 1 ? 1 : simd_smoothstep(0.30, 0.72, Float(beat - beat.rounded(.down))) }
+
     /// Whether the axe is anywhere but on their back.
     var isAtWork: Bool { !isLeaving || drawn > 0 || isAskedAgain }
     var isOver: Bool { !isAtWork && max(right, left, body) == 0 }
+
+    /// They have it in front of them already, and it goes over their shoulder.
+    static var away: Strokes {
+        var strokes = Strokes()
+        (strokes.ways.right, strokes.ways.drawn, strokes.isLeaving) = (Slide(at: 1), Slide(at: 1), true)
+        return strokes
+    }
 
     /// That was the last one. A stroke that is on its way they finish.
     /// - Parameter seconds: how long they stay like that.

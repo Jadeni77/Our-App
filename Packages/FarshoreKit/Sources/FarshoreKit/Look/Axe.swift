@@ -16,9 +16,13 @@ enum Axe {
     static let thick: Float = 0.034
 
     /// The handle, the stone and the cord. Made once: see `PackKit.shapes`.
-    static let parts: [MeshPack.Mesh] = {
-        let stick = handle(), chip = stone()
-        return [stick, chip, cord(stick, chip)]
+    static let parts: [MeshPack.Mesh] = made.parts
+    /// How many corners there are of the cord after each turn of it. Whoever makes one winds them one after
+    /// the other.
+    static let turns: [Int] = made.turns
+    private static let made: (parts: [MeshPack.Mesh], turns: [Int]) = {
+        let stick = handle(), chip = stone(), wound = cord(stick, chip)
+        return ([stick, chip, wound.mesh], wound.turns)
     }()
 
     // MARK: - The handle
@@ -118,7 +122,7 @@ enum Axe {
         var mesh = MeshPack.Mesh()
         for (i, blow) in blows.enumerated() {
             let u = simd_normalize(simd_cross(blow.way, abs(blow.way.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0))), v = simd_cross(blow.way, u), middle = blow.way * blow.at
-            var face = [(-1.0, -1.0), (1, -1), (1, 1), (-1, 1)].map { middle + u * $0.0 + v * $0.1 }
+            var face: [SIMD3<Double>] = [middle - u - v, middle + u - v, middle + u + v, middle - u + v]
             for (j, other) in blows.enumerated() where j != i { face = cut(face, other.way, other.at) }
             guard face.count > 2 else { continue }
             let start = UInt32(mesh.points.count), shade = Float(between(0.62, 1)), moved = SIMD2(Float(between(-0.012, 0.012)), Float(between(-0.02, 0.02)))
@@ -150,17 +154,18 @@ enum Axe {
     // MARK: - The cord
 
     /// Crosswise over the stone and the split, and round the handle on either side of it.
-    private static func cord(_ handle: MeshPack.Mesh, _ stone: MeshPack.Mesh) -> MeshPack.Mesh {
-        var both = handle, all = MeshPack.Mesh()
+    private static func cord(_ handle: MeshPack.Mesh, _ stone: MeshPack.Mesh) -> (mesh: MeshPack.Mesh, turns: [Int]) {
+        var both = handle, all = MeshPack.Mesh(), turns: [Int] = []
         both.add(stone, matrix_identity_float4x4)
         func wind(_ axis: SIMD3<Float>, _ at: SIMD3<Float>) {
             if let turn = Band(round: both.points, both.indices, middle: at, axis: axis, wide: 0.0095, thick: 0.0032) { all.add(turn.mesh, matrix_identity_float4x4) }
+            turns.append(all.indices.count)
         }
         for tilt in [Float(1), -1] {
             let axis = simd_normalize(SIMD3(tilt * 0.62, 0.78, 0))
             for turn in [Float(-0.0055), 0.0055] { wind(axis, SIMD3(-0.002, head, 0) + axis * turn) }
         }
         for y in [0.504, 0.514, 0.524, 0.633, 0.643] as [Float] { wind(SIMD3(0, 1, 0), SIMD3(0, y, 0)) }
-        return all
+        return (all, turns)
     }
 }

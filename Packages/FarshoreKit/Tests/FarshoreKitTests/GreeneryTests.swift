@@ -81,7 +81,8 @@ struct GreeneryTests {
 
         /// Metres from side to side of a picture, and how many dots that is.
         nonisolated static let wide: Float = 5, dots = 250
-        private let scene = SCNScene(), eye = SCNNode(), greenery: Greenery, atmosphere: Atmosphere, props: Props, terrain: Terrain
+        let greenery: Greenery, terrain: Terrain
+        private let scene = SCNScene(), eye = SCNNode(), atmosphere: Atmosphere, props: Props
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
 
         /// - Parameters:
@@ -103,6 +104,15 @@ struct GreeneryTests {
             scene.rootNode.addChildNode(eye)
             renderer.scene = scene
             renderer.pointOfView = eye
+        }
+
+        /// They are there now, and nobody takes a picture.
+        func walk(to eye: SIMD3<Float>) { greenery.apply(eye: eye, player: eye, fires: [], bare: []) }
+
+        /// The model that stands for it, if there is one: its wood and its leaves.
+        func model(of thing: IslandThing) -> SCNNode? {
+            let foot = thing.stance(on: terrain).columns.3
+            return greenery.root.childNodes.first { $0.childNodes.count == 2 && simd_distance($0.simdTransform.columns.3, foot) < 0.01 }
         }
 
         /// Leaves only what is shaped like that.
@@ -308,5 +318,84 @@ struct GreeneryTests {
         #expect(after.covered(0..<0.4) < 0.002, "\(after.covered(0..<0.4))")
         let tree = SIMD2<Float>(1.4, -1.5)
         #expect(after.covered(0..<0.3, of: tree) > 0.02 && after.covered(0..<0.3, of: tree) == before.covered(0..<0.3, of: tree), "a tree is not")
+    }
+
+    // MARK: - Trees that are cut down
+
+    private static let trees = [SIMD2(32.0, 32.0), SIMD2(36, 32), SIMD2(32, 60)].map { IslandThing(kind: .tall, x: $0.x, z: $0.y, turn: 1, scale: 2, variant: 0) }
+    /// Something to tell from a trunk.
+    private static let notched: MeshPack.Mesh = {
+        var mesh = MeshPack.Mesh()
+        mesh.points = [SIMD3(0, 0, 0), SIMD3(0.1, 0, 0), SIMD3(0, 1, 0)]
+        mesh.normals = Array(repeating: SIMD3(0, 0, 1), count: 3)
+        (mesh.uvs, mesh.extras, mesh.indices) = (Array(repeating: .zero, count: 3), Array(repeating: .zero, count: 3), [0, 1, 2])
+        return mesh
+    }()
+    private static func corners(_ node: SCNNode?) -> Int? { node?.childNodes.first?.geometry?.sources(for: .vertex).first?.vectorCount }
+
+    /// **A notch stays with its tree**, however near they are, and however long they were away. The models
+    /// are lent from one tree to the next, and the next one has none.
+    @Test func aNotchStaysWithItsTree() throws {
+        let field = try Field(Self.trees), (tree, beside, far) = (Self.trees[0], Self.trees[1], Self.trees[2])
+        func see(from z: Float) -> SIMD3<Float> { SIMD3(32, 51.5, z) }
+        field.walk(to: see(from: 30))
+        let whole = try #require(Self.corners(field.model(of: tree)))
+        #expect(whole > 100)
+        field.greenery.wear([Self.notched], on: tree)
+        #expect(Self.corners(field.model(of: tree)) == 3, "at once")
+        #expect(Self.corners(field.model(of: beside)) == whole)
+        // A little way off, where every other trunk is a plainer one; out of sight; and back.
+        field.walk(to: see(from: 62))
+        #expect(Self.corners(field.model(of: tree)) == 3)
+        #expect(try #require(Self.corners(field.model(of: beside))) < whole)
+        // Whose model is free now is lent to the third.
+        field.walk(to: see(from: 100))
+        #expect(field.model(of: tree) == nil && field.model(of: far) != nil)
+        for z in stride(from: Float(100), through: 60, by: -10) {
+            field.walk(to: see(from: z))
+            #expect(try #require(Self.corners(field.model(of: far))) > 100, "from \(z)")
+        }
+        field.walk(to: see(from: 30))
+        #expect(Self.corners(field.model(of: tree)) == 3)
+        #expect(Self.corners(field.model(of: beside)) == whole)
+        let paint = field.model(of: beside)?.childNodes.first?.geometry?.firstMaterial
+        #expect(field.model(of: tree)?.childNodes.first?.geometry?.firstMaterial === paint, "it is painted like the others")
+    }
+
+    /// It trembles when it is struck, about its foot, and then stands as it stood.
+    @Test func aTreeTrembles() throws {
+        let field = try Field(Self.trees), tree = Self.trees[0]
+        field.walk(to: SIMD3(32, 51.5, 30))
+        let still = try #require(field.model(of: tree)).simdTransform
+        field.greenery.lean(tree, simd_quatf(angle: 0.01, axis: SIMD3(1, 0, 0)))
+        let leaning = try #require(field.model(of: tree)).simdTransform
+        #expect(leaning.columns.3 == still.columns.3)
+        // Its top is as far off as that, and to the side that the turn is to.
+        let (top, was) = (leaning * SIMD4(0, 4, 0, 1), still * SIMD4(0, 4, 0, 1))
+        #expect(abs(top.z - was.z - 0.08) < 0.001 && abs(top.x - was.x) < 0.001, "\(top - was)")
+        field.greenery.lean(tree, simd_quatf(angle: 0, axis: SIMD3(1, 0, 0)))
+        #expect(try #require(field.model(of: tree)).simdTransform == still)
+        // Nobody has to be there.
+        field.walk(to: SIMD3(32, 51.5, 400))
+        field.greenery.lean(tree, simd_quatf(angle: 0.01, axis: SIMD3(1, 0, 0)))
+    }
+
+    /// **One that was felled is gone**: up close, and in the picture that they have of it from across the
+    /// island. The one beside it is not.
+    @Test func aTreeThatWasFelledIsGone() throws {
+        let gone = IslandThing(kind: .tall, x: 32, z: 32, turn: 0, scale: 1.9, variant: 0), left = IslandThing(kind: .tall, x: 34, z: 32, turn: 0, scale: 1.9, variant: 0)
+        let beach = try Field([gone, left], high: 0.5), spot = SIMD2<Float>(33, 32), before = try beach.look(.farOff, at: spot)
+        beach.walk(to: SIMD3(32, 2, 30))
+        #expect(beach.model(of: gone) != nil && beach.model(of: left) != nil)
+        beach.greenery.take([gone])
+        #expect(beach.model(of: gone) == nil && beach.model(of: left) != nil, "at once")
+        beach.walk(to: SIMD3(32, 2, 26))
+        #expect(beach.model(of: gone) == nil && beach.model(of: left) != nil)
+        let after = try beach.look(.farOff, at: spot)
+        for (tree, isThere) in [(SIMD2<Float>(-1, -1.5), false), (SIMD2(1, -1.5), true)] {
+            let was = before.covered(0..<0.3, of: tree), still = after.covered(0..<0.3, of: tree)
+            #expect(was > 0.02)
+            #expect(still == (isThere ? was : 0), "\(still) of \(was) at \(tree)")
+        }
     }
 }

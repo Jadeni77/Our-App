@@ -47,6 +47,8 @@ struct FarshoreModelsTests {
     /// silently drop the row.
     @Test func anUnknownKindDegradesInsteadOfFailing() {
         #expect(PlacementKind(storing: "campfire") == .campfire)
+        // Those words are in the store, and are never other ones.
+        #expect(PlacementKind(storing: "felled") == .felled && PlacementKind(storing: "log") == .log)
         #expect(PlacementKind(storing: "watchtower-from-slice-9") == .unknown)
     }
 
@@ -123,12 +125,16 @@ struct FarshoreModelsTests {
     /// namespace, a different name encoding or a swapped hash would all pass.
     /// These literals were computed by a different implementation entirely,
     /// Python's `uuid.uuid5` (RFC 4122 §4.3), with the namespaces in
-    /// `FarshoreWorld.derivedID`, `FarshorePlacement.spawnFireID` and
-    /// `FarshoreGather.returnedID`:
+    /// `FarshoreWorld.derivedID`, `FarshorePlacement.spawnFireID`,
+    /// `FarshoreGather.returnedID`, `FarshorePlacement.treeID`, `.logID` and
+    /// `FarshoreGather.axeID`:
     ///
     ///     uuid5(F0A25000-0000-4000-8000-000000000001, "farshore-01")
     ///     uuid5(F0A25000-0000-4000-8000-000000000002, <that world id, uppercase>)
     ///     uuid5(F0A25000-0000-4000-8000-000000000003, <that fire's id, uppercase>/wood) and /stone
+    ///     uuid5(F0A25000-0000-4000-8000-000000000004, <that world id, uppercase>/659)
+    ///     uuid5(F0A25000-0000-4000-8000-000000000005, <that tree's id, uppercase>/2)
+    ///     uuid5(F0A25000-0000-4000-8000-000000000006, <that world id, uppercase>)
     ///
     /// If this fails, do not update the literals: a row already written under
     /// the old id can never be converged with one written under the new.
@@ -139,6 +145,10 @@ struct FarshoreModelsTests {
         #expect(fire == UUID(uuidString: "C9B61D79-CCF8-5769-890E-919EBFD4C462"))
         #expect(FarshoreGather.returnedID(from: fire, .wood) == UUID(uuidString: "E6B0CEB6-4427-516B-8AE1-05F8DD12B7F4"))
         #expect(FarshoreGather.returnedID(from: fire, .stone) == UUID(uuidString: "12BDDF96-CC23-5608-BB6A-353B56672BAC"))
+        let tree = FarshorePlacement.treeID(659, worldID: world)
+        #expect(tree == UUID(uuidString: "E7138DD5-D74E-523D-A6CB-525BE9D4382D"))
+        #expect(FarshorePlacement.logID(2, of: tree) == UUID(uuidString: "0904B8E8-9260-5251-95E8-E63BBDAFD832"))
+        #expect(FarshoreGather.axeID(worldID: world) == UUID(uuidString: "2AB6AC83-5EE4-5619-A7F4-3F4EEA5FB7D8"))
     }
 
     /// **A placement is random unless it is told otherwise**, so a fire built

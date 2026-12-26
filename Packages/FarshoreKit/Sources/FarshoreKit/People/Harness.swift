@@ -19,6 +19,10 @@ final class Harness {
     let axe: SCNNode
     /// How it hangs there, in the space of the chest.
     let hung: simd_float4x4
+    /// How much there is of it while they make it: see `PackKit.axes`. `nil` once it is on their back.
+    var making: Int? { didSet { if making != oldValue { axe.geometry = kit.axes[making ?? kit.axes.count - 1] } } }
+    /// Its stone, on the way there.
+    var chip: SCNGeometry { kit.chip }
     /// What it hangs in, on the strap of the sack, which goes over the same shoulder. It stays there
     /// while the axe is in their hands.
     let loop: SCNNode
@@ -35,7 +39,7 @@ final class Harness {
 
     init?(_ props: Props, on person: Person, in bundle: Bundle) {
         kit = PackKit(props, in: bundle)
-        (axe, loop) = (SCNNode(geometry: kit.axe), SCNNode())
+        (axe, loop) = (SCNNode(geometry: kit.axes.last), SCNNode())
         strap = PackKit.sacking(in: bundle)
         let figure = person.figure
         guard let ease = figure.clips["idle"]?.pose(at: 0), let chest = figure.bone("Spine2"), let pelvis = figure.bone("Pelvis") else { return nil }
@@ -88,7 +92,9 @@ final class Harness {
     }
 
     /// What they have there now.
-    func show(_ carried: Stock, hasAxe: Bool = false) {
+    /// - Parameter isMade: whether they are done with making their axe. Until then there is as much of it to be
+    ///   seen as there is in their hands.
+    func show(_ carried: Stock, hasAxe: Bool = false, isMade: Bool = true) {
         for supply in Supply.allCases {
             let now = min(max(carried[supply], 0), PackRules.most)
             guard now != shown[supply] else { continue }
@@ -97,7 +103,7 @@ final class Harness {
             loads[supply]?.isHidden = now == 0
             straps[supply]?.isHidden = now == 0
         }
-        (axe.isHidden, loop.isHidden) = (!hasAxe, !hasAxe)
+        (axe.isHidden, loop.isHidden) = (!hasAxe || !isMade && making == nil, !hasAxe)
         straps[.stone]?.isHidden = shown.stone == 0 && !hasAxe
     }
 

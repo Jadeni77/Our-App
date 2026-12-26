@@ -73,6 +73,15 @@ struct SuppliesTests {
         #expect(things.carried == Stock(wood: 4, stone: 2))
     }
 
+    /// **An axe is theirs for good.** It is neither wood nor stone, and does not lie about anywhere.
+    @Test func theAxeStaysWithThem() {
+        #expect(!Belongings(owned: Stock(wood: 3)).hasAxe)
+        var things = Belongings(owned: Stock(wood: 3), hasAxe: true)
+        things.drop(atX: 10, z: 20)
+        #expect(things.hasAxe && things.carried == .none)
+        #expect(things.dropped?.stock == Stock(wood: 3))
+    }
+
     /// There is one bundle to look for and never two. Whoever goes down with nothing on
     /// them leaves the one they had where it was.
     @Test func theOldBundleJoinsTheNewOne() {

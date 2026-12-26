@@ -140,14 +140,14 @@ struct GuideList: View {
     enum Mark: Equatable, Sendable {
         case symbol(String)
         /// The game's own, where there is no symbol for it.
-        case supplies, campfire, wood
+        case supplies, campfire, wood, axe
     }
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"),
          (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
@@ -178,6 +178,7 @@ struct GuideList: View {
             }
         case .campfire: Campfire().frame(width: 24, height: 24)
         case .wood: Campfire(sticks: 1).frame(width: 24, height: 24)
+        case .axe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 23).rotationEffect(.degrees(24))
         }
     }
 }
@@ -187,16 +188,20 @@ struct CreditsList: View {
     let game: Game
 
     /// Where the sounds were found.
-    nonisolated static let archives = ["Freesound", "National Park Service", "Wikimedia Commons"]
+    nonisolated static let archives = ["Freesound", "Radio Aporee", "Internet Archive", "National Park Service", "Wikimedia Commons"]
     /// Everybody who recorded something the game plays and put a name to it, in the
     /// order it is written down in `ASSETS.md`.
     nonisolated static let recordists = ["felix.blume", "floft", "squashy555", "Sclolex", "chrov_", "samarobryn", "Nox_Sound", "spenceomatic", "ryansitz",
-                                         "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "Canardo55", "daandraait", "natalie"]
+                                         "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "martinpufin", "Peter Cusack", "alas23/sala",
+                                         "Nicholas A. Judy", "Matthes", "Canardo55", "daandraait", "natalie"]
+    /// What Carnegie Mellon asks everybody to say who uses its recordings, word for word.
+    nonisolated static let strokes = "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             credit("farshore.credits.nature", "Poly Haven", "polyhaven.com")
             credit("farshore.credits.people", "Microsoft Rocketbox", "github.com/microsoft/Microsoft-Rocketbox")
+            credit("farshore.credits.motion", "CMU Graphics Lab Motion Capture Database", Self.strokes)
             credit("farshore.credits.sound", Self.archives.joined(separator: ", "), Self.recordists.joined(separator: ", "))
             credit("farshore.credits.type", "Noto Serif SC", "fonts.google.com/noto")
             SheetRow(key: "farshore.credits.licences", symbol: "chevron.right") { game.open(.licences) }

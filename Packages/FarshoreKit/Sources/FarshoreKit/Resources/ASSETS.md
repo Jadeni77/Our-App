@@ -5,9 +5,9 @@ Every third-party file is listed here with its source and licence. A file not
 listed here does not ship.
 
 Few sources, on purpose: **Poly Haven** for everything that grows, lies about or
-is walked on, **Microsoft Rocketbox** for the people, **Freesound** for nearly
-everything that is heard, and **Noto** for the lettering. One scanned library for
-the whole island is what keeps it from looking like a pile of other people's games.
+is walked on, **Microsoft Rocketbox** for the people, **Freesound** for most of
+what is heard, and **Noto** for the lettering. One scanned library for the whole
+island is what keeps it from looking like a pile of other people's games.
 
 None of these files is the original. Each is made from the originals by the
 scripts in `Tools/farshore-assets`, which cut them down to what a phone can
@@ -22,7 +22,7 @@ draw; the licence is that of what they were made from.
 | `ground-soil.jpg`, `ground-soil-n.jpg` | Poly Haven — `brown_mud_leaves_01` | CC0 |
 | `ground-rock.jpg`, `ground-rock-n.jpg` | Poly Haven — `rock_boulder_dry` | CC0 |
 | `plants.mesh` | Poly Haven — every model in the two rows below | CC0 |
-| `plants-leaves.png`, `plants-far.png`, `wood.jpg`, `wood-n.jpg` | Poly Haven — `island_tree_02`, `tree_small_02`, `searsia_lucida`, `fern_02`, `grass_medium_02`, `shrub_sorrel_01`, `shrub_03`, `dry_branches_medium_01`, `lambis_shell` | CC0 |
+| `plants-leaves.png`, `plants-far.png`, `wood.jpg`, `wood-n.jpg` | Poly Haven — `island_tree_02`, `tree_small_02`, `searsia_lucida`, `fern_02`, `grass_medium_02`, `shrub_sorrel_01`, `shrub_03`, `dry_branches_medium_01`, `lambis_shell`, and for the inside of a tree `oak_veneer_02` and `rough_wood` | CC0 |
 | `stone.jpg`, `stone-n.jpg` | Poly Haven — `rock_moss_set_01`, `stone_fire_pit`, `dead_tree_trunk_02` | CC0 |
 
 Any of them is at `https://polyhaven.com/a/<name>`.
@@ -33,11 +33,15 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 |---|---|---|
 | `person-f.body`, `person-f-*.jpg`, `person-f-opacity.png` | Microsoft Rocketbox — `Female_Adult_04`, her boots with wider toes and solid heels, and the motion clips `people.py` names | MIT |
 | `person-m.body`, `person-m-*.jpg`, `person-m-opacity.png` | Microsoft Rocketbox — `Male_Adult_05`, and the motion clips `people.py` names | MIT |
+| the strokes of an axe in `person-f.body` and `person-m.body` | Carnegie Mellon University — Graphics Lab Motion Capture Database, subject 80, trial 71, as the BVH that Bruce Hahne made of it: `80_71.bvh`, at `https://github.com/una-dinosauria/cmu-mocap` | free for any use, with thanks |
 | `sack.jpg`, `sack-n.jpg`, for what they carry stones in and the straps | Poly Haven — `hessian_380` | CC0 |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 
 **MIT asks that its notice go wherever the work goes**, so the licence ships in
 the app beside the files it covers. Do not remove it while either person is here.
+
+**Carnegie Mellon asks for two sentences**, and they are on the credits page: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+What was recorded may go into anything that is sold, and may not be sold as it is.
 
 ## The sound
 
@@ -62,15 +66,22 @@ the app beside the files it covers. Do not remove it while either person is here
 | `sound-stone.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound | CC0 |
 | `sound-clack.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound | CC0 |
 | `sound-light.m4a` | Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |
+| `sound-chop.m4a` | Radio Aporee `aporee_47547_54025` — martinpufin, Radio Aporee `aporee_54309_62127` — Peter Cusack | public domain |
+| `sound-crack.m4a` | Radio Aporee `aporee_54309_62127` — Peter Cusack, Radio Aporee `aporee_42775_48770` — alas23/sala, Internet Archive `Designers-Choice-Collection-Wood` — Nicholas A. Judy | public domain, CC0 |
+| `sound-crown.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Freesound 552006 — ZoshP | public domain, CC0 |
+| `sound-thud.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Radio Aporee `aporee_54309_62127` — Peter Cusack, Freesound 59319 — vibe_crc | public domain, CC0 |
+| `sound-cord.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-heart-one.m4a`, `sound-heart-two.m4a` | Freesound 249716 — daandraait | CC0 |
 | `sound-hiss.m4a` | Wikimedia Commons — `Water_vaporizing_on_hot_stones.ogg`, by natalie | public domain |
 | `sound-owl.m4a` | National Park Service — "Spotted Owl", in the gallery at `https://www.nps.gov/subjects/sound/gallery.htm` | public domain |
 
-Any of the numbers is at `https://freesound.org/s/<number>/`. What was cut up is
+What has a number is at `https://freesound.org/s/<number>/`. What was cut up is
 the preview that page plays, and not the file as it was handed in, which it gives
 only to members. **Made again from the originals they would be better still.**
+Radio Aporee is a map of the world in sound, and keeps its recordings at the
+Internet Archive. What has a name is there, at `https://archive.org/details/<name>`.
 
 CC0 asks for nothing. Everybody in the table is on the credits page all the same,
 and `ProvenanceTests` sees to it.

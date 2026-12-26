@@ -159,7 +159,16 @@ struct PauseView: View {
                 .lettering(38, .light, relativeTo: .largeTitle)
                 .tracking(5)
             FeelingsLine(needs: game.island.needs)
-            if game.island.carried != .none { StockRow(game.island.carried).opacity(0.9).padding(.top, 4) }
+            if game.island.carried != .none || game.island.hasAxe {
+                HStack(alignment: .bottom, spacing: 10) {
+                    if game.island.hasAxe {
+                        StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 21).rotationEffect(.degrees(24)).padding(.trailing, 2)
+                            .accessibilityElement().accessibilityLabel(Text("farshore.pack.axe", bundle: .module))
+                    }
+                    StockRow(game.island.carried)
+                }
+                .opacity(0.9).padding(.top, 4)
+            }
         }
         .foregroundStyle(Theme.bone)
         .liftedOffTheScene(0.7)

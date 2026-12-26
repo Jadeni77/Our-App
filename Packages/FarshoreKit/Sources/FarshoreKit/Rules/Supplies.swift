@@ -66,6 +66,11 @@ public enum PackRules {
     public static func hasRoom(for supply: Supply, beside carried: Stock) -> Bool { carried[supply] < most }
 }
 
+/// An axe: a stone bound to the end of a stick, with the bark of another one.
+public enum AxeRules {
+    public static let price = Stock(wood: 2, stone: 1)
+}
+
 /// What somebody had on them when they went down, and where that was.
 public struct Dropped: Equatable, Sendable {
     public let x: Double
@@ -81,10 +86,12 @@ public struct Dropped: Equatable, Sendable {
 public struct Belongings: Equatable, Sendable {
     /// Gathered less used, as the store has it.
     public var owned: Stock
+    /// There is one, and it is theirs for good: whoever goes down has it when they wake.
+    public var hasAxe: Bool
     /// There is one of these at the most. Two would be one to look for and one to forget.
     public private(set) var dropped: Dropped?
 
-    public init(owned: Stock) { self.owned = owned }
+    public init(owned: Stock, hasAxe: Bool = false) { (self.owned, self.hasAxe) = (owned, hasAxe) }
 
     /// What is on their back, and all that can be used.
     public var carried: Stock { (owned - (dropped?.stock ?? .none)).atLeastNothing }

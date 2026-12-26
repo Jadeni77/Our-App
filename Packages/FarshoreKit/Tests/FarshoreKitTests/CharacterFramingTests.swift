@@ -39,6 +39,22 @@ struct CharacterFramingTests {
         #expect(abs(Double(simd_distance(aim, camera.simdPosition)) - FollowCamera.distance) < 0.01)
     }
 
+    /// **Closer, their hands are in the picture**: whoever is down on one knee has them as high as their hips are
+    /// when they stand. And it still points at them from the same side.
+    @Test(arguments: [0.0, 1.9]) func itComesCloserToTheirHands(heading: Double) {
+        let (camera, player, aim) = framed(on: Ground.flat(), heading: heading), front = camera.simdWorldFront
+        camera.near = 1
+        camera.follow(player, heading: heading, over: Ground.flat())
+        // Where it points, right beside them.
+        let away = simd_dot(aim - camera.simdPosition, front), at = camera.simdPosition + front * away
+        #expect(simd_distance(front, camera.simdWorldFront) < 0.001, "it looks another way")
+        #expect((1.9...2.8).contains(away) && (0.7...1.0).contains(at.y - player.simdPosition.y), "\(away) m off, \(at.y - player.simdPosition.y) m up")
+        // And back again.
+        camera.near = 0
+        camera.follow(player, heading: heading, over: Ground.flat())
+        #expect(abs(Double(simd_distance(aim, camera.simdPosition)) - FollowCamera.distance) < 0.01)
+    }
+
     /// A camera is made looking along -z, and SceneKit turns it to face exactly the
     /// other way by leaving it as it is.
     @Test(arguments: [0.0, 1e-7, .pi, -.pi / 2], [0.0, 0.3]) func theCameraTurnsAllTheWayRound(heading: Double, pitch: Double) {

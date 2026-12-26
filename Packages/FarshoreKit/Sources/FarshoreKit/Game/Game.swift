@@ -216,6 +216,7 @@ final class Game {
     func hear(_ news: IslandReport) {
         let before = island
         island = news
+        Haptics.felt(from: before, to: news).forEach(haptics.play)
         if phase == .loading, news.isDrawn { phase = .title }
         if phase == .arriving, news.isPlaying { settle() }
         guard phase == .playing else { return }
@@ -229,7 +230,7 @@ final class Game {
             letGo()
         }
         if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying { say(passed) }
-        if card == nil, !isOut, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, learned: settings.learned) {
+        if card == nil, !isOut, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, canMakeAxe: news.offer.tap == .makeAxe, learned: settings.learned) {
             card = lesson
             letGo()
         }
@@ -492,6 +493,15 @@ final class Game {
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))
+        case .makeAxe:
+            haptics.play(.heavy)
+            ask(.makeAxe)
+        case .cutDown(let tree):
+            haptics.play(.done)
+            ask(.cutDown(tree))
+        case .stop:
+            haptics.play(.light)
+            ask(.stop)
         }
     }
 
@@ -722,6 +732,7 @@ final class Game {
             case "food": card = .food
             case "warmth": card = .warmth
             case "fire": card = .fire
+            case "axe": card = .axe
             case "out": isOut = true
             default: break
             }

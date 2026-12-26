@@ -55,13 +55,24 @@ final class PackKit {
         return stick
     }
 
-    /// The axe: see `Axe`.
-    private(set) lazy var axe: SCNGeometry = {
-        let axe = SCNGeometry(sources: Self.tool.sources, elements: Self.tool.elements)
-        axe.materials = [handle, stone, cloth]
+    /// The axe, as there is more and more of it: its handle, the same with the stone in it, and then one more
+    /// turn of the cord each time. The last one is all of it. See `Axe`.
+    private(set) lazy var axes: [SCNGeometry] = Self.tool.elements.map { elements in
+        let axe = SCNGeometry(sources: Self.tool.sources, elements: elements)
+        axe.materials = Array([handle, stone, cloth].prefix(elements.count))
         return axe
+    }
+    /// The stone of it by itself.
+    private(set) lazy var chip: SCNGeometry = {
+        let chip = SCNGeometry(sources: Self.tool.sources, elements: [Self.tool.elements[1][1]])
+        chip.materials = [stone]
+        return chip
     }()
-    private static let tool = shape(Axe.parts)
+    private static let tool: (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]]) = {
+        let whole = shape(Axe.parts), solid = Array(whole.elements.prefix(2)), before = UInt32(Axe.parts[0].points.count + Axe.parts[1].points.count)
+        let cord = Axe.parts[2].indices.map { $0 + before }
+        return (whole.sources, [[solid[0]], solid] + Axe.turns.map { solid + [SCNGeometryElement(indices: Array(cord[..<$0]), primitiveType: .triangles)] })
+    }()
 
     /// Every bundle and every sack there can be, all made with the first of them.
     ///

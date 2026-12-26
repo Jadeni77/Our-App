@@ -22,6 +22,8 @@ final class Person {
         case gather
         /// Laying a fire, and putting one out and taking it apart.
         case lay, clear
+        /// Making an axe.
+        case make
         /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
         case chop
         /// Going down and not getting up.
@@ -184,6 +186,7 @@ final class Person {
         case .stone: 0.4
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
+        case .make: Making.seconds
         case .chop, .fall: .infinity
         }
     }

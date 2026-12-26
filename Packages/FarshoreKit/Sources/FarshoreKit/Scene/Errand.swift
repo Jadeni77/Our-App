@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// Something they have been asked to do with their hands, down on one knee.
+/// Something they have been asked to do with their hands, down on one knee or with an axe.
 ///
 /// **As far as the rules go it is done.** What is left is what there is to see of it: they go
 /// up to it and get down to it, until their hands are there it lies where it lay, and until
@@ -9,7 +9,7 @@ import simd
 /// or take it back. All of that is read off one list of these, so that no two of them can disagree.
 struct Errand {
     let act: Person.Act
-    let spot: SIMD2<Double>
+    var spot: SIMD2<Double>
     /// How far its edge is from the middle of it.
     let edge: Double
     /// Where their hands go: so far in from the edge, so far above the ground, and so far to
@@ -43,6 +43,17 @@ struct Errand {
     /// What they get by it. It is on their back when they are done with it, and what a fire was made
     /// of as soon as it is out of that: see `missing`.
     var brings = Stock.none
+
+    /// Whether it is an axe that they make. It is on their back when they are done with it.
+    var isAxe = false
+
+    /// The tree that they cut down, and how thick it is, from the middle of it to the bark. They do that on
+    /// their feet, for as long as it takes, and it is not they who say when it is done.
+    var tree: Trunk?
+    struct Trunk: Equatable { let name: Int, thick: Double }
+    /// Whether they have been told that it is enough, and whether they have walked off from it. The axe
+    /// is on its way over their shoulder then, and until it is there they do nothing else.
+    var isEnding = false, isLeft = false
 
     /// How near they have got to where they get down for it, and for how many seconds they have got
     /// no nearer.
@@ -81,6 +92,15 @@ struct Errand {
             errands[laid].noises.removeAll { $0.what == .light }
             errands[i].noises.removeAll { $0.what == .hiss }
         }
+    }
+
+    /// Cutting down that tree, whose trunk is there, and so thick.
+    static func felling(_ name: Int, at spot: SIMD2<Double>, thick: Double) -> Errand { Errand(act: .chop, spot: spot, edge: 0, tree: Trunk(name: name, thick: thick)) }
+
+    /// Making an axe for so much, right where they are: see `PlayerNode.onward`.
+    static func making(for price: Stock) -> Errand {
+        let cord = Making.pulls.map { (what: Noise.cord, at: $0 / Making.seconds) }
+        return Errand(act: .make, spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: price, isAxe: true)
     }
 
     /// Laying a fire there, for so much.

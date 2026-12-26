@@ -14,6 +14,11 @@ enum Noise: Hashable, Sendable {
     case clack
     /// A fire catching, and one put out.
     case light, hiss
+    /// An axe into a tree, another bit of it giving way, its leaves and twigs on their way down, and the
+    /// trunk on the ground.
+    case chop, crack, crown, thud
+    /// A cord pulled round a stick and a stone.
+    case cord
     case gull, owl
     /// A finger on the glass, and the two halves of a heartbeat. These are nearer
     /// than the island is, and nothing muffles them.
@@ -24,9 +29,9 @@ enum Noise: Hashable, Sendable {
     var takes: Int {
         switch self {
         case .step: return 8
-        case .stick: return 4
-        case .clack: return 6
-        case .feed: return 3
+        case .stick, .cord: return 4
+        case .clack, .chop: return 6
+        case .feed, .crack: return 3
         case .pick, .stone, .gull: return 2
         default: return 1
         }
@@ -140,6 +145,12 @@ enum SoundMix {
         // One after the other, with the wood on top of the last of them.
         case .clack: return times(-9)
         case .drink, .light, .hiss: return times(-4)
+        // A tree that comes down is the loudest thing there is on the island, from the first of it to the last.
+        case .chop: return times(-5)
+        case .crack: return times(-4)
+        case .crown: return times(-3)
+        case .thud: return times(-2)
+        case .cord: return times(-10)
         case .gull, .owl: return times(-7)
         case .tap: return times(-15)
         case .heartOne, .heartTwo: return times(-3)

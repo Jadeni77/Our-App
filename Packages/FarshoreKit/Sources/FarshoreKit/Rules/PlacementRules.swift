@@ -51,6 +51,10 @@ public enum ContextualAction: Hashable, Sendable {
     case feed(UUID, isOut: Bool)
     case buildFire
     case putOut(UUID, isOut: Bool)
+    case makeAxe
+    /// The tree that is called that (`Tree.name`). They go on until it falls, or until they are told to stop.
+    case cutDown(Int)
+    case stop
 
     /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
     /// nothing. A fire is one of three there will ever be, and putting one out is
@@ -58,7 +62,7 @@ public enum ContextualAction: Hashable, Sendable {
     /// to mean it.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .feed: return false
+        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop: return false
         case .buildFire, .putOut: return true
         }
     }
@@ -68,7 +72,8 @@ public enum ContextualAction: Hashable, Sendable {
         switch self {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
-        case .take, .takeBack, .putOut: return .none
+        case .makeAxe: return AxeRules.price
+        case .take, .takeBack, .putOut, .cutDown, .stop: return .none
         }
     }
 }
@@ -172,14 +177,21 @@ public enum PlacementRules {
     /// is meant: whoever wants another one takes a step toward it.
     ///
     /// It says what the place allows, and not whether they have what it takes. A button that
-    /// was not there could not tell anybody what is missing.
+    /// was not there could not tell anybody what is missing. An axe is the exception: whoever
+    /// has never had one is not waiting for it, and would be told about it wherever they stood.
+    ///
+    /// **What takes them a while is only offered to whoever has stopped.** The button would
+    /// come and go with every tree that they walk past.
     ///
     /// - Parameters:
     ///   - point: the nearest thing in reach that there is something to be had from, and
     ///     room for.
     ///   - dropped: where what they left behind is lying.
-    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, playerX: Double, playerZ: Double, spot: BuildSpot,
-                             seaLevel: Double, hearths: [Hearth], carried: Stock) -> Offer {
+    ///   - tree: the nearest in reach that can be cut down.
+    ///   - isCutting: whether they are at that already.
+    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, playerX: Double, playerZ: Double, spot: BuildSpot,
+                             seaLevel: Double, hearths: [Hearth], carried: Stock, hasAxe: Bool, isStanding: Bool, isCutting: Bool) -> Offer {
+        guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
         let fires = hearths.map(\.fire)
         let out = fireToPutOut(atX: playerX, z: playerZ, fires: fires).flatMap { id in hearths.first { $0.fire.id == id } }
@@ -193,8 +205,10 @@ public enum PlacementRules {
         if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
             near.append((Offer(tap: .feed(hearth.fire.id, isOut: hearth.isOut), hold: out), away(hearth.fire.x, hearth.fire.z)))
         }
+        let held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires) ? .buildFire : nil)
+        if let tree, hasAxe, isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
-        if let out { return Offer(hold: out) }
-        return canBuild(at: spot, seaLevel: seaLevel, fires: fires) ? Offer(hold: .buildFire) : .nothing
+        let canMakeAxe = !hasAxe && isStanding && carried.covers(AxeRules.price) && !ProximityRules.isInSea(playerHeight: spot.height, seaLevel: seaLevel)
+        return Offer(tap: canMakeAxe ? .makeAxe : nil, hold: held)
     }
 }
