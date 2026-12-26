@@ -336,7 +336,7 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.everything {
             var closest = (off: Float.infinity, what: "")
-            let last = act == .stoke ? 0.4 : [.lay, .clear].contains(act) ? Laying.seconds + 0.4 : 0.9
+            let last = act == .stoke ? 0.4 : [.lay, .clear].contains(act) ? Laying.seconds + 0.6 : 0.9
             for look in try somebody.go(act, act == .eat ? 0.67 : 0.6, seconds: 4.4) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
@@ -507,6 +507,38 @@ struct HandsTests {
                 let off = zip(looks, usual).filter { $0.0.time < 0.3 }.map { look, usually in feet.map { simd_distance(look.joints.places[$0], usually.joints.places[$0]) }.max()! }
                 #expect(off.max()! < 0.02, "\(act), \(away) m away: \(off.max()!) m, \(looks[off.firstIndex(of: off.max()!)!].time) s after")
             }
+        }
+    }
+
+    /// **They go down and get up like somebody who weighs something.** Their hips never get faster or
+    /// slower by more than two thirds of what they would in falling. Their head is at the far end of
+    /// them, and it may do twice as much. All of it was recorded thirty times a second, and that is
+    /// how long such a change takes at least.
+    @Test(arguments: Person.Who.allCases) func theyWeighSomething(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        for act in Self.everything {
+            let looks = try somebody.go(act, seconds: Self.slow.contains(act) ? 5.4 : 3.4)
+            for (bone, times) in [("Pelvis", 1), ("Head", 2)] as [(String, Float)] {
+                let at = looks.map { $0.joints.places[somebody.bone(bone)] }, speeds = zip(at, at.dropFirst()).map { ($1 - $0) / Float(Handy.frame) }
+                let fast = speeds.map { simd_length($0) }, jolts = zip(speeds, speeds.dropFirst()).map { simd_distance($0, $1) }
+                let fastest = fast.indices.max { fast[$0] < fast[$1] }!, hardest = jolts.indices.max { jolts[$0] < jolts[$1] }!
+                #expect(fast[fastest] < 1.7 * times, "\(who), \(act): \(bone) at \(fast[fastest]) m/s, after \(looks[fastest].time) s")
+                #expect(jolts[hardest] < 9.8 * 2 / 3 / 30 * times, "\(who), \(act): \(bone) \(jolts[hardest]) m/s faster or slower all at once, after \(looks[hardest].time) s")
+            }
+        }
+    }
+
+    /// **One of their feet always stands.** With both of them on the move they would be sliding over
+    /// the ground, whatever the rest of them does.
+    @Test(arguments: Person.Who.allCases) func oneOfTheirFeetAlwaysStands(_ who: Person.Who) throws {
+        let somebody = try Handy(who), toes = ["R Toe0", "L Toe0"].map(somebody.bone)
+        for act in Self.everything {
+            let looks = try somebody.go(act, seconds: Self.slow.contains(act) ? 5.4 : 3.4)
+            let slides = zip(looks, looks.dropFirst()).map { before, after in
+                toes.map { simd_length((after.joints.places[$0] - before.joints.places[$0]) * SIMD3(1, 0, 1)) / Float(Handy.frame) }.min()!
+            }
+            let worst = slides.indices.max { slides[$0] < slides[$1] }!
+            #expect(slides[worst] < 0.2, "\(who), \(act): both of them go at \(slides[worst]) m/s, after \(looks[worst].time) s")
         }
     }
 

@@ -115,6 +115,11 @@ final class Hands {
             let end = carrying.lastIndex { $0.at <= to } ?? 0
             return (carrying[max(end - 1, 0)].at, to)
         }
+        /// When it opens again: as it leaves there.
+        var opens: Double {
+            let there = carrying.last { $0.at <= to }?.place
+            return carrying.last { $0.place == there }?.at ?? to
+        }
     }
 
     private static func plan(_ what: Person.Act) -> Plan? {
@@ -136,7 +141,7 @@ final class Hands {
                 var down = own.map { (from: times[$0] - 0.03, to: times[$0] + 0.10, place: Place.laying($0)) } + [(Laying.seconds - 0.09, Laying.seconds, .laying(times.count))]
                 if what == .clear { down = down.reversed().map { (Laying.seconds - $0.to, Laying.seconds - $0.from, $0.place) } }
                 (down[0].from, down[down.count - 1].to) = (0, Laying.seconds + 0.04)
-                return [(-0.45 + 0.09 * Double(hand), nil)] + down.flatMap { [($0.from, $0.place), ($0.to, $0.place)] } + [(Laying.seconds + 0.40, nil)]
+                return [(-0.45 + 0.09 * Double(hand), nil)] + down.flatMap { [($0.from, $0.place), ($0.to, $0.place)] } + [(Laying.seconds + 0.60, nil)]
             }
             return Plan(right: way(0), left: way(1), to: Laying.seconds, fist: 0.2, isCarried: false)
         case .gather:
@@ -268,14 +273,13 @@ final class Hands {
                 aim.at.z = max(aim.at.z, Self.nearest)
                 self.aim = (aim, what)
             }
-            let isOver = now > max(plan.right.last?.at ?? 0, plan.left.last?.at ?? 0)
+            bow = Self.bow(plan.right, now)
+            let isOver = bow == 0 && now > max(plan.right.last?.at ?? 0, plan.left.last?.at ?? 0)
             work = isOver ? nil : (what, now)
             news = (was < 0 && now >= 0, plan.from < 0 && was < plan.from && now >= plan.from)
             if news.hasDrawn { isDrawing = true }
             if now >= plan.to { drop() }
-            let (from, to, part) = Self.stage(plan.right, now)
-            bow = Self.bow(at: from) * (1 - part) + Self.bow(at: to) * part
-            fist = now >= plan.from && now < plan.to + 0.05 ? plan.fist : 0
+            fist = now >= plan.from && now < plan.opens ? plan.fist : 0
         }
         let most = Float(seconds) * 12
         fists += simd_clamp(SIMD2(fist, work.map { Self.isWithBoth($0.what) } == true ? fist : 0) - fists, SIMD2(repeating: -most), SIMD2(repeating: most))
@@ -288,8 +292,13 @@ final class Hands {
         return (way[next - 1].place, way[next].place, simd_smoothstep(Float(way[next - 1].at), Float(way[next].at), Float(now)))
     }
 
-    /// How far over they are with their hands there.
-    private static func bow(at place: Place?) -> Float { place?.isDown == true ? 1 : 0 }
+    /// How far over they are for a hand that goes that way, 0 to 1. They get there with it, and come up
+    /// at their leisure: a hand with a stone in it is at their chest before they are.
+    private static func bow(_ way: Way, _ now: Double) -> Float {
+        guard let first = way.firstIndex(where: { $0.place?.isDown == true }), let last = way.last(where: { $0.place?.isDown == true })?.at, first > 0 else { return 0 }
+        func part(_ from: Double, _ to: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
+        return part(way[first - 1].at, way[first].at) * (1 - part(last, last + 0.45))
+    }
 
     /// How much of what they were at before is over.
     private func handedOver() -> Float { simd_smoothstep(0, Float(Self.handover), Float(before?.since ?? 1)) }
@@ -298,11 +307,14 @@ final class Hands {
 
     /// Until the arms are long enough. The feet stay where they are: the legs are seen to
     /// afterwards, by `Footing`.
-    func lean(_ pose: inout Figure.Pose, on rise: (SIMD2<Float>) -> Float) {
+    /// - Parameter knelt: how they are held when they get there, if they are still on their way down.
+    ///   They lean over as far as it takes from there. From where they are now it would be much
+    ///   farther, and they would come up again.
+    func lean(_ pose: inout Figure.Pose, downAt knelt: Figure.Pose? = nil, on rise: (SIMD2<Float>) -> Float) {
         // Until they have it. Whoever gets up with it does not bend down again for where it was.
         if bow > 0, let work, let aim, let plan = Self.plan(work.what), work.now <= (plan.isCarried ? 0 : plan.to) {
             let goals = zip(arms, [plan.right, plan.left]).compactMap { arm, way in goal(arm, way, work.now, aim).map { (arm, $0) } }
-            if !goals.isEmpty { needed = wanted(pose, goals, rise) }
+            if !goals.isEmpty { needed = wanted(knelt ?? pose, goals, rise) }
         }
         var lean = Lean().toward(needed, bow)
         if let before { lean = before.lean.toward(lean, handedOver()) }
@@ -312,11 +324,14 @@ final class Hands {
     }
 
     /// Where the wrist is meant to be of an arm that goes that way, as far as they have to lean over
-    /// for it: down there, or on the way from one place down there to the next.
+    /// for it: down there, or on the way from one place down there to the next. Until it sets off for
+    /// the first of them it counts as if it was there: the second hand drew them over to its side
+    /// when it did.
     private func goal(_ arm: Arm, _ way: Way, _ now: Double, _ aim: (Aim, for: Person.Act)) -> SIMD3<Float>? {
-        let (from, to, part) = Self.stage(way, now), down = [from, to].map { place in place.flatMap { $0.isDown ? there(arm, $0, aim).wrist : nil } }
-        guard let a = down[0] ?? down[1], let b = down[1] ?? down[0] else { return nil }
-        return simd_mix(a, b, SIMD3(repeating: part))
+        guard let first = way.first(where: { $0.place?.isDown == true })?.place else { return nil }
+        let (from, to, part) = Self.stage(way, now), down = [from, to].map { place in place.flatMap { $0.isDown ? $0 : nil } }
+        let a = down[0] ?? down[1] ?? first, b = down[1] ?? down[0] ?? first
+        return simd_mix(there(arm, a, aim).wrist, there(arm, b, aim).wrist, SIMD3(repeating: part))
     }
 
     private func wanted(_ pose: Figure.Pose, _ goals: [(arm: Arm, at: SIMD3<Float>)], _ rise: (SIMD2<Float>) -> Float) -> Lean {

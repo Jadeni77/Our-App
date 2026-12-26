@@ -48,7 +48,7 @@ struct Figure {
         let loops: Bool
         /// Metres per second this was walked at. Zero for standing still.
         let speed: Double
-        let hips: [SIMD3<Float>]
+        var hips: [SIMD3<Float>]
         /// Frame by frame, every bone in order.
         let turns: [simd_quatf]
         let bones: [Bone]

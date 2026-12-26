@@ -51,6 +51,7 @@ final class Person {
     private let shoulders: [Int]
     /// When in each way of going along each foot comes down.
     private let landing: [String: SIMD2<Double>]
+    private let kneeling: Kneeling?
 
     private var pace = 0.0
     private var phase = 0.0
@@ -93,6 +94,7 @@ final class Person {
         head = figure.bone("Head")
         shoulders = ["Spine1", "L Clavicle", "R Clavicle", "L Forearm", "R Forearm"].compactMap(figure.bone)
         landing = figure.clips.filter { ["walk", "weary", "run"].contains($0.key) }.mapValues(figure.landing)
+        kneeling = Kneeling(figure)
         let paints = figure.parts.map { Self.paint(who, $0.material, in: bundle) }
         materials = paints
         let made = Self.build(figure, paints)
@@ -107,14 +109,13 @@ final class Person {
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
         defer { if let act, let down = times(of: what)?.down { hands?.begin(what, in: down - act.elapsed) } }
-        guard actWeight > 0, let body, let kneel = figure.clips["kneel"] else { return act = (what, 0, 0, isUpright) }
+        guard actWeight > 0, let body, let down = kneeling?.down else { return act = (what, 0, 0, isUpright) }
         // The way they are held now fades into going down, from the moment at which that is as low
         // as they are. From its beginning, they came up again first.
         interrupted = (body, 0)
         (actWeight, actSpeed) = (1, 0)
-        let frame = kneel.hips.firstIndex { $0.y <= body.hips.y } ?? kneel.frames - 1, rate = kneel.fps * Self.downRate(kneel)
-        let low = Double(frame) / rate, down = kneel.seconds / Self.downRate(kneel)
-        act = (what, min(low, down - Hands.least(for: what)), low, isUpright)
+        let low = down.time(asLowAs: body.hips.y)
+        act = (what, min(low, down.seconds - Hands.least(for: what)), low, isUpright)
     }
 
     /// Off again. Nobody walks off from a fall.
@@ -139,8 +140,7 @@ final class Person {
 
     /// Seconds down, at it, and up again.
     private func times(of what: Act) -> (down: Double, busy: Double, up: Double)? {
-        guard let kneel = figure.clips["kneel"], let rise = figure.clips["rise"] else { return nil }
-        return (kneel.seconds / Self.downRate(kneel), Self.busy(what), rise.seconds / Self.downRate(rise))
+        kneeling.map { ($0.down.seconds, Self.busy(what), $0.up.seconds + Kneeling.ease) }
     }
 
     /// Seconds they stay down there.
@@ -225,7 +225,7 @@ final class Person {
         if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn) = (heard.isAtIt || news.isThere, news.hasDrawn) }
         look(&pose, toward, seconds)
         shiver(&pose)
-        hands?.lean(&pose, on: rise)
+        hands?.lean(&pose, downAt: knelt(from: pose), on: rise)
         if let footing { pose = footing.settle(pose, on: rise) }
         hands?.reach(&pose)
         wear(pose)
@@ -256,7 +256,7 @@ final class Person {
 
     /// Down on one knee, busy for a moment, and up again.
     private func doing(_ pose: Figure.Pose, _ seconds: Double, _ heard: inout Sounds) -> Figure.Pose {
-        guard let kneel = figure.clips["kneel"], let work = figure.clips["work"], let rise = figure.clips["rise"] else { return pose }
+        guard let kneeling else { return pose }
         var wanted: Float = 0
         if var going = act, let (down, busy, up) = times(of: going.what) {
             let before = going.elapsed
@@ -268,18 +268,17 @@ final class Person {
                 wanted = going.isUpright ? 0 : 1
                 let t = going.elapsed
                 if going.what != .fall, !isByHand(going.what), before <= down, t > down { heard.isAtIt = true }
-                if t < down {
-                    actPose = kneel.pose(at: max(t, going.low) * Self.downRate(kneel))
-                } else if going.what == .fall {
-                    actPose = kneel.pose(at: kneel.seconds)
-                } else if t < down + busy {
-                    // From one recording to the next they move a hand's breadth and more, and that has
-                    // a beginning and an end.
-                    let settled = simd_smoothstep(0, Float(min(busy, 0.5)), Float(t - down))
-                    actPose = kneel.pose(at: kneel.seconds).toward(work.pose(at: t - down), settled)
+                /// How much of that time is over, slowly at first and slowly at last.
+                func part(from: Double, to: Double, _ now: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
+                if t < down || going.what == .fall {
+                    let now = max(t, going.low)
+                    actPose = pose.toward(kneeling.down.pose(at: now), part(from: 0, to: 0.4, now))
                 } else {
-                    let t2 = t - down - busy, leaving = simd_smoothstep(0, 0.35, Float(t2))
-                    actPose = work.pose(at: busy + t2).toward(rise.pose(at: t2 * Self.downRate(rise)), leaving)
+                    // Every recording goes on while the next one takes over, and that one has begun by
+                    // then. Held still where they meet, they stopped dead there.
+                    let now = t - down, atIt = part(from: 0, to: 0.5, now) * (1 - part(from: busy - 0.5, to: busy, now))
+                    actPose = kneeling.down.pose(at: t).toward(kneeling.up.pose(at: now - busy), part(from: 0, to: busy, now))
+                        .toward(kneeling.work.pose(at: now), atIt).toward(pose, part(from: busy + up - 2 * Kneeling.ease, to: busy + up, now))
                 }
                 if var held = interrupted, let next = actPose {
                     held.elapsed += seconds
@@ -300,13 +299,15 @@ final class Person {
         body = now
         return now
     }
+    /// How they are held once they are down there, for as long as they are not. The nearer they are to
+    /// it the more it is how they are held now, and they come to rest there without a jerk.
+    private func knelt(from now: Figure.Pose) -> Figure.Pose? {
+        guard let act, let down = kneeling?.down, !act.isUpright, act.elapsed < down.seconds else { return nil }
+        return down.pose(at: down.seconds).toward(now, simd_smoothstep(0.4, 1, Float(act.elapsed / down.seconds)))
+    }
     private var actPose: Figure.Pose?
     /// How they were held in the last picture, before the ground and the camera had their say.
     private var body: Figure.Pose?
-
-    /// Recorded at a studio's leisure; done here at the speed of somebody who
-    /// is hungry.
-    private static func downRate(_ clip: Figure.Clip) -> Double { max(clip.seconds / 0.85, 1) }
 
     /// Eyes go where the camera goes, as far as a neck allows.
     private func look(_ pose: inout Figure.Pose, _ toward: Double, _ seconds: Double) {
@@ -409,5 +410,57 @@ final class Person {
         material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
         return stuff == .cloth ? IslandLook.outdoors(material, surface: Shaders.cloth, geometry: Shaders.clothShape)
             : IslandLook.outdoors(material, surface: Shaders.person, geometry: Shaders.personShape)
+    }
+}
+
+/// Getting down on one knee, being busy there, and getting up, out of three recordings.
+private struct Kneeling {
+    let down: Part, work: Figure.Clip, up: Part
+    /// Seconds after they are up until they stand at ease. They begin with it as long before that.
+    static let ease = 0.2
+
+    /// In the studio they were somewhere else each time. Here their feet are where they were when
+    /// they had knelt down, or they would slide there.
+    init?(_ figure: Figure) {
+        guard let kneel = figure.clips["kneel"], var work = figure.clips["work"], var rise = figure.clips["rise"], min(kneel.frames, rise.frames) > 1 else { return nil }
+        let toes = ["L Toe0", "R Toe0"].compactMap(figure.bone)
+        func stand(_ clip: Figure.Clip, at time: Double) -> SIMD3<Float> {
+            let places = figure.joints(of: clip.pose(at: time)).places
+            return toes.reduce(.zero) { $0 + places[$1] / Float(toes.count) } * SIMD3(1, 0, 1)
+        }
+        let there = stand(kneel, at: kneel.seconds), way = (work: there - stand(work, at: 0), rise: there - stand(rise, at: 0))
+        for i in work.hips.indices { work.hips[i] += way.work }
+        for i in rise.hips.indices { rise.hips[i] += way.rise }
+        (self.work, down, up) = (work, Part(kneel, within: 0.85), Part(rise, within: 1.05))
+    }
+
+    /// So much of a recording as they move in. They stood about before it and stayed there after it,
+    /// for longer than it took them.
+    struct Part {
+        private let clip: Figure.Clip
+        /// Where in it that begins, and how many seconds of it go by in one: they recorded it at
+        /// their leisure, and here it is done by somebody who is hungry.
+        private let from: Double, rate: Double
+        let seconds: Double
+
+        init(_ clip: Figure.Clip, within most: Double) {
+            // Slower than that they only sway.
+            let moves = zip(clip.hips, clip.hips.dropFirst()).map { simd_distance($0, $1) * Float(clip.fps) > 0.2 }
+            let first = moves.firstIndex(of: true) ?? 0, last = moves.lastIndex(of: true) ?? moves.count - 1
+            let long = Double(last + 1 - first) / clip.fps
+            self.clip = clip
+            from = Double(first) / clip.fps
+            seconds = min(long, most)
+            rate = long / seconds
+        }
+
+        /// It goes on after that for as long as they stayed there.
+        func pose(at time: Double) -> Figure.Pose { clip.pose(at: from + time * rate) }
+
+        /// When they are as low as that, going down.
+        func time(asLowAs high: Float) -> Double {
+            let frame = clip.hips.firstIndex { $0.y <= high } ?? clip.frames - 1
+            return min(max(Double(frame) / clip.fps - from, 0) / rate, seconds)
+        }
     }
 }
