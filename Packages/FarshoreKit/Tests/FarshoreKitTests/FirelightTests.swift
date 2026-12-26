@@ -99,6 +99,14 @@ struct FirelightTests {
             return node
         }
 
+        /// One stone of a fire, all by itself, so far from where it belongs.
+        func put(_ stone: SCNGeometry, of kit: FireKit, off: SIMD3<Float>) {
+            let node = SCNNode(geometry: stone)
+            node.simdPosition = Self.floor + off
+            kit.outdoors.forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(node)
+        }
+
         /// That is part of whoever is playing, or what they carry.
         func belong(_ thing: SCNNode, isLoad: Bool) { atmosphere.dress(player: thing, load: isLoad ? thing.geometry?.materials ?? [] : []) }
 
@@ -534,6 +542,36 @@ struct FirelightTests {
         let usual = try embers(FireRules.full), low = try embers(30), out = try embers(0)
         #expect(usual > 0.005 && out < usual * 0.02, "\(out), and \(usual) is usual")
         #expect(low > usual * 0.3, "one that is nearly out is a heap of coals: \(low), and \(usual) is usual")
+    }
+
+    /// **Nothing glows any more in a fire that they have put out**, however short it had been burning:
+    /// not by the time that they take the wood out of it.
+    @Test(arguments: [0.5, 1.2, 2, 5]) func whatIsPutOutGoesDark(after seconds: Double) throws {
+        let usual = Clearing(), clearing = Clearing(), elsewhere = [SIMD4<Float>(500, 0, 0, 1)]
+        try usual.build(only: .wood)
+        try clearing.build(isNew: true, only: .wood)
+        func embers(_ clearing: Clearing, after seconds: Double, across: Int = 96) throws -> Double {
+            let seen = try clearing.photograph(SIMD3(0, 0.2, 0), from: SIMD3(0, 1.4, -2), after: seconds, fires: elsewhere, across: across)
+            return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
+        }
+        for when in [0, seconds] { _ = try embers(clearing, after: when, across: 8) }
+        clearing.left = 0
+        let out = try embers(clearing, after: seconds + 2), much = try embers(usual, after: 0)
+        #expect(much > 0.005 && out < much * 0.1, "\(out), and \(much) is usual")
+    }
+
+    /// **A stone is the same stone in their hand as in its place.** What it goes over on the way there
+    /// makes it no lighter and no darker.
+    @Test func nothingChangesItsShadeOnTheWay() throws {
+        let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module))), stone = try #require(kit.stones.first)
+        let shades = try [0, 0.4, 0.8, 1.2, 1.6].map { (off: Float) -> Double in
+            let clearing = Clearing(), away = SIMD3(off, 0, off / 2), spot = stone.at + away
+            clearing.put(stone.shape, of: kit, off: away)
+            let seen = try clearing.photograph(spot, from: spot + SIMD3(0, 0.5, -0.5), hour: 0.36, fires: [], across: 48), across = 48
+            let middle = seen.indices.filter { hypot(Double($0 % across - across / 2), Double($0 / across - across / 2)) < 5 }
+            return middle.map { brightness(seen[$0]) }.reduce(0, +) / Double(middle.count)
+        }
+        #expect(shades[0] > 0.01 && shades.max()! < shades.min()! * 1.02, "\(shades)")
     }
 
     /// **Ashes are pale.** From where they stand it is to be seen that it is out, by day as well, when

@@ -67,10 +67,8 @@ final class Props {
         alive(painted(stuff, surface: Shaders.solid, shape: Shaders.plantShape, isLoose: isLoose), reach)
     }
 
-    /// Wood and stone that is simply there.
-    func still(_ stuff: Stuff, surface: String = Shaders.solid) -> SCNMaterial {
-        painted(stuff, surface: surface, shape: Shaders.stillShape)
-    }
+    /// Wood and stone that a fire is made of.
+    func charred(_ stuff: Stuff) -> SCNMaterial { painted(stuff, surface: Shaders.charred, shape: Shaders.fireShape) }
 
     /// Wood that somebody has picked up, and carries. In its picture it is almost grey, and by
     /// moonlight, which is blue, that was the colour of iron.

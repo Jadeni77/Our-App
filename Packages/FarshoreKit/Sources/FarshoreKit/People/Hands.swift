@@ -234,6 +234,12 @@ final class Hands {
         return to > 0 ? min(work.now / to, 1) : 1
     }
 
+    /// Where the middle of each palm is in the world, the right one first, for as long as they are at
+    /// something.
+    var palms: [SIMD3<Float>] {
+        arms.map { root.simdConvertPosition(joints.places[$0.hand] + joints.turns[$0.hand].act(SIMD3(Self.palm, 0.02, 0)), to: nil) }
+    }
+
     /// - Parameter seconds: until they are at it.
     func begin(_ what: Person.Act, in seconds: Double) {
         stop()

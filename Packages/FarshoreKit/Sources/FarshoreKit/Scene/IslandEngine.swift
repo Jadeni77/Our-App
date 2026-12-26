@@ -388,7 +388,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The first moment of a day: dawn, nothing wrong with you yet, and the fires burning.
     private func beginDay(now: Date) {
         driver.revive()
-        placementNodes.settle()
+        settleFires()
         isDown = false
         clock = SessionClock(startedAt: now)
     }
@@ -732,10 +732,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The fire that their hands are at just now, laying it or taking it apart.
     private var underway: PlacementNodes.Work? {
         guard let errand = player.errands.first, let done = errand.done else { return nil }
-        let place = SIMD2(player.worldX, player.worldZ)
+        let place = SIMD2(player.worldX, player.worldZ), palms = player.person?.hands?.palms ?? []
         switch errand.fire {
-        case .lays(let fire)?: return PlacementNodes.Work(fire: fire, share: done, from: place)
-        case .clears(let hearth)?: return PlacementNodes.Work(fire: hearth.fire.id, share: 1 - done, from: place)
+        case .lays(let fire)?: return PlacementNodes.Work(fire: fire, share: done, from: place, palms: palms)
+        case .clears(let hearth)?: return PlacementNodes.Work(fire: hearth.fire.id, share: 1 - done, from: place, palms: palms)
         case .feeds?, nil: return nil
         }
     }
@@ -743,6 +743,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Puts those there, and takes away whatever else there was.
     private func raise(_ seen: [Hearth]) {
         placementNodes.reconcile(seen.map { (id: $0.fire.id, kind: .campfire, x: $0.fire.x, z: $0.fire.z) })
+    }
+
+    /// Another day, or none. Every fire burns as if it had for hours, and what they had begun to take
+    /// apart is gone.
+    private func settleFires() {
+        raise(seen)
+        placementNodes.settle()
     }
 
     /// What they have on their back, and what lies where they left it. Whoever goes down does it
@@ -783,7 +790,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 settleIn(heading: outlook)
                 driver.rekindle()
                 driver.takeBack()
-                placementNodes.settle()
+                settleFires()
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
         }
@@ -984,6 +991,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // follows from the next `step`.
         if driver.state.isDead, !isDown {
             isDown = true
+            // With all that is theirs on their back, whatever their hands were at.
+            player.person?.harness?.show(carried)
             driver.goDown(atX: player.worldX, z: player.worldZ)
             player.fall()
         }

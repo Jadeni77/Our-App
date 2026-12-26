@@ -19,6 +19,9 @@ public final class CampfireNode: SCNNode {
     /// Seconds for one that has just been lit to burn like any other, for its wood to be burnt
     /// as black as anybody's, and for its smoke to get all the way up.
     private static let catching = 2.6, charring = 10.0, climbing = 17.0
+    /// And until the first of the wood is black. Whoever puts it out before that takes back what
+    /// they laid.
+    private static let kindling = 0.6
     /// How high the wood still is when the last of it burns, sunk into its coals by then; how high the
     /// ashes are; and from where on something in it glows.
     static let sunk: Float = 0.76, ashes: Float = 0.45, embers: Float = 0.55
@@ -31,19 +34,23 @@ public final class CampfireNode: SCNNode {
     private let coals = SCNNode()
     private struct Piece {
         let node: SCNNode
-        /// When it leaves their hands.
-        let at: Double
-        /// The middle of it where it belongs, how far from there it is in their hands, and how it is
-        /// turned in them.
-        let middle: SIMD3<Float>, away: SIMD3<Float>, turn: simd_quatf
+        /// Which of their hands has it, 0 for the right one, and when it leaves it.
+        let hand: Int, at: Double
+        /// The middle of it where it belongs, and how far it may be turned in their hand.
+        let middle: SIMD3<Float>, most: Float
+        /// Where that palm was when it let go of it, in the world, or where it is now that it comes to
+        /// take it. `nil` if there was nobody.
+        var palm: SIMD3<Float>?
 
-        /// So much of the way from their hands to where it belongs, as anything goes that is let go of.
+        /// So much of the way from their hand to where it belongs, as anything goes that is let go of.
         func go(_ part: Float) {
             node.isHidden = part < 0
-            guard part < 1 else { return node.simdTransform = matrix_identity_float4x4 }
-            let left = 1 - part, high = min(simd_length(away) * 0.15, 0.08) * 4 * part * left
-            let there = simd_float4x4(translation: middle + away * left + SIMD3(0, high, 0))
-            node.simdTransform = there * simd_float4x4(simd_slerp(turn, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), part)) * simd_float4x4(translation: -middle)
+            guard part < 1, let whole = node.parent else { return node.simdTransform = matrix_identity_float4x4 }
+            // Put there by nobody, it comes down there.
+            let up = SIMD3<Float>(0, 1, 0), away = palm.map { whole.simdConvertPosition($0, from: nil) - middle } ?? up * 0.1
+            let left = 1 - part, high = min(simd_length(away) * 0.15, 0.08) * 4 * part * left, axis = simd_cross(up, away), much = simd_length(axis)
+            let turn = simd_quatf(angle: min(much, most) * left, axis: much > 1e-3 ? axis / much : up)
+            node.simdTransform = simd_float4x4(translation: middle + away * left + up * high) * simd_float4x4(turn) * simd_float4x4(translation: -middle)
         }
     }
     /// Seconds in which the rest is laid, or gone, once nobody is at it any more.
@@ -100,7 +107,7 @@ public final class CampfireNode: SCNNode {
             coals.isHidden = true
             coals.castsShadow = false
             addChildNode(bed)
-            if !isNew { show(from: nil) }
+            if !isNew { show() }
             // Drawn after the sea, which would otherwise be painted over any
             // flame it stands behind.
             for (geometry, order, reach, top) in [(kit.glow, 57, Float(3), Float(4)), (kit.smoke, 58, 10, 24), (kit.flames, 60, 1, 2), (kit.sparks, 61, 2, 5)] {
@@ -135,9 +142,9 @@ public final class CampfireNode: SCNNode {
     func burn(left: Double, work: PlacementNodes.Work? = nil, seconds: Double, dt: Double, sky: SkyState) {
         // Whoever is at it takes longer over it than this. It is for what they leave undone.
         let most = dt / Self.hurry
+        let was = laid
         laid = min(max(work?.share ?? (isCleared ? 0 : 1), laid - most), laid + most)
         if laid >= 1 { isLit = true }
-        show(from: work?.from)
         rise(by: max(seconds - looked, 0), isOut: left <= 0 || !isLit, dt)
         looked = seconds
         run(down: left, dt)
@@ -154,10 +161,13 @@ public final class CampfireNode: SCNNode {
         // How black it is the shader takes from how much deeper than wide it is drawn: by a fiftieth
         // at most, and nobody sees that. As long as it has not burnt it is the same size every way,
         // because whatever is turned in their hands is not measured the way it was made.
-        let tall = simd_mix(simd_mix(Self.sunk, 1, Float(pile)), Self.ashes, Float(ash)), black = 1 + Float(burnt) / 50
-        let wide = simd_mix(tall, simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash)), Float(burnt))
+        // And it is only what has burnt that sinks and falls to ashes, however little there is left in it.
+        let charred = simd_smoothstep(0, 0.1, burnt), high = Float(max(pile, simd_mix(Self.pile(FireRules.laid), pile, charred))), dead = Float(ash * charred)
+        let tall = simd_mix(simd_mix(Self.sunk, 1, high), Self.ashes, dead), black = 1 + Float(burnt) / 50
+        let wide = simd_mix(tall, simd_mix(simd_mix(0.80, 1, high), 0.74, dead), Float(burnt))
         wood.simdScale = SIMD3(wide, tall, wide * black)
         ring.simdScale = SIMD3(1, 1, black)
+        show(work, isLess: laid < was)
         // The coals come up out of the ground as they spread, and go the same way with the wood.
         let much = Float(burnt * simd_smoothstep(Laying.wood[0], Laying.wood.last! + Laying.fall, laid * Laying.seconds))
         coals.isHidden = much <= 0
@@ -170,7 +180,9 @@ public final class CampfireNode: SCNNode {
     }
 
     /// All of it in one, or as much as is there by now.
-    private func show(from somebody: SIMD2<Double>?) {
+    ///
+    /// - Parameter isLess: whether it is being taken apart, and not laid.
+    private func show(_ work: PlacementNodes.Work? = nil, isLess: Bool = false) {
         guard let kit else { return }
         if laid >= 1 || laid <= 0 && isCleared {
             for piece in pieces { piece.node.removeFromParentNode() }
@@ -178,8 +190,14 @@ public final class CampfireNode: SCNNode {
             if laid < 1 { (ring.geometry, wood.geometry) = (nil, nil) } else if ring.geometry == nil { (ring.geometry, wood.geometry) = (kit.ring?.toItself(), kit.logs?.toItself()) }
             return
         }
-        if pieces.isEmpty { pieces = apart(kit, for: somebody) }
-        for piece in pieces { piece.go(Float((laid * Laying.seconds - piece.at) / Laying.fall)) }
+        if pieces.isEmpty { pieces = apart(kit, for: work?.from) }
+        for i in pieces.indices {
+            let part = Float((laid * Laying.seconds - pieces[i].at) / Laying.fall)
+            // Once it is out of their hand it is no matter where that goes. What they take goes after
+            // it until it is there. And when they walk off, the rest comes from where they last were.
+            if let palms = work?.palms, palms.count == 2, isLess || part <= 0 || pieces[i].palm == nil { pieces[i].palm = palms[pieces[i].hand] }
+            pieces[i].go(part)
+        }
     }
 
     /// Everything that it is made of, for whoever lays it or takes it apart. The stones in front of
@@ -187,8 +205,8 @@ public final class CampfireNode: SCNNode {
     /// half of the ring.
     private func apart(_ kit: FireKit, for somebody: SIMD2<Double>?) -> [Piece] {
         (ring.geometry, wood.geometry) = (nil, nil)
-        let up = SIMD3<Float>(0, 1, 0), way = (somebody ?? .zero) - SIMD2(worldX, worldZ), there = ring.simdConvertVector(SIMD3(Float(way.x), 0, Float(way.y)), from: nil)
-        let near = simd_normalize(SIMD3(there.x, 0, there.z)), left = simd_cross(near, up)
+        let way = (somebody ?? .zero) - SIMD2(worldX, worldZ), there = ring.simdConvertVector(SIMD3(Float(way.x), 0, Float(way.y)), from: nil)
+        let near = simd_normalize(SIMD3(there.x, 0, there.z)), left = simd_cross(near, SIMD3(0, 1, 0))
         func round(_ stone: FireKit.Piece) -> Float { atan2(simd_dot(stone.at, left), simd_dot(stone.at, near)) }
         let stones = kit.stones.sorted { round($0) < round($1) }, half = stones.count / 2
         // What it is, the so many-eth time that they put something down, and what it is a part of.
@@ -201,17 +219,13 @@ public final class CampfireNode: SCNNode {
         let times = Laying.stones + Laying.wood
         var before: [Int: Int] = [:]
         return all.map { thing, time, whole in
-            let node = SCNNode(geometry: thing.shape.toItself()), farther = Laying.reach(time), own: Float = time % 2 == 0 ? -1 : 1
+            let node = SCNNode(geometry: thing.shape.toItself())
             whole.addChildNode(node)
-            let hand = near * (Float(FireKit.radius - FireKit.brim.into) - farther.z) + left * own * (Float(FireKit.brim.aside) + farther.x) + up * (Float(FireKit.brim.above) + farther.y)
-            // Put there by nobody, it comes down there.
-            let away = somebody == nil ? up * 0.1 : hand - thing.at, axis = simd_cross(up, away)
             // A stone is set down and not turned over: there is no other side to it. And what has
             // burnt is not turned at all, or it would not be black: see `burn`.
             let most: Float = whole === ring ? 0.25 : isLit ? 0 : 0.8
-            let turn = simd_quatf(angle: min(simd_length(axis), most), axis: simd_length(axis) > 1e-3 ? simd_normalize(axis) : up)
             defer { before[time, default: 0] += 1 }
-            return Piece(node: node, at: times[time] + Laying.apart * Double(before[time] ?? 0), middle: thing.at, away: away, turn: turn)
+            return Piece(node: node, hand: time % 2, at: times[time] + Laying.apart * Double(before[time] ?? 0), middle: thing.at, most: most)
         }
     }
 
@@ -224,7 +238,7 @@ public final class CampfireNode: SCNNode {
         }
         let isOut = left <= 0
         age += dt
-        if !isOut { burnt = min(burnt + dt / Self.charring, 1) }
+        if !isOut, age > Self.kindling { burnt = min(burnt + dt / Self.charring, 1) }
         stoked += dt
         // Only a stick ever puts more in than there was, and only whoever puts it out takes all of
         // it at once.

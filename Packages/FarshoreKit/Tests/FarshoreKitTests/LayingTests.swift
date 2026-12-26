@@ -101,7 +101,21 @@ struct LayingTests {
         ///   - from: where they are then.
         func step(_ share: Double?, left: Double = 0, from: SIMD2<Double> = place + SIMD2(0, -1.3)) {
             time += Self.frame
-            fires.burn([Hearth(fire, left: left)], work: share.map { PlacementNodes.Work(fire: fire.id, share: $0, from: from) }, seconds: time, dt: Self.frame, eye: .zero, sky: sky)
+            palms = share.map { reach($0, from) } ?? palms
+            fires.burn([Hearth(fire, left: left)], work: share.map { PlacementNodes.Work(fire: fire.id, share: $0, from: from, palms: palms) }, seconds: time, dt: Self.frame, eye: .zero, sky: sky)
+        }
+
+        /// Where their palms are, or were when there was last anybody at it.
+        private(set) var palms: [SIMD3<Float>] = []
+        /// Over the stones in front of them, each at the place where it lays the next thing.
+        private func reach(_ share: Double, _ from: SIMD2<Double>) -> [SIMD3<Float>] {
+            let way = simd_normalize(from - SIMD2(fire.x, fire.z)), times = Laying.stones + Laying.wood
+            return [0, 1].map { hand in
+                let time = times.indices.last { $0 % 2 == hand && times[$0] <= share * Laying.seconds + 0.1 } ?? hand, farther = Laying.reach(time)
+                let ahead = FireKit.radius - FireKit.brim.into - Double(farther.z), aside = (FireKit.brim.aside + Double(farther.x)) * (hand == 0 ? 1 : -1)
+                let at = SIMD2(fire.x, fire.z) + way * ahead + SIMD2(way.y, -way.x) * aside
+                return SIMD3(Float(at.x), ground + Float(FireKit.brim.above) + farther.y, Float(at.y))
+            }
         }
 
         private func drawn(_ material: SCNMaterial?) -> [SCNNode] { fires.childNodes { node, _ in !node.isHidden && node.geometry?.firstMaterial === material } }
@@ -129,8 +143,10 @@ struct LayingTests {
     }
 
     /// Every picture from one share of it to the other.
-    private func shares(from: Double = 0, to: Double = 1) -> [Double] {
-        (0...Site.pictures).map { from + (to - from) * Double($0) / Double(Site.pictures) }
+    ///
+    /// - Parameter fine: into how many each of them is cut.
+    private func shares(from: Double = 0, to: Double = 1, fine: Int = 1) -> [Double] {
+        (0...Site.pictures * fine).map { from + (to - from) * Double($0) / Double(Site.pictures * fine) }
     }
 
     /// **There is no picture in which it is suddenly there.** The stones come first and then the
@@ -155,29 +171,35 @@ struct LayingTests {
     /// Where the middle of it is, in the world.
     private func middle(_ node: SCNNode) -> SIMD3<Float> { node.simdConvertPosition(SIMD3(node.boundingSphere.center), to: nil) }
 
-    /// **Everything that is laid comes out of their hands**, goes from there to where it belongs, and
-    /// lies there. It is in no picture anywhere else.
+    /// **Everything that is laid comes out of the hand whose turn it is**, goes from there to where it
+    /// belongs, and lies there. Where that hand goes in the meantime is no matter.
     @Test func eachOfThemComesOutOfTheirHands() throws {
-        let site = Site(kit, isNew: true), brim = SIMD3(Float(Site.place.x), site.ground, Float(Site.place.y - FireKit.radius + FireKit.brim.into))
+        let site = Site(kit, isNew: true), fine = 4, times = Laying.stones + Laying.wood
         var ways: [ObjectIdentifier: [SIMD3<Float>]] = [:], nodes: [ObjectIdentifier: SCNNode] = [:]
-        for share in shares().dropLast() {
+        for share in shares(fine: fine).dropLast() {
             site.step(share)
+            let hand = try #require(times.lastIndex { $0 <= share * Laying.seconds + 1e-6 }) % 2
             for node in site.stones + site.wood {
-                ways[ObjectIdentifier(node), default: []].append(middle(node))
-                nodes[ObjectIdentifier(node)] = node
+                let id = ObjectIdentifier(node), at = middle(node)
+                if ways[id] == nil { #expect(simd_distance(at, site.palms[hand]) < 0.06, "at \(share) it is \(at - site.palms[hand]) off that hand") }
+                ways[id, default: []].append(at)
+                nodes[id] = node
             }
         }
         #expect(ways.count == kit.stones.count + kit.wood.count)
         for (id, way) in ways {
-            let from = way[0] - brim, lies = try #require(way.last), node = try #require(nodes[id])
-            #expect(abs(from.x) < 0.5 && (-0.2...0.6).contains(from.z) && (0.05...0.5).contains(from.y), "\(from) from the stones in front of them")
+            let lies = try #require(way.last), node = try #require(nodes[id]), all = lies - way[0], long = simd_length(all)
             let steps = zip(way, way.dropFirst()).map { simd_distance($0, $1) }
-            #expect(steps.max() ?? 0 < 0.2, "\(steps.max() ?? 0) m in one picture")
+            #expect(steps.max() ?? 0 < 0.2 / Float(fine), "\(steps.max() ?? 0) m in one picture")
             #expect(simd_almost_equal_elements(node.simdTransform, matrix_identity_float4x4, 1e-5), "it is not quite in its place")
-            #expect(way.count < 12 || way[11...].allSatisfy { $0 == lies }, "and there it lies: \(way)")
+            #expect(way.count < 11 * fine || way[(11 * fine)...].allSatisfy { $0 == lies }, "and there it lies: \(way)")
+            guard long > 0.2 else { continue }
+            // Seen from above it is a straight line.
+            let flat = way.map { at -> Float in simd_cross(SIMD3(all.x, 0, all.z), SIMD3(at.x - way[0].x, 0, at.z - way[0].z)).y / simd_length(SIMD2(all.x, all.z)) }
+            #expect(flat.allSatisfy { abs($0) < 0.01 }, "it goes \(flat.map { abs($0) }.max()!) m aside")
             // It is let go of, and not pushed along a rod.
-            let half = way[(way.firstIndex(of: lies) ?? 0) / 2], along = lies - way[0], line = way[0] + along * (simd_dot(half - way[0], along) / simd_length_squared(along))
-            #expect(simd_length(along) < 0.2 || half.y > line.y + 0.01, "\(half) half way, from \(way[0]) to \(lies)")
+            let half = way[(way.firstIndex(of: lies) ?? 0) / 2], line = way[0] + all * (simd_dot(half - way[0], all) / (long * long))
+            #expect(half.y > line.y + 0.01, "\(half) half way, from \(way[0]) to \(lies)")
         }
     }
 
@@ -238,6 +260,21 @@ struct LayingTests {
                 let parent = try #require(piece.parent), whole = read(parent), it = read(piece)
                 #expect(it.y > 0.9 && abs(it.x - whole.x) < 0.01, "at \(share) it is \(it), and the rest of it is \(whole)")
             }
+        }
+    }
+
+    /// **Wood that has not burnt is as big when they take it back as it was when they laid it.** Only
+    /// what has burnt falls to ashes.
+    @Test func freshWoodStaysAsBigAsItIs() throws {
+        let site = Site(kit, isNew: true)
+        site.work { _ in }
+        site.step(1, left: FireRules.laid)
+        let laid = read(try #require(site.wood.first)).x
+        // They are down there already, and it burns for no longer than their hands need to get to it.
+        for _ in 0..<15 { site.step(nil, left: FireRules.laid) }
+        #expect(site.burning > 0)
+        site.work(from: 1, to: 0) { share in
+            for piece in site.wood { #expect(abs(read(piece).x - laid) < 0.02, "at \(share) it is \(read(piece).x) as big, and it was \(laid)") }
         }
     }
 

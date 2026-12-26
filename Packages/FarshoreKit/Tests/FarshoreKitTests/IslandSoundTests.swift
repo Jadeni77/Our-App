@@ -211,6 +211,22 @@ struct IslandSoundTests {
         #expect(isle.go(3).joined().isEmpty)
     }
 
+    /// They lay one, are to take it apart again, and walk off before either is done. It has never burnt:
+    /// it neither catches nor hisses.
+    @Test(arguments: [0.2, 2.0]) func whatHasNeverBurntDoesNotHiss(offAfter seconds: Double) throws {
+        let isle = try Isle(), landing = isle.terrain.landing
+        isle.stand(landing.x, landing.z + 14)
+        isle.go(0.2)
+        isle.engine.ask(.build)
+        isle.go(0.1)
+        isle.engine.ask(.putOut(try #require(isle.engine.fires.last).id))
+        let before = isle.go(seconds)
+        #expect(isle.engine.fires.count == 1 && isle.engine.player.errands.count == 2)
+        isle.engine.write { $0.input = SIMD2(0, -1) }
+        let all = (before + isle.go(2)).joined()
+        #expect(all.contains(.clack) && !all.contains(.light) && !all.contains(.hiss), "\(all)")
+    }
+
     // MARK: - Ears
 
     /// Every frame, from where the player is and the way the picture faces.

@@ -12,7 +12,7 @@ import os
 ///     -stage "time 0.3 heading -1.57; time 0.68 x 230 z 250 pitch 0.3"
 ///
 /// time, x, z, heading, pitch, facing, near (metres to the camera), walk (how
-/// far the stick is pushed), who (0 or 1), act (1 gathers, 2 tends a fire),
+/// far the stick is pushed), who (0 or 1), act (1 gathers, 2 lays a fire),
 /// forage (stand at that bush or spring), hold (lean on the button), left (1 for
 /// left-handed mode, 0 for the other, and it stays as it is set), stats. water,
 /// food and warmth say how much of each is left, wood and stone how many of them are

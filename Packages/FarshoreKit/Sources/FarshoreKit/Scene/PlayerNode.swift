@@ -94,6 +94,7 @@ public final class PlayerNode: SCNNode {
         // Nobody is kept from walking off. What they had not got to yet they take in passing, and
         // what they have in their hand they put away as they go.
         if asked != .zero {
+            Errand.quiet(&errands)
             for var errand in errands where !errand.isReached { noises += errand.go(on: 1) }
             errands.removeAll { !$0.isReached }
         }

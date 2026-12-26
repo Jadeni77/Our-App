@@ -204,6 +204,10 @@ struct ErrandTests {
         let price = FireRules.price, laying = Errand.laying(Self.place, for: price), all = load(of: laying, had: Stock(wood: 1, stone: 2))
         let stones = (0...price.stone).map { Stock(wood: 1 + price.wood, stone: 2 + price.stone - $0) }
         #expect(all == stones + (1...price.wood).map { Stock(wood: 1 + price.wood - $0, stone: 2) }, "\(all)")
+        // The first stone is down as soon as their hand is.
+        var there = laying
+        _ = there.go(on: 0)
+        #expect(there.missing == Stock(stone: 1) - price)
     }
 
     /// And what comes back of one comes the same way, as far as they have room for it.

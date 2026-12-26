@@ -79,6 +79,8 @@ public final class PlacementNodes: SCNNode {
         let share: Double
         /// Where they are.
         let from: SIMD2<Double>
+        /// Where their palms are in this picture, the right one first. Everything goes through one.
+        var palms: [SIMD3<Float>] = []
     }
 
     /// One frame, for every fire there is: one built anywhere on the island

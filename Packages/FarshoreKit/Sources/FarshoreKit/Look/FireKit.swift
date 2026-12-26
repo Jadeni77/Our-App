@@ -49,7 +49,7 @@ final class FireKit {
     }
 
     init(props: Props) {
-        let stone = props.still(.stone, surface: Shaders.charred), wood = props.still(.wood, surface: Shaders.charred), coal = props.still(.wood, surface: Shaders.charred)
+        let stone = props.charred(.stone), wood = props.charred(.wood), coal = props.charred(.wood)
         outdoors = [stone, wood, coal]
         for (material, lumps) in [(stone, SIMD4<Float>.zero), (wood, SIMD4(9, 12, 0.20, 0)), (coal, SIMD4(12, 12, 0.22, 1))] {
             material.setValue(NSValue(scnVector4: SCNVector4(lumps)), forKey: "fireLumps")

@@ -5,8 +5,8 @@ import simd
 ///
 /// **As far as the rules go it is done.** What is left is what there is to see of it: they go
 /// up to it and get down to it, until their hands are there it lies where it lay, and until
-/// they are done with it it is not on their back. All of that is read off one list of these, so
-/// that no two of them can disagree.
+/// they are done with it it is not on their back. Of a fire they put down one thing after the other,
+/// or take it back. All of that is read off one list of these, so that no two of them can disagree.
 struct Errand {
     let act: Person.Act
     let spot: SIMD2<Double>
@@ -40,7 +40,8 @@ struct Errand {
     }
     /// What they need for it. It is on their back until they take it down.
     var uses = Stock.none
-    /// What they get by it. It is on their back when they are done with it.
+    /// What they get by it. It is on their back when they are done with it, and what a fire was made
+    /// of as soon as it is out of that: see `missing`.
     var brings = Stock.none
 
     /// How near they have got to it, and for how many seconds they have got no nearer.
@@ -68,6 +69,16 @@ struct Errand {
         case .lays?: return most(uses, Laying.laid(by: done ?? -1)) - uses
         case .clears?: return brings - most(brings, Laying.laid(by: 1) - Laying.laid(by: 1 - (done ?? 0)))
         case .feeds?, nil: return brings - (isDrawn ? .none : uses)
+        }
+    }
+
+    /// A fire that they have not done laying, and are to take apart again, has never burnt if they
+    /// walk off now: it neither catches nor hisses.
+    static func quiet(_ errands: inout [Errand]) {
+        for i in errands.indices {
+            guard case .clears(let hearth)? = errands[i].fire, let laid = errands.firstIndex(where: { if case .lays(hearth.fire.id)? = $0.fire { true } else { false } }) else { continue }
+            errands[laid].noises.removeAll { $0.what == .light }
+            errands[i].noises.removeAll { $0.what == .hiss }
         }
     }
 
