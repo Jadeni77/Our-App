@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 import SwiftData
 import Testing
 @testable import FarshoreKit
@@ -328,9 +329,49 @@ struct IslandSuppliesTests: DrivesAnIsland {
         #expect(engine.driver.belongings.carried == .none)
         engine.write { $0.framing = .title; $0.glide = 0 }
         engine.renderer(renderer, updateAtTime: 2)
+        // Already on the title, or it would come onto their back when the camera gets to them.
+        #expect(engine.driver.belongings.carried == had && engine.driver.belongings.dropped == nil)
         engine.write { $0.framing = .follow; $0.glide = 0 }
         engine.renderer(renderer, updateAtTime: 3)
         #expect(engine.driver.belongings.carried == had && engine.driver.belongings.dropped == nil)
+    }
+
+    /// It was dark, and they did not choose the place. Until they have been back for it there is a
+    /// sign over it.
+    @Test func aSignHangsOverWhatTheyLeft() throws {
+        let terrain = try island(), had = Stock(wood: 5, stone: 6), engine = makeEngine(terrain, camp: try camp(with: had)), spot = spots(on: terrain)[0]
+        let sign = try #require(engine.scene.rootNode.childNodes.lazy.compactMap { $0 as? Marks }.first).sign
+        engine.player.place(x: spot.x, z: spot.z, on: terrain)
+        run(engine, for: 1, from: 1, renderer: renderer)
+        #expect(sign.opacity < 0.01)
+        die(engine, frame: 2.1)
+        engine.ask(.wake)
+        run(engine, for: 1, from: 2.2, renderer: renderer)
+        #expect(sign.opacity > 0.8)
+        #expect(simd_distance(SIMD2(Double(sign.simdPosition.x), Double(sign.simdPosition.z)), SIMD2(spot.x, spot.z)) < 0.01)
+        engine.player.place(x: spot.x + 1, z: spot.z, on: terrain)
+        engine.renderer(renderer, updateAtTime: 3.3)
+        engine.ask(.takeBack)
+        run(engine, for: 1.5, from: 3.4, renderer: renderer)
+        #expect(sign.opacity < 0.01)
+    }
+
+    /// **A tap that was on its way as they went out comes too late.** With a mouthful of water in
+    /// them the rules had them back, and nobody was told that they had been gone: they would have
+    /// lain there for good.
+    @Test func whoHasGoneOutTakesNothing() throws {
+        let terrain = try island(), engine = makeEngine(terrain, camp: try camp()), spring = try #require(forage(on: terrain).first { $0.kind == .spring })
+        engine.player.place(x: spring.x + 1.5, z: spring.z, on: terrain)
+        engine.renderer(renderer, updateAtTime: 1)
+        #expect(engine.driver.offer == spring)
+        // Of thirst, and of nothing else.
+        pass(SessionClock.dayLength * 2 + 1, for: engine)
+        #expect(engine.driver.state.isDead && engine.driver.state.food > 0.3 && engine.driver.state.warmth > 0.3)
+        for frame in [1.1, 1.2, 1.3] {
+            engine.ask(.take(spring))
+            engine.renderer(renderer, updateAtTime: frame)
+            #expect(engine.driver.state.isDead && engine.player.errands.isEmpty, "at \(frame)")
+        }
     }
 
     // MARK: - What the game is told

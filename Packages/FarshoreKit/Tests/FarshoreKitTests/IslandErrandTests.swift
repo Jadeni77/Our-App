@@ -77,9 +77,9 @@ struct IslandErrandTests: DrivesAnIsland {
         }
     }
 
-    private func isle(with stock: Stock = Stock(wood: 2, stone: 3)) throws -> Isle {
+    private func isle(with stock: Stock = Stock(wood: 2, stone: 3), heard: Heard? = nil) throws -> Isle {
         let terrain = try island()
-        return try Isle(makeEngine(terrain, camp: try camp(with: stock), isDressed: true), terrain, forage(on: terrain))
+        return try Isle(makeEngine(terrain, camp: try camp(with: stock), isDressed: true, heard: heard), terrain, forage(on: terrain))
     }
 
     /// One with nothing else in reach on the way to it.
@@ -345,6 +345,37 @@ struct IslandErrandTests: DrivesAnIsland {
         #expect(seen == [false, true, false], "\(seen)")
     }
 
+    /// What a fire was laid over is there again when it is gone, and not before. Nobody is asked
+    /// whether they want the stick from under a fire.
+    @Test func whatLiesUnderAFireIsNotToBeHadBeforeItIsGone() async throws {
+        let heard = Heard(), isle = try isle(with: FireRules.price, heard: heard), terrain = isle.terrain, engine = isle.engine
+        func canBuild(over point: ForagePoint) -> Bool {
+            let isOpen = terrain.steepness(atX: point.x, z: point.z, within: FireKit.radius) < BuildSpot.steepest && engine.obstacles.isClear(x: point.x, z: point.z, radius: FireKit.radius + 0.1)
+            let spot = BuildSpot(x: point.x, z: point.z, height: terrain.height(atX: point.x, z: point.z), isOpen: isOpen)
+            return PlacementRules.canBuild(at: spot, seaLevel: terrain.definition.seaLevel, fires: engine.fires) && engine.obstacles.isClear(x: point.x, z: point.z - BuildSpot.ahead, radius: Obstacles.body)
+        }
+        let stick = try #require(isle.forage.first { point in
+            point.kind == .loose(.wood) && canBuild(over: point) && !isle.forage.contains { $0.id != point.id && hypot($0.x - point.x, $0.z - point.z) < 5 }
+        })
+        stand(engine, short: (x: stick.x, z: stick.z), on: terrain)
+        isle.frame()
+        engine.ask(.build)
+        #expect(isle.wait { engine.player.errands.isEmpty && engine.player.person?.isBusy == false && engine.fires.count == 2 } != nil)
+        let fire = try #require(engine.fires.last).id
+        engine.ask(.putOut(fire))
+        var pictures = 0
+        repeat {
+            isle.frame()
+            await landed()
+            pictures += 1
+            if engine.placementNodes.isPresent(id: fire), pictures > 1 { #expect(heard.last.offer.tap != .take(stick), "picture \(pictures)") }
+        } while engine.placementNodes.isPresent(id: fire) && pictures < 200
+        #expect(pictures > 30 && engine.forageNodes.isHidden(id: stick.id) == false)
+        isle.frame()
+        await landed()
+        #expect(heard.last.offer.tap == .take(stick))
+    }
+
     // MARK: - And in the end
 
     /// **Whatever they were asked for, and whenever they walk off, what there is to see is what
@@ -364,7 +395,8 @@ struct IslandErrandTests: DrivesAnIsland {
             isle.engine.write { $0.input = .zero }
             isle.frame()
             let engine = isle.engine
-            #expect(engine.seen == engine.driver.hearths && isle.harness.shown == engine.driver.belongings.carried, "\(what): \(engine.seen), and on their back \(isle.harness.shown)")
+            #expect(isle.harness.shown == engine.driver.belongings.carried, "\(what): on their back \(isle.harness.shown)")
+            #expect(engine.placementNodes.lights.count == engine.driver.hearths.filter { !$0.isOut }.count, "\(what): \(engine.placementNodes.lights)")
             // Of one that they have taken apart there is only the smoke.
             let fires = engine.placementNodes.childNodes.filter { $0.childNodes.count > 1 }
             #expect(fires.count == engine.fires.count && engine.fires.allSatisfy { engine.placementNodes.isPresent(id: $0.id) }, "\(what)")

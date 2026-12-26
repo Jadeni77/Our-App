@@ -111,6 +111,28 @@ struct HarnessTests {
         try #require(person.node.childNodes.first { $0.skinner != nil && $0.castsShadow })
     }
 
+    /// Up to where the water was, the straps and the sack are as wet as the clothes they lie on, and
+    /// they dry as fast.
+    @Test func whatTheyCarryGetsWetWithThem() throws {
+        let (person, harness) = try someone(.woman), sea = Ground.drawn(seaLevel: 50.9) { x, _ in x < 40 ? 50 : 60 }, player = PlayerNode()
+        person.harness = harness
+        player.wear(person)
+        /// How high and how wet each of them is, clothes first.
+        func looks() throws -> [SIMD2<Float>] {
+            try (person.materials.filter { $0.name != Person.hair } + harness.cloth).map { material in
+                let look = try #require(material.value(forKey: "personLook") as? NSValue).scnVector4Value
+                return SIMD2(Float(look.y), Float(look.z))
+            }
+        }
+        for (x, seconds, isWet) in [(32.0, 0.1, true), (50, 10, true), (50, 60, false)] {
+            player.place(x: x, z: 32, on: sea)
+            for _ in 0..<Int(seconds * 10) { player.step(input: .zero, heading: 0, dt: 0.1, terrain: sea) }
+            let all = try looks()
+            #expect(all.count == person.materials.count - 1 + 2 && all.allSatisfy { $0 == all[0] }, "\(all)")
+            #expect((all[0].y > 0.5) == isWet, "\(all[0]) after \(seconds) s")
+        }
+    }
+
     /// The one from over the left shoulder down to the right hip, and the other the other way,
     /// so that the bundle and the sack are not in each other's way.
     @Test(arguments: Person.Who.allCases) func eachStrapGoesOverAShoulderToTheOtherHip(_ who: Person.Who) throws {

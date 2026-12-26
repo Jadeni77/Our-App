@@ -37,6 +37,21 @@ struct ErrandTests {
             }
             return got
         }
+
+        /// Until their hands have got to it.
+        /// - Returns: how low their hips were on the way, above their feet, and the middle of their
+        ///   right palm in that picture.
+        func reach() throws -> (hips: Double, palm: SIMD3<Double>) {
+            let person = try #require(player.person), hand = try #require(person.figure.bone("R Hand")), pelvis = try #require(person.figure.bone("Pelvis"))
+            var hips = Double.infinity
+            for _ in 0..<150 {
+                let isThere = !go(Self.frame).isEmpty
+                hips = min(hips, Double(person.bones[pelvis].simdWorldPosition.y - player.position.y))
+                if isThere { return (hips, SIMD3<Double>(person.bones[hand].simdConvertPosition(SIMD3(0.095, 0.02, 0), to: nil))) }
+            }
+            Issue.record("they never got to it")
+            return (hips, .zero)
+        }
     }
 
     /// Something small, that far from where they stand and that way.
@@ -101,6 +116,27 @@ struct ErrandTests {
         #expect(above.player.position.y > 49.9)
     }
 
+    /// **Whoever stands in the spring drinks from the water in front of them**, and not from the edge
+    /// of it, which is behind them. A bush can be stood in as well, and is not on the level.
+    @Test(arguments: Person.Who.allCases, [0.01, 0.4, 0.8, 1.3]) func whoStandsInItHasItInFrontOfThem(who: Person.Who, away: Double) throws {
+        let someone = try Someone(who, on: Ground.drawn { _, z in 50 + (z - 32) * 0.3 }), spot = Someone.start + SIMD2(0, away)
+        someone.player.see(to: Errand(act: .eat, spot: spot, edge: ForageField.pool, reach: Errand.Reach(into: 0.22, above: 0.05)))
+        let palm = try someone.reach().palm, above = palm.y - someone.terrain.height(atX: palm.x, z: palm.z)
+        #expect((0.1...0.7).contains(palm.z - Someone.start.y), "\(palm.z - Someone.start.y) m in front of them")
+        #expect(simd_distance(SIMD2(palm.x, palm.z), spot) < ForageField.pool && (0...0.1).contains(above), "\(above) m above the ground, \(palm - SIMD3(spot.x, 0, spot.y))")
+    }
+
+    /// **What they left in the sea floats**, and that is where they take it. In shallow water they
+    /// get down for it, and in deep water they do not: nobody kneels with their head under.
+    @Test(arguments: Person.Who.allCases, [0.2, 0.6, 1.1]) func whatFloatsIsTakenOffTheWater(who: Person.Who, deep: Double) throws {
+        let someone = try Someone(who, on: Ground.drawn(seaLevel: 50 + deep) { _, _ in 50 })
+        someone.player.see(to: Errand(act: .gather, spot: Someone.start + SIMD2(0, 1.4), edge: Heap.edge, reach: Heap.reach))
+        let (hips, palm) = try someone.reach()
+        #expect(abs(palm.y - 50 - deep - Heap.reach.above) < 0.04, "\(palm.y - 50 - deep) m above the water")
+        #expect(deep < 0.3 ? hips < 0.5 : hips > 0.7, "their hips were at \(hips) m, in \(deep) m of water")
+        #expect(someone.go(3).isEmpty && someone.player.errands.isEmpty, "and that is it")
+    }
+
     // MARK: - More than one thing
 
     /// They are asked faster than anybody can bend down. They go from one to the other, and are
@@ -128,6 +164,19 @@ struct ErrandTests {
         }
         #expect(someone.place == Someone.start)
         #expect(someone.go(3).isEmpty && someone.player.errands.isEmpty)
+    }
+
+    /// Whoever taps twenty times has drunk twenty times as far as the rules go. They are not seen
+    /// to go down to the water for each of those, or they would be at it for a quarter of a minute.
+    @Test func whatTheyAreOnTheirWayToTheyDoNotGoToTwice() throws {
+        let someone = try Someone(), spring = Errand(act: .eat, spot: Someone.start + SIMD2(0, 1.5), edge: ForageField.pool, thing: 9)
+        for _ in 0..<20 { someone.player.see(to: spring) }
+        #expect(someone.player.errands.count == 1)
+        #expect(someone.go(1).count == 1)
+        // They have had that one, so this is another.
+        for _ in 0..<20 { someone.player.see(to: spring) }
+        #expect(someone.player.errands.count == 2)
+        #expect(someone.go(4).count == 1 && someone.player.errands.isEmpty)
     }
 
     // MARK: - Off again

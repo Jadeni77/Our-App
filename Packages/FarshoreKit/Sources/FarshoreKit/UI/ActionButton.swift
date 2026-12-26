@@ -63,7 +63,8 @@ struct ActionButton: View {
         .onChange(of: game.isHolding) { _, isHolding in
             withAnimation(isHolding ? .linear(duration: Game.holding) : .easeOut(duration: 0.22)) { filled = isHolding ? 1 : 0 }
         }
-        .onDisappear(perform: letGo)
+        // It takes a while to go, and by then they may be leaning on the next one.
+        .onDisappear { if isDown { letGo() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(named: "farshore.action." + (offer.main?.name ?? "")))
         .accessibilityValue(Text(verbatim: offer.main.flatMap { StockRow(about: $0, carried: game.island.carried)?.said } ?? ""))

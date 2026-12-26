@@ -102,4 +102,78 @@ struct ActionButtonTests {
         #expect(pad.point(inside: CGPoint(x: size / 2, y: 2), with: nil))
         #expect(!pad.point(inside: CGPoint(x: 3, y: 3), with: nil))
     }
+
+    // MARK: - One button after another
+
+    /// All there is on the glass while they play, where one button goes and the next one comes.
+    @MainActor private final class Glass {
+        let game: Game
+        private(set) var asked: [IslandEngine.Request] = []
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 844, height: 390))
+
+        /// - Parameter pace: how many times as long as in the game whatever has to be held has to
+        ///   be held. It has to be for longer than a button takes to go.
+        init(_ offer: Offer, pace: Double) throws {
+            game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: pace)
+            show(offer)
+            window.rootViewController = UIHostingController(rootView: PlayView(game: game))
+            window.isHidden = false
+            window.layoutIfNeeded()
+            game.ask = { [unowned self] in asked.append($0) }
+        }
+
+        func show(_ offer: Offer) { game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), isPlaying: true, isDrawn: true)) }
+
+        /// Those that are there, and those that are still on their way out.
+        var pads: [PressPad.Pad] {
+            func find(_ view: UIView) -> [PressPad.Pad] { (view as? PressPad.Pad).map { [$0] } ?? view.subviews.flatMap(find) }
+            return find(window)
+        }
+
+        func press(_ pad: PressPad.Pad) {
+            let finger = Finger()
+            finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
+            pad.touchesBegan([finger], with: nil)
+        }
+
+        /// What is on the glass goes on, and nothing else does. With `await` all the other tests that
+        /// are waiting for the main thread come first, and that can take a minute.
+        func watch(until isSo: () -> Bool) -> Bool {
+            for _ in 0..<500 where !isSo() { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
+            return isSo()
+        }
+
+        func wait(until isSo: () -> Bool) async -> Bool {
+            for _ in 0..<500 where !isSo() { try? await Task.sleep(for: .milliseconds(10)) }
+            return isSo()
+        }
+    }
+
+    /// **The last button takes half a second to go**, and does not take with it what they have
+    /// begun on the next one by then. Whoever picks up the last stick for a fire goes straight on
+    /// to lay it.
+    @Test func whoGoesStraightOnToTheNextButtonIsLeftAlone() async throws {
+        let glass = try Glass(Offer(tap: .take(ForagePoint(id: 7, x: 1, z: 1, kind: .loose(.wood)))), pace: 2), old = try #require(glass.pads.first)
+        glass.show(Offer(hold: .buildFire))
+        #expect(glass.watch { glass.pads.contains { $0 !== old } })
+        glass.press(try #require(glass.pads.first { $0 !== old }))
+        #expect(glass.game.isHolding && glass.pads.contains { $0 === old }, "or this is about something else")
+        #expect(glass.watch { !glass.pads.contains { $0 === old } })
+        #expect(glass.game.isHolding, "it was let go of for them")
+        #expect(await glass.wait { !glass.asked.isEmpty })
+        #expect(glass.asked == [.build])
+    }
+
+    /// A button that goes while they lean on it lets go. What they had begun is not done after it
+    /// is no longer there to be done.
+    @Test func aButtonThatGoesLetsGo() async throws {
+        // So long that all the other tests are over before it is.
+        let glass = try Glass(Offer(hold: .buildFire), pace: 5000)
+        glass.press(try #require(glass.pads.first))
+        #expect(glass.game.isHolding)
+        glass.show(.nothing)
+        #expect(await glass.wait { glass.pads.isEmpty })
+        #expect(await glass.wait { !glass.game.isHolding })
+        #expect(glass.asked.isEmpty)
+    }
 }

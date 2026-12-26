@@ -56,6 +56,9 @@ final class Hands {
     }
     /// From the wrist to where the hand closes round something.
     private static let palm: Float = 0.095
+    /// How far in front of them they put their hands down at least. For what lies nearer than
+    /// that they would have to bend over backwards.
+    static let nearest: Float = 0.2
 
     /// Where a hand can go: to what is there, to what they have on their back, to the mouth, and
     /// in front of the chest. `nil` is wherever it was recorded. The last two are only passed:
@@ -241,7 +244,10 @@ final class Hands {
         if let (what, was) = work, let plan = Self.plan(what) {
             let now = was + seconds
             // Where it was when they took it. They may be on their way by now.
-            if now <= 0 || was < 0, let aim { self.aim = (aim, what) }
+            if now <= 0 || was < 0, var aim {
+                aim.at.z = max(aim.at.z, Self.nearest)
+                self.aim = (aim, what)
+            }
             let isOver = now > max(plan.right.last?.at ?? 0, plan.left.last?.at ?? 0)
             work = isOver ? nil : (what, now)
             news = (was < 0 && now >= 0, plan.from < 0 && was < plan.from && now >= plan.from)

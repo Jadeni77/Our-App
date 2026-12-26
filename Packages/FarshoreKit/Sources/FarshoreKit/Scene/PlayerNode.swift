@@ -65,9 +65,16 @@ public final class PlayerNode: SCNNode {
     static let arm = 0.45
     /// How fast they go up to something of themselves. It is only ever a few steps.
     private static let pace = 2.0
+    /// How deep the water is at most where they get down on one knee. In deeper water what they
+    /// left there floats at least as high as their knees.
+    private static let shallow = 0.3
 
-    /// Does something with their hands, after whatever else they have been asked to do.
-    func see(to errand: Errand) { errands.append(errand) }
+    /// Does something with their hands, after whatever else they have been asked to do. What they
+    /// are on their way to already they do not go to twice.
+    func see(to errand: Errand) {
+        guard errand.thing == nil || !errands.contains(where: { $0.thing == errand.thing && !$0.isReached }) else { return }
+        errands.append(errand)
+    }
 
     /// Down, and staying there until they are put somewhere else.
     func fall() {
@@ -87,7 +94,7 @@ public final class PlayerNode: SCNNode {
         // Nobody is kept from walking off. What they had not got to yet they take in passing, and
         // what they have in their hand they put away as they go.
         if asked != .zero { (reached, errands) = (errands.filter { !$0.isReached }, errands.filter(\.isReached)) }
-        let wanted = asked == .zero ? onward(dt) : asked
+        let wanted = asked == .zero ? onward(dt, terrain) : asked
         velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt)
         let before = SIMD2(worldX, worldZ)
         // Only where a step ends is looked at. So a picture that took long is several short
@@ -142,8 +149,9 @@ public final class PlayerNode: SCNNode {
     private func aim(for errand: Errand, _ person: Person, _ terrain: Terrain) -> Hands.Aim? {
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
         guard let reach = errand.reach else { return nil }
-        let place = SIMD2(worldX, worldZ), way = errand.spot - place, away = max(simd_length(way), 1e-6), at = place + way / away * (away - errand.edge + reach.into)
-        let spot = person.node.simdConvertPosition(SIMD3(Float(at.x), Float(terrain.height(atX: at.x, z: at.y) + reach.above), Float(at.y)), from: nil)
+        // The edge of what they stand in is behind them. It is in front of them, too.
+        let place = SIMD2(worldX, worldZ), way = errand.spot - place, away = max(simd_length(way), 1e-6), at = place + way / away * max(away - errand.edge + reach.into, Double(Hands.nearest))
+        let spot = person.node.simdConvertPosition(SIMD3(Float(at.x), Float(terrain.surface(atX: at.x, z: at.y) + reach.above), Float(at.y)), from: nil)
         return Hands.Aim(at: spot, along: SIMD3(0, -0.25, 1), wide: Float(reach.aside))
     }
 
@@ -151,7 +159,7 @@ public final class PlayerNode: SCNNode {
     /// as near as their hands need to be, and then down.
     ///
     /// - Returns: which way they walk for it, and how fast.
-    private func onward(_ dt: Double) -> SIMD2<Double> {
+    private func onward(_ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         guard let next = errands.first, !next.isBegun else { return .zero }
         let way = next.spot - SIMD2(worldX, worldZ), away = simd_length(way), speed = simd_length(velocity)
         let isNearer = away < next.nearest - Self.pace / 4 * dt
@@ -160,7 +168,7 @@ public final class PlayerNode: SCNNode {
         // way, they do not lean on it for long.
         let near = next.edge + Self.arm + (speed < 0.5 ? 0.25 : speed * LocomotionRules.answering)
         guard away > near, errands[0].stuck < 0.5 else {
-            person?.perform(next.act)
+            person?.perform(next.act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow)
             errands[0].isBegun = true
             return .zero
         }

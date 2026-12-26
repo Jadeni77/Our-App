@@ -62,8 +62,8 @@ final class Person {
     private var weariness: Float = 0
     private var gaze: Float = 0
     /// They were as low as after that many seconds of going down when they were asked, and do
-    /// not come up from there for it.
-    private var act: (what: Act, elapsed: Double, low: Double)?
+    /// not come up from there for it. Or they do it on their feet.
+    private var act: (what: Act, elapsed: Double, low: Double, isUpright: Bool)?
     private var actWeight: Float = 0
     /// How fast that is changing, a second.
     private var actSpeed: Float = 0
@@ -104,16 +104,17 @@ final class Person {
 
     /// Asked while they are already down, they stay down and go on with it;
     /// asked on the way up, they go back down from there.
-    func perform(_ what: Act) {
+    /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
+    func perform(_ what: Act, isUpright: Bool = false) {
         defer { if let act, let down = times(of: what)?.down { hands?.begin(what, in: down - act.elapsed) } }
-        guard actWeight > 0, let body, let kneel = figure.clips["kneel"] else { return act = (what, 0, 0) }
+        guard actWeight > 0, let body, let kneel = figure.clips["kneel"] else { return act = (what, 0, 0, isUpright) }
         // The way they are held now fades into going down, from the moment at which that is as low
         // as they are. From its beginning, they came up again first.
         interrupted = (body, 0)
         (actWeight, actSpeed) = (1, 0)
         let frame = kneel.hips.firstIndex { $0.y <= body.hips.y } ?? kneel.frames - 1, rate = kneel.fps * Self.downRate(kneel)
         let low = Double(frame) / rate, down = kneel.seconds / Self.downRate(kneel)
-        act = (what, min(low, down - Hands.least(for: what)), low)
+        act = (what, min(low, down - Hands.least(for: what)), low, isUpright)
     }
 
     /// Off again. Nobody walks off from a fall.
@@ -257,7 +258,7 @@ final class Person {
                 act = nil
             } else {
                 act = going
-                wanted = 1
+                wanted = going.isUpright ? 0 : 1
                 let t = going.elapsed
                 if going.what != .fall, !isByHand(going.what), before <= down, t > down { heard.isAtIt = true }
                 if t < down {

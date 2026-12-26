@@ -171,6 +171,20 @@ struct HandsTests {
         }
     }
 
+    /// **What is right at their feet they take from in front of them.** People walk onto things. With
+    /// their hands where it lay, under them or behind them, they bent over backwards.
+    @Test(arguments: Person.Who.allCases) func nobodyBendsOverBackwards(_ who: Person.Who) throws {
+        let somebody = try Handy(who)
+        for act in Self.everything {
+            for away in [-0.9, -0.2, 0, 0.1] as [Float] {
+                let there = try #require(somebody.go(act, away).first { $0.time == 0 })
+                let over = there.joints.places[somebody.bone("Neck")].z - there.joints.places[somebody.bone("Pelvis")].z
+                #expect(over > 0, "\(act), \(away) m away: they lean back by \(-over) m")
+                #expect(there.palms[0].z > 0.1, "\(act), \(away) m away: their hand is \(there.palms[0].z) m in front of them")
+            }
+        }
+    }
+
     /// **And they are at it when they are done with it.** That is when the stones of a fire are
     /// gone from the ground, and what they had left behind. In between they go back and forth.
     @Test(arguments: Person.Who.allCases) func theirHandsAreStillAtItInTheEnd(_ who: Person.Who) throws {
@@ -189,6 +203,31 @@ struct HandsTests {
                 #expect(simd_distance(palms[palm], spot + SIMD3(side * Handy.apart, 0, 0)) < 0.05, "\(act): \(palms)")
             }
             #expect(act == .gather || off.max()! > 0.15, "they never moved: \(off.max()!)")
+        }
+    }
+
+    /// **They lean over as far as it takes, and no farther**: with an arm that is all but straight.
+    /// On a slope their hips come down to where the lower foot can reach, and that much less is
+    /// left for their back to do.
+    @Test(arguments: Person.Who.allCases) func theyLeanOverNoFartherThanItTakes(_ who: Person.Who) throws {
+        let somebody = try Handy(who), arm = ["R UpperArm", "R Forearm", "R Hand"].map(somebody.bone)
+        for slope in [0, 0.35, -0.35] as [Float] {
+            somebody.slope = slope
+            let at = try #require(somebody.go(.stick).first { $0.time == 0 }).joints.places
+            let long = simd_distance(at[arm[0]], at[arm[1]]) + simd_distance(at[arm[1]], at[arm[2]]), straight = simd_distance(at[arm[0]], at[arm[2]]) / long
+            #expect(straight > 0.9, "rising \(slope): \(straight)")
+        }
+    }
+
+    /// They say so once, and not once with their hands and once more with their knees. Those get
+    /// there at the same time, and which of them is a picture later is up to how long pictures are.
+    @Test func theySayOnceThatTheyAreThere() throws {
+        let person = try #require(Person(.woman, in: .module))
+        for pictures in 20...60 {
+            person.getUp()
+            person.perform(.stick)
+            let times = (0..<pictures * 2).filter { _ in person.live(travelled: 0, seconds: 0.85 / Double(pictures), gaze: 0) { _ in 0 }.isAtIt }.count
+            #expect(times == 1, "\(times) times, at \(pictures) pictures on the way down")
         }
     }
 
@@ -212,9 +251,13 @@ struct HandsTests {
     @Test(arguments: Person.Who.allCases) func theyCloseTheirHandRoundAStick(_ who: Person.Who) throws {
         let somebody = try Handy(who), hand = somebody.bone("R Hand")
         for angle in stride(from: Float(0), to: .pi, by: 0.5) {
-            let there = try #require(somebody.go(.stick, turned: angle, seconds: 1.3).first { $0.time >= 0.05 })
+            let looks = try somebody.go(.stick, turned: angle, seconds: 1.3), there = try #require(looks.first { $0.time >= 0.05 })
             let thumb = there.joints.turns[hand].act(SIMD3(0, 0, 1)), along = SIMD3(sin(angle), 0, cos(angle))
             #expect(abs(simd_dot(thumb, along)) > 0.97, "\(thumb) for one that lies along \(along)")
+            // From the end of the middle finger to the palm, on the way there and with the stick in it.
+            func open(_ look: Handy.Look) -> Float { simd_distance(look.tips[0], look.palms[0]) }
+            let before = open(try #require(looks.first { $0.time >= -0.1 })), after = open(try #require(looks.first { $0.time >= 0.12 }))
+            #expect(after < before * 0.7, "\(before) m before, \(after) m after")
         }
     }
 

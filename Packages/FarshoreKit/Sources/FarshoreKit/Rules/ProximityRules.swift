@@ -46,7 +46,7 @@ public enum ProximityRules {
     }
 
     /// **Exclusive: standing exactly at sea level is dry**, the same side
-    /// the fire's boundary falls on. Stated because this gates a 6× warmth
+    /// the fire's boundary falls on. Stated because this gates a 12× warmth
     /// drain from a height sampled off real terrain, so which side the
     /// boundary belongs to is the difference between a shoreline you can
     /// stand on and one that quietly kills you — and because a boundary

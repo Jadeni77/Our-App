@@ -672,10 +672,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
     }
 
-    /// What the one button offers this frame: the rules' answer, minus
-    /// anything that needs somewhere to write when there is nowhere.
+    /// What the one button offers this frame: the rules' answer, minus what lies under a fire that
+    /// they have not taken apart yet, and minus anything that needs somewhere to write when there
+    /// is nowhere.
     private var offer: Offer {
-        var offer = PlacementRules.offer(driver.offer, dropped: dropped.map { SIMD2($0.x, $0.z) }, playerX: player.worldX, playerZ: player.worldZ, spot: buildSpot,
+        let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
+        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, playerX: player.worldX, playerZ: player.worldZ, spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, carried: carried)
         if kept == nil { offer.hold = nil }
         return offer
@@ -744,9 +746,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
     }
 
-    /// How high whatever lies there lies: on the ground, or on the sea.
-    private func surface(_ x: Double, _ z: Double) -> Double { max(terrain.height(atX: x, z: z), terrain.definition.seaLevel) }
-
     /// Whoever walks past a stick with their hands full has not asked about it.
     private var isStanding: Bool { simd_length(player.velocity) < 0.4 }
 
@@ -773,6 +772,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 outlook = Outlook.best(from: home, on: terrain)
                 settleIn(heading: outlook)
                 driver.rekindle()
+                driver.takeBack()
                 placementNodes.settle()
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
@@ -780,7 +780,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         cinema.advance(by: dt)
         guard cinema.isPlaying, !wasPlaying else { return }
         beginDay(now: now)
-        driver.takeBack()
         // The way the camera came in. What the inbox still has is the way the
         // last session was looking when it ended.
         (inbox.heading, inbox.pitch) = (outlook, FollowCamera.restingPitch)
@@ -917,7 +916,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
-                   eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: surface)
+                   eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let mouth = player.person?.mouth {
             let ahead = SIMD3(Float(sin(player.facing)), 0, Float(cos(player.facing)))
             breath.breathe(from: mouth, ahead: ahead, bite: Breath.bite(at: hour), chill: NeedSignalRules.intensity(needs.warmth),
@@ -978,6 +977,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             driver.goDown(atX: player.worldX, z: player.worldZ)
             player.fall()
         }
+        // What was tapped just before that comes too late: a mouthful of water would have them back.
+        guard !driver.state.isDead else { return }
         for request in inbox.asked {
             switch request {
             case .take(let point):
