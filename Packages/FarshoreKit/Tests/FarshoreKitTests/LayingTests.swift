@@ -58,6 +58,19 @@ struct LayingTests {
         #expect(kit.stones.count == 12 && wood.count >= 9 && wood.reduce(0, +) == count(logs), "\(wood)")
     }
 
+    /// **The air lies on all of it, and the light of every fire falls on it.** Something that nobody
+    /// tells of either is black by night and by day.
+    @Test(arguments: [0.4, 1]) func allOfItIsOutdoors(share: Double) {
+        let site = Site(kit, isNew: true)
+        for _ in 0..<60 { site.step(share, left: FireRules.laid) }
+        let solid = site.fires.childNodes { node, _ in node.geometry?.firstMaterial.map { $0.lightingModel != .constant } == true }.compactMap(\.geometry?.firstMaterial)
+        #expect(solid.count >= 3)
+        for material in solid {
+            #expect(kit.outdoors.contains { $0 === material }, "it is not among those that the sky is told of")
+            #expect(material.value(forKey: "fireClock") != nil, "nobody has told it that it burns")
+        }
+    }
+
     // MARK: - One thing after the other
 
     /// A fire that somebody is at, picture by picture.
@@ -95,12 +108,24 @@ struct LayingTests {
         var ground: Float { fires.childNodes.first?.simdWorldPosition.y ?? 0 }
         var stones: [SCNNode] { drawn(kit.ring?.firstMaterial) }
         var wood: [SCNNode] { drawn(kit.logs?.firstMaterial) }
+        /// The bed of coals under it.
+        var coals: SCNNode? { drawn(kit.coals.firstMaterial).first }
         /// How many things there are to be seen of it: of stone, and of wood.
         var count: SIMD2<Int> { SIMD2(stones.count, wood.count) }
         /// Flames, sparks, a glow in the air and smoke.
         var burning: Int { [kit.flames, kit.sparks, kit.glow, kit.smoke].map { drawn($0.firstMaterial).count }.reduce(0, +) }
         /// All of it, in one piece.
         static let whole = SIMD2(1, 1)
+        /// All of the pictures that they take over it, up to the last but one.
+        ///
+        /// - Parameter somebody: where they are, from the middle of it.
+        func work(from start: Double = 0, to end: Double = 1, by somebody: SIMD2<Double> = SIMD2(0, -1.3), _ look: (Double) throws -> Void) rethrows {
+            for i in 0..<Self.pictures {
+                let share = start + (end - start) * Double(i) / Double(Self.pictures)
+                step(share, from: SIMD2(fire.x, fire.z) + somebody)
+                try look(share)
+            }
+        }
     }
 
     /// Every picture from one share of it to the other.
@@ -177,6 +202,97 @@ struct LayingTests {
         let round = off.map(\.round)
         #expect(round[..<4].max()! < 75 && round[..<4].max()! < round[4...].min()! && round[4..<8].max()! < round[8...].min()!, "\(round)")
         #expect((0..<12).filter { $0 % 2 == 0 }.allSatisfy { round[$0] < round[$0 + 1] }, "\(round)")
+    }
+
+    /// Stones are set down and not turned over. Underneath there is nothing to them, and nobody is
+    /// to see that.
+    @Test(arguments: [true, false]) func noStoneIsTurnedOver(isLaid: Bool) {
+        let site = Site(kit, isNew: isLaid)
+        if !isLaid { site.step(nil, left: 400) }
+        var most: Float = 0
+        site.work(from: isLaid ? 0 : 1, to: isLaid ? 1 : 0) { _ in
+            for stone in site.stones { most = max(most, acos(simd_clamp(simd_normalize(stone.simdTransform.columns.1).y, -1, 1))) }
+        }
+        #expect(most < 0.3 && most > 0.05, "\(most) of a radian")
+    }
+
+    /// What the shader takes something to be by how it is drawn: how big it is, and how burnt.
+    private func read(_ node: SCNNode) -> SIMD2<Float> {
+        let m = node.simdWorldTransform, wide = simd_length(m.columns.0), deep = simd_length(m.columns.2)
+        return SIMD2(simd_length(m.columns.1), simd_clamp((deep / wide - 1) * 50, 0, 1))
+    }
+
+    /// **What has not burnt yet is not black, and does not glow**, from whichever side it comes and in
+    /// whatever way it is held. What is taken out of a fire is as black as it was in there.
+    @Test(arguments: [SIMD2(0, -1.3), SIMD2(-1.3, 0), SIMD2(0.9, 0.9)]) func inTheirHandsItIsAsBurntAsItIs(somebody: SIMD2<Double>) throws {
+        let new = Site(kit, isNew: true), old = Site(kit, isNew: false)
+        new.work(by: somebody) { share in
+            for piece in new.wood + new.stones { #expect(read(piece).y < 0.02, "at \(share) it is \(read(piece)) already") }
+        }
+        old.step(nil, left: 400)
+        try old.work(from: 1, to: 0, by: somebody) { share in
+            for piece in old.wood + old.stones where old.count != Site.whole {
+                let parent = try #require(piece.parent), whole = read(parent), it = read(piece)
+                #expect(it.y > 0.9 && abs(it.x - whole.x) < 0.01, "at \(share) it is \(it), and the rest of it is \(whole)")
+            }
+        }
+    }
+
+    /// **Coals are what is left of wood that has burnt.** Nobody lays any, and there are none under
+    /// a new fire. There are more and more of them while it burns, until it has as many as any other.
+    @Test func thereAreCoalsOnceItHasBurnt() throws {
+        let new = Site(kit, isNew: true), old = Site(kit, isNew: false)
+        new.work { share in #expect(new.coals == nil, "at \(share)") }
+        old.step(nil, left: FireRules.laid)
+        let usual = try #require(old.coals)
+        var wide: Float = 0
+        for picture in 0..<360 {
+            new.step(nil, left: FireRules.laid)
+            old.step(nil, left: FireRules.laid)
+            guard let coals = new.coals else { continue }
+            #expect(coals.simdScale.x >= wide && coals.simdScale.x < wide + 0.02, "picture \(picture): \(wide), and then \(coals.simdScale.x)")
+            wide = coals.simdScale.x
+            if picture == 60 { #expect((0.05...0.5).contains(wide), "after two seconds there is \(wide) of it") }
+        }
+        let there = try #require(new.coals)
+        #expect(there.simdScale == usual.simdScale && there.simdPosition == usual.simdPosition, "\(there.simdScale), and \(usual.simdScale) is usual")
+    }
+
+    /// And they go with the wood that lay on them, little by little: under the stones that are taken
+    /// away last there are none.
+    @Test func theCoalsGoWithTheWood() throws {
+        let site = Site(kit, isNew: false)
+        site.step(nil, left: 400)
+        var wide = try #require(site.coals).simdScale.x
+        #expect(wide == 1)
+        site.work(from: 1, to: 0) { share in
+            let now = site.coals?.simdScale.x ?? 0
+            #expect(now <= wide && now > wide - 0.12, "at \(share): \(wide), and then \(now)")
+            wide = now
+            if site.wood.isEmpty { #expect(now == 0, "at \(share) there is no wood any more, and \(now) of the coals") }
+        }
+    }
+
+    /// **All of the ground inside the ring is burnt**, also when there is not much wood left on it:
+    /// up to the stones there is no clean sand to be seen.
+    @Test func theCoalsReachTheStones() throws {
+        let bed = FireKit.bed(), edge = bed.points.filter { $0.y > 0 }.map { simd_length(SIMD2($0.x, $0.z)) }.max() ?? 0
+        let pack = try #require(Self.props?.pack), ring = try #require(FireKit.ring(in: pack))
+        let inside = ring.points.filter { $0.y > 0 }.map { simd_length(SIMD2($0.x, $0.z)) }.min() ?? 0
+        #expect(edge > inside + 0.03 && edge < 0.7, "\(edge), and the stones begin at \(inside)")
+        #expect(zip(bed.points, bed.extras).allSatisfy { $0.y < 0 || $1.y > 0.3 }, "there is something in it that is not black")
+        for side in stride(from: 0, to: bed.indices.count, by: 3) {
+            let corners = (0..<3).map { bed.points[Int(bed.indices[side + $0])] }
+            #expect(simd_cross(corners[1] - corners[0], corners[2] - corners[0]).y >= 0, "side \(side / 3) is seen from below")
+        }
+        // Whatever has burnt down, they lie as wide as ever.
+        let full = Site(kit, isNew: false), low = Site(kit, isNew: false)
+        for _ in 0..<90 {
+            full.step(nil, left: FireRules.full)
+            low.step(nil, left: 5)
+        }
+        let much = try #require(full.coals), little = try #require(low.coals), wood = try #require(low.wood.first)
+        #expect(much.simdScale.x == 1 && little.simdScale.x == 1 && wood.simdScale.x < 0.9)
     }
 
     /// **Nothing burns before all of it is there.** Then it catches like any new fire.

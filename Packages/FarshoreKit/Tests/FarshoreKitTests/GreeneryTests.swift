@@ -124,7 +124,8 @@ struct GreeneryTests {
             let player = ground + SIMD3(40, 0, 0)
             atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
             props.apply(eye: eye.simdPosition, player: player, seconds: 0, sky: atmosphere.state)
-            greenery.apply(eye: eye.simdPosition, player: player, fires: fires.map { FirePosition(id: UUID(), x: Double($0.x), z: Double($0.y)) })
+            greenery.apply(eye: eye.simdPosition, player: player, fires: fires.map { FirePosition(id: UUID(), x: Double($0.x), z: Double($0.y)) },
+                           bare: fires.map { SIMD3($0.x, $0.y, FireKit.bare(1)) })
             atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
             let with = try photograph()
             greenery.root.isHidden = true

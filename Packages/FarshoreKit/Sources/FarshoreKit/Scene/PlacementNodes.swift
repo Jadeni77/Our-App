@@ -112,6 +112,9 @@ public final class PlacementNodes: SCNNode {
     /// none, and is not among them.
     var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze }.filter { $0.w > 0 } }
 
+    /// Where there is no grass for them: see `CampfireNode.bare`.
+    var bare: [SIMD3<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.bare }.filter { $0.z > FireKit.bare(0) } }
+
     /// Whether that placement currently has a node in the scene. `false` for
     /// an id nothing has ever placed and for one `reconcile` has since
     /// removed — and, because `.unknown` never gets a node in the first

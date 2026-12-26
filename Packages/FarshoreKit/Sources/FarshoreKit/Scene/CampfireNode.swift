@@ -11,20 +11,24 @@ public final class CampfireNode: SCNNode {
     /// Where the middle of its flames is just now, and how brightly they burn: not at all
     /// once it is out.
     private(set) var blaze = SIMD4<Float>.zero
+    /// Where there is no grass for it: where it is, and how far from there.
+    var bare: SIMD3<Float> { SIMD3(Float(worldX), Float(worldZ), FireKit.bare(laid)) }
     /// So that two fires in sight of each other do not flicker together.
     private let beat: Double
 
     /// Seconds for one that has just been lit to burn like any other, for its wood to be burnt
     /// as black as anybody's, and for its smoke to get all the way up.
     private static let catching = 2.6, charring = 10.0, climbing = 17.0
-    /// How high the wood still is when the last of it burns, all of it coals by then; how high the
+    /// How high the wood still is when the last of it burns, sunk into its coals by then; how high the
     /// ashes are; and from where on something in it glows.
-    static let coals: Float = 0.76, ashes: Float = 0.45, embers: Float = 0.55
+    static let sunk: Float = 0.76, ashes: Float = 0.45, embers: Float = 0.55
     /// How much of it is there, 0 to 1 as `Laying` has it. It is all in one as long as nobody is at
     /// it, and in pieces while they are.
     private var laid: Double
     private var ring = SCNNode(), wood = SCNNode()
     private var pieces: [Piece] = []
+    /// What the wood leaves behind as it burns. Nobody lays that.
+    private let coals = SCNNode()
     private struct Piece {
         let node: SCNNode
         /// When it leaves their hands.
@@ -91,7 +95,10 @@ public final class CampfireNode: SCNNode {
                              Float(terrain.height(atX: x, z: z - 0.7) - terrain.height(atX: x, z: z + 0.7)))
             let bed = SCNNode()
             bed.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(lean)) * simd_quatf(angle: Float(beat), axis: SIMD3(0, 1, 0))
-            for part in [ring, wood] { bed.addChildNode(part) }
+            for part in [ring, wood, coals] { bed.addChildNode(part) }
+            coals.geometry = kit.coals.toItself()
+            coals.isHidden = true
+            coals.castsShadow = false
             addChildNode(bed)
             if !isNew { show(from: nil) }
             // Drawn after the sea, which would otherwise be painted over any
@@ -145,10 +152,17 @@ public final class CampfireNode: SCNNode {
         if FireKit.darkness(sky) <= 0 { glow?.isHidden = true }
 
         // How black it is the shader takes from how much deeper than wide it is drawn: by a fiftieth
-        // at most, and nobody sees that.
-        let tall = simd_mix(simd_mix(Self.coals, 1, Float(pile)), Self.ashes, Float(ash)), wide = simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash)), black = 1 + Float(burnt) / 50
+        // at most, and nobody sees that. As long as it has not burnt it is the same size every way,
+        // because whatever is turned in their hands is not measured the way it was made.
+        let tall = simd_mix(simd_mix(Self.sunk, 1, Float(pile)), Self.ashes, Float(ash)), black = 1 + Float(burnt) / 50
+        let wide = simd_mix(tall, simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash)), Float(burnt))
         wood.simdScale = SIMD3(wide, tall, wide * black)
         ring.simdScale = SIMD3(1, 1, black)
+        // The coals come up out of the ground as they spread, and go the same way with the wood.
+        let much = Float(burnt * simd_smoothstep(Laying.wood[0], Laying.wood.last! + Laying.fall, laid * Laying.seconds))
+        coals.isHidden = much <= 0
+        coals.simdScale = SIMD3(much, tall, much * black)
+        coals.simdPosition.y = (much - 1) * 0.1 + (1 - tall) * 0.02
 
         let flicker = 0.86 + 0.09 * sin(t * 9.1) + 0.06 * sin(t * 15.7 + 1.3) + 0.07 * sin(t * 3.3 + 0.6)
         let sway = SIMD3(Float(sin(t * 7.3)), Float(sin(t * 11.9)), Float(sin(t * 8.7 + 2))) * 0.05
@@ -192,7 +206,10 @@ public final class CampfireNode: SCNNode {
             let hand = near * (Float(FireKit.radius - FireKit.brim.into) - farther.z) + left * own * (Float(FireKit.brim.aside) + farther.x) + up * (Float(FireKit.brim.above) + farther.y)
             // Put there by nobody, it comes down there.
             let away = somebody == nil ? up * 0.1 : hand - thing.at, axis = simd_cross(up, away)
-            let turn = simd_quatf(angle: simd_length(axis), axis: simd_length(axis) > 1e-3 ? simd_normalize(axis) : up)
+            // A stone is set down and not turned over: there is no other side to it. And what has
+            // burnt is not turned at all, or it would not be black: see `burn`.
+            let most: Float = whole === ring ? 0.25 : isLit ? 0 : 0.8
+            let turn = simd_quatf(angle: min(simd_length(axis), most), axis: simd_length(axis) > 1e-3 ? simd_normalize(axis) : up)
             defer { before[time, default: 0] += 1 }
             return Piece(node: node, at: times[time] + Laying.apart * Double(before[time] ?? 0), middle: thing.at, away: away, turn: turn)
         }

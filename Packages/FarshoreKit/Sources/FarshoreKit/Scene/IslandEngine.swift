@@ -951,9 +951,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
-        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire))
-        forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
+        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare)
+        forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
     }

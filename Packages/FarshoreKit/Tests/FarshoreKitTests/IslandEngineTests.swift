@@ -1163,14 +1163,25 @@ struct IslandEngineTests: DrivesAnIsland {
         for material in materials.values { #expect(try told(material).fires.count == 1, "\(material.name ?? "one without a name")") }
     }
 
-    /// Nothing grows in a fire, from the frame it is there to the frame it is not.
+    /// Nothing grows in a fire. **The grass gives way as its stones are laid**, and comes back as they
+    /// are taken away: there is no picture in which all of it is suddenly gone, or there again.
     @Test func theGrassKnowsWhereTheFiresAre() throws {
         let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
         let grass = try #require(engine.scene.rootNode.childNodes { node, _ in node.geometry?.firstMaterial?.shaderModifiers?[.geometry] == Shaders.bladeShape }
             .first?.geometry?.firstMaterial)
-        func isBare(_ fire: FirePosition) throws -> Bool {
+        /// How far from the middle of it there is no grass.
+        func bare(_ fire: FirePosition) throws -> Double {
             let columns = simd_float4x4(try #require(grass.value(forKey: "meadowBare") as? NSValue).scnMatrix4Value).columns
-            return [columns.0, columns.1, columns.2, columns.3].contains { hypot(Double($0.x) - fire.x, Double($0.y) - fire.z) < 0.01 && Double($0.z) >= FireKit.radius }
+            let place = [columns.0, columns.1, columns.2, columns.3].first { hypot(Double($0.x) - fire.x, Double($0.y) - fire.z) < 0.01 }
+            return max(place.map { Double($0.z) } ?? 0, 0)
+        }
+        func isBare(_ fire: FirePosition) throws -> Bool { try bare(fire) >= FireKit.radius }
+        /// Every picture of so many seconds.
+        func watch(_ fire: FirePosition, for seconds: Double, from: Double) throws -> [Double] {
+            try (1...Int(seconds * 30)).map { picture in
+                engine.renderer(renderer, updateAtTime: from + Double(picture) / 30)
+                return try bare(fire)
+            }
         }
         engine.renderer(renderer, updateAtTime: 1)
         let home = try #require(engine.fires.first)
@@ -1178,13 +1189,15 @@ struct IslandEngineTests: DrivesAnIsland {
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 2)
         let built = try #require(engine.fires.last)
         #expect(built != home)
-        #expect(try !isBare(built), "nobody has laid it yet")
-        run(engine, for: 3, from: 2.3, renderer: renderer)
+        #expect(try bare(built) == 0, "nobody has laid it yet")
+        let laying = try watch(built, for: 5, from: 2.3)
+        #expect(zip(laying, laying.dropFirst()).allSatisfy { $1 >= $0 && $1 < $0 + 0.08 }, "\(laying)")
         #expect(try isBare(built) && isBare(home))
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 6)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 8)
         #expect(try isBare(built), "and it is not gone before they have taken it apart")
-        run(engine, for: 3, from: 6.3, renderer: renderer)
-        #expect(try !isBare(built) && isBare(home))
+        let clearing = try watch(built, for: 5, from: 8.3)
+        #expect(zip(clearing, clearing.dropFirst()).allSatisfy { $1 <= $0 && $1 > $0 - 0.08 }, "\(clearing)")
+        #expect(try bare(built) == 0 && isBare(home))
     }
 
     /// Whoever is playing keeps the light of the fire off what is behind them, as

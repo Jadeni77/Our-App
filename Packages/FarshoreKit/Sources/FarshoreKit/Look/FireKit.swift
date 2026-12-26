@@ -14,6 +14,8 @@ final class FireKit {
     /// The same two in pieces, for a fire that is being laid or taken apart: the stones one after
     /// another round the ring, and the wood from the bottom up.
     let stones: [Piece], wood: [Piece]
+    /// What lies under the wood once it has burnt for a while.
+    let coals: SCNGeometry
     struct Piece {
         let shape: SCNGeometry
         /// Where the middle of it is.
@@ -40,9 +42,19 @@ final class FireKit {
         hypot(x - plant.x, z - plant.z) < radius + plant.spread
     }
 
+    /// How far from its middle no grass grows when so much of it is there, 0 to 1 as `Laying` has it:
+    /// it gives way as the stones are laid. Below nought it grows all over, the widest flower as well.
+    static func bare(_ laid: Double) -> Float {
+        simd_mix(-0.44, Float(radius) + 0.06, Float(simd_clamp(laid * Laying.seconds / Laying.stones.last!, 0, 1)))
+    }
+
     init(props: Props) {
-        let stone = props.still(.stone, surface: Shaders.charred), wood = props.still(.wood, surface: Shaders.charred)
-        outdoors = [stone, wood]
+        let stone = props.still(.stone, surface: Shaders.charred), wood = props.still(.wood, surface: Shaders.charred), coal = props.still(.wood, surface: Shaders.charred)
+        outdoors = [stone, wood, coal]
+        for (material, lumps) in [(stone, SIMD4<Float>.zero), (wood, SIMD4(9, 12, 0.20, 0)), (coal, SIMD4(12, 12, 0.22, 1))] {
+            material.setValue(NSValue(scnVector4: SCNVector4(lumps)), forKey: "fireLumps")
+            material.setValue(props.noise, forKey: "fireNoise")
+        }
 
         func made(_ mesh: MeshPack.Mesh, of material: SCNMaterial) -> SCNGeometry {
             let shape = mesh.geometry()
@@ -57,6 +69,7 @@ final class FireKit {
         logs = pile.isEmpty ? nil : made(pile.reduce(into: MeshPack.Mesh()) { $0.add($1, matrix_identity_float4x4) }, of: wood)
         stones = pieces(Self.stones(in: props.pack), of: stone)
         self.wood = pieces(pile, of: wood)
+        coals = made(Self.bed(), of: coal)
 
         func card(_ shape: String, _ paint: String) -> SCNMaterial {
             let material = SCNMaterial()
@@ -77,7 +90,7 @@ final class FireKit {
         glow = Self.cards([Card(own: .zero)], halo)
         let puffs = 30
         smoke = Self.cards((0..<puffs).map { Card(own: SIMD3((Float($0) + roll() * 0.3) / Float(puffs), roll(), roll())) }, puff)
-        burning = [stone, wood, flame, spark, halo, puff]
+        burning = outdoors + [flame, spark, halo, puff]
     }
 
     func apply(seconds: Double, eye: SIMD3<Float>, sky: SkyState) {
@@ -101,7 +114,7 @@ final class FireKit {
     static func ring(in pack: MeshPack) -> MeshPack.Mesh? {
         var ring = pack.mesh("pit")
         ring?.move(simd_float4x4(translation: SIMD3(0, 0.10, 0)))
-        ring?.heat { at in 0.5 * (1 - simd_smoothstep(0.34, 0.62, simd_length(SIMD2(at.x, at.z)))) }
+        ring?.heat { at in 0.5 * (1 - simd_smoothstep(0.46, 0.72, simd_length(SIMD2(at.x, at.z)))) }
         return ring
     }
 
@@ -123,7 +136,7 @@ final class FireKit {
         return sides.map(ring.part)
     }
 
-    /// Split wood leaning in over a bed of coals, a log to either side of it, and
+    /// Split wood leaning in on itself, a log to either side of it, and
     /// the small stuff it was lit with lying about underneath. From the bottom up, as it is laid.
     ///
     /// The small stuff stays down there. A branch has arms, and stood on end in
@@ -158,30 +171,40 @@ final class FireKit {
         lay(sticks[0], from: SIMD3(-0.44, 0.05, 0.02), to: SIMD3(0.10, 0.09, 0.36), roll: 1.4, thick: 0.45)
         lay(sticks[2], from: SIMD3(0.40, 0.05, -0.22), to: SIMD3(-0.20, 0.10, -0.10), roll: 0.2, thick: 0.5)
 
-        // The coals: a low heap, painted from the same bark as the rest.
-        var coals = MeshPack.Mesh()
-        let around = 20, rings = 5
+        // Hottest at the bottom, and black as far up as the flames go.
+        for i in all.indices { all[i].heat { 1 - simd_smoothstep(0.16, 0.50, simd_distance($0 * SIMD3(1, 0.75, 1), SIMD3(0, 0.06, 0))) } }
+        return all
+    }
+
+    /// What is left of wood that has burnt: a heap of coals in the middle, and ashes round it as far
+    /// as the stones and a little way in under them. At its edge it is in the ground.
+    static func bed() -> MeshPack.Mesh {
+        let around = 32, rings = 10, wide: Float = 0.60
+        func high(_ x: Float, _ z: Float) -> Float {
+            let out = simd_length(SIMD2(x, z)) / wide
+            let lumps = 0.012 * sin(x * 31 + 1) * sin(z * 27 + x * 9) + 0.007 * sin(x * 57 + z * 13) * sin(z * 61 + 2)
+            return 0.030 + 0.058 * (1 - simd_smoothstep(0, 0.72, out)) + lumps * (1 - out) - 0.080 * simd_smoothstep(0.80, 1, out)
+        }
+        var bed = MeshPack.Mesh()
         for r in 0...rings {
             for a in 0..<around {
-                let out = Float(r) / Float(rings), angle = Float(a) / Float(around) * 2 * .pi
-                let lump = 0.018 * sin(angle * 5 + out * 9) * sin(angle * 3 - out * 7)
-                let at = SIMD3(cos(angle) * out * 0.46, 0.085 * (1 - out * out) + lump * out, sin(angle) * out * 0.46)
-                coals.points.append(at)
-                coals.normals.append(simd_normalize(SIMD3(at.x * 0.5, 1, at.z * 0.5)))
-                coals.uvs.append(SIMD2(at.x, at.z) * 1.9)
-                coals.extras.append(SIMD2(0.9 + 2 * 5, 0))
+                let out = Float(r) / Float(rings) * wide, angle = (Float(a) + Float(r % 2) / 2) / Float(around) * 2 * .pi
+                let x = cos(angle) * out, z = sin(angle) * out, step: Float = 0.012
+                bed.points.append(SIMD3(x, high(x, z), z))
+                bed.normals.append(simd_normalize(SIMD3(high(x - step, z) - high(x + step, z), 2 * step, high(x, z - step) - high(x, z + step))))
+                bed.uvs.append(SIMD2(x, z) * 1.9)
+                bed.extras.append(SIMD2(0.9 + 2 * 1, 0))
             }
         }
         for r in 0..<rings {
             for a in 0..<around {
                 let i = UInt32(r * around + a), j = UInt32(r * around + (a + 1) % around), n = UInt32(around)
-                coals.indices += [i, j, i + n, j, j + n, i + n]
+                bed.indices += [i, j, i + n, j, j + n, i + n]
             }
         }
-        all.insert(coals, at: 0)
-        // Hottest in the coals, and black as far up as the flames go.
-        for i in all.indices { all[i].heat { 1 - simd_smoothstep(0.16, 0.50, simd_distance($0 * SIMD3(1, 0.75, 1), SIMD3(0, 0.06, 0))) } }
-        return all
+        // Black all over, and hot enough to glow where the wood stands on it.
+        bed.heat { 0.45 + 0.55 * (1 - simd_smoothstep(0.10, 0.44, simd_length(SIMD2($0.x, $0.z)))) }
+        return bed
     }
 
     /// A length of firewood, one long and one thick, lying along z: bark round as

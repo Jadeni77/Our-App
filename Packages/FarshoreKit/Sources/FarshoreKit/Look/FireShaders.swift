@@ -18,24 +18,68 @@ extension Shaders {
     float4 fireEye;
     """
 
-    /// Burnt where the mesh says it is hot, and glowing where it is hottest: that is there
-    /// sooner than the wood is black.
+    /// Burnt where the mesh says it is hot: black, cracked into lumps, and with ash on them. Where it
+    /// is hottest it glows, in the cracks first and foremost, and that is there sooner than the wood
+    /// is black. Once it is out there is only the ash.
+    ///
+    /// fireLumps: how many lumps there are to its picture, across and along, how wide the cracks are
+    /// between them, and how much of it is ash where it is not so hot. Stone does not crack.
     static let charred = """
     #pragma arguments
     \(solidArguments)
     float4 fireClock;
+    float4 fireLumps;
+    texture2d<float> fireNoise;
     #pragma declaration
     \(solidWorkings)
+    /// How far it is from the next crack, and a number of its own for each lump.
+    static float2 fsLump(float2 at) {
+        float2 cell = floor(at);
+        float near = 9.0, next = 9.0, own = 0.0;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                float2 key = cell + float2(i, j);
+                uint2 q = uint2(int2(key));
+                uint n = q.x * 374761393u + q.y * 668265263u;
+                n = (n ^ (n >> 13)) * 1274126177u;
+                n ^= n >> 16;
+                float3 rolls = float3(n & 1023u, (n >> 10) & 1023u, (n >> 20) & 1023u) / 1023.0;
+                float2 to = key + 0.08 + 0.84 * rolls.xy - at;
+                float away = dot(to, to);
+                if (away < near) { next = near; near = away; own = rolls.z; } else if (away < next) { next = away; }
+            }
+        }
+        return float2(sqrt(next) - sqrt(near), own);
+    }
     #pragma body
     \(solidBody)
-    float fsHot = in.fsLook.w, fsBurnt = \(howBurnt);
+    float fsHot = in.fsLook.w, fsBurnt = \(howBurnt), fsBig = \(howBig);
     float fsSoot = smoothstep(0.02, 0.70, fsHot) * fsBurnt;
-    _surface.diffuse = float4(mix(_surface.diffuse.rgb, float3(0.014, 0.012, 0.011), fsSoot * 0.95), 1.0);
     _surface.roughness = mix(_surface.roughness, 0.95, fsSoot);
-    float fsCrack = saturate(1.35 - fsGrey * 5.0) + 0.25;
-    float fsPulse = 0.62 + 0.38 * sin(fireClock.x * 1.9 + fsWhere.x * 9.0 + fsWhere.z * 5.0) * sin(fireClock.x * 1.1 + fsWhere.z * 11.0);
-    float fsCaught = smoothstep(0.0, 0.25, fsBurnt) * smoothstep(\(CampfireNode.embers), \(CampfireNode.coals), \(howBig));
-    _surface.emission = float4(float3(1.9, 0.27, 0.03) * smoothstep(0.55, 1.0, fsHot) * fsPulse * fsCrack * fsCaught * fireClock.y * fireClock.z, 1.0);
+    float3 fsChar = float3(0.014, 0.012, 0.011);
+    float2 fsAlong = in.fsUV.xy * fireLumps.xy;
+    // From far off a lump is smaller than a dot of the screen, and all of them are one glow.
+    float fsFar = max(length(dfdx(fsAlong)), length(dfdy(fsAlong)));
+    if (fireLumps.x > 0.0) {
+        float3 fsBroad = fireNoise.sample(fsHard, fsAlong * 0.045).rgb, fsFine = fireNoise.sample(fsHard, fsAlong * 0.13).rgb;
+        float2 fsIs = fsLump(fsAlong + (float2(fsBroad.g, fsFine.r) - 0.5) * 1.1);
+        // In the heat all of it is coals. Farther out there is one here and there, in pale ash first
+        // and then on ground that is only black.
+        float fsCoal = smoothstep(0.42, 0.72, fsIs.y + (fsHot - 0.60) * 1.7 + 1.0 - fireLumps.w);
+        float fsCrack = mix(1.0 - smoothstep(0.02, fireLumps.z * (0.5 + fsBroad.r) + 0.5 * fsFar, fsIs.x), 0.30, smoothstep(0.4, 1.2, fsFar)) * fsCoal;
+        float fsLit = smoothstep(\(CampfireNode.embers), \(CampfireNode.sunk), fsBig);
+        float fsFilm = (1.0 - fsCrack) * smoothstep(0.0, 0.8, fsUp.y) * smoothstep(0.42, 0.75, fsFine.g) * mix(0.95, 0.45, fsLit);
+        float3 fsPale = float3(0.20, 0.19, 0.18) * (0.35 + 0.7 * fsFine.g + 1.3 * fsGrey);
+        float fsAsh = smoothstep(0.45, 1.05, fsFine.g * 0.3 + fsBroad.r * 0.7 + (fsHot - 0.45) * 0.9 + 0.25 * (1.0 - fsLit));
+        float3 fsBed = mix(float3(0.032, 0.027, 0.023) * (0.6 + 2.0 * fsGrey), fsPale, fsAsh);
+        fsChar = mix(fsBed, mix(fsChar * (1.6 - fsCrack), fsPale * 1.3, fsFilm), fsCoal);
+        float fsPulse = 0.62 + 0.38 * sin(fireClock.x * 1.9 + fsWhere.x * 9.0 + fsWhere.z * 5.0) * sin(fireClock.x * 1.1 + fsWhere.z * 11.0);
+        float fsWarm = smoothstep(0.55, 1.0, fsHot) * smoothstep(0.0, 0.25, fsBurnt) * fsLit * fsPulse * (0.35 + 1.1 * smoothstep(0.30, 0.75, fsBroad.r));
+        fsWarm *= max(fsCrack, 0.50 * smoothstep(0.70, 0.95, fsIs.y) * fsCoal);
+        float3 fsGlow = float3(1.15, 0.060, 0.004) * fsWarm + float3(1.35, 0.52, 0.040) * fsWarm * fsWarm + float3(0.50, 0.55, 0.16) * pow(fsWarm, 4.0);
+        _surface.emission = float4(fsGlow * fireClock.y * fireClock.z, 1.0);
+    }
+    _surface.diffuse = float4(mix(_surface.diffuse.rgb, fsChar, fsSoot * 0.95), 1.0);
     """
 
     /// A card to each tongue. The mesh says where its foot is; texcoord 0 is
