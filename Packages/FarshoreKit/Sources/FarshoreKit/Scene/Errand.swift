@@ -19,8 +19,8 @@ struct Errand {
         let into: Double, above: Double
         var aside = 0.0
     }
-    /// What there is to hear when their hands get there.
-    var noises: [Noise] = []
+    /// What there is to hear of it, and when: how much of it is done by then, 0 to 1.
+    var noises: [(what: Noise, at: Double)] = []
     /// What lies there until then, and how the hand takes it, if it is something to be seen in a
     /// hand.
     var thing: Int?
@@ -38,18 +38,50 @@ struct Errand {
         /// Puts it out and takes it apart. It burns until then, and lies there until they are done.
         case clears(Hearth)
     }
-    /// What they need for it. It is on their back until they take it down, or until their hands
-    /// are there.
+    /// What they need for it. It is on their back until they take it down.
     var uses = Stock.none
-    /// What they get by it. It is on their back when they are done.
+    /// What they get by it. It is on their back when they are done with it.
     var brings = Stock.none
 
     /// How near they have got to it, and for how many seconds they have got no nearer.
     var nearest = Double.infinity, stuck = 0.0
-    /// Whether they are down at it, whether what they need for it is off their back, and whether
-    /// their hands have got to it.
-    var isBegun = false, isDrawn = false, isReached = false
+    /// Whether they are down at it, and whether what they need for it is off their back.
+    var isBegun = false, isDrawn = false
+    /// How much of it is done, 0 to 1. `nil` until their hands have got to it.
+    private(set) var done: Double?
+    var isReached: Bool { done != nil }
 
-    /// How much less than they have there is on their back because of it.
-    var missing: Stock { brings - (isDrawn ? .none : uses) }
+    /// So much of it is done now.
+    /// - Returns: what there was to hear of it since.
+    mutating func go(on to: Double) -> [Noise] {
+        let before = done ?? -1
+        done = to
+        return noises.filter { $0.at > before && $0.at <= to }.map(\.what)
+    }
+
+    /// How much less than they have there is on their back because of it. What a fire is made of goes
+    /// from there one after the other, and comes back the same way.
+    var missing: Stock {
+        /// As much of the one as there is of the other.
+        func most(_ a: Stock, _ b: Stock) -> Stock { Stock(wood: min(a.wood, b.wood), stone: min(a.stone, b.stone)) }
+        switch fire {
+        case .lays?: return most(uses, Laying.laid(by: done ?? -1)) - uses
+        case .clears?: return brings - most(brings, Laying.laid(by: 1) - Laying.laid(by: 1 - (done ?? 0)))
+        case .feeds?, nil: return brings - (isDrawn ? .none : uses)
+        }
+    }
+
+    /// Laying a fire there, for so much.
+    static func laying(_ fire: FirePosition, for price: Stock) -> Errand {
+        let stones = Laying.stones.map { (what: Noise.clack, at: ($0 + Laying.fall) / Laying.seconds) }
+        return Errand(act: .lay, spot: SIMD2(fire.x, fire.z), edge: FireKit.radius, reach: FireKit.brim,
+                      noises: stones + [(.wood, (Laying.wood[0] + Laying.fall) / Laying.seconds), (.light, 1)], fire: .lays(fire.id), uses: price)
+    }
+
+    /// Putting one out and taking it apart, for what comes back of it. One that is cold does not hiss.
+    static func clearing(_ hearth: Hearth, for back: Stock) -> Errand {
+        let stones = Laying.stones.reversed().map { (what: Noise.clack, at: 1 - ($0 + Laying.fall) / Laying.seconds) }
+        return Errand(act: .clear, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.brim,
+                      noises: (hearth.isOut ? [] : [(.hiss, 0)]) + [(.wood, 1 - (Laying.wood.last! + Laying.fall) / Laying.seconds)] + stones, fire: .clears(hearth), brings: back)
+    }
 }

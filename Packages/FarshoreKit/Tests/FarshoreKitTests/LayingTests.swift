@@ -92,6 +92,7 @@ struct LayingTests {
         }
 
         private func drawn(_ material: SCNMaterial?) -> [SCNNode] { fires.childNodes { node, _ in !node.isHidden && node.geometry?.firstMaterial === material } }
+        var ground: Float { fires.childNodes.first?.simdWorldPosition.y ?? 0 }
         var stones: [SCNNode] { drawn(kit.ring?.firstMaterial) }
         var wood: [SCNNode] { drawn(kit.logs?.firstMaterial) }
         /// How many things there are to be seen of it: of stone, and of wood.
@@ -126,39 +127,56 @@ struct LayingTests {
         #expect(site.count == Site.whole)
     }
 
-    /// What is laid comes down to where it belongs, and lies there. It is not let go so high up
-    /// that it would have to be thrown.
-    @Test func eachOfThemComesDownToItsPlace() throws {
-        let site = Site(kit, isNew: true)
-        var high: [ObjectIdentifier: [Float]] = [:]
+    /// Where the middle of it is, in the world.
+    private func middle(_ node: SCNNode) -> SIMD3<Float> { node.simdConvertPosition(SIMD3(node.boundingSphere.center), to: nil) }
+
+    /// **Everything that is laid comes out of their hands**, goes from there to where it belongs, and
+    /// lies there. It is in no picture anywhere else.
+    @Test func eachOfThemComesOutOfTheirHands() throws {
+        let site = Site(kit, isNew: true), brim = SIMD3(Float(Site.place.x), site.ground, Float(Site.place.y - FireKit.radius + FireKit.brim.into))
+        var ways: [ObjectIdentifier: [SIMD3<Float>]] = [:], nodes: [ObjectIdentifier: SCNNode] = [:]
         for share in shares().dropLast() {
             site.step(share)
-            for node in site.stones + site.wood { high[ObjectIdentifier(node), default: []].append(node.simdPosition.y) }
+            for node in site.stones + site.wood {
+                ways[ObjectIdentifier(node), default: []].append(middle(node))
+                nodes[ObjectIdentifier(node)] = node
+            }
         }
-        #expect(high.count == kit.stones.count + kit.wood.count)
-        for way in high.values {
-            #expect((0.03...0.15).contains(way[0]) && zip(way, way.dropFirst()).allSatisfy { $0 >= $1 }, "\(way.prefix(8))")
-            #expect(way.count > 5 && way[5...].allSatisfy { $0 == 0 }, "\(way.prefix(8))")
+        #expect(ways.count == kit.stones.count + kit.wood.count)
+        for (id, way) in ways {
+            let from = way[0] - brim, lies = try #require(way.last), node = try #require(nodes[id])
+            #expect(abs(from.x) < 0.5 && (-0.2...0.6).contains(from.z) && (0.05...0.5).contains(from.y), "\(from) from the stones in front of them")
+            let steps = zip(way, way.dropFirst()).map { simd_distance($0, $1) }
+            #expect(steps.max() ?? 0 < 0.2, "\(steps.max() ?? 0) m in one picture")
+            #expect(simd_almost_equal_elements(node.simdTransform, matrix_identity_float4x4, 1e-5), "it is not quite in its place")
+            #expect(way.count < 12 || way[11...].allSatisfy { $0 == lies }, "and there it lies: \(way)")
         }
     }
 
-    /// **From where they are, and round to the other side.** Whichever side of it they are on, and
-    /// whichever way round the ring is turned there, the first of the stones is under their hands.
+    /// **From where they are, and round to the other side**: the stones in front of them first, two by
+    /// two, and each hand lays those on its own side. That is so whichever side of it they are on, and
+    /// whichever way round the ring is turned there.
     @Test(arguments: [SIMD2(0, -1), SIMD2(1, 0.3), SIMD2(-0.4, 1)], [Site.place, SIMD2(31, 24)])
     func theStonesInFrontOfThemComeFirst(way: SIMD2<Double>, place: SIMD2<Double>) throws {
-        let site = Site(kit, isNew: true, at: place), way = simd_normalize(way)
-        var order: [(id: ObjectIdentifier, off: Double)] = []
+        let site = Site(kit, isNew: true, at: place), way = simd_normalize(way), left = SIMD2(-way.y, way.x)
+        var order: [SCNNode] = []
         for share in shares().dropLast() {
             site.step(share, from: place + way * 1.3)
-            for node in site.stones where !order.contains(where: { $0.id == ObjectIdentifier(node) }) {
-                let sphere = node.boundingSphere.center, at = node.simdConvertPosition(SIMD3(sphere), to: nil), off = SIMD2(Double(at.x), Double(at.z)) - place
-                order.append((ObjectIdentifier(node), acos(simd_dot(simd_normalize(off), way)) * 180 / .pi))
-            }
+            order += site.stones.filter { !order.contains($0) }
         }
-        let off = order.map(\.off)
-        #expect(off.count == kit.stones.count && off[0] < 25 && off[1] < 45 && off.suffix(2).allSatisfy { $0 > 135 }, "\(off)")
-        // The middle of a stone is not quite where it was reckoned from here.
-        #expect(zip(off, off.dropFirst()).allSatisfy { $1 > $0 - 8 }, "\(off)")
+        #expect(order.count == kit.stones.count)
+        // By now they are all where they belong.
+        let off = order.map { stone in
+            let at = middle(stone), off = simd_normalize(SIMD2(Double(at.x), Double(at.z)) - place)
+            return (round: acos(simd_dot(off, way)) * 180 / .pi, aside: simd_dot(off, left))
+        }
+        for (i, stone) in off.enumerated() {
+            // One right in front of them, or on the far side, may be a little over the middle.
+            #expect(stone.aside * (i / 2 % 2 == 0 ? -1 : 1) > -0.25, "\(i) is on the other side: \(off)")
+        }
+        let round = off.map(\.round)
+        #expect(round[..<4].max()! < 75 && round[..<4].max()! < round[4...].min()! && round[4..<8].max()! < round[8...].min()!, "\(round)")
+        #expect((0..<12).filter { $0 % 2 == 0 }.allSatisfy { round[$0] < round[$0 + 1] }, "\(round)")
     }
 
     /// **Nothing burns before all of it is there.** Then it catches like any new fire.
@@ -189,7 +207,7 @@ struct LayingTests {
             #expect(after.x == all.x || after.y == 0, "a stone is gone while there is wood on it: \(after)")
         }
         #expect(seen.last!.y == 0 && seen.last!.x <= 2, "\(seen)")
-        #expect(last.allSatisfy { $0.simdConvertPosition(SIMD3($0.boundingSphere.center), to: nil).z < Float(Site.place.y) }, "they were not in front of them")
+        #expect(last.allSatisfy { middle($0).z < Float(Site.place.y) }, "they were not in front of them")
         site.strike()
         for _ in 0..<3 { site.step(nil) }
         #expect(site.count == .zero)

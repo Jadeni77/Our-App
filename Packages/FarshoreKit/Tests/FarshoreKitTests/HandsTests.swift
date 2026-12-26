@@ -105,7 +105,7 @@ import Testing
             node.simdOrientation = simd_quatf(angle: turned, axis: SIMD3(0, 1, 0))
             return (Grasp(node: node, at: .zero, along: isStick ? SIMD3(0, 0, 1) : nil, half: size / 2), nil)
         case .eat: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground)))
-        case .tend, .gather: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), wide: Self.apart))
+        case .lay, .clear, .gather: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), wide: Self.apart))
         default: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), along: SIMD3(0, -0.25, 1)))
         }
     }
@@ -115,7 +115,7 @@ import Testing
         case .stick: SIMD3(0.03, 0.03 + ground, away)
         case .stone: SIMD3(0, 0.06 + ground, away)
         case .eat: SIMD3(0, 0.05 + ground, away)
-        case .tend, .gather: SIMD3(0, 0.15 + ground, away)
+        case .lay, .clear, .gather: SIMD3(0, 0.15 + ground, away)
         default: SIMD3(0, 0.34 + ground, away)
         }
     }
@@ -136,7 +136,9 @@ private extension simd_float4x4 {
 /// What their hands do with what is there: down to it, and with it to where it belongs.
 @MainActor
 struct HandsTests {
-    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .tend, .gather]
+    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .lay, .clear, .gather]
+    /// What they are at for a while, with both hands, and leave where it is.
+    private nonisolated static let slow: [Person.Act] = [.lay, .clear, .gather]
 
     // MARK: - Down to it
 
@@ -149,7 +151,7 @@ struct HandsTests {
             for (away, slope) in [(0.35, 0), (0.6, 0), (0.8, 0), (0.6, 0.35), (0.6, -0.35)] as [(Float, Float)] {
                 somebody.slope = slope
                 let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope)
-                if act == .tend || act == .gather {
+                if Self.slow.contains(act) {
                     for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
                         let off = there.palms[palm] - spot - SIMD3(side * Handy.apart, 0, 0)
                         #expect(simd_length(off) < 0.04, "\(act): palm \(palm) is \(off) off it, \(away) m away, rising \(slope)")
@@ -189,7 +191,7 @@ struct HandsTests {
     /// gone from the ground, and what they had left behind. In between they go back and forth.
     @Test(arguments: Person.Who.allCases) func theirHandsAreStillAtItInTheEnd(_ who: Person.Who) throws {
         let somebody = try Handy(who)
-        for act in [Person.Act.tend, .gather] {
+        for act in Self.slow {
             somebody.stand()
             somebody.person.perform(act)
             let aim = somebody.there(for: act).aim, spot = Handy.spot(for: act, 0.6, 0)
@@ -204,6 +206,65 @@ struct HandsTests {
             }
             #expect(act == .gather || off.max()! > 0.15, "they never moved: \(off.max()!)")
         }
+    }
+
+    // MARK: - A fire
+
+    /// **Now the one hand and now the other**, and each of them is where `Laying` says that something
+    /// leaves it, or gets to it, and holds still there. A fire is taken apart the other way round.
+    @Test(arguments: Person.Who.allCases, [Person.Act.lay, .clear]) func oneHandAfterTheOther(who: Person.Who, act: Person.Act) throws {
+        let looks = try Handy(who).go(act, seconds: 4.4)
+        for (i, beat) in (Laying.stones + Laying.wood).enumerated() where i > 0 {
+            let at = act == .lay ? beat : Laying.seconds - beat, now = try #require(looks.firstIndex { $0.time > at - 1e-3 }), side = SIMD3<Float>(i % 2 == 0 ? -1 : 1, 1, 1)
+            func speed(_ hand: Int) -> Float { simd_distance(looks[now + 1].palms[hand], looks[now - 1].palms[hand]) / Float(2 * Handy.frame) }
+            let off = simd_distance(looks[now].palms[i % 2], Handy.spot(for: act, 0.6, 0) + (SIMD3(Handy.apart, 0, 0) + Laying.reach(i)) * side)
+            #expect(off < 0.05 && speed(i % 2) < 0.2, "\(i): the hand is \(off) m off it after \(at) s, and goes \(speed(i % 2)) m/s")
+            // The first and the last time both of them are there.
+            #expect(i == 1 || speed(1 - i % 2) > 0.5, "\(i): the other goes \(speed(1 - i % 2)) m/s after \(at) s")
+        }
+    }
+
+    /// Each time a little farther round the ring, as far as they can reach, and then in to where the
+    /// wood goes. In between a hand comes up, but not all the way to their knees.
+    @Test(arguments: Person.Who.allCases) func theyLayTheStonesRoundIt(who: Person.Who) throws {
+        let looks = try Handy(who).go(.lay, seconds: 4.4)
+        func palm(_ beat: Int) throws -> SIMD3<Float> { try #require(looks.first { $0.time > (Laying.stones + Laying.wood)[beat] - 1e-3 }).palms[beat % 2] }
+        for beat in 0..<4 {
+            let side: Float = beat % 2 == 0 ? -1 : 1, on = try palm(beat + 2) - palm(beat)
+            #expect(on.x * side > 0.04 && on.z > 0.08, "from \(beat) to \(beat + 2) their hand goes on by \(on)")
+        }
+        for beat in 6..<10 {
+            let there = try palm(beat), first = try palm(beat % 2)
+            #expect(abs(there.x) < abs(first.x) && there.z > first.z + 0.2 && there.y > first.y + 0.05, "\(there) with wood, and \(first) with the first stone")
+        }
+        for beat in 0..<8 {
+            let from = (Laying.stones + Laying.wood)[beat], to = (Laying.stones + Laying.wood)[beat + 2], up = looks.filter { $0.time > from && $0.time < to }.map { $0.palms[beat % 2].y }.max()!
+            let low = try max(palm(beat).y, palm(beat + 2).y)
+            #expect((0.08...0.35).contains(up - low), "\(up - low) m up between \(beat) and \(beat + 2)")
+        }
+    }
+
+    /// **It is their hands that go up and down, and not they.** Whoever lays a fire stays bent over it.
+    @Test(arguments: Person.Who.allCases, [Person.Act.lay, .clear]) func theyStayBentOverIt(who: Person.Who, act: Person.Act) throws {
+        let somebody = try Handy(who), head = somebody.bone("Head"), high = try somebody.go(act, seconds: 4.4).filter { $0.time >= 0 && $0.time <= Laying.seconds }.map { $0.joints.places[head] }
+        #expect(high.map(\.y).max()! - high.map(\.y).min()! < 0.14, "their head goes from \(high.map(\.y).min()!) to \(high.map(\.y).max()!) m")
+        let fastest = zip(high, high.dropFirst()).map { abs($1.y - $0.y) / Float(Handy.frame) }.max()!
+        #expect(fastest < 0.35, "and at up to \(fastest) m/s")
+    }
+
+    /// They say how far they have got with it: not at all before they are at it, and all of it in
+    /// the picture in which they are done.
+    @Test(arguments: slow) func theySayHowFarTheyHaveGot(with act: Person.Act) throws {
+        let somebody = try Handy(.woman), aim = somebody.there(for: act).aim
+        somebody.person.perform(act)
+        var done: [Double?] = []
+        repeat {
+            somebody.step(aim: aim)
+            done.append(somebody.person.done)
+        } while somebody.person.isReaching && done.count < 400
+        let first = try #require(done.firstIndex { $0 != nil }), at = somebody.looks.firstIndex { $0.heard.isAtIt }, there = done[first...].compactMap { $0 }
+        #expect(first == at && there.count == done.count - first && there[0] < 0.03 && there.last == 1, "\(there)")
+        #expect(zip(there, there.dropFirst()).allSatisfy { abs($1 - $0 - Handy.frame / Person.busy(act)) < 1e-6 || $1 == 1 }, "\(there)")
     }
 
     /// **They lean over as far as it takes, and no farther**: with an arm that is all but straight.
@@ -233,7 +294,7 @@ struct HandsTests {
 
     /// Off again, nobody's hands go on laying a fire that is behind them.
     @Test(arguments: Person.Who.allCases) func whoWalksOffLeavesItAlone(_ who: Person.Who) throws {
-        for act in [Person.Act.tend, .gather] {
+        for act in Self.slow {
             let somebody = try Handy(who), plain = try Handy(who)
             for (one, aim) in [(somebody, somebody.there(for: act).aim), (plain, nil)] {
                 one.person.perform(act)
@@ -269,15 +330,15 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.everything {
             var closest = (off: Float.infinity, what: "")
-            let last = act == .stoke ? 0.4 : act == .tend ? 2.4 : 0.9
-            for look in try somebody.go(act, act == .eat ? 0.67 : 0.6, seconds: 3.4) where look.time > -0.4 && look.time < last {
+            let last = act == .stoke ? 0.4 : [.lay, .clear].contains(act) ? Laying.seconds + 0.4 : 0.9
+            for look in try somebody.go(act, act == .eat ? 0.67 : 0.6, seconds: 4.4) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
                     func see(_ spot: SIMD3<Float>, _ thick: Float, _ what: String) {
                         let off = distance(spot, a, b) - thick
                         if off < closest.off { closest = (off, "\(act): the \(what) is \(-off) m into the \(limb.from) after \(look.time) s") }
                     }
-                    for hand in [.stone, .tend, .gather].contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
+                    for hand in ([.stone] + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
                         see(look.joints.places[somebody.bone(hand)] + look.joints.turns[somebody.bone(hand)].act(SIMD3(0.07, 0, 0)), limb.thick, hand)
                     }
                     // The middle of a stone, and that is a hand's breadth inside it.
@@ -380,7 +441,7 @@ struct HandsTests {
     @Test(arguments: Person.Who.allCases) func noHandJumps(_ who: Person.Who) throws {
         let somebody = try Handy(who), names = ["R Hand", "L Hand", "R Forearm", "L Forearm"], joints = names.map(somebody.bone)
         for (i, act) in Self.everything.enumerated() {
-            for (j, after) in [0.3, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0].enumerated() {
+            for (j, after) in [0.3, 0.7, 0.9, 1.1, 1.3, 1.6, 2.0, 2.7, 3.4].enumerated() where after < 2.1 || Self.slow.contains(act) {
                 for next in [nil, Self.everything[(i + j) % Self.everything.count]] {
                     somebody.stand()
                     somebody.person.perform(act)
@@ -446,7 +507,7 @@ struct HandsTests {
     /// Nobody goes on holding their arms like that.
     @Test(arguments: Person.Who.allCases) func afterwardsTheyStandAsBefore(_ who: Person.Who) throws {
         for act in Self.everything {
-            let somebody = try Handy(who), plain = try Handy(who), count = try somebody.go(act, seconds: act == .tend ? 4.6 : 3.4).count
+            let somebody = try Handy(who), plain = try Handy(who), count = try somebody.go(act, seconds: [.lay, .clear].contains(act) ? 5.4 : 3.4).count
             plain.stand()
             for _ in 0..<count { plain.step() }
             let apart = zip(somebody.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!

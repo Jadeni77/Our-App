@@ -96,12 +96,12 @@ import Testing
         for (noise, loudness) in all { #expect(abs(loudness - usual) < 1, "\(noise): \(loudness), and \(usual) is usual") }
     }
 
-    /// Sticks, stones, berries, and one stick after the other on a fire: with one recording of
-    /// it, that would soon be all there is to hear.
-    @Test(arguments: [Noise.stick, .stone, .feed, .pick]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
+    /// Sticks, stones, berries, one stick after the other on a fire and a dozen stones round one:
+    /// with one recording of it, that would soon be all there is to hear.
+    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
         let takes = try samples(of: SoundGraph.takes(of: noise)), graph = try graph()
         #expect(takes.count > 1 && Set(takes).count == takes.count)
-        let heard = try (0..<12).map { _ in try #require(graph.play(noise)) }
+        let heard = try (0..<60).map { _ in try #require(graph.play(noise)) }
         #expect(zip(heard, heard.dropFirst()).allSatisfy { $0 != $1 } && Set(heard).count == takes.count, "\(heard)")
     }
 
@@ -113,6 +113,14 @@ import Testing
             let loud = stride(from: 0, to: take.count - hundredth, by: hundredth).map { from in take[from..<(from + hundredth)].map(abs).max() ?? 0 }, most = loud.max() ?? 0
             let before = Int(there * 100) - 25, lands = try #require(loud.indices.first { $0 >= before && loud[$0] > most * 0.25 })
             #expect(abs(Double(lands) / 100 - there) < 0.06, "it is there after \(there) s, and heard after \(Double(lands) / 100)")
+        }
+    }
+
+    /// **A stone is heard when it is down**, and has gone quiet before the next one is.
+    @Test func aStoneIsHeardThereAndThen() throws {
+        for take in try samples(of: SoundGraph.takes(of: .clack)) {
+            let peak = take.map(abs).max() ?? 0, begins = try #require(take.firstIndex { abs($0) > peak * 0.2 }), ends = try #require(take.lastIndex { abs($0) > peak * 0.05 })
+            #expect(Double(begins) / SoundGraph.rate < 0.02 && Double(ends) / SoundGraph.rate < Laying.stones[1] - Laying.stones[0], "from \(begins) to \(ends)")
         }
     }
 

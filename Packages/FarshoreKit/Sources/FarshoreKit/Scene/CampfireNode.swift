@@ -21,10 +21,27 @@ public final class CampfireNode: SCNNode {
     /// ashes are; and from where on something in it glows.
     static let coals: Float = 0.76, ashes: Float = 0.45, embers: Float = 0.55
     /// How much of it is there, 0 to 1 as `Laying` has it. It is all in one as long as nobody is at
-    /// it, and in pieces while they are: when each of them gets there is in that, too.
+    /// it, and in pieces while they are.
     private var laid: Double
     private var ring = SCNNode(), wood = SCNNode()
-    private var pieces: [(node: SCNNode, at: Double)] = []
+    private var pieces: [Piece] = []
+    private struct Piece {
+        let node: SCNNode
+        /// When it leaves their hands.
+        let at: Double
+        /// The middle of it where it belongs, how far from there it is in their hands, and how it is
+        /// turned in them.
+        let middle: SIMD3<Float>, away: SIMD3<Float>, turn: simd_quatf
+
+        /// So much of the way from their hands to where it belongs, as anything goes that is let go of.
+        func go(_ part: Float) {
+            node.isHidden = part < 0
+            guard part < 1 else { return node.simdTransform = matrix_identity_float4x4 }
+            let left = 1 - part, high = min(simd_length(away) * 0.15, 0.08) * 4 * part * left
+            let there = simd_float4x4(translation: middle + away * left + SIMD3(0, high, 0))
+            node.simdTransform = there * simd_float4x4(simd_slerp(turn, simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), part)) * simd_float4x4(translation: -middle)
+        }
+    }
     /// Seconds in which the rest is laid, or gone, once nobody is at it any more.
     private static let hurry = 0.25
     /// Whether it has been all there once. Before that nothing in it burns.
@@ -138,8 +155,7 @@ public final class CampfireNode: SCNNode {
         blaze = SIMD4(simdPosition + SIMD3(0, Firelight.height, 0) + sway, Firelight.strength(sky) * Float(flicker) * flames)
     }
 
-    /// All of it in one, or as much as is there by now. The stones in front of whoever lays it come
-    /// first, and then those next to them, round to the other side.
+    /// All of it in one, or as much as is there by now.
     private func show(from somebody: SIMD2<Double>?) {
         guard let kit else { return }
         if laid >= 1 || laid <= 0 && isCleared {
@@ -148,22 +164,37 @@ public final class CampfireNode: SCNNode {
             if laid < 1 { (ring.geometry, wood.geometry) = (nil, nil) } else if ring.geometry == nil { (ring.geometry, wood.geometry) = (kit.ring?.toItself(), kit.logs?.toItself()) }
             return
         }
-        if pieces.isEmpty {
-            (ring.geometry, wood.geometry) = (nil, nil)
-            let way = (somebody ?? .zero) - SIMD2(worldX, worldZ), turn = ring.simdConvertVector(SIMD3(Float(way.x), 0, Float(way.y)), from: nil)
-            func off(_ stone: FireKit.Piece) -> Float { -simd_dot(simd_normalize(SIMD2(stone.at.x, stone.at.z)), SIMD2(turn.x, turn.z)) }
-            for (all, times, whole) in [(kit.stones.sorted { off($0) < off($1) }, Laying.stones, ring), (kit.wood, Laying.wood, wood)] {
-                for (i, piece) in all.enumerated() {
-                    let node = SCNNode(geometry: piece.shape.toItself())
-                    whole.addChildNode(node)
-                    pieces.append((node, times[i * times.count / all.count]))
-                }
-            }
+        if pieces.isEmpty { pieces = apart(kit, for: somebody) }
+        for piece in pieces { piece.go(Float((laid * Laying.seconds - piece.at) / Laying.fall)) }
+    }
+
+    /// Everything that it is made of, for whoever lays it or takes it apart. The stones in front of
+    /// them come first, and then those next to them, round to the other side: each hand has its own
+    /// half of the ring.
+    private func apart(_ kit: FireKit, for somebody: SIMD2<Double>?) -> [Piece] {
+        (ring.geometry, wood.geometry) = (nil, nil)
+        let up = SIMD3<Float>(0, 1, 0), way = (somebody ?? .zero) - SIMD2(worldX, worldZ), there = ring.simdConvertVector(SIMD3(Float(way.x), 0, Float(way.y)), from: nil)
+        let near = simd_normalize(SIMD3(there.x, 0, there.z)), left = simd_cross(near, up)
+        func round(_ stone: FireKit.Piece) -> Float { atan2(simd_dot(stone.at, left), simd_dot(stone.at, near)) }
+        let stones = kit.stones.sorted { round($0) < round($1) }, half = stones.count / 2
+        // What it is, the so many-eth time that they put something down, and what it is a part of.
+        var all: [(thing: FireKit.Piece, time: Int, whole: SCNNode)] = []
+        for (hand, side) in [Array(stones[..<half].reversed()), Array(stones[half...])].enumerated() {
+            for (i, stone) in side.enumerated() { all.append((stone, i * (Laying.stones.count / 2) / side.count * 2 + hand, ring)) }
         }
-        for (node, at) in pieces {
-            let fallen = min((laid * Laying.seconds - at) / Laying.fall, 1)
-            node.isHidden = fallen < 0
-            node.simdPosition.y = Float(Laying.drop * (1 - fallen * fallen))
+        for (i, piece) in kit.wood.enumerated() { all.append((piece, Laying.stones.count + i * Laying.wood.count / kit.wood.count, wood)) }
+
+        let times = Laying.stones + Laying.wood
+        var before: [Int: Int] = [:]
+        return all.map { thing, time, whole in
+            let node = SCNNode(geometry: thing.shape.toItself()), farther = Laying.reach(time), own: Float = time % 2 == 0 ? -1 : 1
+            whole.addChildNode(node)
+            let hand = near * (Float(FireKit.radius - FireKit.brim.into) - farther.z) + left * own * (Float(FireKit.brim.aside) + farther.x) + up * (Float(FireKit.brim.above) + farther.y)
+            // Put there by nobody, it comes down there.
+            let away = somebody == nil ? up * 0.1 : hand - thing.at, axis = simd_cross(up, away)
+            let turn = simd_quatf(angle: simd_length(axis), axis: simd_length(axis) > 1e-3 ? simd_normalize(axis) : up)
+            defer { before[time, default: 0] += 1 }
+            return Piece(node: node, at: times[time] + Laying.apart * Double(before[time] ?? 0), middle: thing.at, away: away, turn: turn)
         }
     }
 

@@ -18,6 +18,8 @@ struct ErrandTests {
         var obstacles = Obstacles.none
         /// How near they came to the spot asked about, at any time.
         private(set) var nearest = Double.infinity
+        /// What there was to hear of what they did, and when.
+        private(set) var heard: [(what: Noise, at: Double)] = []
         var place: SIMD2<Double> { SIMD2(player.worldX, player.worldZ) }
 
         init(_ who: Person.Who? = .woman, on terrain: Terrain = Ground.flat()) throws {
@@ -31,8 +33,11 @@ struct ErrandTests {
         func go(_ seconds: Double, input: SIMD2<Double> = .zero, past spot: SIMD2<Double>? = nil) -> [(what: Errand, after: Double, from: SIMD2<Double>)] {
             var got: [(what: Errand, after: Double, from: SIMD2<Double>)] = []
             for i in 1...max(Int((seconds / Self.frame).rounded()), 1) {
+                let before = player.errands.filter { !$0.isReached }
                 player.step(input: input, heading: 0, dt: Self.frame, terrain: terrain, obstacles: obstacles)
-                got += player.reached.map { ($0, Double(i) * Self.frame, place) }
+                // One after the other, so it is the first of them that they have got to.
+                got += before.prefix(before.count - player.errands.filter { !$0.isReached }.count).map { ($0, Double(i) * Self.frame, place) }
+                heard += player.noises.map { ($0, Double(i) * Self.frame) }
                 if let spot { nearest = min(nearest, simd_distance(place, spot)) }
             }
             return got
@@ -177,6 +182,76 @@ struct ErrandTests {
         for _ in 0..<20 { someone.player.see(to: spring) }
         #expect(someone.player.errands.count == 2)
         #expect(someone.go(4).count == 1 && someone.player.errands.isEmpty)
+    }
+
+    // MARK: - One stone after the other
+
+    private static let place = FirePosition(id: UUID(), x: Someone.start.x, z: Someone.start.y + 1.3)
+
+    /// What is on their back of what they had, or are getting, each time that it changes.
+    private func load(of errand: Errand, had carried: Stock) -> [Stock] {
+        var errand = errand, load = [carried - errand.missing]
+        for i in 0...200 {
+            _ = errand.go(on: Double(i) / 200)
+            if load.last != carried - errand.missing { load.append(carried - errand.missing) }
+        }
+        return load
+    }
+
+    /// **What a fire takes goes off their back one after the other**, the stones and then the sticks.
+    /// All of it is there until their hands are at it.
+    @Test func whatAFireTakesGoesOneByOne() {
+        let price = FireRules.price, laying = Errand.laying(Self.place, for: price), all = load(of: laying, had: Stock(wood: 1, stone: 2))
+        let stones = (0...price.stone).map { Stock(wood: 1 + price.wood, stone: 2 + price.stone - $0) }
+        #expect(all == stones + (1...price.wood).map { Stock(wood: 1 + price.wood - $0, stone: 2) }, "\(all)")
+    }
+
+    /// And what comes back of one comes the same way, as far as they have room for it.
+    @Test(arguments: [5, 2, 0]) func whatComesOfAFireComesOneByOne(stones: Int) {
+        let clearing = Errand.clearing(Hearth(Self.place, left: 100), for: Stock(stone: stones)), all = load(of: clearing, had: Stock(wood: 3, stone: 1 + stones))
+        #expect(all == (0...stones).map { Stock(wood: 3, stone: 1 + $0) }, "\(all)")
+    }
+
+    /// **Each of them is heard once**, however long a picture is: every stone, the wood, and then the
+    /// flames. One that is put out hisses first, unless it was cold.
+    @Test(arguments: [1.0 / 60, 1.0 / 30, 0.1, 9]) func eachOfThemIsHeardOnce(every seconds: Double) {
+        func heard(_ errand: Errand) -> [Noise] {
+            var errand = errand, heard: [Noise] = []
+            for time in stride(from: 0, to: Laying.seconds, by: seconds) { heard += errand.go(on: time / Laying.seconds) }
+            heard += errand.go(on: 1)
+            #expect(errand.go(on: 1).isEmpty)
+            return heard
+        }
+        let stones = Array(repeating: Noise.clack, count: Laying.stones.count)
+        let laid = heard(.laying(Self.place, for: FireRules.price)), cleared = heard(.clearing(Hearth(Self.place, left: 100), for: .none)), cold = heard(.clearing(Hearth(Self.place, left: 0), for: .none))
+        #expect(Set(laid) == [.clack, .wood, .light] && laid.filter { $0 == .clack } == stones && laid.count == stones.count + 2 && laid.last == .light, "\(laid)")
+        #expect(Set(cleared) == [.hiss, .wood, .clack] && cleared.count == stones.count + 2 && cleared.first == .hiss, "\(cleared)")
+        #expect(cold == cleared.filter { $0 != .hiss }, "\(cold)")
+    }
+
+    /// **They are heard as their hands do it**: the first stone when it has come down, the wood when
+    /// the first of that has, and the flames when they are done.
+    @Test func itIsHeardAsTheirHandsDoIt() throws {
+        let someone = try Someone(), laying = Errand.laying(Self.place, for: FireRules.price)
+        someone.player.see(to: laying)
+        let start = try #require(someone.go(5).first).after, down = (Laying.stones + [Laying.wood[0]]).map { $0 + Laying.fall } + [Laying.seconds]
+        #expect(someone.heard.count == down.count)
+        for ((what, at), wanted) in zip(someone.heard, down.sorted()) { #expect(abs(at - start - wanted) < 0.04, "\(what) after \(at - start), and it is there after \(wanted)") }
+        #expect(someone.player.errands.isEmpty)
+    }
+
+    /// Whoever walks off while they are at it has the rest of it all the same, and hears it there and
+    /// then. What there was already is not heard again.
+    @Test(arguments: [0.4, 1.9, 3.0]) func whoWalksOffHearsTheRestOfItAtOnce(after seconds: Double) throws {
+        let someone = try Someone(), laying = Errand.laying(Self.place, for: FireRules.price)
+        someone.player.see(to: laying)
+        someone.go(seconds)
+        let before = someone.heard.count
+        someone.go(Someone.frame, input: SIMD2(0, -1))
+        #expect(someone.heard.count == Laying.stones.count + 2 && (seconds < 1) == (before == 0), "\(before) of \(someone.heard)")
+        #expect(someone.player.errands.isEmpty)
+        someone.go(1, input: SIMD2(0, -1))
+        #expect(someone.heard.count == Laying.stones.count + 2)
     }
 
     // MARK: - Off again

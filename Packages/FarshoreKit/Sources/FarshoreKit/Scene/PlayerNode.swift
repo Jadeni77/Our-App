@@ -26,8 +26,8 @@ public final class PlayerNode: SCNNode {
     private(set) var heard = Person.Sounds()
     /// What they have been asked to do with their hands and are not done with, in that order.
     private(set) var errands: [Errand] = []
-    /// What their hands have got to in the last frame.
-    private(set) var reached: [Errand] = []
+    /// What there was to hear of those in the last frame.
+    private(set) var noises: [Noise] = []
     /// How high the water has been on them, and how wet that still is.
     private var tide = (line: -1000.0, wet: 0.0)
 
@@ -54,7 +54,7 @@ public final class PlayerNode: SCNNode {
         worldZ = z
         velocity = .zero
         aside = 0
-        (errands, reached) = ([], [])
+        (errands, noises) = ([], [])
         person?.getUp()
         if let facing { self.facing = facing }
         person?.node.simdOrientation = simd_quatf(angle: Float(self.facing), axis: SIMD3(0, 1, 0))
@@ -78,7 +78,7 @@ public final class PlayerNode: SCNNode {
 
     /// Down, and staying there until they are put somewhere else.
     func fall() {
-        (errands, reached) = ([], [])
+        (errands, noises) = ([], [])
         person?.perform(.fall)
     }
 
@@ -90,10 +90,13 @@ public final class PlayerNode: SCNNode {
     public func step(input: SIMD2<Double>, heading: Double, dt: Double, terrain: Terrain,
                      obstacles: Obstacles = .none) {
         let asked = LocomotionRules.displacement(input: input, heading: heading, dt: 1)
-        reached = []
+        noises = []
         // Nobody is kept from walking off. What they had not got to yet they take in passing, and
         // what they have in their hand they put away as they go.
-        if asked != .zero { (reached, errands) = (errands.filter { !$0.isReached }, errands.filter(\.isReached)) }
+        if asked != .zero {
+            for var errand in errands where !errand.isReached { noises += errand.go(on: 1) }
+            errands.removeAll { !$0.isReached }
+        }
         let wanted = asked == .zero ? onward(dt, terrain) : asked
         velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt)
         let before = SIMD2(worldX, worldZ)
@@ -130,18 +133,15 @@ public final class PlayerNode: SCNNode {
         }
         guard !errands.isEmpty else { return }
         if heard.hasDrawn || heard.isAtIt { errands[0].isDrawn = true }
-        if heard.isAtIt {
-            errands[0].isReached = true
-            reached = [errands[0]]
-            errands[0].grasp.map { person.hands?.take($0) }
-        }
+        if heard.isAtIt { errands[0].grasp.map { person.hands?.take($0) } }
+        if heard.isAtIt || errands[0].isReached { noises += errands[0].go(on: person.done ?? 1) }
     }
 
     /// Done with the first of them: out of their hands and on their back in one and the same
     /// picture. With nobody to be seen there are no hands to wait for.
     private func finish() {
-        guard let first = errands.first, first.isBegun, person?.isReaching != true else { return }
-        if !first.isReached { reached.append(first) }
+        guard errands.first?.isBegun == true, person?.isReaching != true else { return }
+        noises += errands[0].go(on: 1)
         errands.removeFirst()
     }
 

@@ -10,6 +10,8 @@ enum Noise: Hashable, Sendable {
     /// A stick off the ground and over the shoulder, a stone into the sack, a stick on a fire,
     /// and as much wood as they have in their arms.
     case stick, stone, feed, wood
+    /// One of the stones round a fire, put down beside the others or taken from there.
+    case clack
     /// A fire catching, and one put out.
     case light, hiss
     case gull, owl
@@ -23,6 +25,7 @@ enum Noise: Hashable, Sendable {
         switch self {
         case .step: return 8
         case .stick: return 4
+        case .clack: return 6
         case .feed: return 3
         case .pick, .stone, .gull: return 2
         default: return 1
@@ -134,6 +137,8 @@ enum SoundMix {
         switch noise {
         case .step(_, let hurry): return times(-10 + 4 * hurry)
         case .pick, .stick, .stone, .feed, .wood: return times(-6)
+        // One after the other, with the wood on top of the last of them.
+        case .clack: return times(-9)
         case .drink, .light, .hiss: return times(-4)
         case .gull, .owl: return times(-7)
         case .tap: return times(-15)

@@ -20,8 +20,8 @@ final class Person {
         case stoke
         /// Getting together what lies there.
         case gather
-        /// Laying a fire, or putting one out.
-        case tend
+        /// Laying a fire, and putting one out and taking it apart.
+        case lay, clear
         /// Going down and not getting up.
         case fall
     }
@@ -149,7 +149,7 @@ final class Person {
         case .stick, .stoke: 0.35
         case .stone: 0.4
         case .eat, .gather: 0.9
-        case .tend: 2.0
+        case .lay, .clear: Laying.seconds
         case .fall: .infinity
         }
     }
@@ -173,6 +173,13 @@ final class Person {
         if hands?.isAtWork == true { return true }
         guard let act, !isByHand(act.what), let (down, busy, _) = times(of: act.what) else { return false }
         return act.elapsed < down + busy
+    }
+
+    /// How much of what they went down for their hands have done, 0 to 1. `nil` until they are at it.
+    var done: Double? {
+        guard let act else { return hands?.done }
+        guard !isByHand(act.what), let (down, busy, _) = times(of: act.what) else { return hands?.done }
+        return act.elapsed < down ? nil : min((act.elapsed - down) / busy, 1)
     }
 
     /// One frame.

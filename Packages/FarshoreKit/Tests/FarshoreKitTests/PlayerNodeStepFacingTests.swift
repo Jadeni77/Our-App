@@ -140,7 +140,7 @@ struct PlayerNodeStepFacingTests {
     /// Nobody is ever stuck on one knee: walking off is always allowed.
     @Test func walkingOffLeavesItUnfinished() throws {
         let terrain = Ground.flat(), (player, person) = try player(on: terrain)
-        player.see(to: Errand(act: .tend, spot: SIMD2(32, 34), edge: 5))
+        player.see(to: Errand(act: .lay, spot: SIMD2(32, 34), edge: 5))
         _ = walk(player, terrain, input: .zero, seconds: 1.2)
         #expect(person.isBusy)
         let went = walk(player, terrain, input: SIMD2(1, 0), seconds: 1)

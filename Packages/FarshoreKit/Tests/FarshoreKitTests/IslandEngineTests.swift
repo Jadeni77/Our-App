@@ -1208,7 +1208,7 @@ struct IslandEngineTests: DrivesAnIsland {
         }
         let straps = harness.cloth.filter { cloth in !harness.load.contains { $0 === cloth } }
         #expect(try straps.count == 1 && told(straps[0]).body == .zero)
-        person.perform(.tend)
+        person.perform(.lay)
         for frame in 1...45 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
         #expect(try told(ground(engine)).body.w < standing.w - 0.4)
     }

@@ -227,7 +227,7 @@ struct PersonTests {
             person.perform(.gather)
             for _ in 0..<Int(moment / Self.frame) { person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 } }
             // Off again, or asked for something else before they are done.
-            if speed > 0 { person.leave() } else { person.perform(.tend) }
+            if speed > 0 { person.leave() } else { person.perform(.lay) }
             let lowest = try #require(try looks(person, Array(repeating: speed, count: 30)).map(\.boots).min())
             #expect(lowest > -0.002, "\(lowest) m, \(moment) s after they went down")
         }
@@ -430,7 +430,7 @@ struct PersonTests {
     }
 
     /// Down on one knee first, and only then are they at it.
-    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .tend]) func theHandsGetThereOnce(act: Person.Act) throws {
+    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .lay, .clear]) func theHandsGetThereOnce(act: Person.Act) throws {
         let person = try #require(Person(.man, in: .module))
         #expect(try reached(person, 1) == [])
         person.perform(act)

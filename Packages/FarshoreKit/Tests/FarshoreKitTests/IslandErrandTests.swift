@@ -261,7 +261,7 @@ struct IslandErrandTests: DrivesAnIsland {
             isle.engine.ask(request)
             isle.frame()
             #expect(!isle.engine.player.errands.isEmpty, "\(request) was refused")
-            #expect(isle.wait { !isle.engine.player.reached.isEmpty } != nil)
+            #expect(isle.wait { isle.engine.player.errands.first?.isReached != false } != nil)
             let away = simd_distance(isle.place, spot)
             #expect(abs(away - edge - PlayerNode.arm) < 0.08, "\(request): \(away) from the middle of it, and \(edge) is the edge")
             #expect(isle.wait { isle.engine.player.person?.isBusy == false } != nil)
@@ -285,8 +285,15 @@ struct IslandErrandTests: DrivesAnIsland {
     /// Whether that one is burning as far as anybody can see.
     private func burns(_ fire: UUID, on isle: Isle) -> Bool { isle.engine.seen.contains { $0.fire.id == fire && !$0.isOut } }
 
+    /// How many stones and pieces of wood there are to be seen of it. One that is whole is one of each.
+    private func pieces(of fire: FirePosition, on isle: Isle) -> Int {
+        let node = isle.engine.placementNodes.childNodes.first { hypot(Double($0.position.x) - fire.x, Double($0.position.z) - fire.z) < 0.01 }
+        return node?.childNodes { part, _ in part.castsShadow && part.geometry != nil && !part.isHidden }.count ?? 0
+    }
+
     /// **A fire is laid by hand**, from where they stand. What it takes is on their back until
-    /// their hands are there, and from then on it is the fire.
+    /// their hands are there, and then it goes from there to the ground, a stone and a stick at a
+    /// time. It burns when they are done with it.
     @Test func aNewFireIsThereWhenTheirHandsHaveLaidIt() throws {
         let isle = try builder(), was = isle.place
         isle.engine.ask(.build)
@@ -295,19 +302,23 @@ struct IslandErrandTests: DrivesAnIsland {
         #expect(isle.engine.fires.count == 2 && isle.engine.driver.belongings.carried == .none, "as far as the rules go it is done")
         // Nobody takes a step for it, so it is no farther off than they would go up to one.
         #expect(simd_distance(was, SIMD2(new.x, new.z)) < FireKit.radius + PlayerNode.arm + 0.25)
-        var hands: [(away: Double, above: Double)]?
-        let seen = isle.watch(4) {
+        var hands: [(away: Double, above: Double)]?, load: [(left: Stock, laid: Int)] = [(FireRules.price, 0)]
+        let seen = isle.watch(5) {
             let isThere = isle.engine.placementNodes.isPresent(id: fire)
             if isThere, hands == nil { hands = isle.hands(from: SIMD2(new.x, new.z)) }
-            return [isle.harness.shown == FireRules.price, isThere, burns(fire, on: isle)]
+            if isle.harness.shown != load.last?.left { load.append((isle.harness.shown, pieces(of: new, on: isle))) }
+            return [isThere, burns(fire, on: isle)]
         }
-        #expect(seen == [[true, false, false], [false, true, true]], "\(seen)")
+        #expect(seen == [[false, false], [true, false], [true, true]], "\(seen)")
+        let stones = (0...FireRules.price.stone).map { FireRules.price - Stock(stone: $0) }
+        #expect(load.map(\.left) == stones + (1...FireRules.price.wood).map { Stock(wood: FireRules.price.wood - $0) }, "\(load)")
+        #expect(zip(load, load.dropFirst()).allSatisfy { $0.laid < $1.laid }, "nothing comes of it: \(load)")
         #expect(isle.place == was)
         #expect(try #require(hands).allSatisfy(isAtTheStones), "\(hands ?? [])")
     }
 
-    /// And taken apart by hand. It burns until they have gone up to it, lies there until they are
-    /// done with it, and then the stones of it are on their back.
+    /// And taken apart by hand. It burns until they have gone up to it, and there is less and less of
+    /// it for every stone that is on their back, until there is nothing.
     @Test func aFireGoesOutUnderTheirHands() throws {
         let isle = try builder(), stones = Stock(stone: FireRules.price.stone)
         isle.engine.ask(.build)
@@ -317,16 +328,18 @@ struct IslandErrandTests: DrivesAnIsland {
         isle.engine.ask(.putOut(fire.id))
         isle.frame()
         #expect(isle.engine.fires.count == 1 && isle.engine.driver.belongings.carried == stones, "as far as the rules go it is done")
-        var away = Double.infinity, hands = [[(away: Double, above: Double)]](), last: [Bool] = []
-        let seen = isle.watch(5) {
-            let now = [burns(fire.id, on: isle), isle.engine.placementNodes.isPresent(id: fire.id), isle.harness.shown == stones]
+        var away = Double.infinity, hands = [[(away: Double, above: Double)]](), last: [Bool] = [], load: [(has: Stock, left: Int)] = [(.none, 100)]
+        let seen = isle.watch(6) {
+            let now = [burns(fire.id, on: isle), isle.engine.placementNodes.isPresent(id: fire.id)]
+            if isle.harness.shown != load.last?.has { load.append((isle.harness.shown, pieces(of: fire, on: isle))) }
             if now[0] { away = simd_distance(isle.place, SIMD2(fire.x, fire.z)) }
             // When it goes out, and when the stones are gone.
             if !last.isEmpty, now != last { hands.append(isle.hands(from: SIMD2(fire.x, fire.z))) }
             last = now
             return now
         }
-        #expect(seen == [[true, true, false], [false, true, false], [false, false, true]], "\(seen)")
+        #expect(seen == [[true, true], [false, true], [false, false]], "\(seen)")
+        #expect(load.map(\.has) == (0...stones.stone).map { Stock(stone: $0) } && zip(load, load.dropFirst()).allSatisfy { $0.left > $1.left }, "\(load)")
         #expect(abs(away - FireKit.radius - PlayerNode.arm) < 0.08, "it went out from \(away) m off")
         #expect(hands.count == 2 && hands.joined().allSatisfy(isAtTheStones), "\(hands)")
     }
@@ -341,8 +354,8 @@ struct IslandErrandTests: DrivesAnIsland {
         isle.engine.ask(.putOut(fire))
         isle.frame()
         #expect(isle.engine.fires.count == 1 && isle.engine.player.errands.count == 2)
-        let seen = isle.watch(9) { isle.engine.placementNodes.isPresent(id: fire) }
-        #expect(seen == [false, true, false], "\(seen)")
+        let seen = isle.watch(11) { [isle.engine.placementNodes.isPresent(id: fire), burns(fire, on: isle)] }
+        #expect(seen == [[false, false], [true, false], [true, true], [true, false], [false, false]], "\(seen)")
     }
 
     /// What a fire was laid over is there again when it is gone, and not before. Nobody is asked
@@ -369,7 +382,7 @@ struct IslandErrandTests: DrivesAnIsland {
             await landed()
             pictures += 1
             if engine.placementNodes.isPresent(id: fire), pictures > 1 { #expect(heard.last.offer.tap != .take(stick), "picture \(pictures)") }
-        } while engine.placementNodes.isPresent(id: fire) && pictures < 200
+        } while engine.placementNodes.isPresent(id: fire) && pictures < 250
         #expect(pictures > 30 && engine.forageNodes.isHidden(id: stick.id) == false)
         isle.frame()
         await landed()
@@ -380,7 +393,7 @@ struct IslandErrandTests: DrivesAnIsland {
 
     /// **Whatever they were asked for, and whenever they walk off, what there is to see is what
     /// there is.** None of it is seen for good where it is not.
-    @Test(arguments: [0.2, 0.7, 1.0, 2.2]) func inTheEndThePictureIsWhatTheRulesSay(offAfter seconds: Double) throws {
+    @Test(arguments: [0.2, 0.7, 1.0, 2.2, 3.1]) func inTheEndThePictureIsWhatTheRulesSay(offAfter seconds: Double) throws {
         let isle = try isle(with: Stock(wood: 6, stone: 5)), home = try #require(isle.engine.fires.first), stick = try lone(.loose(.wood), on: isle)
         isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: 300, isNight: false, now: Date())
         /// Asked for from two steps off, and off again after that long.
