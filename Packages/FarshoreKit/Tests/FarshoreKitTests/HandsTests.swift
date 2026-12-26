@@ -6,7 +6,7 @@ import Testing
 
 /// Somebody with sticks and stones on their back, and what is there for their hands, picture by
 /// picture. All of it is in their own space: +z is in front of them, and +x is their left.
-@MainActor private final class Handy {
+@MainActor final class Handy {
     static let frame = 1.0 / 60
     /// How far off a stick or a stone is from where they get down for it.
     static let usual = Float(PlayerNode.arm) + 0.15
@@ -22,6 +22,8 @@ import Testing
         let palms: [SIMD3<Float>], tips: [SIMD3<Float>]
         /// How what they have in their hand lies there, and the corners of it.
         let lie: simd_float4x4?, thing: [SIMD3<Float>]
+        /// How their axe lies there, on their back or in their hands.
+        let axe: simd_float4x4
         let heard: Person.Sounds
         var middle: SIMD3<Float> { thing.reduce(.zero, +) / Float(max(thing.count, 1)) }
     }
@@ -36,7 +38,7 @@ import Testing
         let island = try #require(Self.island)
         person = try #require(Person(who, in: .module))
         harness = try #require(Harness(island, on: person, in: .module))
-        harness.show(Stock(wood: 3, stone: 2))
+        harness.show(Stock(wood: 3, stone: 2), hasAxe: true)
         person.harness = harness
         (figure, bones) = (person.figure, person.bones)
         stand()
@@ -73,7 +75,7 @@ import Testing
         }
         let time = heard.isAtIt ? 0 : (looks.last?.time ?? -100) + Self.frame
         looks.append(Look(time: time, joints: joints, palms: ["R Hand", "L Hand"].map { at($0, SIMD3(0.095, 0.035, 0)) },
-                          tips: ["R Finger22", "L Finger22"].map { at($0, SIMD3(0.025, 0, 0)) }, lie: thing?.simdWorldTransform, thing: corners, heard: heard))
+                          tips: ["R Finger22", "L Finger22"].map { at($0, SIMD3(0.025, 0, 0)) }, lie: thing?.simdWorldTransform, thing: corners, axe: harness.axe.simdWorldTransform, heard: heard))
     }
 
     /// From standing down for it, and up again.
@@ -124,7 +126,7 @@ import Testing
 }
 
 /// How far a spot is from the line between two others.
-private func distance(_ spot: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+func distance(_ spot: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
     let way = b - a, part = min(max(simd_dot(spot - a, way) / simd_length_squared(way), 0), 1)
     return simd_distance(spot, a + way * part)
 }

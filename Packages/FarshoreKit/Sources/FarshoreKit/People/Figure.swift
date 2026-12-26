@@ -138,6 +138,12 @@ struct Figure {
         return ["L", "R"].compactMap { side in bone(side + " Foot").flatMap { ankle in bone(side + " Toe0").map { places[$0] - places[ankle] } } }
     }
 
+    /// Where the toes are, seen from above: the left ones and the right ones.
+    func toes(of pose: Pose) -> [SIMD3<Float>] {
+        let places = joints(of: pose).places
+        return ["L Toe0", "R Toe0"].compactMap(bone).map { places[$0] * SIMD3(1, 0, 1) }
+    }
+
     /// Where a point of the skin is, in the same space: every bone that holds it has its say.
     func skin(_ point: Int, _ joints: Joints) -> SIMD3<Float> {
         let says = weights[point], bones = holds[point]

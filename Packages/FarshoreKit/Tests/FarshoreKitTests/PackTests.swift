@@ -171,6 +171,75 @@ struct HarnessTests {
         }
     }
 
+    /// How far a spot is from the line between two others.
+    private func gap(_ spot: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
+        let way = b - a, part = min(max(simd_dot(spot - a, way) / simd_length_squared(way), 0), 1)
+        return simd_distance(spot, a + way * part)
+    }
+
+    /// The axe is behind them as well, and not in their back. The end of its handle is a hand's
+    /// breadth above the shoulder: any lower, and a hand could not get round it.
+    @Test(arguments: Person.Who.allCases) func theAxeIsOnTheirBack(_ who: Person.Who) throws {
+        let (person, harness) = try someone(who), tall = Float(person.tall)
+        let skin = try posed(try body(person), every: 2), axe = try whole(harness.axe)
+        let low = axe.map(\.y).min()!, high = axe.map(\.y).max()!, shoulder = person.bones[try #require(person.figure.bone("R UpperArm"))].simdWorldPosition
+        #expect(high > shoulder.y + 0.18 && high < shoulder.y + 0.26 && low > tall * 0.46, "from \(low) to \(high), their shoulder at \(shoulder.y)")
+        var off: [(high: Float, gap: Float)] = []
+        for point in stride(from: 0, to: axe.count, by: 7).map({ axe[$0] }) {
+            guard let back = skin.filter({ abs($0.x - point.x) < 0.025 && abs($0.y - point.y) < 0.025 }).map(\.z).min() else { continue }
+            off.append((point.y, back - point.z))
+        }
+        #expect(off.map(\.gap).min()! > -0.004, "\(off.min { $0.gap < $1.gap }!) in their back")
+        // Nor does it stand off from it, above or below.
+        for part in [off.filter { $0.high > shoulder.y - 0.2 }, off.filter { $0.high < shoulder.y - 0.2 }] { #expect(part.map(\.gap).min()! < 0.03) }
+    }
+
+    /// **Their arm goes past it**, however they go along.
+    @Test(arguments: Person.Who.allCases, [0.0, 1.4, 4.5]) func theAxeIsNotInTheWayOfTheirArm(_ who: Person.Who, at speed: Double) throws {
+        let (person, harness) = try someone(who), arm = try ["R UpperArm", "R Forearm", "R Hand", "R Finger2"].map { try #require(person.figure.bone($0)) }
+        var least = Float.infinity
+        // The lower part of it. Over the shoulder is where the hand comes for it.
+        let axe = try places(harness.axe.geometry).enumerated().filter { $0.offset % 11 == 0 && $0.element.y > 0.25 }.map(\.element)
+        for i in 0..<75 {
+            person.live(travelled: speed / 30, seconds: 1.0 / 30, gaze: 0) { _ in 0 }
+            guard i > 30 else { continue }
+            let joints = arm.map { person.bones[$0].simdWorldPosition }, lies = harness.axe.simdWorldTransform
+            for point in axe {
+                let at = simd_make_float3(lies * SIMD4(point, 1))
+                for (a, b) in zip(joints, joints.dropFirst()) { least = min(least, gap(at, a, b)) }
+            }
+        }
+        #expect(least > 0.05, "\(least) m from the middle of their arm at \(speed) m/s")
+    }
+
+    /// **It is seen on whoever has one**, and hangs from the strap of the sack. That is there for the
+    /// one as for the other.
+    @Test func whoHasAnAxeIsSeenToHaveOne() throws {
+        let (_, harness) = try someone(.woman)
+        let strap = try #require(harness.straps[.stone]), sack = try #require(harness.loads[.stone])
+        func seen() -> [Bool] { [harness.axe, harness.loop, strap, sack].map { !$0.isHidden } }
+        #expect(seen() == [false, false, false, false])
+        harness.show(.none, hasAxe: true)
+        #expect(seen() == [true, true, true, false])
+        harness.show(Stock(stone: 2), hasAxe: true)
+        #expect(seen() == [true, true, true, true])
+        harness.show(Stock(stone: 2), hasAxe: false)
+        #expect(seen() == [false, false, true, true])
+        harness.show(.none, hasAxe: false)
+        #expect(seen() == [false, false, false, false])
+    }
+
+    /// The loop is round the handle and on the strap, or the axe would be held by nothing.
+    @Test(arguments: Person.Who.allCases) func theAxeHangsFromTheStrap(_ who: Person.Who) throws {
+        let (_, harness) = try someone(who), loop = try whole(harness.loop), strap = try posed(try #require(harness.straps[.stone]))
+        let lies = harness.axe.simdWorldTransform, foot = simd_make_float3(lies.columns.3), top = simd_make_float3(lies * SIMD4(0, Axe.long, 0, 1))
+        let middle = loop.reduce(.zero, +) / Float(loop.count)
+        // Below the hand that takes it from there.
+        #expect(gap(middle, foot, top) < 0.01 && simd_distance(middle, foot) > 0.14 && simd_distance(middle, foot) < Axe.long / 2, "\(middle)")
+        let off = loop.map { spot in strap.map { simd_distance(spot, $0) }.min()! }.min()!
+        #expect(off < 0.02, "it is \(off) m off the strap")
+    }
+
     /// Nobody who carries nothing has an empty sack on them.
     @Test func nothingOfItIsSeenWithNothingInIt() throws {
         let (_, harness) = try someone(.woman)

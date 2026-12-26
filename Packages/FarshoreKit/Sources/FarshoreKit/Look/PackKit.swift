@@ -11,8 +11,8 @@ import simd
 /// Both are made to lie against something, a back or the ground: that is at z = 0, and they
 /// rise from it toward −z. The bundle lies along y, and the sack hangs from its neck, down y.
 final class PackKit {
-    let wood: SCNMaterial, cloth: SCNMaterial
-    var outdoors: [SCNMaterial] { [wood, cloth] }
+    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial
+    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth] }
 
     /// Metres across which the picture of the cloth was taken.
     static let weave: Float = 0.27
@@ -28,7 +28,9 @@ final class PackKit {
     private var made: [Supply: [Int: SCNGeometry]] = [:]
 
     init(_ props: Props, in bundle: Bundle) {
-        wood = props.carried()
+        wood = props.carried(.bark)
+        handle = props.carried(.handle)
+        stone = props.carried(.stone)
         cloth = Self.sacking(in: bundle)
     }
 
@@ -52,6 +54,14 @@ final class PackKit {
         stick.materials = [wood]
         return stick
     }
+
+    /// The axe: see `Axe`.
+    private(set) lazy var axe: SCNGeometry = {
+        let axe = SCNGeometry(sources: Self.tool.sources, elements: Self.tool.elements)
+        axe.materials = [handle, stone, cloth]
+        return axe
+    }()
+    private static let tool = shape(Axe.parts)
 
     /// Every bundle and every sack there can be, all made with the first of them.
     ///

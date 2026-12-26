@@ -458,18 +458,28 @@ def pack(models, work, out):
     lay(far, f"{out}/plants-far.png")
 
     # Wood and stone: colour, and a normal with roughness where blue was.
-    def solid(sources, px, path):
-        colours, shapes = [], []
+    def fresh(px):
+        """Wood that was bark on the outside a moment ago: the colour of a board, and the splits and
+        fibres of a beam that was never planed. The grain goes up the picture, as bark does."""
+        open_ = lambda model, map_, mode: Image.open(tex(model, f"{model}_{map_}_1k.jpg")).convert(mode)
+        board = np.asarray(open_("oak_veneer_02", "diff", "RGB").transpose(Image.Transpose.ROTATE_90).resize((px, px), 3)).astype(float)
+        beam = np.asarray(open_("rough_wood", "diff", "L").resize((px, px), 3)).astype(float); low, high = np.percentile(beam, (3, 97))
+        shape = np.asarray(open_("rough_wood", "nor_gl", "RGB").resize((px, px), 3)).copy(); shape[..., 2] = np.asarray(open_("rough_wood", "rough", "L").resize((px, px), 3))
+        colour = board * (0.52 + 0.60 * np.clip((beam - low) / (high - low), 0, 1))[..., None]
+        return Image.fromarray(np.clip(colour, 0, 255).astype(np.uint8)), Image.fromarray(shape)
+    def solid(sources, px, path, *more):
+        colours, shapes = [c for c, _ in more], [n for _, n in more]
         for model, t in sources:
             colours.append(Image.open(tex(model, f"{t}_diff_1k.jpg")).convert("RGB").resize((px, px), 3))
             n = np.asarray(Image.open(tex(model, f"{t}_nor_gl_1k.jpg")).convert("RGB").resize((px, px), 3)).copy()
             rough = tex(model, f"{t}_rough_1k.jpg")
             r = Image.open(rough).convert("L") if os.path.exists(rough) else Image.open(tex(model, f"{t}_arm_1k.jpg")).convert("RGB").getchannel(1)
             n[..., 2] = np.asarray(r.resize((px, px), 3)); shapes.append(Image.fromarray(n))
+        colours, shapes = (x[len(more):] + x[:len(more)] for x in (colours, shapes))
         lay(colours, f"{out}/{path}.jpg", quality=86); lay(shapes, f"{out}/{path}-n.jpg", quality=88, subsampling=0)
     solid([("island_tree_02", "island_tree_02"), ("island_tree_02", "island_tree_02_branches"), ("tree_small_02", "tree_small_02"),
            ("tree_small_02", "tree_small_02_branch"), ("searsia_lucida", "searsia_lucida"), ("dry_branches_medium_01", "dry_branches_medium_01"),
-           ("lambis_shell", "lambis_shell")], 512, "wood")
+           ("lambis_shell", "lambis_shell")], 512, "wood", fresh(512))
     solid([("rock_moss_set_01", "rock_moss_set_01"), ("stone_fire_pit", "stone_fire_pit"), ("dead_tree_trunk_02", "dead_tree_trunk_02")], 1024, "stone")
     BARK = dict(island_tree_02=0, island_tree_02_branches=1, tree_small_02_trunk=2, tree_small_02_branches=3, searsia_lucida=4)
 
