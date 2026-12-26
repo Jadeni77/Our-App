@@ -28,11 +28,14 @@ public enum LocomotionRules {
         return SIMD2(worldX * walkSpeed * dt, worldZ * walkSpeed * dt)
     }
 
-    /// How quickly a body answers the thumb. A tenth of a second or so: long
+    /// How quickly a body answers the thumb, in seconds. A tenth of one or so: long
     /// enough that starting and stopping have some weight to them, short enough
-    /// that nobody ever feels they are waiting.
+    /// that nobody ever feels they are waiting. It is also how far they go on after they have
+    /// let go, for every metre a second they were doing.
+    static let answering = 0.085
+
     public static func velocity(_ current: SIMD2<Double>, toward wanted: SIMD2<Double>, dt: Double) -> SIMD2<Double> {
-        let next = current + (wanted - current) * (1 - exp(-dt / 0.085))
+        let next = current + (wanted - current) * (1 - exp(-dt / answering))
         let isStopping = wanted == .zero && (next.x * next.x + next.y * next.y).squareRoot() < 0.05
         return isStopping ? .zero : next
     }

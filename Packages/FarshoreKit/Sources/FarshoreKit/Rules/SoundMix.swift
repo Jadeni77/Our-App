@@ -7,8 +7,11 @@ enum Noise: Hashable, Sendable {
     case step(GroundCover.Kind, hurry: Double)
     /// Berries off a bush; a mouthful from a spring.
     case pick, drink
-    /// Wood laid on a fire, a fire catching, and one put out.
-    case wood, light, hiss
+    /// A stick off the ground and over the shoulder, a stone into the sack, a stick on a fire,
+    /// and as much wood as they have in their arms.
+    case stick, stone, feed, wood
+    /// A fire catching, and one put out.
+    case light, hiss
     case gull, owl
     /// A finger on the glass, and the two halves of a heartbeat. These are nearer
     /// than the island is, and nothing muffles them.
@@ -19,7 +22,9 @@ enum Noise: Hashable, Sendable {
     var takes: Int {
         switch self {
         case .step: return 8
-        case .pick, .gull: return 2
+        case .stick: return 4
+        case .feed: return 3
+        case .pick, .stone, .gull: return 2
         default: return 1
         }
     }
@@ -49,9 +54,11 @@ enum SoundMix {
         /// As `SessionClock` has it.
         var hour = 0.0
         var sea = Source(away: .infinity)
-        /// The nearest spring and the nearest fire, if there are any.
+        /// The nearest spring and the nearest fire that burns, if there are any.
         var spring: Source?
         var fire: Source?
+        /// How high that fire burns, as `FireRules.strength` has it.
+        var blaze = 1.0
         /// 0 in the open, 1 under the trees.
         var wood = 0.0
         /// Metres above the sea.
@@ -96,7 +103,7 @@ enum SoundMix {
         case .spring:
             return nearby(ear.spring, times(-5))
         case .fire:
-            return nearby(ear.fire, times(-3))
+            return nearby(ear.fire, times(-3) * ear.blaze)
         }
     }
 
@@ -126,7 +133,7 @@ enum SoundMix {
     static func level(of noise: Noise) -> Double {
         switch noise {
         case .step(_, let hurry): return times(-10 + 4 * hurry)
-        case .pick, .wood: return times(-6)
+        case .pick, .stick, .stone, .feed, .wood: return times(-6)
         case .drink, .light, .hiss: return times(-4)
         case .gull, .owl: return times(-7)
         case .tap: return times(-15)

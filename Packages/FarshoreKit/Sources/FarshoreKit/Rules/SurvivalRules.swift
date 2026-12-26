@@ -16,12 +16,17 @@ public enum SurvivalRules {
         .warmth: 3.0
     ]
 
+    /// How much of somebody's warmth a whole night in the open takes. **This is what wood
+    /// is worth**: who goes into the night warm lives through one without a fire and is
+    /// the worse for it, and does not live through two.
+    public static let nightInTheOpen = 0.75
     /// Warmth only. A cold night does not make you hungrier.
-    public static let nightWarmthMultiplier = 2.5
+    public static let nightWarmthMultiplier = nightInTheOpen / (1 - SessionClock.duskFraction) * (dayLengthsToEmpty[.warmth] ?? 1)
     /// The sea is the fastest way to die on this island, deliberately: it is
     /// the one hazard reachable in the first minute, and it teaches that the
-    /// island has edges without a wall or a warning.
-    public static let seaWarmthMultiplier = 6.0
+    /// island has edges without a wall or a warning. Half as cold again as the
+    /// night, and in the night it is both.
+    public static let seaWarmthMultiplier = 12.0
     /// Full warmth in a minute at the fire. Long enough to be a decision,
     /// short enough that it never becomes waiting.
     public static let fireWarmthPerSecond = 1.0 / 60.0

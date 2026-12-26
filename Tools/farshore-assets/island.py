@@ -15,7 +15,7 @@ import sys
 import numpy as np
 from numba import njit
 from PIL import Image
-from scipy.ndimage import gaussian_filter, distance_transform_edt, map_coordinates
+from scipy.ndimage import gaussian_filter, distance_transform_edt, label, map_coordinates, maximum_filter
 
 N = 512
 SCALE = 64.0      # metres at full white; IslandDefinition.heightScale
@@ -200,12 +200,13 @@ print(f"peak {above.max():.1f} m above the sea, {100 * (above > 0).mean():.0f}% 
       f"walkable (<45°) {100 * ((slope < 1) & (above > 0)).sum() / (above > 0).sum():.0f}%")
 
 # ---- every tree, bush and stone ------------------------------------------------
-KINDS = ["tall", "windbent", "bush", "shrub", "fern", "rock", "driftwood", "log", "shell"]
+KINDS = ["tall", "windbent", "bush", "shrub", "fern", "rock", "driftwood", "log", "shell", "stone"]
 things = []                                                    # kind, x, z, turn, scale, variant
 pick = np.random.default_rng(1117)
 
 
 def at(field, x, y):
+    if callable(field): return field(x, y)
     return map_coordinates(field, [np.atleast_1d(y), np.atleast_1d(x)], order=1, mode="nearest")
 
 
@@ -256,6 +257,49 @@ scatter("driftwood", 40000, strand * 0.12, 6.0, 0.8, 1.7)
 scatter("log", 40000, (strand * 0.02 + smooth(0.5, 0.8, wood) * high_and_dry * 0.012) * smooth(7, 11, from_camp), 26.0, 0.8, 1.25, away=[("tall", 2.4)])
 scatter("shell", 40000, strand * 0.10, 7.0, 0.8, 1.5)
 
+# What can be picked up: more sticks, under the trees they fell from, and stones a hand
+# can hold. Last of all, so that nothing before them has moved. Only where the grass does
+# not hide them; and only where somebody can walk to, with a little to spare, because a
+# stick on a ledge is a promise the island does not keep.
+speckle = np.asarray(Image.open(f"{out}/noise.png").convert("RGB")) / 255.0
+
+
+def grass(x, y):
+    """How thick it stands there and a hand's breadth round it, 0 to 1. The game grows it
+    blade by blade, and this is what it goes by: `fsGrows` in `PlantShaders.swift`."""
+    def speckled(often, k, x, y):
+        side = speckle.shape[0]
+        return map_coordinates(speckle[..., k], [y * often * side - 0.5, x * often * side - 0.5], order=1, mode="grid-wrap")
+
+    def grows(x, y):
+        rise = np.hypot(at(z, x + 1, y) - at(z, x - 1, y), at(z, x, y + 1) - at(z, x, y - 1)) / 2
+        red, green, blue = (speckled(0.071, k, x, y) for k in range(3))
+        height = at(above, x, y)
+        sandy = smooth(3.0, 1.5, height + (red - 0.5) * 1.5 + (speckled(0.0113, 0, x, y) - 0.5) * 1.2)
+        rocky = smooth(0.17, 0.28, 1 - 1 / np.sqrt(1 + rise ** 2) + (green - 0.5) * 0.16 + (at(rock, x, y) - 0.5) * 0.10)
+        woody = smooth(0.30, 0.62, at(wood, x, y) + (red - 0.5) * 0.55)
+        turf = (1 - sandy) * (1 - rocky) * (1 - woody * 0.72) * (0.55 + 0.75 * green)
+        return np.maximum(turf, sandy * (1 - rocky) * smooth(0.95, 1.7, height) * smooth(0.50, 0.78, blue) * 0.75)
+
+    return sum(grows(x + a, y + b) for a, b in [(0, 0), (0.25, 0), (-0.25, 0), (0, 0.25), (0, -0.25)]) / 5
+
+
+def seen(chance, grown):
+    """That chance, and none of it where there is more grass than that."""
+    return lambda x, y: at(np.clip(chance, 0, 1), x, y) * (grass(x, y) < grown)
+
+
+walkable = (maximum_filter(slope, 3) < 1.0) & (above > 0.3)
+parts, _ = label(walkable)
+reached = (parts == parts[LANDING[1], LANDING[0]]) * smooth(7.5, 9, from_camp)     # and not in the fire you wake at
+near = smooth(38, 24, from_camp)                               # some of each for the first day
+litter = smooth(0.46, 0.62, wood) * high_and_dry
+scatter("driftwood", 40000, seen((litter * 0.034 + strand * near * 0.05) * reached, 0.34), 7.0, 1.05, 1.55,
+        away=[("driftwood", 6.0), ("tall", 0.8), ("rock", 1.2), ("log", 1.5)])
+beach = smooth(0.35, 0.6, above) * smooth(2.3, 1.8, above)
+scatter("stone", 40000, seen((beach * (0.02 + heaps * 0.14 + near * 0.18) + litter * 0.016) * reached, 0.24), 5.2, 0.11, 0.16,
+        away=[("driftwood", 3.7), ("rock", 1.0), ("log", 1.5), ("tall", 0.8)])
+
 row = np.zeros(len(things), dtype=[("kind", "u1"), ("turn", "u1"), ("scale", "u1"), ("variant", "u1"), ("x", "<f4"), ("z", "<f4")])
 for i, (k, x, y, turn, size, v) in enumerate(things):
     row[i] = (k, int(turn * 255), int(round(size * 64)), v, x, y)
@@ -273,7 +317,7 @@ if len(sys.argv) > 2:
     img = np.where((above < 0)[..., None], water, col * lit)
     img = (np.clip(img, 0, 1) ** 0.85)
     for k, x, y, _, size, _ in things:
-        c = {0: (.10, .20, .08), 1: (.16, .22, .06), 2: (.24, .34, .10), 3: (.28, .38, .14), 5: (.5, .48, .45), 6: (.6, .5, .4), 7: (.5, .35, .2)}.get(k)
-        r = {0: 2, 1: 3, 5: 1}.get(k, 0)
+        c = {0: (.10, .20, .08), 1: (.16, .22, .06), 2: (.24, .34, .10), 3: (.28, .38, .14), 5: (.5, .48, .45), 6: (.95, .35, .1), 7: (.5, .35, .2), 9: (.1, .4, .95)}.get(k)
+        r = {0: 2, 1: 3, 5: 1, 6: 1, 9: 1}.get(k, 0)
         if c: img[int(y) - r:int(y) + r + 1, int(x) - r:int(x) + r + 1] = c
     Image.fromarray((img * 255).astype(np.uint8)).resize((1024, 1024), 3).save(sys.argv[2], quality=88)

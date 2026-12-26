@@ -280,7 +280,7 @@ struct GreeneryTests {
     /// Whatever can be walked through is cleared away before a fire is laid there, if
     /// only its leaves are in the way, and is where it was if the fire is put out.
     /// Nothing else can be in the way: a fire is never laid on it.
-    @Test(arguments: [IslandThing.Kind.fern, .shrub, .driftwood, .shell, .rock]) func aFireIsLaidOnClearGround(_ kind: IslandThing.Kind) throws {
+    @Test(arguments: [IslandThing.Kind.fern, .shrub, .shell, .rock]) func aFireIsLaidOnClearGround(_ kind: IslandThing.Kind) throws {
         let fire = SIMD2<Float>(32, 32), scale = kind == .rock ? 0.3 : 1, edge = FireKit.radius + 0.4 * scale
         let things = [edge, -1.9].map { IslandThing(kind: kind, x: 32 + $0, z: 32, turn: 0.4, scale: scale, variant: 0) }
         #expect(things[0].girth == 0)

@@ -30,6 +30,11 @@ struct BlackoutView: View {
                     Text("farshore.death.title", bundle: .module).lettering(34, .light, relativeTo: .largeTitle).tracking(6)
                     Text("farshore.death.body", bundle: .module).lettering(17, .medium, relativeTo: .body).tracking(1)
                         .foregroundStyle(Theme.bone.opacity(0.8))
+                    // Only to somebody who had something to lose, and it is not lost.
+                    if game.island.hasDropped {
+                        Text("farshore.death.dropped", bundle: .module).lettering(17, .medium, relativeTo: .body).tracking(1)
+                            .foregroundStyle(Theme.bone.opacity(0.8)).padding(.top, -8)
+                    }
                     Text("farshore.death.continue", bundle: .module).font(.footnote).foregroundStyle(Theme.ember.opacity(0.9))
                         .padding(.top, 22)
                         .phaseAnimator([0.45, 1.0]) { text, seen in text.opacity(seen) } animation: { _ in .easeInOut(duration: 1.4) }

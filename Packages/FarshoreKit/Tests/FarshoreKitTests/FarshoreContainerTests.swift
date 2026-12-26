@@ -33,11 +33,94 @@ struct FarshoreContainerTests {
     /// Mirroring is a decision, not a side effect of an entitlement.
     @Test func nothingLeavesThePhoneByDefault() throws {
         let container = try oneAtATime { try FarshoreStore.makeContainer(at: try TemporaryStores.newStoreURL()) }
-        #expect(container.configurations.allSatisfy { $0.cloudKitContainerIdentifier == nil })
+        // `.automatic` has no name to show either, on a phone or here. It can only be told
+        // apart by what it says it is.
+        let none = "\(ModelConfiguration.CloudKitDatabase.none)"
+        #expect(none != "\(ModelConfiguration.CloudKitDatabase.automatic)")
+        #expect(!container.configurations.isEmpty && container.configurations.allSatisfy { "\($0.cloudKitDatabase)" == none })
     }
 
-    /// A plan that does not name a version refuses every store carrying it.
-    @Test func theMigrationPlanNamesTheVersionBeingWritten() {
+    /// Once there is a step from one version to another, a file of a version that the plan
+    /// does not name is not opened at all: the one being written, and every one that has
+    /// ever been.
+    @Test func theMigrationPlanNamesEveryVersion() {
         #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV1.self })
+        #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV2.self })
+        #expect(FarshoreMigrationPlan.stages.count == FarshoreMigrationPlan.schemas.count - 1)
+    }
+
+    private func names(_ models: [any PersistentModel.Type]) -> [String] { models.map { String(describing: $0) }.sorted() }
+
+    /// **What a version was is written down, and not looked up.** Pointed at the list of what
+    /// is kept today, it would change with that list, and the islands that were saved by it
+    /// would be of no version at all.
+    ///
+    /// Not to be brought into line with what the code says when it fails. What fails here is
+    /// a version that people's islands are already in.
+    @Test func everyVersionStaysWhatItWas() {
+        #expect(names(FarshoreSchemaV1.models) == ["FarshorePlacement", "FarshoreWorld"])
+        #expect(names(FarshoreSchemaV2.models) == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreWorld"])
+    }
+
+    /// And the newest one is what is kept today. With one record more, it is time for another.
+    @Test func theNewestVersionIsWhatIsKept() throws {
+        let newest = try #require(FarshoreMigrationPlan.schemas.last)
+        #expect(names(newest.models) == names(FarshoreStore.models))
+    }
+
+    // MARK: - An island that was played on before there was wood
+
+    /// **Nobody loses their island by getting the next version of the game.** Every fire is
+    /// where it was and as old as it was, what was put out is still out, and it is the same
+    /// world.
+    @Test func anIslandFromTheVersionBeforeOpensWithEveryFireWhereItWas() throws {
+        let url = try OldIsland.copy()
+        let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) },
+                                                     islandAsset: IslandDefinition.farshore02.assetName))
+        #expect(opened.worldID == FarshoreWorld.derivedID(islandAsset: IslandDefinition.farshore02.assetName))
+        let live = try opened.store.livePlacements(worldID: opened.worldID)
+        #expect(live.map(\.id) == [FarshorePlacement.spawnFireID(worldID: opened.worldID), OldIsland.secondID])
+        #expect(live.map(\.x) == [OldIsland.landing.x, OldIsland.second.x] && live.map(\.z) == [OldIsland.landing.z, OldIsland.second.z])
+        #expect(live.map(\.createdAt.timeIntervalSince1970) == [1_766_600_000, 1_766_600_600])
+        #expect(try opened.store.stock(worldID: opened.worldID) == .none)
+    }
+
+    /// The rest of what was in it, which the game does not show and would not miss: the world
+    /// itself, which `resolve` would have made again under the same name, and that a fire was
+    /// put out and when, without which a second phone would bring it back.
+    @Test func nothingInAnIslandFromTheVersionBeforeIsMadeAnew() throws {
+        let container = try oneAtATime { try FarshoreStore.makeContainer(at: try OldIsland.copy()) }, context = ModelContext(container)
+        let worlds = try context.fetch(FetchDescriptor<FarshoreWorld>()), rows = try context.fetch(FetchDescriptor<FarshorePlacement>())
+        let world = try #require(worlds.first)
+        #expect(worlds.count == 1 && abs(world.createdAt.timeIntervalSince1970 - OldIsland.began) < 0.001)
+        #expect(rows.count == 3)
+        let out = rows.filter { $0.deletedAt != nil }
+        #expect(out.map(\.id) == [OldIsland.putOutID])
+        #expect(out.map(\.deletedAt?.timeIntervalSince1970) == [1_766_600_800])
+    }
+
+    /// And it goes on from there, as if it had always known about wood.
+    @Test func anIslandFromTheVersionBeforeCanBeGatheredOnAndBuiltOn() throws {
+        let url = try OldIsland.copy(), asset = IslandDefinition.farshore02.assetName, now = Date()
+        do {
+            let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
+            try opened.store.gather(Stock(wood: 6, stone: 5), worldID: opened.worldID, now: now)
+            try opened.store.place(kind: .campfire, x: 300, z: 300, worldID: opened.worldID, for: Stock(wood: 4, stone: 5), now: now)
+        }
+        let again = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
+        #expect(try again.store.livePlacements(worldID: again.worldID).map(\.x) == [OldIsland.landing.x, OldIsland.second.x, 300])
+        #expect(try again.store.stock(worldID: again.worldID) == Stock(wood: 2))
+    }
+
+    // MARK: - An island that was played on since
+
+    /// A property more on a record, and every island anybody has would be closed to them. It
+    /// needs a version of its own, and nothing but a file from before it can say that it has
+    /// none.
+    @Test func anIslandWithWoodOnItOpensWithAllOfIt() throws {
+        let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: try IslandWithWood.copy()) },
+                                                     islandAsset: IslandDefinition.farshore02.assetName))
+        #expect(try opened.store.stock(worldID: opened.worldID) == IslandWithWood.left)
+        #expect(try opened.store.livePlacements(worldID: opened.worldID).map(\.id) == [IslandWithWood.secondID])
     }
 }

@@ -3,56 +3,102 @@ import SceneKit
 import simd
 import UIKit
 
-/// The fruit on the bushes and the water in the springs.
+/// The fruit on the bushes, the water in the springs, and what lies about to be picked up.
 ///
-/// Only that: the bushes themselves, and the stones and ferns round a spring,
+/// Not the bushes themselves, nor the stones and ferns round a spring: those
 /// are `ForageField.dressing`, and stand in the woods with everything else that
 /// grows. So picking a bush takes the berries off it and leaves the bush, which
 /// is also how you know tomorrow where to look.
 public final class ForageNodes: SCNNode {
     /// Keyed by `ForagePoint.id`, so taking one is a look-up and not a search.
     private var nodesByID: [Int: SCNNode] = [:]
-    /// What each id actually is, so `reconcile` can ask `ForageField` the
-    /// right question without assuming that everything in a `pickedAt`
-    /// record is a bush. It is true today that only berries are ever
-    /// recorded there, but that is `SurvivalDriver.take`'s invariant to
-    /// keep, not this file's to depend on.
-    private var kindsByID: [Int: ForagePoint.Kind] = [:]
-    let fruit: SCNMaterial?
+    /// How a hand takes each of those that can be taken away.
+    private var grasps: [Int: Grasp] = [:]
+    /// What each of them is, for `reconcile` to ask about.
+    private let points: [ForagePoint]
+    /// What is lit by the sun and fades with distance, for `Atmosphere`.
+    let outdoors: [SCNMaterial]
     let water: SCNMaterial?
 
     private static let pool = Float(ForageField.pool)
 
-    init(points: [ForagePoint], on terrain: Terrain, props: Props? = nil) {
-        fruit = props?.berries(reach: SIMD4(Greenery.far - 4, Greenery.far, 0, 0))
+    init(points: [ForagePoint], loose: [Loose] = [], on terrain: Terrain, props: Props? = nil) {
+        let reach = SIMD4<Float>(Greenery.far - 4, Greenery.far, 0, 0)
+        let fruit = props?.berries(reach: reach), wood = props?.solid(.wood, reach: reach, isLoose: true), stone = props?.solid(.stone, reach: reach, isLoose: true)
+        outdoors = [fruit, wood, stone].compactMap { $0 }
         water = props.map(Self.wet)
+        self.points = points + loose.map(\.point)
         super.init()
         let berries = props.flatMap { Self.berries($0.pack) }?.geometry(), pool = Self.disc()
         berries?.materials = [fruit].compactMap { $0 }
         pool.materials = [water].compactMap { $0 }
         for point in points {
             let child = SCNNode()
-            switch point.kind {
-            case .berries:
-                child.geometry = berries
-                child.simdTransform = ForageField.bush(for: point).stance(on: terrain)
-            case .spring:
+            if point.kind == .spring {
                 child.geometry = props == nil ? nil : pool
                 child.renderingOrder = 40
                 child.simdPosition = SIMD3(Float(point.x), Float(terrain.height(atX: point.x, z: point.z)) + 0.045, Float(point.z))
+            } else {
+                child.geometry = berries
+                child.simdTransform = ForageField.bush(for: point).stance(on: terrain)
             }
-            child.castsShadow = false
-            addChildNode(child)
-            nodesByID[point.id] = child
-            kindsByID[point.id] = point.kind
+            add(child, for: point)
         }
+
+        var shapes: [String: SCNGeometry] = [:], holds: [String: (at: SIMD3<Float>, half: SIMD3<Float>)] = [:]
+        for (point, thing) in loose.map({ ($0.point, $0.thing) }) {
+            let name = Self.shape(of: thing), made = shapes[name] ?? (thing.supply == .wood ? wood : stone).flatMap { props?.geometry(name, $0) }
+            shapes[name] = made
+            let hold = holds[name] ?? props?.pack.mesh(name).map { Self.hold($0.points, isLong: thing.supply == .wood) }
+            holds[name] = hold
+            let child = SCNNode(geometry: made?.toItself())
+            // Farther off it would be a speck.
+            child.geometry?.levelsOfDetail = [SCNLevelOfDetail(geometry: nil, worldSpaceDistance: CGFloat(Greenery.far))]
+            child.simdTransform = thing.stance(on: terrain)
+            add(child, for: point)
+            lying.append((child, SIMD2(point.x, point.z)))
+            grasps[point.id] = hold.map { Grasp(node: child, at: $0.at, along: thing.supply == .wood ? SIMD3(0, 0, 1) : nil, half: $0.half) }
+        }
+    }
+
+    /// A stick is taken round the middle, wherever that is of something crooked, and a stone
+    /// from both sides. And how far out either of them is from its middle.
+    private static func hold(_ points: [SIMD3<Float>], isLong: Bool) -> (at: SIMD3<Float>, half: SIMD3<Float>) {
+        let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), ring = points.filter { abs($0.z) < 0.1 }
+        guard isLong, !ring.isEmpty else { return ((low + high) / 2, (high - low) / 2) }
+        return ((ring.reduce(ring[0], simd_min) + ring.reduce(ring[0], simd_max)) / 2 * SIMD3(1, 1, 0), (high - low) / 2)
+    }
+
+    func grasp(of id: Int) -> Grasp? { grasps[id] }
+
+    /// What it is called in the pack.
+    static func shape(of thing: IslandThing) -> String {
+        thing.supply == .wood ? "branch" + ["a", "b", "c"][thing.variant % 3] : "rock\(thing.variant % 6)-mid"
+    }
+
+    /// What lies about, and where. Only what lies near somebody throws a shadow: it is a small
+    /// one, and from across the clearing there is none to be seen.
+    private var lying: [(node: SCNNode, at: SIMD2<Double>)] = []
+    private static let shaded = 16.0
+
+    func shade(around place: SIMD2<Double>) {
+        for (node, at) in lying {
+            let isNear = simd_distance(at, place) < Self.shaded
+            if node.castsShadow != isNear { node.castsShadow = isNear }
+        }
+    }
+
+    private func add(_ child: SCNNode, for point: ForagePoint) {
+        child.castsShadow = false
+        addChildNode(child)
+        nodesByID[point.id] = child
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Brings what the player can see into line with what the rules say is
-    /// there, from the driver's own `pickedAt` record.
+    /// there, from the driver's own `pickedAt` record and the fires that are burning.
     ///
     /// **Called every frame, and it has to be**, because availability is
     /// derived from a timestamp rather than stored (F2/F5): a bush regrows
@@ -64,30 +110,14 @@ public final class ForageNodes: SCNNode {
     /// silently refused to appear for it, which on an island with no meters
     /// is simply unexplainable.
     ///
-    /// Iterates `pickedAt` rather than every point, so an island nobody has
-    /// foraged does no work at all, and a fully stripped one does forty
-    /// dictionary lookups.
-    public func reconcile(pickedAt: [Int: Date], now: Date) {
-        for (id, picked) in pickedAt {
-            guard let kind = kindsByID[id] else { continue }
-            setAvailable(ForageField.isAvailable(kind, pickedAt: picked, now: now), id: id)
+    /// - Parameter unreached: what has been picked and is seen there all the same, because
+    ///   nobody's hands have got to it yet.
+    public func reconcile(pickedAt: [Int: Date], under fires: [FirePosition], now: Date, unreached: Set<Int> = []) {
+        for point in points {
+            let isThere = ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) || unreached.contains(point.id)
+            guard let node = nodesByID[point.id], node.isHidden == isThere else { continue }
+            node.isHidden = !isThere
         }
-    }
-
-    /// Takes the fruit off a picked bush, or puts it back on a regrown one. A
-    /// spring never calls this with `false` — `ForageField.isAvailable` always
-    /// says yes for one.
-    public func setAvailable(_ available: Bool, id: Int) {
-        guard let node = nodesByID[id], node.isHidden == available else { return }
-        node.isHidden = !available
-        guard !available else { return }
-        // What was there comes away in the hand rather than blinking out: the
-        // fruit is gone as far as the rules go, and this is its memory.
-        let going = SCNNode(geometry: node.geometry)
-        going.simdTransform = node.simdTransform
-        going.castsShadow = false
-        addChildNode(going)
-        going.runAction(.sequence([.wait(duration: 0.7), .fadeOut(duration: 0.01), .removeFromParentNode()]))
     }
 
     /// Whether that point has nothing on it at the moment. `nil` for an id this

@@ -12,7 +12,13 @@ final class Person {
 
     /// Something done with the hands, down on one knee.
     enum Act: Equatable {
-        /// Picking, or drinking.
+        /// A stick off the ground and over the shoulder, and a stone into the sack.
+        case stick, stone
+        /// Berries, or water: from there to the mouth.
+        case eat
+        /// A stick off their back and onto a fire.
+        case stoke
+        /// Getting together what lies there.
         case gather
         /// Laying a fire, or putting one out.
         case tend
@@ -26,9 +32,10 @@ final class Person {
         /// running.
         var feet = 0
         var hurry = 0.0
-        /// Whether their hands have just got to what they went down for, or have had
-        /// to do it in passing.
+        /// Whether their hands have just got to what they went down for.
         var isAtIt = false
+        /// Whether they have just taken something off their back.
+        var hasDrawn = false
     }
 
     /// Turned by whoever owns this to face the way they are going.
@@ -36,9 +43,10 @@ final class Person {
     let materials: [SCNMaterial]
 
     let who: Who
-    private let figure: Figure
+    let figure: Figure
     private let footing: Footing?
-    private let bones: [SCNNode]
+    let hands: Hands?
+    let bones: [SCNNode]
     private let neck: Int?, head: Int?
     private let shoulders: [Int]
     /// When in each way of going along each foot comes down.
@@ -53,8 +61,9 @@ final class Person {
     private var glance: (pose: Figure.Pose, part: Float)?
     private var weariness: Float = 0
     private var gaze: Float = 0
-    private var act: (what: Act, elapsed: Double)?
-    private var isInPassing = false
+    /// They were as low as after that many seconds of going down when they were asked, and do
+    /// not come up from there for it. Or they do it on their feet.
+    private var act: (what: Act, elapsed: Double, low: Double, isUpright: Bool)?
     private var actWeight: Float = 0
     /// How fast that is changing, a second.
     private var actSpeed: Float = 0
@@ -67,6 +76,8 @@ final class Person {
     var isWeary = false
     /// How cold they are, 0 to 1. It shows as shivering.
     var chill = 0.0
+    /// What they carry, once somebody has given them something to carry it with.
+    var harness: Harness? { didSet { hands?.harness = harness } }
 
     init?(_ who: Who, in bundle: Bundle) {
         guard let figure = Figure(named: "person-\(who.rawValue)", in: bundle), figure.clips["idle"] != nil,
@@ -77,6 +88,7 @@ final class Person {
         self.who = who
         self.figure = figure
         footing = Footing(figure)
+        hands = Hands(figure, on: node)
         neck = figure.bone("Neck")
         head = figure.bone("Head")
         shoulders = ["Spine1", "L Clavicle", "R Clavicle", "L Forearm", "R Forearm"].compactMap(figure.bone)
@@ -92,23 +104,25 @@ final class Person {
 
     /// Asked while they are already down, they stay down and go on with it;
     /// asked on the way up, they go back down from there.
-    func perform(_ what: Act) {
-        guard actWeight > 0, let body, let kneel = figure.clips["kneel"] else { return act = (what, 0) }
+    /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
+    func perform(_ what: Act, isUpright: Bool = false) {
+        defer { if let act, let down = times(of: what)?.down { hands?.begin(what, in: down - act.elapsed) } }
+        guard actWeight > 0, let body, let kneel = figure.clips["kneel"] else { return act = (what, 0, 0, isUpright) }
         // The way they are held now fades into going down, from the moment at which that is as low
         // as they are. From its beginning, they came up again first.
         interrupted = (body, 0)
         (actWeight, actSpeed) = (1, 0)
-        let low = kneel.hips.firstIndex { $0.y <= body.hips.y } ?? kneel.frames - 1
-        act = (what, Double(low) / kneel.fps / Self.downRate(kneel))
+        let frame = kneel.hips.firstIndex { $0.y <= body.hips.y } ?? kneel.frames - 1, rate = kneel.fps * Self.downRate(kneel)
+        let low = Double(frame) / rate, down = kneel.seconds / Self.downRate(kneel)
+        act = (what, min(low, down - Hands.least(for: what)), low, isUpright)
     }
 
-    /// Off again. What their hands had not got to yet is done in passing; and
-    /// nobody walks off from a fall.
+    /// Off again. Nobody walks off from a fall.
     func leave() {
-        guard let going = act, going.what != .fall else { return }
-        isInPassing = going.elapsed <= times(of: going.what)?.down ?? 0
-        act = nil
+        guard let act, act.what != .fall else { return }
+        self.act = nil
         interrupted = nil
+        hands?.leave()
     }
 
     /// On their feet and standing still, at once, whatever they were in the middle
@@ -120,12 +134,24 @@ final class Person {
         interrupted = nil
         pace = 0
         feet = GaitRules.Feet()
+        hands?.rest()
     }
 
     /// Seconds down, at it, and up again.
     private func times(of what: Act) -> (down: Double, busy: Double, up: Double)? {
         guard let kneel = figure.clips["kneel"], let rise = figure.clips["rise"] else { return nil }
-        return (kneel.seconds / Self.downRate(kneel), what == .gather ? 0.9 : what == .tend ? 2.0 : .infinity, rise.seconds / Self.downRate(rise))
+        return (kneel.seconds / Self.downRate(kneel), Self.busy(what), rise.seconds / Self.downRate(rise))
+    }
+
+    /// Seconds they stay down there.
+    static func busy(_ what: Act) -> Double {
+        switch what {
+        case .stick, .stoke: 0.35
+        case .stone: 0.4
+        case .eat, .gather: 0.9
+        case .tend: 2.0
+        case .fall: .infinity
+        }
     }
 
     /// Where the breath comes from, in the world.
@@ -137,19 +163,31 @@ final class Person {
     /// How far down whatever they are doing has got: 0 standing, 1 at work.
     var isBusy: Bool { act != nil }
 
+    /// Whether their hands do more for that than was recorded. Then it is they who say when they
+    /// are there and when they are done, and nobody else: two clocks came apart by a picture.
+    private func isByHand(_ what: Act) -> Bool { hands != nil && Hands.isPlanned(what) }
+
+    /// Whether their hands are not done yet with what they went down for. They may be on their
+    /// way again by then, and still putting it away.
+    var isReaching: Bool {
+        if hands?.isAtWork == true { return true }
+        guard let act, !isByHand(act.what), let (down, busy, _) = times(of: act.what) else { return false }
+        return act.elapsed < down + busy
+    }
+
     /// One frame.
     ///
     /// - Parameters:
     ///   - travelled: metres covered since the last one — what the ground says,
     ///     not what the thumb asked for.
     ///   - gaze: where the camera looks, as an angle from where the body faces.
+    ///   - aim: what they are to take, while they have not got to it.
     ///   - rise: how far the ground is above the feet, at a spot in the
     ///     figure's own space.
     @discardableResult
-    func live(travelled: Double, seconds: Double, gaze toward: Double, on rise: (SIMD2<Float>) -> Float) -> Sounds {
+    func live(travelled: Double, seconds: Double, gaze toward: Double, aim: Hands.Aim? = nil, on rise: (SIMD2<Float>) -> Float) -> Sounds {
         var heard = Sounds()
         guard seconds > 0 else { return heard }
-        (heard.isAtIt, isInPassing) = (isInPassing, false)
         clock += seconds
         pace += (travelled / seconds - pace) * (1 - exp(-seconds * 11))
         if travelled == 0, pace < 0.02 { pace = 0 }
@@ -177,10 +215,14 @@ final class Person {
             heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
         }
         pose = doing(pose, seconds, &heard)
+        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn) = (heard.isAtIt || news.isThere, news.hasDrawn) }
         look(&pose, toward, seconds)
         shiver(&pose)
+        hands?.lean(&pose, on: rise)
         if let footing { pose = footing.settle(pose, on: rise) }
+        hands?.reach(&pose)
         wear(pose)
+        hands?.carry(pose, seconds)
         return heard
     }
 
@@ -216,11 +258,11 @@ final class Person {
                 act = nil
             } else {
                 act = going
-                wanted = 1
+                wanted = going.isUpright ? 0 : 1
                 let t = going.elapsed
-                if going.what != .fall, before <= down, t > down { heard.isAtIt = true }
+                if going.what != .fall, !isByHand(going.what), before <= down, t > down { heard.isAtIt = true }
                 if t < down {
-                    actPose = kneel.pose(at: t * Self.downRate(kneel))
+                    actPose = kneel.pose(at: max(t, going.low) * Self.downRate(kneel))
                 } else if going.what == .fall {
                     actPose = kneel.pose(at: kneel.seconds)
                 } else if t < down + busy {
@@ -303,25 +345,13 @@ final class Person {
         for (i, bone) in figure.bones.enumerated() where bone.parent >= 0 { bones[bone.parent].addChildNode(bones[i]) }
 
         let sources: [SCNGeometrySource] = [.points(figure.points), .normals(figure.normals), .uvs(figure.uvs)]
-        let weights = SCNGeometrySource(data: figure.weights.withUnsafeBytes { Data($0) }, semantic: .boneWeights,
-                                        vectorCount: figure.weights.count, usesFloatComponents: true, componentsPerVector: 4,
-                                        bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
-        let holds = SCNGeometrySource(data: figure.holds.withUnsafeBytes { Data($0) }, semantic: .boneIndices,
-                                      vectorCount: figure.holds.count, usesFloatComponents: false, componentsPerVector: 4,
-                                      bytesPerComponent: 2, dataOffset: 0, dataStride: MemoryLayout<SIMD4<UInt16>>.stride)
         let skins = [false, true].map { isHair in
             let worn = zip(figure.parts, paints).filter { ($0.0.material == hair) == isHair }
             let geometry = SCNGeometry(sources: sources, elements: worn.map { part, _ in
                 SCNGeometryElement(indices: Array(figure.indices[part.first..<(part.first + part.count)]), primitiveType: .triangles)
             })
             geometry.materials = worn.map(\.1)
-            let skin = SCNNode(geometry: geometry)
-            skin.skinner = SCNSkinner(baseGeometry: geometry, bones: bones,
-                                      boneInverseBindTransforms: figure.unposed.map { NSValue(scnMatrix4: SCNMatrix4($0)) },
-                                      boneWeights: weights, boneIndices: holds)
-            skin.skinner?.skeleton = bones[0]
-            // Modelled with arms out; what they are doing now fits in the same box.
-            skin.boundingBox = (SCNVector3(-1.1, -0.6, -1.1), SCNVector3(1.1, 2.2, 1.1))
+            let skin = Self.skin(geometry, weights: figure.weights, holds: figure.holds, bones: bones, unposed: figure.unposed)
             // Hair stands up in strips, and each would draw a dark line across the next.
             // The head under it has a shadow already.
             skin.castsShadow = !isHair
@@ -330,20 +360,45 @@ final class Person {
         return (skins, bones)
     }
 
+    /// Something that is held by bones, and moves as they do.
+    static func skin(_ geometry: SCNGeometry, weights: [SIMD4<Float>], holds: [SIMD4<UInt16>], bones: [SCNNode], unposed: [simd_float4x4]) -> SCNNode {
+        let parts = SCNGeometrySource(data: weights.withUnsafeBytes { Data($0) }, semantic: .boneWeights,
+                                      vectorCount: weights.count, usesFloatComponents: true, componentsPerVector: 4,
+                                      bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
+        let which = SCNGeometrySource(data: holds.withUnsafeBytes { Data($0) }, semantic: .boneIndices,
+                                      vectorCount: holds.count, usesFloatComponents: false, componentsPerVector: 4,
+                                      bytesPerComponent: 2, dataOffset: 0, dataStride: MemoryLayout<SIMD4<UInt16>>.stride)
+        let skin = SCNNode(geometry: geometry)
+        skin.skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: unposed.map { NSValue(scnMatrix4: SCNMatrix4($0)) },
+                                  boneWeights: parts, boneIndices: which)
+        skin.skinner?.skeleton = bones[0]
+        // Modelled with arms out; what they are doing now fits in the same box.
+        skin.boundingBox = (SCNVector3(-1.1, -0.6, -1.1), SCNVector3(1.1, 2.2, 1.1))
+        return skin
+    }
+
     /// What the file of a figure calls that part of it.
     static let hair = "opacity"
 
+    /// What something they are made of, or have on, is painted as.
+    enum Stuff { case skin, hair, cloth }
+
     private static func paint(_ who: Who, _ part: String, in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial()
-        material.lightingModel = .physicallyBased
+        let material = paint("person-\(who.rawValue)-\(part)", as: part == hair ? .hair : .skin, in: bundle)
         material.name = part
-        let isHair = part == hair
-        let name = "person-\(who.rawValue)-\(part)"
+        return material
+    }
+
+    /// A colour, how it is folded, and wet up to where the water has been.
+    static func paint(_ name: String, as stuff: Stuff, in bundle: Bundle) -> SCNMaterial {
+        let material = SCNMaterial(), isHair = stuff == .hair
+        material.lightingModel = .physicallyBased
         material.setValue(Textures.property(Textures.color(name, isHair ? "png" : "jpg", in: bundle)), forKey: "personColor")
         material.setValue(Textures.property(isHair ? nil : Textures.data(name + "-n", in: bundle)), forKey: "personShape")
         material.setValue(NSValue(scnVector4: SCNVector4(isHair ? 1 : 0, -1000, 0, 0)), forKey: "personLook")
         // Nowhere, until somebody says.
         material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
-        return IslandLook.outdoors(material, surface: Shaders.person, geometry: Shaders.personShape)
+        return stuff == .cloth ? IslandLook.outdoors(material, surface: Shaders.cloth, geometry: Shaders.clothShape)
+            : IslandLook.outdoors(material, surface: Shaders.person, geometry: Shaders.personShape)
     }
 }

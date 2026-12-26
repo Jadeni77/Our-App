@@ -17,10 +17,11 @@ struct IslandSoundTests {
         private var time: TimeInterval = 100
         private var now: Date
 
-        init(opening framing: Cinema.Framing = .follow, isKept: Bool = true) throws {
+        init(with stock: Stock = Stock(wood: 40, stone: 40), opening framing: Cinema.Framing = .follow, isKept: Bool = true) throws {
             terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
             let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
+            if stock != .none { try store.gather(stock, worldID: world.id, now: Date()) }
             engine = IslandEngine(terrain: terrain, store: isKept ? store : nil, worldID: isKept ? world.id : nil, isDressed: false, opening: framing, sound: sound)
             // The camp's own fire is as old as the island, and what is done here comes after it.
             now = Date()
@@ -97,18 +98,19 @@ struct IslandSoundTests {
     // MARK: - Hands
 
     /// At the moment their hands are there, and not at the press.
-    @Test(arguments: [ForagePoint.Kind.spring, .berries]) func whatIsTakenIsHeardWhenTheHandsGetThere(kind: ForagePoint.Kind) throws {
-        let isle = try Isle(), point = try #require(isle.engine.forage.first { $0.kind == kind })
+    @Test(arguments: [(ForagePoint.Kind.spring, Noise.drink), (.berries, .pick), (.loose(.wood), .stick), (.loose(.stone), .stone)])
+    func whatIsTakenIsHeardWhenTheHandsGetThere(kind: ForagePoint.Kind, as noise: Noise) throws {
+        let isle = try Isle(with: .none), point = try #require(isle.engine.forage.first { $0.kind == kind })
         isle.stand(point.x, point.z)
         isle.go(0.2)
         isle.engine.ask(.take(point))
         let heard = isle.go(4), when = heard.indices.filter { !heard[$0].isEmpty }
-        #expect(Array(heard.joined()) == [kind == .spring ? .drink : .pick])
+        #expect(Array(heard.joined()) == [noise])
         #expect((18...33).contains(when.first ?? 0), "after \(when) frames")
     }
 
     /// Letting go of the stick with one thumb and pressing with the other is one
-    /// movement, and the legs take a step longer about it. They go down all the same.
+    /// movement, and the legs take a step or two longer about it. They go down all the same.
     @Test func whoPressesWhileStoppingStillKneels() throws {
         let isle = try Isle(), spring = try #require(isle.engine.forage.first { $0.kind == .spring }), body = isle.engine.player
         let way = try #require(isle.way(to: spring))
@@ -149,16 +151,16 @@ struct IslandSoundTests {
         #expect(isle.go(3).joined().isEmpty)
     }
 
-    /// It catches at once, where the player can see it, and then they lay wood on it.
+    /// They lay the wood, and it catches: when their hands are there, and not at the press.
     @Test func aFireIsHeardToCatch() throws {
         let isle = try Isle(), landing = isle.terrain.landing
         isle.stand(landing.x, landing.z + 14)
         isle.go(0.2)
         isle.engine.ask(.build)
-        let heard = isle.go(4)
+        let heard = isle.go(4), when = heard.indices.filter { !heard[$0].isEmpty }
         #expect(isle.engine.fires.count == 2)
-        #expect(heard[0] == [.light])
-        #expect(Array(heard.dropFirst().joined()) == [.wood])
+        #expect(Set(heard.joined()) == [.wood, .light] && Array(heard.joined()).count == 2)
+        #expect(when.count == 1 && (18...33).contains(when[0]), "after \(when) frames")
 
         // And there is nothing to hear where there may not be one.
         isle.engine.ask(.build)
@@ -166,17 +168,40 @@ struct IslandSoundTests {
         #expect(isle.engine.fires.count == 2)
     }
 
-    @Test func aFirePutOutHisses() throws {
+    /// Wood knocks on wood, when their hands get there; and one that was out catches.
+    @Test func aStickIsHeardGoingOnAFire() throws {
+        let isle = try Isle(), home = try #require(isle.engine.fires.first)
+        func feed(after seconds: Double) -> [Noise] {
+            isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: seconds, isNight: false, now: Date())
+            isle.stand(home.x + 1.5, home.z)
+            isle.go(0.2)
+            isle.engine.ask(.feed(home.id))
+            let heard = isle.go(4)
+            #expect(heard[0].isEmpty, "not before they have bent down")
+            return Array(heard.joined())
+        }
+        #expect(feed(after: 300) == [.feed])
+        #expect(feed(after: FireRules.full) == [.light])
+        // It is full, and nothing has been done to it.
+        isle.engine.driver.rekindle()
+        #expect(feed(after: 0).isEmpty)
+    }
+
+    /// When they have gone up to it and their hands are there. One that is cold already is only
+    /// stones.
+    @Test(arguments: [(0.0, Noise.hiss), (FireRules.full, .stone)]) func aFirePutOutHisses(after seconds: Double, as noise: Noise) throws {
         let isle = try Isle(), landing = isle.terrain.landing
         isle.stand(landing.x, landing.z + 14)
         isle.go(0.2)
         isle.engine.ask(.build)
         isle.go(4)
+        isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: seconds, isNight: false, now: Date())
+        isle.go(0.1)
         isle.engine.ask(.putOut(try #require(isle.engine.fires.last).id))
         let heard = isle.go(4)
         #expect(isle.engine.fires.count == 1)
-        #expect(heard[0] == [.hiss])
-        #expect(heard.dropFirst().joined().isEmpty, "nothing is laid on a fire that is out")
+        #expect(heard[0].isEmpty, "not before they are there")
+        #expect(steps(heard).count + 1 == Array(heard.joined()).count && heard.joined().contains(noise), "\(Array(heard.joined()))")
 
         // The last one stays, and says nothing.
         isle.stand(landing.x, landing.z)

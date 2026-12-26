@@ -19,8 +19,9 @@ public struct FirePosition: Equatable, Sendable {
 /// A place a fire might go: a step ahead of you, where you can watch it being
 /// laid, and not under your own feet.
 public struct BuildSpot: Equatable, Sendable {
-    /// Metres ahead of the player.
-    public static let ahead: Double = 1.6
+    /// Metres ahead of the player. They lay it from where they stand: any nearer their
+    /// knees would be in it, and any farther off they would have to go up to it first.
+    public static let ahead: Double = 1.4
     /// Rise over run. Steeper than this and the logs would roll out of it.
     public static let steepest: Double = 0.42
 
@@ -40,17 +41,53 @@ public struct BuildSpot: Equatable, Sendable {
     }
 }
 
-/// What the one button is offering right now.
+/// One thing the button can do.
 public enum ContextualAction: Hashable, Sendable {
     case take(ForagePoint)
+    /// Everything that was left where they fell.
+    case takeBack
+    /// A stick on the fire. One that is out is lit by it, which is another word on the
+    /// button and the same thing done.
+    case feed(UUID, isOut: Bool)
     case buildFire
-    case putOut(UUID)
+    case putOut(UUID, isOut: Bool)
 
-    /// **What you take is a tap; what you change is a hold.** Drinking twice costs
+    /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
     /// nothing. A fire is one of three there will ever be, and putting one out is
     /// the only thing on this island that takes something away — so both ask you
     /// to mean it.
-    var isHeld: Bool { if case .take = self { return false } else { return true } }
+    public var isHeld: Bool {
+        switch self {
+        case .take, .takeBack, .feed: return false
+        case .buildFire, .putOut: return true
+        }
+    }
+
+    /// What it uses up. The button shows it and the engine takes it, and both ask here.
+    public var price: Stock {
+        switch self {
+        case .buildFire: return FireRules.price
+        case .feed: return FireRules.helping
+        case .take, .takeBack, .putOut: return .none
+        }
+    }
+}
+
+/// Everything the one button can do right now: what a tap on it does, and what leaning on
+/// it does. At a fire it can be both.
+public struct Offer: Hashable, Sendable {
+    public var tap: ContextualAction?
+    public var hold: ContextualAction?
+
+    public init(tap: ContextualAction? = nil, hold: ContextualAction? = nil) {
+        self.tap = tap
+        self.hold = hold
+    }
+
+    public static let nothing = Offer()
+
+    /// What the button is about.
+    public var main: ContextualAction? { tap ?? hold }
 }
 
 /// Where a fire may go, and which verb the player is offered.
@@ -60,8 +97,9 @@ public enum PlacementRules {
     /// before dark" means nothing once the island is carpeted in them. Three
     /// makes a camp network something you place deliberately.
     ///
-    /// When slice 3b gives placements a material cost, this may stay or go;
-    /// either way the build in between was never broken.
+    /// **It stayed when fires came to cost something.** Wood and stone say when the next
+    /// one can be built. This says how many places on the island are yours, and one that
+    /// has burnt out is still one of them.
     public static let maxCampfires = 3
 
     /// Fires must sit at least one warmth radius apart, so no fire is ever
@@ -116,18 +154,47 @@ public enum PlacementRules {
         fires.first
     }
 
-    /// The single verb the button shows.
+    /// The fire they are standing at, if there is something to be done for it with wood.
     ///
-    /// **Forage wins — over every other verb, not only over building.**
-    /// Standing at a bush means the player meant to eat, and neither putting
-    /// out a fire nor building one gets to take that most obvious intent away
-    /// from them. Checked in precedence order: `offer`, then `fireToPutOut`,
-    /// then `canBuild`.
-    public static func action(offer: ForagePoint?, playerX: Double, playerZ: Double, spot: BuildSpot,
-                              seaLevel: Double, fires: [FirePosition]) -> ContextualAction? {
-        if let offer { return .take(offer) }
-        if let id = fireToPutOut(atX: playerX, z: playerZ, fires: fires) { return .putOut(id) }
-        if canBuild(at: spot, seaLevel: seaLevel, fires: fires) { return .buildFire }
-        return nil
+    /// One that burns well only says so to somebody who has some. One that is running out
+    /// says it to everybody, or they would not know what it is that it wants.
+    public static func fireToFeed(atX x: Double, z: Double, hearths: [Hearth], carried: Stock) -> Hearth? {
+        guard let near = ProximityRules.nearestInReach(from: (x: x, z: z), among: hearths, at: { (x: $0.fire.x, z: $0.fire.z) }),
+              FireRules.hasRoom(near.left), carried.covers(FireRules.helping) || FireRules.isLow(near.left) else { return nil }
+        return near
+    }
+
+    /// What the button does.
+    ///
+    /// **What can be taken or given comes before what can be changed.** Standing at a bush
+    /// means they meant to eat, and neither putting out a fire nor building one gets to
+    /// take that away from them. Of several things that can be taken or given, the nearest
+    /// is meant: whoever wants another one takes a step toward it.
+    ///
+    /// It says what the place allows, and not whether they have what it takes. A button that
+    /// was not there could not tell anybody what is missing.
+    ///
+    /// - Parameters:
+    ///   - point: the nearest thing in reach that there is something to be had from, and
+    ///     room for.
+    ///   - dropped: where what they left behind is lying.
+    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, playerX: Double, playerZ: Double, spot: BuildSpot,
+                             seaLevel: Double, hearths: [Hearth], carried: Stock) -> Offer {
+        func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
+        let fires = hearths.map(\.fire)
+        let out = fireToPutOut(atX: playerX, z: playerZ, fires: fires).flatMap { id in hearths.first { $0.fire.id == id } }
+            .map { ContextualAction.putOut($0.fire.id, isOut: $0.isOut) }
+
+        var near: [(offer: Offer, away: Double)] = []
+        if let point { near.append((Offer(tap: .take(point)), away(point.x, point.z))) }
+        if let dropped, away(dropped.x, dropped.y) <= ProximityRules.reachDistance {
+            near.append((Offer(tap: .takeBack), away(dropped.x, dropped.y)))
+        }
+        if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
+            near.append((Offer(tap: .feed(hearth.fire.id, isOut: hearth.isOut), hold: out), away(hearth.fire.x, hearth.fire.z)))
+        }
+        if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
+        if let out { return Offer(hold: out) }
+        return canBuild(at: spot, seaLevel: seaLevel, fires: fires) ? Offer(hold: .buildFire) : .nothing
     }
 }

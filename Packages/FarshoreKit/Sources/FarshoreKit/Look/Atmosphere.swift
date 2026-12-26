@@ -22,8 +22,8 @@ final class Atmosphere {
     /// light comes through it from behind.
     private var outdoors: [ObjectIdentifier: Outdoors] = [:]
     private typealias Outdoors = (material: SCNMaterial, through: Float)
-    /// What whoever is playing is made of. Nobody stands in their own light.
-    private var playing: Set<ObjectIdentifier> = []
+    /// What whoever is playing is made of, and what they carry.
+    private var playing: [ObjectIdentifier: Firelight.Thing] = [:]
     /// Pools, which are lit the way the sea is.
     private var pools: [SCNMaterial] = []
     private(set) var state = SkyState(timeOfDay: 0)
@@ -100,15 +100,15 @@ final class Atmosphere {
         pools.append(material)
     }
 
-    /// Whoever is playing, from now on: every material they are made of. What the
-    /// one before them was made of is let go.
-    func dress(player node: SCNNode) {
-        for id in playing { outdoors[id] = nil }
-        playing = []
+    /// Whoever is playing, from now on: every material they are made of, and those of
+    /// what they have on their back. What the one before them was made of is let go.
+    func dress(player node: SCNNode, load: [SCNMaterial] = []) {
+        for id in playing.keys { outdoors[id] = nil }
+        playing = [:]
         node.enumerateHierarchy { child, _ in
             for material in child.geometry?.materials ?? [] where material.shaderModifiers?[.fragment] == Shaders.outdoors {
                 dress(material)
-                playing.insert(ObjectIdentifier(material))
+                playing[ObjectIdentifier(material)] = load.contains { $0 === material } ? .load : .them
             }
         }
     }
@@ -153,15 +153,18 @@ final class Atmosphere {
         set(seaMaterial, "seaKeyColor", SIMD4(key, 0))
         set(ground, "gShape", SIMD4(size.x, seaLevel, size.y, clock))
         set(ground, "gSun", SIMD4(state.key, state.onTheGround))
-        for id in playing {
+        for id in playing.keys {
             if let worn = outdoors[id]?.material { set(worn, "personSun", SIMD4(state.key, 0)) }
         }
     }
 
     /// The same frame, by firelight.
     func light(by light: Firelight) {
-        let shaded = light.columns(isShaded: true), open = light.columns(isShaded: false)
-        for (id, thing) in outdoors { thing.material.setValue(playing.contains(id) ? open : shaded, forKey: "fires") }
+        let any = light.columns(for: .any), them = light.columns(for: .them), load = light.columns(for: .load)
+        for (id, thing) in outdoors {
+            let columns = switch playing[id] ?? .any { case .any: any; case .them: them; case .load: load }
+            thing.material.setValue(columns, forKey: "fires")
+        }
     }
 
     private var clock: Float = 0

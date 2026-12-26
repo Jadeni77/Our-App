@@ -21,10 +21,15 @@ final class FireKit {
 
     /// Metres. Where the stones end, which is also where you have to stop.
     static let radius: Double = 0.80
+    /// Where a hand is that lays a stick on it: over the stones, and the end of the stick is in
+    /// the middle.
+    static let reach = Errand.Reach(into: 0.12, above: 0.34)
+    /// And where their hands are that lay the stones of it or take them away.
+    static let stones = Errand.Reach(into: 0.08, above: 0.16, aside: 0.17)
 
     /// Whether a plant would be standing in a fire that was there.
     static func covers(_ plant: IslandThing, x: Double, z: Double) -> Bool {
-        hypot(x - plant.x, z - plant.z) < radius + 0.55 * plant.scale
+        hypot(x - plant.x, z - plant.z) < radius + plant.spread
     }
 
     init(props: Props) {

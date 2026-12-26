@@ -59,13 +59,27 @@ final class Props {
     }
 
     /// Wood and stone that comes and goes with distance.
-    func solid(_ stuff: Stuff, reach: SIMD4<Float>) -> SCNMaterial {
-        alive(painted(stuff, surface: Shaders.solid, shape: Shaders.plantShape), reach)
+    ///
+    /// - Parameter isLoose: lying about to be picked up. That has been out in the sun and the
+    ///   salt, and is paler than the same wood on a tree: lighter than the soil in the woods and
+    ///   darker than sand, so that it can be seen on both.
+    func solid(_ stuff: Stuff, reach: SIMD4<Float>, isLoose: Bool = false) -> SCNMaterial {
+        alive(painted(stuff, surface: Shaders.solid, shape: Shaders.plantShape, isLoose: isLoose), reach)
     }
 
     /// Wood and stone that is simply there.
     func still(_ stuff: Stuff, surface: String = Shaders.solid) -> SCNMaterial {
         painted(stuff, surface: surface, shape: Shaders.stillShape)
+    }
+
+    /// Wood that somebody has picked up, and carries. In its picture it is almost grey, and by
+    /// moonlight, which is blue, that was the colour of iron.
+    func carried() -> SCNMaterial {
+        let material = painted(.wood, surface: Shaders.carried, shape: Shaders.carriedShape)
+        material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(0, -0.8, seaLevel, 0.35))), forKey: "solidLook")
+        // Nowhere, until somebody says.
+        material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
+        return material
     }
 
     func berries(reach: SIMD4<Float>) -> SCNMaterial {
@@ -82,13 +96,14 @@ final class Props {
         return material
     }
 
-    private func painted(_ stuff: Stuff, surface: String, shape: String) -> SCNMaterial {
+    private func painted(_ stuff: Stuff, surface: String, shape: String, isLoose: Bool = false) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased
         let sheets = stuff == .wood ? wood : stone
         material.setValue(sheets.colors, forKey: "solidColors")
         material.setValue(sheets.shapes, forKey: "solidShapes")
-        let look = stuff == .wood ? SIMD4(0.35, 0.12, seaLevel, 0) : SIMD4(0.75, 0.62, seaLevel, 0)
+        var look = stuff == .wood ? SIMD4(0.35, 0.12, seaLevel, 0) : SIMD4(0.75, 0.62, seaLevel, 0)
+        if isLoose { look = SIMD4(0, stuff == .wood ? 0.3 : 0.5, seaLevel, 1.5) }
         material.setValue(NSValue(scnVector4: SCNVector4(look)), forKey: "solidLook")
         return IslandLook.outdoors(material, surface: surface, geometry: shape)
     }

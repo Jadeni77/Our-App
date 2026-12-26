@@ -97,7 +97,6 @@ final class Greenery {
         let stones = (0..<6).map { k in
             (geometry("rock\(k)", stone), geometry("rock\(k)-mid", stone))
         }
-        let sticks = ["a", "b", "c"].map { geometry("branch\($0)", wood) }
         let log = (geometry("log", stone), geometry("log-mid", stone)), shell = geometry("shell", wood)
 
         for thing in things {
@@ -109,8 +108,11 @@ final class Greenery {
             case .fern:
                 let standing = Standing(thing: thing, transform: stance, at: at)
                 ferns[Self.cell(at), default: []].append(standing)
-            case .rock, .log, .driftwood, .shell:
-                let node = SCNNode(geometry: thing.kind == .shell ? shell : sticks[thing.variant % 3])
+            case .driftwood, .stone:
+                // Whoever can be asked whether it is still there draws it: `ForageNodes`.
+                break
+            case .rock, .log, .shell:
+                let node = SCNNode(geometry: shell)
                 node.castsShadow = false
                 if thing.kind == .rock || thing.kind == .log {
                     // Near and far, a shape of its own, because it casts a shadow
@@ -386,6 +388,14 @@ final class Meadow {
     }
 }
 
+extension Terrain {
+    /// Which way is up from the slope there, for something that lies on it.
+    func up(atX x: Double, z: Double) -> SIMD3<Float> {
+        simd_normalize(SIMD3(Float(height(atX: x - 0.6, z: z) - height(atX: x + 0.6, z: z)), 1.2,
+                             Float(height(atX: x, z: z - 0.6) - height(atX: x, z: z + 0.6))))
+    }
+}
+
 extension IslandThing {
     /// Where it stands and how. Trees grow upright and a little way into the
     /// ground; stones and ferns lie with the slope.
@@ -394,9 +404,8 @@ extension IslandThing {
         switch kind {
         case .windbent: foot.y -= 0.17 * Float(scale)
         case .tall, .bush, .shrub: foot.y -= 0.06 * Float(scale)
-        case .fern, .rock, .log, .driftwood, .shell:
-            up = simd_normalize(SIMD3(Float(terrain.height(atX: x - 0.6, z: z) - terrain.height(atX: x + 0.6, z: z)), 1.2,
-                                      Float(terrain.height(atX: x, z: z - 0.6) - terrain.height(atX: x, z: z + 0.6))))
+        case .fern, .rock, .log, .driftwood, .shell, .stone:
+            up = terrain.up(atX: x, z: z)
         }
         var m = simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: up) * simd_quatf(angle: Float(turn), axis: SIMD3(0, 1, 0)))
         let s = Float(scale)

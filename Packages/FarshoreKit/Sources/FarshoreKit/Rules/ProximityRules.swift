@@ -46,7 +46,7 @@ public enum ProximityRules {
     }
 
     /// **Exclusive: standing exactly at sea level is dry**, the same side
-    /// the fire's boundary falls on. Stated because this gates a 6× warmth
+    /// the fire's boundary falls on. Stated because this gates a 12× warmth
     /// drain from a height sampled off real terrain, so which side the
     /// boundary belongs to is the difference between a shoreline you can
     /// stand on and one that quietly kills you — and because a boundary
@@ -56,9 +56,9 @@ public enum ProximityRules {
         playerHeight < seaLevel
     }
 
-    public static func reachable(from player: (x: Double, z: Double),
-                                 among points: [ForagePoint]) -> ForagePoint? {
-        nearestInReach(from: player, among: points) { (x: $0.x, z: $0.z) }
+    public static func reachable(from player: (x: Double, z: Double), among points: [ForagePoint],
+                                 where isMeant: (ForagePoint) -> Bool = { _ in true }) -> ForagePoint? {
+        nearestInReach(from: player, among: points, at: { (x: $0.x, z: $0.z) }, where: isMeant)
     }
 
     /// What "you can reach it from here" means, for a bush, a spring or a fire.
@@ -67,16 +67,18 @@ public enum ProximityRules {
     /// "whichever the array happened to list first" produces an offer that
     /// flickers between two of them as you turn on the spot. Inclusive at
     /// exactly `reachDistance`.
+    ///
+    /// `isMeant` leaves some of them out, and is only asked about what is in reach.
     static func nearestInReach<Thing>(from player: (x: Double, z: Double),
                                       among things: [Thing],
-                                      at position: (Thing) -> (x: Double, z: Double)) -> Thing? {
-        things
-            .map { thing -> (Thing, Double) in
-                let at = position(thing)
-                return (thing, hypot(player.x - at.x, player.z - at.z))
-            }
-            .filter { $0.1 <= reachDistance }
-            .min { $0.1 < $1.1 }?
-            .0
+                                      at position: (Thing) -> (x: Double, z: Double),
+                                      where isMeant: (Thing) -> Bool = { _ in true }) -> Thing? {
+        var nearest: (thing: Thing, away: Double)?
+        for thing in things {
+            let at = position(thing), away = hypot(player.x - at.x, player.z - at.z)
+            guard away <= reachDistance, away < nearest?.away ?? .infinity, isMeant(thing) else { continue }
+            nearest = (thing, away)
+        }
+        return nearest?.thing
     }
 }

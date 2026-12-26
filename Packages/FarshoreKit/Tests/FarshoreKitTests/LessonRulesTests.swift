@@ -32,10 +32,22 @@ struct LessonRulesTests {
     /// amount of walking about may use one up before it has been seen.
     @Test func walkingAboutTeachesNobodyAboutThirst() {
         let hours = Practice(walked: 9_999, ran: 9_999, turned: 9_999)
-        for need in Need.allCases {
-            #expect(!LessonRules.isLearned(Lesson(need), by: hours))
-            #expect(!LessonRules.newlyLearned(hours, learned: []).contains(Lesson(need)))
+        for card in Need.allCases.map({ Lesson($0) }) + [.fire] {
+            #expect(!LessonRules.isLearned(card, by: hours))
+            #expect(!LessonRules.newlyLearned(hours, learned: []).contains(card))
         }
         #expect(Set(Need.allCases.map { Lesson($0) }).count == Need.allCases.count, "each has a lesson of its own")
+    }
+
+    /// One card at a time, each of them once, and what the body says first.
+    @Test func aFireThatWantsWoodIsACardOfItsOwn() {
+        let thirsty = SurvivalState(warmth: 1, water: 0.1, food: 1)
+        func card(_ needs: SurvivalState, _ isFireLow: Bool, _ learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: needs, isFireLow: isFireLow, learned: learned) }
+        #expect(card(.rested, false) == nil)
+        #expect(card(.rested, true) == .fire)
+        #expect(card(thirsty, true) == .water)
+        #expect(card(thirsty, true, [.water]) == .fire)
+        #expect(card(thirsty, true, [.water, .fire]) == nil)
+        #expect(card(thirsty, false, [.water]) == nil)
     }
 }

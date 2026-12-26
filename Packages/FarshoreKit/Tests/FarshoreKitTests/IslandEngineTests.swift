@@ -22,163 +22,7 @@ import Testing
 /// target builds in Swift 6 language mode, scene-graph objects are not
 /// `Sendable`, and scene work belongs on the main actor anyway.
 @MainActor
-struct IslandEngineTests {
-    private func island() throws -> Terrain {
-        Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module),
-                definition: .farshore02)
-    }
-
-    /// A real, empty, in-memory world: what a first launch finds.
-    ///
-    /// Carries the container as well as the store so a test can read past
-    /// `WorldStore`. The store will not show a tombstone — that is its whole
-    /// job — so "it was put out, not deleted" can only be asserted by a
-    /// context of its own.
-    private struct Camp {
-        let container: ModelContainer
-        let store: WorldStore
-        let worldID: UUID
-
-        /// A row as the store holds it, as plain values: a fetched model is
-        /// only good while the context that fetched it is alive.
-        struct Row {
-            let id: UUID
-            let kind: PlacementKind
-            let x: Double
-            let z: Double
-            let createdAt: Date
-            let deletedAt: Date?
-        }
-
-        /// Every row, tombstones included, oldest first.
-        func rows() throws -> [Row] {
-            let audit = ModelContext(container)
-            return try audit
-                .fetch(FetchDescriptor<FarshorePlacement>(sortBy: [SortDescriptor(\.createdAt)]))
-                .map { Row(id: $0.id, kind: $0.placementKind, x: $0.x, z: $0.z,
-                           createdAt: $0.createdAt, deletedAt: $0.deletedAt) }
-        }
-
-        /// The live set as the store gives it: oldest first, tombstones left
-        /// out.
-        func live() throws -> [FarshorePlacement] {
-            try store.livePlacements(worldID: worldID)
-        }
-    }
-
-    private func camp() throws -> Camp {
-        let container = try oneAtATime { try ModelContainer(
-            for: Schema(FarshoreStore.models),
-            configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
-        let store = WorldStore(context: ModelContext(container))
-        let world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
-        return Camp(container: container, store: store, worldID: world.id)
-    }
-
-    /// What the engine has told the game, held where a test can read it.
-    private final class Heard {
-        private(set) var reports: [IslandReport] = []
-        var last: IslandReport { reports.last ?? IslandReport() }
-        func hear(_ news: IslandReport) { reports.append(news) }
-    }
-
-    /// Most of these ask the engine itself, on the frame, and not what the game
-    /// hears of it a run loop later. The few that are about the telling hand in
-    /// somebody to listen.
-    private func makeEngine(_ terrain: Terrain, camp: Camp, opening framing: Cinema.Framing = .follow, isDressed: Bool = false, heard: Heard? = nil) -> IslandEngine {
-        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: isDressed, opening: framing) { heard?.hear($0) }
-    }
-
-    /// Beside a fire, not in it: near enough to reach, and clear of the stones.
-    private func isBeside(_ x: Double, _ z: Double, _ player: PlayerNode) -> Bool {
-        let away = hypot(player.worldX - x, player.worldZ - z)
-        return away > FireKit.radius && away <= ProximityRules.reachDistance
-    }
-
-    /// Over a real world of its own, which is what almost every test wants —
-    /// and what keeps them on the path the app takes: the spawn fire is a row.
-    private func makeEngine(_ terrain: Terrain) throws -> IslandEngine {
-        makeEngine(terrain, camp: try camp())
-    }
-
-    private func frames() -> SCNRenderer {
-        SCNRenderer(device: nil, options: nil)
-    }
-
-    /// The island's own forage, derived by the same call the engine
-    /// makes — so these are the very points it holds. That this works at
-    /// all is F2: the field is a pure function of the terrain, so a test
-    /// can recompute it instead of being handed it.
-    private func forage(on terrain: Terrain) -> [ForagePoint] {
-        ForageField.points(in: terrain, clearOf: Obstacles(IslandThings.load(terrain.definition, from: .module).map(\.obstacle)))
-    }
-
-    /// The telling is deliberately `async` — the render callback cannot afford
-    /// to block on the main run loop — so it lands a hop after the frame that
-    /// made it. This is queued behind everything such a frame queued, and
-    /// resumes once it has all run.
-    private func landed() async {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            DispatchQueue.main.async { continuation.resume() }
-        }
-    }
-
-    /// Four places a fire may go: dry, level, open, well clear of the spawn fire
-    /// and of each other, with nothing to forage in reach — so a build here is
-    /// refused for no reason but the one under test, and the button here offers
-    /// a fire rather than a meal.
-    ///
-    /// Looked for rather than written down, going outward from the landing, so
-    /// that redrawing the island moves them instead of breaking the tests.
-    private func spots(on terrain: Terrain) -> [(x: Double, z: Double)] {
-        let middle = terrain.landing, points = forage(on: terrain), sea = terrain.definition.seaLevel
-        let solid = Obstacles(IslandThings.load(terrain.definition, from: .module).map(\.obstacle))
-        var found: [(x: Double, z: Double)] = []
-        for away in stride(from: 14.0, to: 60, by: 2) {
-            for turn in stride(from: 0.0, to: 6.28, by: 0.35) where found.count < 4 {
-                let spot = (x: middle.x + cos(turn) * away, z: middle.z + sin(turn) * away)
-                let stance = (x: spot.x, z: spot.z - BuildSpot.ahead)
-                func height(_ x: Double, _ z: Double) -> Double { terrain.height(atX: x, z: z) }
-                guard min(height(spot.x, spot.z), height(stance.x, stance.z)) > sea + 0.5,
-                      hypot(height(spot.x + 1, spot.z) - height(spot.x - 1, spot.z), height(spot.x, spot.z + 1) - height(spot.x, spot.z - 1)) < 0.4,
-                      solid.isClear(x: spot.x, z: spot.z, radius: FireKit.radius + 1), solid.isClear(x: stance.x, z: stance.z, radius: Obstacles.body),
-                      ProximityRules.reachable(from: spot, among: points) == nil, ProximityRules.reachable(from: stance, among: points) == nil,
-                      found.allSatisfy({ hypot($0.x - spot.x, $0.z - spot.z) > PlacementRules.minimumFireSpacing * 2 }) else { continue }
-                found.append(spot)
-            }
-        }
-        #expect(found.count == 4, "nowhere on this island to build")
-        return found
-    }
-
-    /// What a player does to put a fire down at a spot: stand a step short of
-    /// it, let a frame see them standing there, tap the button, let the next
-    /// frame handle the tap.
-    private func tapBuild(_ engine: IslandEngine,
-                          at spot: (x: Double, z: Double), on terrain: Terrain,
-                          renderer: SCNRenderer, frame: TimeInterval) {
-        stand(engine, short: spot, on: terrain)
-        engine.renderer(renderer, updateAtTime: frame)
-        engine.ask(.build)
-        engine.renderer(renderer, updateAtTime: frame + 0.1)
-    }
-
-    /// Where to stand so that a fire built now would go down on the spot.
-    private func stand(_ engine: IslandEngine, short spot: (x: Double, z: Double), on terrain: Terrain) {
-        engine.player.place(x: spot.x, z: spot.z - BuildSpot.ahead, facing: 0, on: terrain)
-    }
-
-    /// The same, for putting a fire out: stand at it, tap, handle.
-    private func tapPutOut(_ engine: IslandEngine,
-                           fire: UUID,
-                           at spot: (x: Double, z: Double), on terrain: Terrain,
-                           renderer: SCNRenderer, frame: TimeInterval) {
-        engine.player.place(x: spot.x, z: spot.z, on: terrain)
-        engine.renderer(renderer, updateAtTime: frame)
-        engine.ask(.putOut(fire))
-        engine.renderer(renderer, updateAtTime: frame + 0.1)
-    }
-
+struct IslandEngineTests: DrivesAnIsland {
     /// What has been said to a material about the light of the fires: where each
     /// is and how brightly it burns, and whoever stands in the way. The only place
     /// "lit" exists.
@@ -289,6 +133,8 @@ struct IslandEngineTests {
         engine.renderer(renderer, updateAtTime: 2)
 
         #expect(engine.driver.pickedAt[bush.id] != nil)
+        // As soon as their hands are there. With nobody to be seen that is the next frame.
+        engine.renderer(renderer, updateAtTime: 2.1)
         #expect(engine.forageNodes.isHidden(id: bush.id) == true)
 
         // And it comes back on its own. Availability is derived from a
@@ -296,7 +142,7 @@ struct IslandEngineTests {
         // is exactly why this is reconciled every frame rather than hung
         // off the take.
         engine.forageNodes.reconcile(
-            pickedAt: engine.driver.pickedAt,
+            pickedAt: engine.driver.pickedAt, under: engine.fires,
             now: Date().addingTimeInterval(ForageField.regrowthSeconds + 1))
         #expect(engine.forageNodes.isHidden(id: bush.id) == false)
     }
@@ -353,11 +199,6 @@ struct IslandEngineTests {
     }
 
     // MARK: - Before anybody is playing
-
-    /// Runs frames one after another, at the pace the screen asks for them.
-    private func run(_ engine: IslandEngine, for seconds: Double, from start: TimeInterval, renderer: SCNRenderer) {
-        for frame in 0...Int(seconds * 30) { engine.renderer(renderer, updateAtTime: start + Double(frame) / 30) }
-    }
 
     /// **The title is a picture of the island and not a game of it.** Left on the
     /// table for an hour, it must not have starved anybody; and a thumb resting
@@ -930,7 +771,7 @@ struct IslandEngineTests {
 
         // Cool off away from every fire, then stand at the new one.
         engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100,
-                                dt: 600, isNight: false, now: Date())
+                                dt: 200, isNight: false, now: Date())
         let cooled = engine.driver.state.warmth
         #expect(cooled < 1)
         engine.player.place(x: spot.x, z: spot.z, on: terrain)
@@ -951,7 +792,7 @@ struct IslandEngineTests {
     }
 
     /// **The button offers what the rules say, for where the player stands.**
-    /// `PlacementRules.action` has its own suite and is correct in isolation;
+    /// `PlacementRules.offer` has its own suite and is correct in isolation;
     /// what only a real engine can get wrong is what it is asked about —
     /// which fires, which position, which height. Hand it no fires and the
     /// lone spawn fire offers a second one on top of itself.
@@ -975,13 +816,13 @@ struct IslandEngineTests {
         await landed()
         #expect(heard.last.action == .buildFire)
 
-        // Build it. You are standing over it, and it is not the last, so the
-        // button turns into the other verb on the very frame it is built.
+        // Build it. You are standing over it, and it is not the last, so on the very
+        // frame it is built the button is about that fire: a stick for it, or put it out.
         engine.ask(.build)
         engine.renderer(renderer, updateAtTime: 3)
         await landed()
         let builtID = try #require(try camp.live().last).id
-        #expect(heard.last.action == .putOut(builtID))
+        #expect(heard.last.offer == Offer(tap: .feed(builtID, isOut: false), hold: .putOut(builtID, isOut: false)))
     }
 
     /// **A session begins at your own camp**: the oldest fire still burning.
@@ -1219,7 +1060,7 @@ struct IslandEngineTests {
             let lights = engine.placementNodes.lights, isHome = { (light: SIMD4<Float>) in hypot(Double(light.x) - home.x, Double(light.z) - home.z) < 0.5 }
             return try #require(lights.first { !isHome($0) }).w / (try #require(lights.first(where: isHome))).w
         }
-        run(engine, for: 0.3, from: 1.1, renderer: renderer)
+        run(engine, for: 0.3, from: 1.2, renderer: renderer)
         #expect(try share() < 0.4)
         // Half a minute of looking at something else.
         engine.renderer(renderer, updateAtTime: 31.5)
@@ -1293,10 +1134,12 @@ struct IslandEngineTests {
     @Test func aFireThatIsOutThrowsNoLight() throws {
         let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
+        run(engine, for: 3, from: 1.3, renderer: renderer)
         let built = try #require(engine.fires.last), lit = try told(ground(engine)).fires
         #expect(lit.count == 2 && Set(lit) == Set(engine.placementNodes.lights))
         #expect(hypot(Double(lit[0].x) - built.x, Double(lit[0].z) - built.z) < 0.15, "the one they are standing at, first")
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 2)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 5)
+        run(engine, for: 3, from: 5.3, renderer: renderer)
         let left = try told(ground(engine)).fires, home = try #require(engine.fires.first)
         #expect(left.count == 1 && engine.fires.count == 1)
         #expect(hypot(Double(left[0].x) - home.x, Double(left[0].z) - home.z) < 0.15)
@@ -1335,8 +1178,12 @@ struct IslandEngineTests {
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 2)
         let built = try #require(engine.fires.last)
         #expect(built != home)
+        #expect(try !isBare(built), "nobody has laid it yet")
+        run(engine, for: 3, from: 2.3, renderer: renderer)
         #expect(try isBare(built) && isBare(home))
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 3)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 6)
+        #expect(try isBare(built), "and it is not gone before they have taken it apart")
+        run(engine, for: 3, from: 6.3, renderer: renderer)
         #expect(try !isBare(built) && isBare(home))
     }
 
@@ -1353,6 +1200,14 @@ struct IslandEngineTests {
             let own = try told(material)
             #expect(own.body == .zero && own.fires.count == 1)
         }
+        // Nor off their straps, but off what hangs from those, whichever way they turn.
+        let harness = try #require(person.harness), ahead = SIMD3(Float(sin(player.facing)), 0, Float(cos(player.facing)))
+        for material in harness.load {
+            let body = try told(material).body
+            #expect(simd_distance(SIMD3(body.x, body.y, body.z), player.simdWorldPosition + ahead * 0.12) < 0.01 && body.w == standing.w)
+        }
+        let straps = harness.cloth.filter { cloth in !harness.load.contains { $0 === cloth } }
+        #expect(try straps.count == 1 && told(straps[0]).body == .zero)
         person.perform(.tend)
         for frame in 1...45 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
         #expect(try told(ground(engine)).body.w < standing.w - 0.4)
@@ -1360,8 +1215,8 @@ struct IslandEngineTests {
 
     /// Whoever they were before is let go of, and not lit for the rest of the game.
     @Test func whoTheyWereBeforeIsForgotten() async throws {
-        let engine = makeEngine(try island(), camp: try camp(), isDressed: true), renderer = frames()
-        engine.renderer(renderer, updateAtTime: 1)
+        let had = Stock(wood: 3, stone: 2), engine = makeEngine(try island(), camp: try camp(with: had), isDressed: true), renderer = frames()
+        for frame in 0...IslandEngine.framesUnseen { engine.renderer(renderer, updateAtTime: 0.5 + Double(frame) / 30) }
         weak var before = engine.player.person?.materials.first
         #expect(before != nil)
         engine.become(.man)
@@ -1372,6 +1227,7 @@ struct IslandEngineTests {
             autoreleasepool { engine.renderer(renderer, updateAtTime: time) }
         }
         #expect(engine.player.person?.who == .man)
+        #expect(engine.player.person?.harness?.shown == had, "and has the same things on their back")
         // SceneKit holds on to what it was last told to draw until it has drawn.
         SCNTransaction.flush()
         #expect(before == nil)
@@ -1757,7 +1613,8 @@ struct IslandEngineTests {
         }
         let terrain = try island()
         let built = await Task.detached { () -> Built? in
-            guard let opened = WorldStore.resolve(in: container, islandAsset: IslandDefinition.farshore02.assetName) else { return nil }
+            guard let opened = WorldStore.resolve(in: container, islandAsset: IslandDefinition.farshore02.assetName),
+                  (try? opened.store.gather(FireRules.price, worldID: opened.worldID, now: Date())) != nil else { return nil }
             return Built(camp: Camp(container: container, store: opened.store, worldID: opened.worldID),
                          engine: IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID))
         }.value
@@ -1835,6 +1692,8 @@ struct IslandEngineTests {
         // `refresh()` does.
         let putOut = await frame { engine.ask(.putOut(builtID)) }
         #expect(putOut == [spawnID])
+        // Nobody to be seen, so there are no hands to wait for: it is gone in the next one.
+        _ = await frame()
 
         // From the main thread, between frames: the scene agrees with the store,
         // and the store — read past its live filter, through a context of its

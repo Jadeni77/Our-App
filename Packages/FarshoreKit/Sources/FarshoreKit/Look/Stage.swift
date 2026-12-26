@@ -15,7 +15,11 @@ import os
 /// far the stick is pushed), who (0 or 1), act (1 gathers, 2 tends a fire),
 /// forage (stand at that bush or spring), hold (lean on the button), left (1 for
 /// left-handed mode, 0 for the other, and it stays as it is set), stats. water,
-/// food and warmth say how much of each is left. screen is what is over it —
+/// food and warmth say how much of each is left, wood and stone how many of them are
+/// carried, and fuel how many seconds are left in every fire. spare 1 says that there is
+/// another fire far away, so that this one can be put out, and dropped that what they left
+/// behind is lying so many metres in front of them. reply is what the button has to
+/// say: hold, wood, stone or both. screen is what is over it —
 /// see `Game.show`, where "bare" is the title with no title on it; hint and
 /// moment are the line of text. ef, er, eu, af, ar, au and fov move the title's
 /// camera — see `Staging` — and hour is what time it is there. clearing leaves

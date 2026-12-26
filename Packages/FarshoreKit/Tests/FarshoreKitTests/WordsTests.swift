@@ -19,18 +19,54 @@ struct WordsTests {
     private var composed: [String] {
         let moments = Moment.allCases.map { "farshore.moment." + $0.rawValue }
         let hints = [Lesson.walk, .look, .run].map { "farshore.hint." + $0.rawValue }
-        let needs = Need.allCases.flatMap { need in
-            ["farshore.need.\(need.rawValue).first"] + FeelingRules.Feeling.allCases.map { "farshore.feeling.\(need.rawValue).\($0)" }
-        }
+        let needs = Need.allCases.flatMap { need in FeelingRules.Feeling.allCases.map { "farshore.feeling.\(need.rawValue).\($0)" } }
+        let cards = Lesson.allCases.filter { ![.walk, .look, .run].contains($0) }.map { "farshore.need.\($0.rawValue).first" }
+        let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue }
+        // What holding does is only said where a tap does something else.
+        let holds = Self.actions.filter { if case .putOut = $0 { true } else { false } }.map { "farshore.action.\($0.name).hold" }
+        let pack = Supply.allCases.flatMap { ["farshore.pack." + $0.rawValue, "farshore.pack.\($0.rawValue).of"] }
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }
         let guide = [false, true].flatMap { GuideList.lines(isLeftHanded: $0) }.map { "farshore.guide." + $0.key }
-        return moments + hints + needs + hours + pictures + guide
+        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide
     }
+
+    /// One of everything that can be on the button.
+    private static let actions: [ContextualAction] = [
+        .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
+        .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
+        .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true)
+    ]
 
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {
         let words = try words(language)
         for name in composed { #expect(words[name]?.isEmpty == false, "\(name) in \(language)") }
+    }
+
+    /// And every name that is written out in the code. It is read from the code itself, which
+    /// is where it was before it was built.
+    @Test func everyNameInTheCodeIsSomething() throws {
+        let words = try words("en"), code = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/FarshoreKit").standardizedFileURL
+        let files = try #require(FileManager.default.enumerator(at: code, includingPropertiesForKeys: nil)).compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        #expect(files.count > 60)
+        var named = Set(composed)
+        for file in files {
+            for name in try String(contentsOf: file, encoding: .utf8).matches(of: /"(farshore\.[A-Za-z.]*[A-Za-z])"/).map({ String($0.1) }) {
+                // How a picture is asked for, what the phone remembers, and a queue.
+                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.sound"].contains(name) else { continue }
+                #expect(words[name] != nil, "\(name) in \(file.lastPathComponent)")
+                named.insert(name)
+            }
+        }
+        #expect(Set(words.keys).subtracting(named).sorted() == [], "said nowhere")
+    }
+
+    /// The guide has numbers in it, and they are the rules' own.
+    @Test(arguments: languages) func theGuideSaysWhatTheRulesSay(_ language: String) throws {
+        let words = try words(language)
+        func numbers(_ name: String) throws -> [Int] { try #require(words["farshore.guide." + name]).matches(of: /\d+/).compactMap { Int($0.0) } }
+        #expect(try numbers("fire") == [FireRules.price.wood, FireRules.price.stone, PlacementRules.maxCampfires])
+        #expect(try numbers("supplies") == [PackRules.most])
     }
 
     @Test func nothingIsSaidInOneLanguageAndNotInAnother() throws {
@@ -71,7 +107,8 @@ struct WordsTests {
             let line = Text(named: name).lettering(50).fixedSize().environment(\.locale, Locale(identifier: language))
             let picture = ImageRenderer(content: line)
             picture.scale = 1
-            let width = Double(try #require(picture.cgImage).width) / 50, letters = Double(try words(language)[name]?.count ?? 0)
+            let width = Double(try #require(picture.cgImage).width) / 50, rows = try #require(try words(language)[name]).split(separator: "\n")
+            let letters = Double(rows.map(\.count).max() ?? 0)
             #expect(letters > 0 && abs(width - letters) < 0.1, "\(name): \(letters) characters, room for \(width)")
         }
     }

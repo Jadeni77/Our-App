@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import simd
 import Testing
@@ -16,6 +17,17 @@ struct IslandThingsTests {
         for thing in things where [.tall, .windbent, .bush, .shrub, .fern].contains(thing.kind) {
             #expect(terrain.height(atX: thing.x, z: thing.z) > terrain.definition.seaLevel)
         }
+    }
+
+    /// **What stood there stands there still.** Whoever has played knows the woods, and may have
+    /// built among them. What is added to the island goes to the end of the list, and nothing
+    /// that was in it before has moved.
+    @Test func addingToTheIslandHasMovedNothing() throws {
+        let url = try #require(Bundle.module.url(forResource: "farshore-02", withExtension: "things"))
+        let data = try Data(contentsOf: url)
+        #expect(data.count > 6801 * 12)
+        let digest = SHA256.hash(data: data.prefix(6801 * 12)).map { String(format: "%02x", $0) }.joined()
+        #expect(digest == "fa77c91ecd29718c61767e1d4526e2fbd7050808cbf1d59f10a1904a3eddcdf0")
     }
 
     /// Twelve bytes each, written by a script in another language. If the two

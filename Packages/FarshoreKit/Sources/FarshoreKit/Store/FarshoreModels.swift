@@ -149,7 +149,7 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…0003`.
+    /// fire anyone has written. The next derived thing takes `…0004`.
     ///
     /// **One known edge.** Put the spawn fire out, and if the island later has
     /// no fire burning at all (two devices can each put out a different fire
@@ -164,14 +164,78 @@ public final class FarshorePlacement {
     }
 }
 
+/// Something that was picked up.
+///
+/// **Only ever added to.** What there is, is every one of these less every
+/// `FarshoreSpend` (F5, `WorldStore.stock`), and is not written down anywhere. A
+/// total that was, would be changed on two phones at once and be wrong on one of them.
+///
+/// The same CloudKit rules as the rest: defaults everywhere, nothing unique, and the kind
+/// a word, so that one this build has never heard of stays in the store and is counted as
+/// nothing.
+@Model
+public final class FarshoreGather {
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// `Supply.rawValue`.
+    public var kind: String = ""
+    public var amount: Int = 0
+    public var createdAt: Date = Date.now
+    /// Nil until slice 6, as on a placement.
+    public var authorID: String?
+
+    /// The id is a random one unless one is given, and only what comes back of something
+    /// that was taken down is given one: two sticks are two sticks, on however many phones
+    /// they were picked up.
+    public init(id: UUID = UUID(), worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+        self.id = id
+        self.worldID = worldID
+        self.kind = supply.rawValue
+        self.amount = amount
+        self.createdAt = createdAt
+    }
+
+    /// The id of what comes back of something that is taken down.
+    ///
+    /// **Derived from it, for the same reason as the spawn fire's** (F14): two phones can
+    /// each put out the same fire before either has heard of the other, and there was only
+    /// ever one ring of stones round it. Both write down the same record, and
+    /// `WorldStore.stock` counts it once. One for each kind, because what comes back can be
+    /// of more than one.
+    static func returnedID(from placementID: UUID, _ supply: Supply) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000003")!
+        return uuidV5(namespace: namespace, name: placementID.uuidString + "/" + supply.rawValue)
+    }
+}
+
+/// Something that was used up. The other half of `FarshoreGather`, and the same in
+/// everything.
+@Model
+public final class FarshoreSpend {
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// `Supply.rawValue`.
+    public var kind: String = ""
+    public var amount: Int = 0
+    public var createdAt: Date = Date.now
+    public var authorID: String?
+
+    public init(worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+        self.id = UUID()
+        self.worldID = worldID
+        self.kind = supply.rawValue
+        self.amount = amount
+        self.createdAt = createdAt
+    }
+}
+
 /// What this package persists — **all of it**.
 ///
-/// Referenced by the app's `SchemaV8` and by a standalone container, so the
-/// two can never disagree about which models exist. Also what the F3 tripwire
-/// test asserts against.
+/// The newest version of the store has to be made of these, and says so itself: see
+/// `FarshoreSchemaV1`. The F3 tripwire test asserts against them.
 public enum FarshoreStore {
     public static let models: [any PersistentModel.Type] = [
-        FarshoreWorld.self, FarshorePlacement.self
+        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self
     ]
 }
 

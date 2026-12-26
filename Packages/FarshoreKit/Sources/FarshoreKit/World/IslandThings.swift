@@ -4,7 +4,7 @@ import Foundation
 public struct IslandThing: Equatable, Sendable {
     /// In the order `Tools/farshore-assets/island.py` writes them.
     public enum Kind: UInt8, CaseIterable, Sendable {
-        case tall, windbent, bush, shrub, fern, rock, driftwood, log, shell
+        case tall, windbent, bush, shrub, fern, rock, driftwood, log, shell, stone
     }
 
     public let kind: Kind
@@ -24,7 +24,19 @@ public struct IslandThing: Equatable, Sendable {
         case .rock: return scale > 0.35 ? 0.95 * scale : 0
         case .bush: return 0.28 * scale
         case .log: return 0.45 * scale
-        case .shrub, .fern, .driftwood, .shell: return 0
+        case .shrub, .fern, .driftwood, .shell, .stone: return 0
+        }
+    }
+
+    /// How far from its centre its leaves reach, if it is something low that grows.
+    var spread: Double { 0.55 * scale }
+
+    /// What it is good for, if it can be picked up.
+    public var supply: Supply? {
+        switch kind {
+        case .driftwood: return .wood
+        case .stone: return .stone
+        case .tall, .windbent, .bush, .shrub, .fern, .rock, .log, .shell: return nil
         }
     }
 

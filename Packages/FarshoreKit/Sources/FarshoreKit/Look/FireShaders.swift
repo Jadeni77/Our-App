@@ -7,8 +7,8 @@ import Foundation
 /// seen at this hour, and the wind.
 /// fireEye: the camera, and how dark it is, from 0 to 1.
 ///
-/// One that has just been lit is drawn small, and how small is how far it has got:
-/// see `CampfireNode`.
+/// One that has just been lit is drawn small, one that runs out smaller and smaller, and how
+/// small is how far it has got: see `CampfireNode`.
 extension Shaders {
     private static let howBig = "length(scn_node.modelTransform[1].xyz)"
     private static let fireArguments = """
@@ -31,7 +31,7 @@ extension Shaders {
     _surface.roughness = mix(_surface.roughness, 0.95, fsSoot);
     float fsCrack = saturate(1.35 - fsGrey * 5.0) + 0.25;
     float fsPulse = 0.62 + 0.38 * sin(fireClock.x * 1.9 + fsWhere.x * 9.0 + fsWhere.z * 5.0) * sin(fireClock.x * 1.1 + fsWhere.z * 11.0);
-    float fsCaught = smoothstep(\(CampfireNode.kindling) - 0.15, 1.0, \(howBig));
+    float fsCaught = smoothstep(\(CampfireNode.kindling), \(CampfireNode.coals), \(howBig));
     _surface.emission = float4(float3(1.9, 0.27, 0.03) * smoothstep(0.55, 1.0, fsHot) * fsPulse * fsCrack * fsCaught * fireClock.y * fireClock.z, 1.0);
     """
 
@@ -159,6 +159,9 @@ extension Shaders {
     float3 fsUp = float3(sin(fsSeed.y * 30.0 + fsLife * 4.0) * 0.5 * fsLife, fsHigh, cos(fsSeed.z * 30.0 + fsLife * 3.0) * 0.5 * fsLife);
     fsUp.xz += float2(0.86, -0.51) * pow(fsLife, 1.6) * 6.5 * fireClock.w;
     float fsBig = \(howBig), fsSize = (0.34 + 3.6 * fsLife) * fsBig;
+    // Nothing has come off it since it went out. How long ago that is is how much narrower
+    // than high it is drawn.
+    if (fsLife * fsBig < fsBig - length(scn_node.modelTransform[0].xyz)) { fsSize = 0.0; }
     float3 fsAt = fsFoot + fsUp * fsBig;
     float fsTurn = fsSeed.y * 6.28 + fsLife * (fsSeed.z - 0.5) * 3.0;
     float2 fsC = float2(fsCorner.x * cos(fsTurn) - fsCorner.y * sin(fsTurn), fsCorner.x * sin(fsTurn) + fsCorner.y * cos(fsTurn));

@@ -50,6 +50,118 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "滅火" } }
       }
     },
+    "farshore.action.putOut.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to put out" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按灭火" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按滅火" } }
+      }
+    },
+    "farshore.action.remove" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove fire" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拆除火堆" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拆除火堆" } }
+      }
+    },
+    "farshore.action.remove.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to remove" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拆除" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拆除" } }
+      }
+    },
+    "farshore.action.feed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add wood" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "添柴" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "添柴" } }
+      }
+    },
+    "farshore.action.light" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Light fire" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "点火" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "點火" } }
+      }
+    },
+    "farshore.action.stick" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pick up stick" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "捡树枝" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "撿樹枝" } }
+      }
+    },
+    "farshore.action.stone" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pick up stone" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "捡石头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "撿石頭" } }
+      }
+    },
+    "farshore.action.takeBack" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pick up your things" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "捡回东西" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "撿回東西" } }
+      }
+    },
+    "farshore.missing.wood" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more sticks" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "树枝不够" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "樹枝不夠" } }
+      }
+    },
+    "farshore.missing.stone" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more stones" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "石头不够" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "石頭不夠" } }
+      }
+    },
+    "farshore.missing.both" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more sticks and stones" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "树枝和石头不够" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "樹枝和石頭不夠" } }
+      }
+    },
+    "farshore.pack.wood" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sticks: %lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "树枝：%lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "樹枝：%lld" } }
+      }
+    },
+    "farshore.pack.wood.of" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sticks: %1$lld of %2$lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "树枝：%1$lld/%2$lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "樹枝：%1$lld/%2$lld" } }
+      }
+    },
+    "farshore.pack.stone" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stones: %lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "石头：%lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "石頭：%lld" } }
+      }
+    },
+    "farshore.pack.stone.of" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stones: %1$lld of %2$lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "石头：%1$lld/%2$lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "石頭：%1$lld/%2$lld" } }
+      }
+    },
+    "farshore.pack.full" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can't carry more" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拿不下更多了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拿不下更多了" } }
+      }
+    },
     "farshore.need.water.first" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You're thirsty. Drink from a spring. Seawater won't help." } },
@@ -66,9 +178,16 @@
     },
     "farshore.need.warmth.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "You're freezing. Build a fire or get back to one." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你快冻僵了。生一堆火，或者回到火边取暖。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你快凍僵了。生一堆火，或者回到火邊取暖。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You're freezing. Get back to your fire, or build one from sticks and stones." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你快冻僵了。回到火边取暖，或者用树枝和石头生一堆火。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你快凍僵了。回到火邊取暖，或者用樹枝和石頭生一堆火。" } }
+      }
+    },
+    "farshore.need.fire.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your fire needs wood. Pick up sticks and add them to keep it burning." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "火堆需要添柴。\n捡些树枝放进去，火才能继续烧。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "火堆需要添柴。\n撿些樹枝放進去，火才能繼續燒。" } }
       }
     },
     "farshore.death.title" : {
@@ -83,6 +202,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You wake up by the fire at dawn." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天亮时，你在篝火旁醒来。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天亮時，你在營火旁醒來。" } }
+      }
+    },
+    "farshore.death.dropped" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "What you were carrying is where you fell." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你带的东西还在昏倒的地方。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你帶的東西還在昏倒的地方。" } }
       }
     },
     "farshore.death.continue" : {
@@ -540,11 +666,25 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "紅色漿果可以吃，採完後過一段時間會再長出來。" } }
       }
     },
+    "farshore.guide.supplies" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pick up sticks and stones. You can carry 8 of each." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "路上可以捡树枝和石头，每种最多带 8 个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "路上可以撿樹枝和石頭，每種最多帶 8 個。" } }
+      }
+    },
     "farshore.guide.fire" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold the button to build a fire. You can have up to three. Hold it next to a fire to put it out." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按按钮生火，最多可以有三堆。在火旁长按可以灭火。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按按鈕生火，最多可以有三堆。在火旁長按可以滅火。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A fire takes 4 sticks and 5 stones. Hold the button to build one. You can have up to 3." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "生一堆火需要 4 根树枝和 5 块石头。长按按钮生火，最多可以有 3 堆。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "生一堆火需要 4 根樹枝和 5 塊石頭。長按按鈕生火，最多可以有 3 堆。" } }
+      }
+    },
+    "farshore.guide.feed" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fires burn down. Tap the button next to one to add a stick. Hold it to put the fire out." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "火会慢慢烧完。在火旁点一下按钮可以添柴，长按可以灭火。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "火會慢慢燒完。在火旁點一下按鈕可以添柴，長按可以滅火。" } }
       }
     },
     "farshore.guide.night" : {
@@ -556,9 +696,9 @@
     },
     "farshore.guide.out" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "If you pass out, you wake up at your oldest fire. You keep everything you built." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "昏倒后会在最早生的那堆火旁醒来，已经建好的东西都会保留。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "昏倒後會在最早生的那堆火旁醒來，已經建好的東西都會保留。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "If you pass out, you wake up at your oldest fire. You keep everything you built, and what you were carrying is where you fell." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "昏倒后会在最早生的那堆火旁醒来。建好的东西都会保留，身上带的东西会留在昏倒的地方。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "昏倒後會在最早生的那堆火旁醒來。建好的東西都會保留，身上帶的東西會留在昏倒的地方。" } }
       }
     },
     "farshore.hint.walk" : {
@@ -591,9 +731,9 @@
     },
     "farshore.moment.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Explore the island.\nGet back to a fire before dark." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "探索小岛，天黑前回到火边。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "探索小島，天黑前回到火邊。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pick up sticks as you explore.\nGet back to the fire before dark." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "探索小岛，沿途捡些树枝。\n天黑前回到火边。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "探索小島，沿途撿些樹枝。\n天黑前回到火邊。" } }
       }
     },
     "farshore.moment.morning" : {
@@ -612,9 +752,9 @@
     },
     "farshore.moment.nightfall" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Night is falling. Stay near a fire." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天黑了，待在火边。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天黑了，待在火邊。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Night is falling.\nKeep your fire burning." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天黑了，别让火熄灭。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天黑了，別讓火熄滅。" } }
       }
     },
     "farshore.moment.survived" : {

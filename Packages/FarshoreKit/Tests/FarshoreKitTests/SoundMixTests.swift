@@ -80,6 +80,13 @@ struct SoundMixTests {
         #expect(beach > -24, "it never stops altogether")
     }
 
+    /// It can be heard to be running out, from beside it and with their back to it.
+    @Test func aFireThatBurnsLowIsQuieter() {
+        let loud = [1.0, 0.6, 0.3].map { blaze in decibels(.fire) { $0.fire = .init(away: 2); $0.blaze = blaze } }
+        #expect(loud[1] < loud[0] - 3 && loud[2] < loud[1] - 3 && loud[2] > loud[0] - 14, "\(loud)")
+        #expect(SoundMix.level(of: .fire, for: ear { $0.fire = .init(away: 2); $0.blaze = 0 }).loud == 0)
+    }
+
     @Test(arguments: [SoundMix.Bed.fire, .spring]) func aSmallSoundIsOnlyHeardNearby(_ bed: SoundMix.Bed) {
         func loud(_ away: Double) -> Double {
             decibels(bed) { if bed == .fire { $0.fire = .init(away: away) } else { $0.spring = .init(away: away) } }

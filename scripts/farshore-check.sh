@@ -22,8 +22,10 @@ xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore
   -destination 'generic/platform=iOS Simulator' \
   -derivedDataPath "$BUILD/app" CODE_SIGNING_ALLOWED=NO -quiet >"$LOGS/app" 2>&1 &
 APP=$!
+# After a test has failed, Xcode collects reports about the simulator for some minutes before
+# it says so, and nobody reads them.
 (cd "$SOURCE/Packages/FarshoreKit" && xcodebuild test -scheme FarshoreKit \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -collect-test-diagnostics never \
   -derivedDataPath "$BUILD/tests" CODE_SIGNING_ALLOWED=NO) >"$LOGS/tests" 2>&1 &
 TESTS=$!
 

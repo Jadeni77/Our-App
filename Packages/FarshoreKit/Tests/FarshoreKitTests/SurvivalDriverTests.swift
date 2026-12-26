@@ -104,7 +104,7 @@ struct SurvivalDriverTests {
         // back up and the assertion below is not testing a value already
         // pinned at 1.
         driver.step(playerX: farAway.x, playerZ: farAway.z, playerHeight: 10,
-                   dt: 10_000, isNight: false, now: now)
+                   dt: 600, isNight: false, now: now)
         let cooled = driver.state.warmth
         #expect(cooled < 1)
 
@@ -253,5 +253,193 @@ struct SurvivalDriverTests {
         // their way out of.
         #expect(driver.state.isDead == false)
         #expect(driver.pickedAt[berries.id] != nil)
+    }
+
+    // MARK: - Fires that burn down
+
+    private let night = SessionClock.dayLength * (1 - SessionClock.duskFraction)
+
+    /// So many seconds beside or away from a fire, in frames as long as a frame can be.
+    private func pass(_ seconds: Double, _ driver: SurvivalDriver, x: Double = 5_000, isNight: Bool = false, now: Date = Date()) {
+        for _ in 0..<Int((seconds / 0.1).rounded()) { driver.step(playerX: x, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: isNight, now: now) }
+    }
+
+    /// All of them burn well when somebody sits down to play, however long they were away. And
+    /// they go down with every second that is played, whoever is standing at them.
+    @Test func everyFireBurnsDownWhileSomebodyPlays() {
+        let two = [FirePosition(id: UUID(), x: 0, z: 0), FirePosition(id: UUID(), x: 400, z: 0)]
+        let driver = SurvivalDriver(fires: two, points: [], seaLevel: 0)
+        #expect(driver.hearths == two.map { Hearth($0, left: FireRules.full) })
+        pass(100, driver, x: 400)
+        #expect(driver.hearths.map(\.fire) == two)
+        for hearth in driver.hearths { #expect(abs(hearth.left - (FireRules.full - 100)) < 0.01) }
+    }
+
+    /// **A fire that has gone out warms nobody**, and one with a minute left in it warms like
+    /// any other.
+    @Test func onlyAFireThatIsBurningWarms() {
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0)], points: [], seaLevel: 0)
+        pass(FireRules.full - 60, driver)
+        let cooled = driver.state.warmth
+        #expect(cooled < 0.9)
+        pass(20, driver, x: 1)
+        let warmed = driver.state.warmth
+        #expect(warmed > cooled)
+        pass(60, driver, x: 1)
+        #expect(driver.hearths.first.map { $0.isOut && $0.left == 0 } == true)
+        let out = driver.state.warmth
+        pass(20, driver, x: 1)
+        #expect(driver.state.warmth < out)
+    }
+
+    /// One that has just been built has in it what it was built of. Those that were there keep
+    /// what they have, whatever else is built or put out.
+    @Test func aNewFireBeginsWithItsOwnWoodAndTheOthersKeepTheirs() {
+        let home = FirePosition(id: UUID(), x: 0, z: 0), camp = FirePosition(id: UUID(), x: 50, z: 0)
+        let driver = SurvivalDriver(fires: [home], points: [], seaLevel: 0)
+        pass(200, driver)
+        let left = driver.hearths[0].left
+        #expect(left < FireRules.full - 199)
+        driver.setFires([home, camp])
+        #expect(driver.hearths == [Hearth(home, left: left), Hearth(camp, left: FireRules.laid)])
+        driver.setFires([camp])
+        #expect(driver.hearths == [Hearth(camp, left: FireRules.laid)])
+    }
+
+    /// Coming round is another morning, and it begins like every other: with all of them
+    /// burning. Waking beside a cold one with nothing to light it would be no way to go on.
+    @Test func everyFireBurnsWellAgainAfterABlackout() {
+        let driver = SurvivalDriver(fires: [FirePosition(id: UUID(), x: 0, z: 0), FirePosition(id: UUID(), x: 50, z: 0)], points: [], seaLevel: 0)
+        pass(FireRules.full + 10, driver)
+        #expect(driver.hearths.allSatisfy { $0.isOut })
+        driver.revive()
+        #expect(driver.hearths.allSatisfy { $0.left == FireRules.full })
+    }
+
+    // MARK: - Wood and stone
+
+    private static let stick = ForagePoint(id: 0, x: 10, z: 0, kind: .loose(.wood)), stone = ForagePoint(id: 1, x: 100, z: 0, kind: .loose(.stone))
+
+    private func gatherer(owned: Stock = .none, fires: [FirePosition] = []) -> SurvivalDriver {
+        SurvivalDriver(fires: fires, points: [Self.stick, Self.stone], seaLevel: 0, owned: owned)
+    }
+
+    /// A stick is one more stick and nothing to eat, and is not there afterwards.
+    @Test func whatIsPickedUpIsCarried() {
+        let driver = gatherer(owned: Stock(wood: 2, stone: 1)), now = Date()
+        var kept: [Stock] = []
+        driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == Self.stick)
+        let before = driver.state
+        #expect(driver.take(Self.stick, now: now) { kept.append($0); return true })
+        #expect(kept == [Stock(wood: 1)])
+        #expect(driver.belongings.carried == Stock(wood: 3, stone: 1))
+        #expect(driver.state == before)
+        driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == nil && driver.noRoomFor == nil)
+        driver.step(playerX: 100, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.take(Self.stone, now: now) { kept.append($0); return true })
+        #expect(kept == [Stock(wood: 1), Stock(stone: 1)])
+        #expect(driver.belongings.carried == Stock(wood: 3, stone: 2))
+    }
+
+    /// **What could not be written down has not been picked up.** It lies there still, and they
+    /// have what they had.
+    @Test func whatCannotBeKeptIsNotPickedUp() {
+        let driver = gatherer(), now = Date()
+        driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(!driver.take(Self.stick, now: now) { _ in false })
+        #expect(driver.belongings.carried == .none && driver.pickedAt.isEmpty)
+        driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == Self.stick)
+    }
+
+    /// With a full load of sticks there is no picking up another, and the reason is said. A
+    /// stone still goes on top.
+    @Test func nobodyCarriesMoreThanTheyCan() {
+        let driver = gatherer(owned: Stock(wood: PackRules.most)), now = Date()
+        driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == nil && driver.noRoomFor == .wood)
+        #expect(!driver.take(Self.stick, now: now))
+        #expect(driver.belongings.carried == Stock(wood: PackRules.most))
+        driver.step(playerX: 100, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == Self.stone && driver.noRoomFor == nil)
+        driver.step(playerX: farAway.x, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == nil && driver.noRoomFor == nil)
+    }
+
+    /// A stick there is no room for does not hide the bush behind it.
+    @Test func whatThereIsNoRoomForIsNotInTheWay() {
+        let bush = ForagePoint(id: 5, x: 11.5, z: 0, kind: .berries)
+        let driver = SurvivalDriver(fires: [], points: [Self.stick, bush], seaLevel: 0, owned: Stock(wood: PackRules.most))
+        driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: Date())
+        #expect(driver.offer == bush)
+    }
+
+    /// What lies under a fire cannot be taken out from under it.
+    @Test func nothingIsTakenFromUnderAFire() {
+        let driver = gatherer(fires: [FirePosition(id: UUID(), x: 10.5, z: 0)]), now = Date()
+        driver.step(playerX: 9, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == nil && !driver.take(Self.stick, now: now))
+        driver.setFires([])
+        driver.step(playerX: 9, playerZ: 0, playerHeight: 10, dt: 0.1, isNight: false, now: now)
+        #expect(driver.offer == Self.stick)
+    }
+
+    /// A stick on a fire is a stick less and so much longer.
+    @Test func aStickKeepsAFireGoing() {
+        let fire = FirePosition(id: UUID(), x: 0, z: 0), driver = gatherer(owned: Stock(wood: 2, stone: 3), fires: [fire])
+        var used: [Stock] = []
+        func feed() -> Bool { driver.feed(fire.id) { used.append($0); return true } }
+        #expect(!feed(), "it is full")
+        pass(400, driver)
+        let left = driver.hearths[0].left
+        #expect(feed())
+        #expect(driver.hearths[0].left == left + FireRules.secondsPerStick)
+        #expect(driver.belongings.carried == Stock(wood: 1, stone: 3) && used == [FireRules.helping])
+        #expect(feed())
+        #expect(!feed(), "there is no more to put on it")
+        #expect(used.count == 2 && driver.belongings.carried == Stock(stone: 3))
+        #expect(!driver.feed(UUID()) { _ in true }, "there is no such fire")
+    }
+
+    /// One that has gone out is lit again with it.
+    @Test func aStickLightsAColdFire() {
+        let fire = FirePosition(id: UUID(), x: 0, z: 0), driver = gatherer(owned: Stock(wood: 1), fires: [fire])
+        pass(FireRules.full + 5, driver)
+        #expect(driver.hearths[0].isOut)
+        #expect(!driver.feed(fire.id) { _ in false }, "it could not be written down")
+        #expect(driver.hearths[0].isOut && driver.belongings.carried == Stock(wood: 1))
+        #expect(driver.feed(fire.id))
+        #expect(driver.hearths[0].left == FireRules.secondsPerStick)
+    }
+
+    /// Where they go down, what they had stays: it cannot be used until they have been back for
+    /// it. A blackout does not bring it back, and another session does.
+    @Test func whatTheyHadLiesWhereTheyWentDown() {
+        let fire = FirePosition(id: UUID(), x: 0, z: 0), driver = gatherer(owned: Stock(wood: 3, stone: 2), fires: [fire])
+        pass(400, driver)
+        driver.goDown(atX: 70, z: 8)
+        #expect(driver.belongings.dropped == Dropped(x: 70, z: 8, stock: Stock(wood: 3, stone: 2)))
+        #expect(driver.belongings.carried == .none)
+        #expect(!driver.feed(fire.id))
+        driver.revive()
+        #expect(driver.belongings.dropped != nil && driver.belongings.carried == .none)
+        driver.takeBack()
+        #expect(driver.belongings.dropped == nil && driver.belongings.carried == Stock(wood: 3, stone: 2))
+    }
+
+    /// What is built is paid for, and what comes back of one that is put out is theirs again,
+    /// as much of it as they can carry.
+    @Test func buildingTakesAndPuttingOutGivesBack() {
+        let driver = gatherer(owned: Stock(wood: 6, stone: 8))
+        driver.use(FireRules.price)
+        #expect(driver.belongings.carried == Stock(wood: 2, stone: 3))
+        #expect(driver.comesBack(of: FireRules.price) == Stock(stone: 5))
+        driver.gain(Stock(stone: 4))
+        #expect(driver.belongings.carried == Stock(wood: 2, stone: 7))
+        #expect(driver.comesBack(of: FireRules.price) == Stock(stone: 1))
+        driver.gain(Stock(stone: 3))
+        #expect(driver.comesBack(of: FireRules.price) == .none)
     }
 }

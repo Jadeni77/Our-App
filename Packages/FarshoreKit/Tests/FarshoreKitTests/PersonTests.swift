@@ -114,7 +114,8 @@ struct PersonTests {
 
     /// **Asked again when they are hardly up, they go down from where they are.** From standing, and
     /// held the way they had knelt, they first dropped by a quarter of a metre, came up again, and
-    /// only then went down. Nor is anything of them somewhere else in the very next picture.
+    /// only then went down. Nor is anything of them somewhere else in the very next picture, except
+    /// for their hands, which go on for a moment the way they were going: see `HandsTests`.
     @Test(arguments: Person.Who.allCases) func onTheWayUpTheyGoDownFromWhereTheyAre(who: Person.Who) throws {
         let frame = 1.0 / 60
         for pictures in stride(from: 1, to: 40, by: 3) {
@@ -129,8 +130,9 @@ struct PersonTests {
             for height in seen.map(\.hips.y) { (lowest, up) = (min(lowest, height), max(up, height - lowest)) }
             #expect(up < 0.03, "\(up) m up again, asked after \(pictures) pictures")
             #expect(seen.last!.hips.y < 0.6, "or they are not down")
-            let first = zip(seen[0].places, seen[1].places).map { simd_distance($0, $1) }.max()!
-            #expect(first < 0.01, "\(first) m at once, asked after \(pictures) pictures")
+            let body = person.figure.bones.indices.filter { bone in !["Arm", "arm", "Hand", "Finger"].contains { person.figure.bones[bone].name.contains($0) } }
+            let first = body.map { simd_distance(seen[0].places[$0], seen[1].places[$0]) }.max()!
+            #expect(body.count > 10 && first < 0.01, "\(first) m at once, asked after \(pictures) pictures")
         }
     }
 
@@ -428,7 +430,7 @@ struct PersonTests {
     }
 
     /// Down on one knee first, and only then are they at it.
-    @Test(arguments: [Person.Act.gather, .tend]) func theHandsGetThereOnce(act: Person.Act) throws {
+    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .tend]) func theHandsGetThereOnce(act: Person.Act) throws {
         let person = try #require(Person(.man, in: .module))
         #expect(try reached(person, 1) == [])
         person.perform(act)
@@ -437,31 +439,25 @@ struct PersonTests {
         #expect((0.6...1.1).contains(times.first ?? 0), "\(times)")
     }
 
-    /// Asked again while they are at it, they do it again, and at once.
+    /// Asked again while they are at it, they do it again, and it takes no longer than their hands
+    /// do.
     @Test func askedAgainTheHandsAreThereAlready() throws {
         let person = try #require(Person(.man, in: .module))
         person.perform(.gather)
         #expect(try reached(person, 1.3).count == 1)
         person.perform(.gather)
         let again = try reached(person, 3)
-        #expect(again.count == 1 && again[0] < 0.1, "\(again)")
+        #expect(again.count == 1 && again[0] < Hands.least(for: .gather) + 0.1, "\(again)")
     }
 
-    /// Off again before their hands were there, they do it in passing. They have
-    /// what they pressed for, and it must not happen without a sound.
-    @Test func whoWalksOnDoesItInPassing() throws {
+    /// Off again before their hands were there, they never get there. What becomes of it then
+    /// is for `PlayerNode` to say.
+    @Test func whoWalksOffIsDoneWithIt() throws {
         let person = try #require(Person(.man, in: .module))
         person.perform(.gather)
         #expect(try reached(person, 0.4) == [])
         person.leave()
-        #expect(!person.isBusy)
-        #expect(try reached(person, 3, at: 1) == [0])
-
-        // Not when it has been done already.
-        person.perform(.gather)
-        #expect(try reached(person, 1.3).count == 1)
-        person.leave()
-        #expect(!person.isBusy)
+        #expect(!person.isBusy && !person.isReaching)
         #expect(try reached(person, 3, at: 1) == [])
     }
 

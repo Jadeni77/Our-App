@@ -217,10 +217,24 @@ enum Shaders {
     out.fsSkinUV = _geometry.texcoords[0];
     """
 
+    /// The same for a sack and its straps. Those have, besides, how much light gets to each
+    /// place, and whether it is the brown of a strap.
+    static let clothShape = """
+    #pragma varyings
+    float2 fsSkinUV;
+    float3 fsDyed;
+    #pragma body
+    out.fsSkinUV = _geometry.texcoords[0];
+    out.fsDyed = _geometry.texcoords[1].x * mix(float3(0.86, 0.84, 0.80), float3(0.44, 0.37, 0.30), _geometry.texcoords[1].y);
+    """
+
     /// personLook: x is 1 for hair, which is cut out of its picture; y how high
     /// the water has been (in the world), and z how wet that still is.
     /// personSun: which way the sun is, or the moon.
-    static let person = """
+    static let person = worn(paint: "personColor.sample(fsSkin, in.fsSkinUV)")
+    static let cloth = worn(paint: "personColor.sample(fsSkin, in.fsSkinUV) * float4(in.fsDyed, 1.0)")
+
+    private static func worn(paint: String) -> String { """
     #pragma arguments
     texture2d<float> personColor;
     texture2d<float> personShape;
@@ -231,7 +245,7 @@ enum Shaders {
     \(fold)
     #pragma body
     constexpr sampler fsSkin(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
-    float4 fsC = personColor.sample(fsSkin, in.fsSkinUV);
+    float4 fsC = \(paint);
     float fsRough, fsHair;
     if (personLook.x > 0.5) {
         if (fsC.a < 0.42) { discard_fragment(); }
@@ -247,13 +261,11 @@ enum Shaders {
         // On the dark back of somebody walking towards the sun, every hem was a bright
         // line. A shadow with a soft edge has holes where a surface is edge-on, and the sun
         // came through those. And a fold narrower than a dot of the picture is all sun in
-        // one dot and has none in the next. Both are lit as what faces the camera is, which
-        // is what the sun is behind. The top of a shoulder is edge-on as well, but it faces
-        // the sky, and there the sun belongs.
-        float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz, fsSky = scn_frame.viewTransform[1].xyz;
-        float fsHem = (1.0 - fsFold(_surface.normal, _surface.view, fsSun)) * (1.0 - smoothstep(0.2, 0.6, dot(_surface.normal, fsSky)));
+        // one dot and has none in the next. Both are lit as what faces the camera is.
+        float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
+        float fsEdge = fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz);
         float fsThin = smoothstep(0.5, 1.0, fsBend) * fsBehind(_surface.view, fsSun);
-        _surface.normal = normalize(mix(_surface.normal, _surface.view, max(fsHem, fsThin)));
+        _surface.normal = normalize(mix(_surface.normal, _surface.view, max(fsEdge, fsThin)));
     }
     // From as low as a morning sun even the most matte of surfaces throws the light back, and
     // as bright as it came. Hair as dark as his was grey with it. It is lit as if it looked
@@ -266,6 +278,7 @@ enum Shaders {
     _surface.roughness = mix(fsRough, 0.25, fsWet * 0.8);
     _surface.metalness = 0.0;
     """
+    }
 
     // MARK: - The sea
 

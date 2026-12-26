@@ -15,39 +15,47 @@ import Foundation
 /// already pin and have no tests of their own for exactly that reason; this
 /// file is where the wiring itself is the risk.
 public final class SurvivalDriver {
-    /// The fires currently alight, **as the world store last reported them**:
-    /// a copy of what is live, never the authority on it. `WorldStore` is the
-    /// only thing that knows what "live" means (a put-out fire is tombstoned,
-    /// not deleted), so the driver neither filters nor orders what it is
-    /// handed. It keeps the set itself rather than any count of it, so there
-    /// is no total here that could drift from the store's answer.
-    private var fires: [FirePosition]
+    /// The fires there are, **as the world store last reported them**, in its order, and how
+    /// much is left in each. Which fires there are is a copy of what is live, never the
+    /// authority on it: `WorldStore` is the only thing that knows what "live" means (a put-out
+    /// fire is tombstoned, not deleted), so the driver neither filters nor orders what it is
+    /// handed. What is left in them is nobody else's business, and is written down nowhere.
+    public private(set) var hearths: [Hearth]
     private let seaLevel: Double
 
-    /// The full set the island can offer, fixed for the session. Nothing in
-    /// slice 2 adds or removes a forage point while the island is being
-    /// played — `ForageField.points` is derived once from the terrain (F2)
+    /// The full set the island can offer, fixed for the session. Nothing
+    /// adds or removes a forage point while the island is being
+    /// played — they are derived once from the island's own files (F2)
     /// and handed in at construction.
     private let points: [ForagePoint]
 
     public private(set) var state: SurvivalState = .rested
 
-    /// The single nearest reachable point right now, or `nil`. Written only
+    /// What they have, on their back or where they left it.
+    public private(set) var belongings: Belongings
+
+    /// The single nearest reachable point right now that there is something to be had from,
+    /// or `nil`. Written only
     /// by `step` — never by `take` — so there is exactly one moment per
     /// frame that decides what "currently offered" means, and it always
     /// reflects an actual position sample rather than something inferred
     /// from stale data.
     public private(set) var offer: ForagePoint?
+    /// What they are standing at and cannot carry any more of.
+    public private(set) var noRoomFor: Supply?
 
     /// When each point was last taken, keyed by `ForagePoint.id`. A spring
     /// never gets an entry — see the comment in `take` — so a non-nil entry
-    /// here always means "a bush, and it may still be regrowing."
+    /// here always means "it was taken, and there may be nothing there yet."
     public private(set) var pickedAt: [Int: Date] = [:]
 
-    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double) {
-        self.fires = fires
+    /// - Parameter owned: everything that has been gathered and not used, by the store. All of
+    ///   it is on their back when a session begins.
+    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double, owned: Stock = .none) {
+        hearths = fires.map { Hearth($0, left: FireRules.full) }
         self.points = points
         self.seaLevel = seaLevel
+        belongings = Belongings(owned: owned)
     }
 
     /// Replaces the fires warmth is measured against — the whole set, not a
@@ -57,32 +65,38 @@ public final class SurvivalDriver {
     /// only accumulated would keep every fire the player ever lit burning in
     /// the rules long after its placement was tombstoned.
     ///
-    /// Cheap enough to call every frame, so a caller need not diff first: it
-    /// is one array assignment — a reference-count bump on the array's
-    /// buffer, no copy and no comparison. Building the array is the caller's
-    /// cost, not this one's.
+    /// Those it knows keep what is left in them. One it has not seen before has just been
+    /// built, and has in it what it was built of.
     ///
     /// Like everything else on this class it is **not thread-safe**. Call it
     /// from wherever `step` is called, so that one thread owns every mutation
     /// of the driver (see `IslandEngine.Inbox`).
     public func setFires(_ fires: [FirePosition]) {
-        self.fires = fires
+        hearths = fires.map { fire in hearths.first { $0.fire.id == fire.id } ?? Hearth(fire, left: FireRules.laid) }
     }
 
     /// Called once per rendered frame. Asks `ProximityRules` the two
     /// questions the render loop is the only place able to answer (where is
     /// the player, how high are they), steps the pure survival maths with
-    /// the answers, then recomputes `offer` from whatever is both reachable
-    /// and available at `now`.
+    /// the answers, lets the fires burn down by as much, then recomputes `offer` from
+    /// whatever is reachable, there at `now`, and not too much to carry.
     public func step(playerX: Double, playerZ: Double, playerHeight: Double,
                      dt: Double, isNight: Bool, now: Date) {
         let nearFire = ProximityRules.isNearAnyFire(playerX: playerX, playerZ: playerZ,
-                                                    fires: fires)
+                                                    fires: hearths.filter { !$0.isOut }.map(\.fire))
         let inSea = ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel)
         state = SurvivalRules.step(state, dt: dt, isNight: isNight, nearFire: nearFire, inSea: inSea)
 
-        let available = points.filter { ForageField.isAvailable($0.kind, pickedAt: pickedAt[$0.id], now: now) }
-        offer = ProximityRules.reachable(from: (x: playerX, z: playerZ), among: available)
+        for i in hearths.indices { hearths[i].left = max(hearths[i].left - dt, 0) }
+
+        let place = (x: playerX, z: playerZ), fires = hearths.map(\.fire)
+        func isThere(_ point: ForagePoint) -> Bool { ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) }
+        offer = ProximityRules.reachable(from: place, among: points) { isThere($0) && hasRoom(for: $0) }
+        noRoomFor = ProximityRules.reachable(from: place, among: points) { isThere($0) && !hasRoom(for: $0) }?.supply
+    }
+
+    private func hasRoom(for point: ForagePoint) -> Bool {
+        point.supply.map { PackRules.hasRoom(for: $0, beside: belongings.carried) } ?? true
     }
 
     /// Attempts to pick up `point`. Returns `false`, and changes nothing at
@@ -105,18 +119,27 @@ public final class SurvivalDriver {
     /// both succeed: the first marks the point picked, and the availability
     /// check below — re-derived from the driver's own record, not from
     /// whatever the caller still believes — catches the second.
+    ///
+    /// - Parameter keep: writes down what has been picked up, and says whether it could. What
+    ///   could not be written down is still lying there.
     @discardableResult
-    public func take(_ point: ForagePoint, now: Date) -> Bool {
+    public func take(_ point: ForagePoint, now: Date, keep: (Stock) -> Bool = { _ in true }) -> Bool {
         guard offer?.id == point.id else { return false }
 
         // The driver's own record of the point, not the caller's copy —
         // same "do not trust what was handed in" reasoning as the reach
-        // check above, aimed at the point's kind and nourishment instead of
+        // check above, aimed at what there is to be had from it instead of
         // its position.
         guard let known = points.first(where: { $0.id == point.id }) else { return false }
         guard ForageField.isAvailable(known.kind, pickedAt: pickedAt[known.id], now: now) else { return false }
 
-        state = SurvivalRules.satisfy(state, known.need, by: known.nourishment)
+        switch known.gain {
+        case .relief(let need, let much):
+            state = SurvivalRules.satisfy(state, need, by: much)
+        case .supply(let supply):
+            guard hasRoom(for: known), keep(.one(supply)) else { return false }
+            gain(.one(supply))
+        }
 
         // A spring is not consumed — `ForageField.isAvailable` returns true
         // for one regardless of `pickedAt` — so recording a pick time for it
@@ -129,11 +152,39 @@ public final class SurvivalDriver {
         return true
     }
 
+    /// A stick on that fire. `false`, and nothing at all has changed, if they have none, if it
+    /// will hold no more, or if it could not be written down: `spend` does that.
+    @discardableResult
+    public func feed(_ fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard let i = hearths.firstIndex(where: { $0.fire.id == fire }), FireRules.hasRoom(hearths[i].left),
+              belongings.carried.covers(FireRules.helping), spend(FireRules.helping) else { return false }
+        use(FireRules.helping)
+        hearths[i].left += FireRules.secondsPerStick
+        return true
+    }
+
+    /// That much of what they had is gone, or has come to them. Whoever says so has written it
+    /// down already.
+    public func use(_ stock: Stock) { belongings.owned = belongings.owned - stock }
+    public func gain(_ stock: Stock) { belongings.owned = belongings.owned + stock }
+
+    /// What can be used again of something that cost that much: the stones, as many as they
+    /// have room for. The wood has burnt.
+    public func comesBack(of price: Stock) -> Stock {
+        Stock(stone: min(price.stone, max(PackRules.most - belongings.carried.stone, 0)))
+    }
+
+    /// They have gone out, there. What they had stays with them, and they will be somewhere else.
+    public func goDown(atX x: Double, z: Double) { belongings.drop(atX: x, z: z) }
+
+    /// All of it is on their back again.
+    public func takeBack() { belongings.takeBack() }
+
     /// Brings a dead player back to `.rested` — the F3 rule that a blackout
     /// returns you to dawn, reused here for whatever kills you before dawn
-    /// actually arrives.
+    /// actually arrives. And every fire burns as it does on any other morning.
     ///
-    /// **Deliberately does not touch `pickedAt` or `offer`.** Restocking the
+    /// **Deliberately does not touch `pickedAt`, `offer` or what they left behind.** Restocking the
     /// island on death would turn starving to death into a way to farm a
     /// stripped patch back to full, which is exactly backwards for a
     /// mechanic whose entire point is that death costs you something. The
@@ -141,5 +192,11 @@ public final class SurvivalDriver {
     /// `pickedAt` on its own; there is nothing for `revive` to do there.
     public func revive() {
         state = .rested
+        rekindle()
+    }
+
+    /// Every fire as it burns on any morning.
+    public func rekindle() {
+        for i in hearths.indices { hearths[i].left = FireRules.full }
     }
 }

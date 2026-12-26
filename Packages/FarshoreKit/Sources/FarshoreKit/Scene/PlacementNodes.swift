@@ -18,6 +18,8 @@ public final class PlacementNodes: SCNNode {
     /// Keyed by the placement's own id, so `reconcile` and `isPresent` can
     /// answer in a lookup rather than a walk of the child list.
     private var nodesByID: [UUID: SCNNode] = [:]
+    /// Those that have been taken apart, as long as there is any of their smoke in the air.
+    private var smoking: [CampfireNode] = []
 
     /// Whether it has been told once what there is. All of that was alight before
     /// there was anybody to see it; whatever comes after that has just been lit.
@@ -49,15 +51,15 @@ public final class PlacementNodes: SCNNode {
     /// failure structurally impossible for a fire that was just built or put
     /// out: there is no event to forget to send, only a set to be handed.
     ///
-    /// The engine hands it that set at construction and after every
-    /// build and put-out (`IslandEngine.refresh()`), not on
-    /// every frame: a fetch per frame is a cost, and on the render thread a
-    /// hazard, for a set that only that loop changes.
+    /// The engine hands it that set on every frame, but reads the store only after
+    /// something has been built or put out (`IslandEngine.refresh()`): a fetch per
+    /// frame is a cost, and on the render thread a hazard. In between it is what
+    /// the player's hands are at that changes it (`IslandEngine.seen`).
     public func reconcile(_ live: [(id: UUID, kind: PlacementKind, x: Double, z: Double)]) {
         let liveIDs = Set(live.map(\.id))
         for (id, node) in nodesByID where !liveIDs.contains(id) {
-            node.removeFromParentNode()
             nodesByID.removeValue(forKey: id)
+            if let fire = node as? CampfireNode, fire.clear() { smoking.append(fire) } else { node.removeFromParentNode() }
         }
         for placement in live where nodesByID[placement.id] == nil {
             guard let node = makeNode(kind: placement.kind, x: placement.x, z: placement.z) else { continue }
@@ -69,13 +71,32 @@ public final class PlacementNodes: SCNNode {
 
     /// One frame, for every fire there is: one built anywhere on the island
     /// brightens after dark exactly like the one at spawn.
-    func burn(seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
+    ///
+    /// - Parameter hearths: how much is left in each. One that it is told nothing about burns
+    ///   as well as any.
+    func burn(_ hearths: [Hearth] = [], seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
         kit?.apply(seconds: seconds, eye: eye, sky: sky)
-        for child in childNodes { (child as? CampfireNode)?.burn(seconds: seconds, dt: dt, sky: sky) }
+        for (id, node) in nodesByID {
+            let left = hearths.first { $0.fire.id == id }?.left ?? FireRules.full
+            (node as? CampfireNode)?.burn(left: left, seconds: seconds, dt: dt, sky: sky)
+        }
+        for fire in smoking {
+            fire.burn(left: 0, seconds: seconds, dt: dt, sky: sky)
+            if !fire.isSmoking { fire.removeFromParentNode() }
+        }
+        smoking.removeAll { !$0.isSmoking }
     }
 
-    /// The light each of them throws, in no order: see `Firelight`.
-    var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze } }
+    /// Another day: see `CampfireNode.settle`. The air is clear by then.
+    func settle() {
+        for fire in smoking { fire.removeFromParentNode() }
+        smoking = []
+        for child in childNodes { (child as? CampfireNode)?.settle() }
+    }
+
+    /// The light each of them throws, in no order: see `Firelight`. One that is out throws
+    /// none, and is not among them.
+    var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze }.filter { $0.w > 0 } }
 
     /// Whether that placement currently has a node in the scene. `false` for
     /// an id nothing has ever placed and for one `reconcile` has since

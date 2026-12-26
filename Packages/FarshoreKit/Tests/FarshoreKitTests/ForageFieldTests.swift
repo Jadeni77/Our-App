@@ -87,6 +87,12 @@ struct ForageFieldTests {
         return (terrain, obstacles, ForageField.points(in: terrain, clearOf: obstacles))
     }
 
+    /// And whatever lies about on it to be picked up.
+    private func littered() throws -> (terrain: Terrain, food: [ForagePoint], loose: [Loose]) {
+        let (terrain, _, food) = try wooded()
+        return (terrain, food, ForageField.loose(among: IslandThings.load(.farshore02, from: .module), besides: food))
+    }
+
     /// **Something to eat and something to drink within a minute of where you
     /// wake.** Before you know the island, "the nearest spring is behind the
     /// mountain" is not a challenge, it is a dead end with no explanation.
@@ -108,6 +114,39 @@ struct ForageFieldTests {
         for (i, a) in points.enumerated() {
             for b in points[(i + 1)...] { #expect(hypot(a.x - b.x, a.z - b.z) > ProximityRules.reachDistance) }
         }
+    }
+
+    /// Nor do two things to pick up lie so near each other, or to food, that one step is in
+    /// reach of both and the button has to choose. And none of them is inside a tree.
+    @Test func whatLiesAboutHasRoomToItself() throws {
+        let (_, food, loose) = try littered(), all = food + loose.map(\.point)
+        #expect(loose.count > 150)
+        let crowded = all.enumerated().flatMap { i, a in all[(i + 1)...].filter { hypot(a.x - $0.x, a.z - $0.z) <= ProximityRules.reachDistance }.map { (a, $0) } }
+        #expect(crowded.isEmpty, "\(crowded)")
+        let trunks = Obstacles(IslandThings.load(.farshore02, from: .module).map(\.obstacle))
+        #expect(loose.allSatisfy { trunks.isClear(x: $0.point.x, z: $0.point.z, radius: 0.1) })
+        #expect(Set(all.map(\.id)).count == all.count)
+    }
+
+    /// **A fire, and wood to keep one in till morning**, all of it close enough to the landing
+    /// to be found on the first day.
+    @Test func thereIsEnoughForTheFirstNightCloseToTheLanding() throws {
+        let (terrain, _, loose) = try littered(), landing = terrain.landing
+        let close = loose.filter { hypot($0.point.x - landing.x, $0.point.z - landing.z) < 60 }
+        let night = SessionClock.dayLength * (1 - SessionClock.duskFraction) / FireRules.secondsPerStick
+        #expect(close.filter { $0.point.gain == .supply(.wood) }.count >= FireRules.price.wood + Int(night.rounded(.up)))
+        #expect(close.filter { $0.point.gain == .supply(.stone) }.count >= FireRules.price.stone * 2)
+        // And none of it in the fire they wake at.
+        #expect(!loose.contains { $0.point.isUnder(fireAtX: landing.x, z: landing.z) })
+    }
+
+    /// Grass stands higher than a stone. What lies in it might as well not be there.
+    @Test func nothingToPickUpIsHiddenInTheGrass() throws {
+        let (terrain, _, loose) = try littered()
+        let cover = try #require(GroundCover.load(for: terrain, from: .module))
+        let hidden = loose.filter { cover.kind(atX: $0.point.x, z: $0.point.z, on: terrain) == .grass }
+        #expect(hidden.isEmpty, "\(hidden.map(\.point))")
+        #expect(!loose.isEmpty)
     }
 
     /// Water lies flat, so a spring has to be somewhere nearly flat to begin with.
@@ -134,6 +173,7 @@ struct ForageFieldTests {
             case .spring:
                 #expect(near.filter { $0.kind == .rock }.count >= 6)
                 #expect(near.filter { $0.kind == .fern }.count >= 5)
+            case .loose: Issue.record("nothing is put round what only lies there")
             }
         }
         // And none of it bars the way: you can still walk up to any of them.
@@ -173,9 +213,11 @@ struct ForageFieldTests {
                 edge.append(CellIndex(x: x, z: z))
             }
         }
-        for point in points {
+        let loose = ForageField.loose(among: IslandThings.load(.farshore02, from: .module), besides: points)
+        #expect(!loose.isEmpty)
+        for point in points + loose.map(\.point) {
             let cell = terrain.cell(atX: point.x, z: point.z)
-            #expect(reached[cell.z * side + cell.x], "\(point.kind) \(point.id) is out of reach")
+            #expect(reached[cell.z * side + cell.x], "\(point.kind) \(point.id) at \(point.x), \(point.z) is out of reach")
         }
         // The sea stacks are not joined on, nor is a ledge in the cliffs, or this could not
         // have failed. And the cliffs do not shut anybody in.
@@ -206,18 +248,68 @@ struct ForageFieldTests {
         #expect(points.allSatisfy { terrain.height(atX: $0.x, z: $0.z) < 21 })
     }
 
-    @Test func berriesFeedYouAndSpringsWaterYou() {
-        #expect(ForagePoint(id: 0, x: 0, z: 0, kind: .berries).need == .food)
-        #expect(ForagePoint(id: 1, x: 0, z: 0, kind: .spring).need == .water)
+    /// Berries are a snack and water is a proper drink. A stick is one stick.
+    @Test func berriesFeedYouAndSpringsWaterYouAndTheRestIsCarried() {
+        func gain(_ kind: ForagePoint.Kind) -> ForagePoint.Gain { ForagePoint(id: 0, x: 0, z: 0, kind: kind).gain }
+        #expect(gain(.berries) == .relief(.food, 0.18))
+        #expect(gain(.spring) == .relief(.water, 0.6))
+        for supply in Supply.allCases { #expect(gain(.loose(supply)) == .supply(supply)) }
     }
 
     /// `ActionButton` labels itself from this. Pinned as its own
-    /// test rather than folded into `berriesFeedYouAndSpringsWaterYou`
-    /// above: `need` and `action` are two separate switches over `kind`,
-    /// and a future edit could get one right and the other wrong.
-    @Test func berriesAreEatenAndSpringsAreDrunk() {
+    /// test rather than folded into the one above: `gain` and `action` are two
+    /// separate switches over `kind`, and a future edit could get one right and
+    /// the other wrong.
+    @Test func berriesAreEatenAndSpringsAreDrunkAndTheRestIsPickedUp() {
         #expect(ForagePoint(id: 0, x: 0, z: 0, kind: .berries).action == .eat)
         #expect(ForagePoint(id: 1, x: 0, z: 0, kind: .spring).action == .drink)
+        for supply in Supply.allCases { #expect(ForagePoint(id: 2, x: 0, z: 0, kind: .loose(supply)).action == .pickUp(supply)) }
+    }
+
+    // MARK: - What lies about
+
+    private func lying(_ kind: IslandThing.Kind, _ x: Double) -> IslandThing { IslandThing(kind: kind, x: x, z: 10, turn: 1, scale: 1, variant: 2) }
+
+    /// Every stick and every stone that a hand can hold is there to be taken, just where the
+    /// island was drawn with it. Nothing else is.
+    @Test func everyStickAndStoneThatLiesThereCanBeTaken() {
+        let stick = lying(.driftwood, 10), stone = lying(.stone, 20), bush = ForagePoint(id: 0, x: 90, z: 10, kind: .berries)
+        let rest = Set(IslandThing.Kind.allCases).subtracting([.driftwood, .stone]).map { lying($0, 40) }
+        let loose = ForageField.loose(among: [stick] + rest + [stone], besides: [bush])
+        #expect(loose == [Loose(point: ForagePoint(id: 1, x: 10, z: 10, kind: .loose(.wood)), thing: stick),
+                          Loose(point: ForagePoint(id: 2, x: 20, z: 10, kind: .loose(.stone)), thing: stone)])
+    }
+
+    /// What would lie in reach of a bush is not there at all, and not something to be seen and
+    /// never picked up. And whoever draws the woods does not draw the rest of it a second time.
+    @Test func whatCannotBeTakenIsNotDrawnAndWhatCanIsDrawnOnce() {
+        let bush = ForagePoint(id: 0, x: 50, z: 10, kind: .berries), close = lying(.driftwood, 53.4), clear = lying(.driftwood, 53.6)
+        #expect(ForageField.loose(among: [close, clear], besides: [bush]).map(\.thing) == [clear])
+        let drawn = ForageField.dressed([close, clear, lying(.stone, 80), lying(.shell, 70)], for: [bush])
+        #expect(!drawn.contains { $0.kind == .driftwood || $0.kind == .stone })
+        #expect(drawn.contains(lying(.shell, 70)))
+    }
+
+    /// A fire can be laid on sticks and stones, and not on what feeds you. They are under it
+    /// for as long as it is there.
+    @Test func sticksAndStonesMakeWayForAFireAndFoodDoesNot() {
+        func point(_ kind: ForagePoint.Kind) -> ForagePoint { ForagePoint(id: 0, x: 20, z: 30, kind: kind) }
+        #expect(!point(.berries).makesWay && !point(.spring).makesWay)
+        for (supply, reach) in [(Supply.wood, 0.95), (.stone, 0.2)] {
+            let thing = point(.loose(supply))
+            #expect(thing.makesWay)
+            #expect(thing.isUnder(fireAtX: 20 + FireKit.radius + reach, z: 30) && thing.isUnder(fireAtX: 20, z: 30))
+            #expect(!thing.isUnder(fireAtX: 20, z: 30 + FireKit.radius + 1.1))
+        }
+    }
+
+    /// Another has come down, or been washed up, by the time a bush has fruit on it again.
+    @Test func sticksAndStonesComeBackLikeBerriesDo() {
+        let now = Date()
+        for supply in Supply.allCases {
+            #expect(!ForageField.isAvailable(.loose(supply), pickedAt: now, now: now.addingTimeInterval(ForageField.regrowthSeconds - 1)))
+            #expect(ForageField.isAvailable(.loose(supply), pickedAt: now, now: now.addingTimeInterval(ForageField.regrowthSeconds + 1)))
+        }
     }
 
     /// The stones of a fire do not touch the wet ground round a spring, nor a leaf of the
