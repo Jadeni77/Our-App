@@ -11,8 +11,9 @@ enum Laying {
     /// When a hand is down with stones, and when with wood: seconds from the first time. The right
     /// one begins, and it is the turn of the other one each time.
     static let stones: [Double] = [0, 0.25, 0.5, 0.75, 1, 1.25], wood: [Double] = [1.5, 1.75, 2, 2.25]
-    /// When they are done with it, and it is lit.
-    static let seconds = 2.7
+    /// When they are done with it, and it is lit. From the last of the wood back to where they began
+    /// takes them longer than from one stone to the next: that is the farthest they reach.
+    static let seconds = 2.85
     /// How long it takes from their hands to where it belongs, because the ring is too wide to reach
     /// all of it; and how much later the next one leaves the same hand.
     static let fall = 0.25, apart = 0.06

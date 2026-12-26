@@ -273,10 +273,12 @@ final class Person {
                 } else if going.what == .fall {
                     actPose = kneel.pose(at: kneel.seconds)
                 } else if t < down + busy {
-                    let settled = Float(min((t - down) / 0.25, 1))
+                    // From one recording to the next they move a hand's breadth and more, and that has
+                    // a beginning and an end.
+                    let settled = simd_smoothstep(0, Float(min(busy, 0.5)), Float(t - down))
                     actPose = kneel.pose(at: kneel.seconds).toward(work.pose(at: t - down), settled)
                 } else {
-                    let t2 = t - down - busy, leaving = Float(min(t2 / 0.25, 1))
+                    let t2 = t - down - busy, leaving = simd_smoothstep(0, 0.35, Float(t2))
                     actPose = work.pose(at: busy + t2).toward(rise.pose(at: t2 * Self.downRate(rise)), leaving)
                 }
                 if var held = interrupted, let next = actPose {

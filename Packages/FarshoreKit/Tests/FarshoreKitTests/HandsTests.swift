@@ -244,12 +244,18 @@ struct HandsTests {
         }
     }
 
-    /// **It is their hands that go up and down, and not they.** Whoever lays a fire stays bent over it.
+    /// **It is their hands that go up and down, and not they.** Whoever lays a fire stays bent over it,
+    /// and sways with it. Nothing about them ever starts or stops from one picture to the next.
     @Test(arguments: Person.Who.allCases, [Person.Act.lay, .clear]) func theyStayBentOverIt(who: Person.Who, act: Person.Act) throws {
-        let somebody = try Handy(who), head = somebody.bone("Head"), high = try somebody.go(act, seconds: 4.4).filter { $0.time >= 0 && $0.time <= Laying.seconds }.map { $0.joints.places[head] }
-        #expect(high.map(\.y).max()! - high.map(\.y).min()! < 0.14, "their head goes from \(high.map(\.y).min()!) to \(high.map(\.y).max()!) m")
-        let fastest = zip(high, high.dropFirst()).map { abs($1.y - $0.y) / Float(Handy.frame) }.max()!
-        #expect(fastest < 0.35, "and at up to \(fastest) m/s")
+        let somebody = try Handy(who), looks = try somebody.go(act, seconds: 4.4).filter { $0.time >= 0 && $0.time <= Laying.seconds }
+        for bone in ["Head", "Pelvis"] {
+            let at = looks.map { $0.joints.places[somebody.bone(bone)] }, up = at.map(\.y)
+            #expect(up.max()! - up.min()! < 0.14, "\(bone): from \(up.min()!) to \(up.max()!) m")
+            let speeds = zip(at, at.dropFirst()).map { ($1 - $0) / Float(Handy.frame) }
+            #expect(speeds.map { simd_length($0) }.max()! < 0.7, "\(bone): at up to \(speeds.map { simd_length($0) }.max()!) m/s")
+            let jolts = zip(speeds, speeds.dropFirst()).map { simd_distance($0, $1) }, worst = jolts.indices.max { jolts[$0] < jolts[$1] }!
+            #expect(jolts[worst] < 0.12, "\(bone): \(jolts[worst]) m/s faster or slower all at once, after \(looks[worst].time) s")
+        }
     }
 
     /// They say how far they have got with it: not at all before they are at it, and all of it in

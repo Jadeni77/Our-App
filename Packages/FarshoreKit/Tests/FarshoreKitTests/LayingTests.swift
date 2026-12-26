@@ -134,20 +134,20 @@ struct LayingTests {
     }
 
     /// **There is no picture in which it is suddenly there.** The stones come first and then the
-    /// wood, no more than three things in one picture, and what is there stays there. In the end it
+    /// wood, no more than one thing in a picture, and what is there stays there. In the end it
     /// is like any other fire, all in one piece.
     @Test func itIsLaidOneThingAfterTheOther() throws {
-        let site = Site(kit, isNew: true), all = SIMD2(kit.stones.count, kit.wood.count)
+        let site = Site(kit, isNew: true), whole = SIMD2(kit.stones.count, kit.wood.count)
         var seen: [SIMD2<Int>] = [.zero]
         for share in shares().dropLast() {
             site.step(share)
             seen.append(site.count)
         }
         for (before, after) in zip(seen, seen.dropFirst()) {
-            #expect((0...3).contains(after.x - before.x) && (0...3).contains(after.y - before.y), "\(before), and then \(after)")
-            #expect(after.y == 0 || after.x == all.x, "there is wood before all of the stones are there: \(after)")
+            #expect((after &- before).wrappedSum() <= 1 && all(after .>= before), "\(before), and then \(after)")
+            #expect(after.y == 0 || after.x == whole.x, "there is wood before all of the stones are there: \(after)")
         }
-        #expect(seen[1].x > 0 && seen.last == all, "\(seen)")
+        #expect(seen[1].x > 0 && seen.last == whole, "\(seen)")
         site.step(1)
         #expect(site.count == Site.whole)
     }
@@ -175,6 +175,9 @@ struct LayingTests {
             #expect(steps.max() ?? 0 < 0.2, "\(steps.max() ?? 0) m in one picture")
             #expect(simd_almost_equal_elements(node.simdTransform, matrix_identity_float4x4, 1e-5), "it is not quite in its place")
             #expect(way.count < 12 || way[11...].allSatisfy { $0 == lies }, "and there it lies: \(way)")
+            // It is let go of, and not pushed along a rod.
+            let half = way[(way.firstIndex(of: lies) ?? 0) / 2], along = lies - way[0], line = way[0] + along * (simd_dot(half - way[0], along) / simd_length_squared(along))
+            #expect(simd_length(along) < 0.2 || half.y > line.y + 0.01, "\(half) half way, from \(way[0]) to \(lies)")
         }
     }
 
@@ -273,6 +276,14 @@ struct LayingTests {
         }
     }
 
+    /// **The stones are black where the fire is**, on the inside, and clean all round the outside.
+    @Test func theStonesAreBlackInside() throws {
+        let pack = try #require(Self.props?.pack), ring = try #require(FireKit.ring(in: pack))
+        let stones = zip(ring.points, ring.extras).filter { $0.0.y > 0 }.map { (out: simd_length(SIMD2($0.x, $0.z)), heat: $1.y) }
+        #expect(stones.contains { $0.out < 0.55 } && stones.filter { $0.out < 0.55 }.allSatisfy { $0.heat > 0.25 })
+        #expect(stones.contains { $0.out > 0.72 } && stones.filter { $0.out > 0.72 }.allSatisfy { $0.heat == 0 })
+    }
+
     /// **All of the ground inside the ring is burnt**, also when there is not much wood left on it:
     /// up to the stones there is no clean sand to be seen.
     @Test func theCoalsReachTheStones() throws {
@@ -307,20 +318,20 @@ struct LayingTests {
     }
 
     /// **And taken apart the other way round**: the wood first, and the stones in front of them
-    /// last. Never more than three things in one picture, and in the end there is nothing there.
+    /// last. Never more than one thing in a picture, and in the end there is nothing there.
     @Test func itIsTakenApartTheOtherWayRound() throws {
-        let site = Site(kit, isNew: false), all = SIMD2(kit.stones.count, kit.wood.count)
+        let site = Site(kit, isNew: false), whole = SIMD2(kit.stones.count, kit.wood.count)
         for _ in 0..<30 { site.step(nil, left: 400) }
         #expect(site.count == Site.whole)
-        var seen: [SIMD2<Int>] = [all], last: [SCNNode] = []
+        var seen: [SIMD2<Int>] = [whole], last: [SCNNode] = []
         for share in shares(from: 1, to: 0).dropFirst().dropLast() {
             site.step(share)
             seen.append(site.count)
             if !site.stones.isEmpty { last = site.stones }
         }
         for (before, after) in zip(seen, seen.dropFirst()) {
-            #expect((0...3).contains(before.x - after.x) && (0...3).contains(before.y - after.y), "\(before), and then \(after)")
-            #expect(after.x == all.x || after.y == 0, "a stone is gone while there is wood on it: \(after)")
+            #expect((before &- after).wrappedSum() <= 1 && all(after .<= before), "\(before), and then \(after)")
+            #expect(after.x == whole.x || after.y == 0, "a stone is gone while there is wood on it: \(after)")
         }
         #expect(seen.last!.y == 0 && seen.last!.x <= 2, "\(seen)")
         #expect(last.allSatisfy { middle($0).z < Float(Site.place.y) }, "they were not in front of them")

@@ -332,18 +332,24 @@ final class Hands {
             let joints = figure.joints(of: leant), high = arms.reduce(.zero) { $0 + joints.places[$1.upper] * share }
             return (joints.places[pelvis], high, simd_distance(high, goal) - long)
         }
+        /// No more than `most`, and nobody sees when it is that much: at a hard stop so did they.
+        func most(_ most: Float, _ much: Float, soft: Float) -> Float {
+            let part = simd_clamp(0.5 + 0.5 * (most - much) / soft, 0, 1)
+            return simd_mix(most, much, part) - soft * part * (1 - part)
+        }
         // The hips come along a little, the back does what it can, and the hips the rest of it.
         let first = now()
-        guard first.short > 0.003 else { return lean }
+        guard first.short > 0 else { return lean }
         let ahead = SIMD3(goal.x - first.high.x, 0, goal.z - first.high.z)
-        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * min(first.short * 0.3, 0.12)
+        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * most(0.12, first.short * 0.3, soft: 0.06)
         for _ in 0..<5 {
             let (low, high, short) = now()
-            guard short > 0.003 else { return lean }
+            // Off by as much as could be seen, it was a twitch whenever it took one turn more.
+            guard short > 0.0002 else { return lean }
             let body = high - low, way = goal - low, r = simd_length(body), t = simd_length(way)
             axis = axis ?? simd_normalize(simd_cross(body, way))
             let between = acos(min(max(simd_dot(body, way) / (r * t), -1), 1)), left = acos(min(max((r * r + t * t - long * long) / (2 * r * t), -1), 1))
-            let angle = min(simd_length(lean.turn) + between - left, 1.2)
+            let angle = most(1.2, simd_length(lean.turn) + between - left, soft: 0.3)
             lean.turn = axis! * max(angle, 0)
         }
         let rest = now()
