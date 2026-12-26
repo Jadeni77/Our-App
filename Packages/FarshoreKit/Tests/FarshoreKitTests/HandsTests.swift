@@ -57,7 +57,7 @@ import Testing
         // As SceneKit has it, only sooner than it would say.
         var joints: Figure.Joints = ([], [])
         for (bone, node) in zip(figure.bones, bones) {
-            let above = bone.parent < 0 ? (turn: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), at: SIMD3<Float>.zero) : (joints.turns[bone.parent], joints.places[bone.parent])
+            let above = bone.parent < 0 ? (turn: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), at: SIMD3<Float>.zero) : (turn: joints.turns[bone.parent], at: joints.places[bone.parent])
             joints.places.append(above.at + above.turn.act(node.simdPosition))
             joints.turns.append(above.turn * node.simdOrientation)
         }
