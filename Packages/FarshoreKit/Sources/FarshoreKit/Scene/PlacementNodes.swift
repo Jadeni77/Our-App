@@ -18,11 +18,12 @@ public final class PlacementNodes: SCNNode {
     /// Keyed by the placement's own id, so `reconcile` and `isPresent` can
     /// answer in a lookup rather than a walk of the child list.
     private var nodesByID: [UUID: SCNNode] = [:]
-    /// Those that have been taken apart, as long as there is any of their smoke in the air.
-    private var smoking: [CampfireNode] = []
+    /// Those that have been taken apart, as long as there is anything to be seen of them: a
+    /// stone or two for a moment, and for longer than that their smoke.
+    private var going: [CampfireNode] = []
 
     /// Whether it has been told once what there is. All of that was alight before
-    /// there was anybody to see it; whatever comes after that has just been lit.
+    /// there was anybody to see it; whatever comes after that is only being laid.
     private var isTold = false
 
     init(on terrain: Terrain, kit: FireKit? = nil) {
@@ -59,7 +60,9 @@ public final class PlacementNodes: SCNNode {
         let liveIDs = Set(live.map(\.id))
         for (id, node) in nodesByID where !liveIDs.contains(id) {
             nodesByID.removeValue(forKey: id)
-            if let fire = node as? CampfireNode, fire.clear() { smoking.append(fire) } else { node.removeFromParentNode() }
+            guard let fire = node as? CampfireNode else { node.removeFromParentNode(); continue }
+            fire.clear()
+            going.append(fire)
         }
         for placement in live where nodesByID[placement.id] == nil {
             guard let node = makeNode(kind: placement.kind, x: placement.x, z: placement.z) else { continue }
@@ -69,34 +72,50 @@ public final class PlacementNodes: SCNNode {
         isTold = true
     }
 
+    /// What somebody is at who lays a fire, or takes one apart.
+    struct Work {
+        let fire: UUID
+        /// How much of it there is, 0 to 1, as `Laying` has it.
+        let share: Double
+        /// Where they are.
+        let from: SIMD2<Double>
+        /// Where their palms are in this picture, the right one first. Everything goes through one.
+        var palms: [SIMD3<Float>] = []
+    }
+
     /// One frame, for every fire there is: one built anywhere on the island
     /// brightens after dark exactly like the one at spawn.
     ///
-    /// - Parameter hearths: how much is left in each. One that it is told nothing about burns
-    ///   as well as any.
-    func burn(_ hearths: [Hearth] = [], seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
+    /// - Parameters:
+    ///   - hearths: how much is left in each. One that it is told nothing about burns as well as
+    ///     any.
+    ///   - work: the one that somebody is at. Of all others there is everything.
+    func burn(_ hearths: [Hearth] = [], work: Work? = nil, seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
         kit?.apply(seconds: seconds, eye: eye, sky: sky)
         for (id, node) in nodesByID {
             let left = hearths.first { $0.fire.id == id }?.left ?? FireRules.full
-            (node as? CampfireNode)?.burn(left: left, seconds: seconds, dt: dt, sky: sky)
+            (node as? CampfireNode)?.burn(left: left, work: work?.fire == id ? work : nil, seconds: seconds, dt: dt, sky: sky)
         }
-        for fire in smoking {
+        for fire in going {
             fire.burn(left: 0, seconds: seconds, dt: dt, sky: sky)
-            if !fire.isSmoking { fire.removeFromParentNode() }
+            if fire.isGone { fire.removeFromParentNode() }
         }
-        smoking.removeAll { !$0.isSmoking }
+        going.removeAll(where: \.isGone)
     }
 
     /// Another day: see `CampfireNode.settle`. The air is clear by then.
     func settle() {
-        for fire in smoking { fire.removeFromParentNode() }
-        smoking = []
+        for fire in going { fire.removeFromParentNode() }
+        going = []
         for child in childNodes { (child as? CampfireNode)?.settle() }
     }
 
     /// The light each of them throws, in no order: see `Firelight`. One that is out throws
     /// none, and is not among them.
     var lights: [SIMD4<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.blaze }.filter { $0.w > 0 } }
+
+    /// Where there is no grass for them: see `CampfireNode.bare`.
+    var bare: [SIMD3<Float>] { childNodes.compactMap { ($0 as? CampfireNode)?.bare }.filter { $0.z > FireKit.bare(0) } }
 
     /// Whether that placement currently has a node in the scene. `false` for
     /// an id nothing has ever placed and for one `reconcile` has since

@@ -177,6 +177,51 @@ struct PersonTests {
         }
     }
 
+    /// **A step back is one with the left foot, and then one with the right.** Each of them is off the
+    /// ground on its way, and the one whose turn it is not stands where it is.
+    @Test(arguments: Person.Who.allCases, [0.2, 0.4]) func aStepBackIsAStep(who: Person.Who, far: Double) throws {
+        let person = try #require(Person(who, in: .module)), toes = try ["L Toe0", "R Toe0"].map { try #require(person.figure.bone($0)) }
+        let stood = try #require(looks(person, [0]).last).places
+        // Whoever has to turn round for it is asked, and does not go yet.
+        for _ in 0..<8 {
+            person.stepBack(by: far)
+            person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 }
+        }
+        var gone = 0.0, speed = 0.0, last = toes.map { stood[$0] }, moved = [[Float]](repeating: [], count: 2), up = moved, feet = 0
+        for _ in 0..<40 {
+            speed += ((far - gone > speed * LocomotionRules.answering ? 1 : 0) - speed) * (1 - exp(-Self.frame / LocomotionRules.answering))
+            if far - gone > speed * LocomotionRules.answering { person.stepBack(by: far - gone) }
+            gone += speed * Self.frame
+            feet += person.live(travelled: -speed * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 }.feet
+            for (i, toe) in toes.enumerated() {
+                // Over the ground, which goes away under them.
+                let at = person.bones[toe].simdWorldPosition - SIMD3(0, 0, Float(gone))
+                moved[i].append(simd_distance(at * SIMD3(1, 0, 1), last[i] * SIMD3(1, 0, 1)))
+                up[i].append(at.y - stood[toe].y)
+                last[i] = at
+            }
+        }
+        func most(_ all: [Float]) -> Int { all.indices.max { all[$0] < all[$1] }! }
+        #expect(most(moved[0]) < most(moved[1]) && most(up[0]) < most(up[1]) && feet == 2, "\(moved), \(up), and \(feet) feet heard")
+        #expect(min(up[0].max()!, up[1].max()!) > 0.025, "\(up) m off the ground")
+        #expect(zip(moved[0], moved[1]).map(min).max()! < 0.004, "both of them at once: \(zip(moved[0], moved[1]).map(min))")
+    }
+
+    /// Kept from it in the middle of one, they soon have both feet under them again. Put somewhere
+    /// else they have at once.
+    @Test(arguments: Person.Who.allCases, [true, false]) func nobodyStaysInTheMiddleOfAStepBack(who: Person.Who, isPutBack: Bool) throws {
+        let person = try #require(Person(who, in: .module)), toes = try ["L Toe0", "R Toe0"].map { try #require(person.figure.bone($0)) }
+        let stood = try #require(looks(person, [0]).last).places
+        func apart(after speeds: [Double]) throws -> Float {
+            let now = try #require(looks(person, speeds).last).places
+            return toes.map { simd_distance(stood[$0], now[$0]) }.max()!
+        }
+        person.stepBack(by: 0.4)
+        #expect(try apart(after: Array(repeating: -0.8, count: 9)) > 0.1, "or they are not in the middle of anything")
+        if isPutBack { person.getUp() }
+        #expect(try apart(after: Array(repeating: 0, count: isPutBack ? 1 : 15)) < 0.01)
+    }
+
     // MARK: - Boots and the ground
 
     /// The lowest point of both boots, where every joint is, and how far the point they stand on
@@ -227,7 +272,7 @@ struct PersonTests {
             person.perform(.gather)
             for _ in 0..<Int(moment / Self.frame) { person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 } }
             // Off again, or asked for something else before they are done.
-            if speed > 0 { person.leave() } else { person.perform(.tend) }
+            if speed > 0 { person.leave() } else { person.perform(.lay) }
             let lowest = try #require(try looks(person, Array(repeating: speed, count: 30)).map(\.boots).min())
             #expect(lowest > -0.002, "\(lowest) m, \(moment) s after they went down")
         }
@@ -430,7 +475,7 @@ struct PersonTests {
     }
 
     /// Down on one knee first, and only then are they at it.
-    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .tend]) func theHandsGetThereOnce(act: Person.Act) throws {
+    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .lay, .clear]) func theHandsGetThereOnce(act: Person.Act) throws {
         let person = try #require(Person(.man, in: .module))
         #expect(try reached(person, 1) == [])
         person.perform(act)
@@ -457,7 +502,7 @@ struct PersonTests {
         person.perform(.gather)
         #expect(try reached(person, 0.4) == [])
         person.leave()
-        #expect(!person.isBusy && !person.isReaching)
+        #expect(!person.isBusy && person.hands?.isAtWork == false)
         #expect(try reached(person, 3, at: 1) == [])
     }
 

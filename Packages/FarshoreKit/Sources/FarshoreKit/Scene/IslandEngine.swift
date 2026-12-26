@@ -345,7 +345,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     func become(_ who: Person.Who) {
         wanted.withLock { $0 = who }
         wardrobe.async { [self] in
-            guard wanted.withLock({ $0 == who }), let person = someone(who) else { return }
+            guard wanted.withLock({ $0 == who }), let person = autoreleasepool(invoking: { someone(who) }) else { return }
+            SCNTransaction.workOff()
             nonisolated(unsafe) let arrived = person
             waiting.withLock { $0 = arrived }
         }
@@ -388,7 +389,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The first moment of a day: dawn, nothing wrong with you yet, and the fires burning.
     private func beginDay(now: Date) {
         driver.revive()
-        placementNodes.settle()
+        settleFires()
         isDown = false
         clock = SessionClock(startedAt: now)
     }
@@ -601,7 +602,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var new: UUID?
         if written("a fire", { new = try $0.place(kind: .campfire, x: spot.x, z: spot.z, worldID: $1, for: price, now: now).id }), let new {
             driver.use(price)
-            player.see(to: Errand(act: .tend, spot: SIMD2(spot.x, spot.z), edge: FireKit.radius, reach: FireKit.stones, noises: [.wood, .light], fire: .lays(new), uses: price))
+            player.see(to: .laying(FirePosition(id: new, x: spot.x, z: spot.z), for: price))
         }
         refresh()
     }
@@ -625,9 +626,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             guard let row = try store.livePlacements(worldID: worldID).first(where: { $0.id == tapped }) else { return }
             try store.remove(row, givingBack: back, now: now)
             driver.gain(back)
-            // One that is cold is only stones.
-            player.see(to: Errand(act: .tend, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.stones, noises: [hearth.isOut ? .stone : .hiss],
-                                  fire: .clears(hearth), brings: back))
+            player.see(to: .clearing(hearth, for: back))
         }
         refresh()
     }
@@ -640,7 +639,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let hearth = PlacementRules.fireToFeed(atX: player.worldX, z: player.worldZ, hearths: driver.hearths, carried: driver.belongings.carried),
               hearth.fire.id == tapped,
               driver.feed(tapped, spend: { wood in written("wood on a fire") { try $0.spend(wood, worldID: $1, now: now) } }) else { return }
-        player.see(to: Errand(act: .stoke, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.reach, noises: [hearth.isOut ? .light : .feed],
+        player.see(to: Errand(act: .stoke, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.reach, noises: [(hearth.isOut ? .light : .feed, 0)],
                               fire: .feeds(tapped), uses: FireRules.helping))
     }
 
@@ -650,7 +649,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let dropped = driver.belongings.dropped,
               hypot(dropped.x - player.worldX, dropped.z - player.worldZ) <= ProximityRules.reachDistance else { return }
         driver.takeBack()
-        player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, reach: Heap.reach, noises: [.wood], heap: dropped, brings: dropped.stock))
+        player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, reach: Heap.reach, noises: [(.wood, 0)], heap: dropped, brings: dropped.stock))
     }
 
     /// What it takes of them to do that.
@@ -711,28 +710,47 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private var unreached: some Sequence<Errand> { player.errands.lazy.filter { !$0.isReached } }
 
     /// Every fire there is as far as anybody can see, and how much is left in it. None is there
-    /// before their hands have laid it, none has a stick before they have put it there, and one
-    /// that they put out is there until they have taken it apart.
+    /// before their hands are at it, and none burns before they have laid it; none has a stick before
+    /// they have put it there; and one that they put out is there until they have taken it apart.
     var seen: [Hearth] {
         var seen = hearths
         for errand in player.errands {
             if case .clears(let hearth)? = errand.fire { seen.append(Hearth(hearth.fire, left: errand.isReached ? 0 : hearth.left)) }
         }
-        for errand in unreached {
+        for errand in player.errands {
             switch errand.fire {
-            case .feeds(let id)?:
-                guard let i = seen.firstIndex(where: { $0.fire.id == id }) else { continue }
-                seen[i].left = max(seen[i].left - FireRules.secondsPerStick, 0)
-            case .lays(let id)?: seen.removeAll { $0.fire.id == id }
-            case .clears?, nil: continue
+            case .feeds(let id)? where !errand.isReached:
+                for i in seen.indices where seen[i].fire.id == id { seen[i].left = max(seen[i].left - FireRules.secondsPerStick, 0) }
+            case .lays(let id)?:
+                if !errand.isReached { seen.removeAll { $0.fire.id == id } }
+                for i in seen.indices where seen[i].fire.id == id { seen[i].left = 0 }
+            case .feeds?, .clears?, nil: continue
             }
         }
         return seen
     }
 
+    /// The fire that their hands are at just now, laying it or taking it apart.
+    private var underway: PlacementNodes.Work? {
+        guard let errand = player.errands.first, let done = errand.done else { return nil }
+        let place = SIMD2(player.worldX, player.worldZ), palms = player.person?.hands?.palms ?? []
+        switch errand.fire {
+        case .lays(let fire)?: return PlacementNodes.Work(fire: fire, share: done, from: place, palms: palms)
+        case .clears(let hearth)?: return PlacementNodes.Work(fire: hearth.fire.id, share: 1 - done, from: place, palms: palms)
+        case .feeds?, nil: return nil
+        }
+    }
+
     /// Puts those there, and takes away whatever else there was.
     private func raise(_ seen: [Hearth]) {
         placementNodes.reconcile(seen.map { (id: $0.fire.id, kind: .campfire, x: $0.fire.x, z: $0.fire.z) })
+    }
+
+    /// Another day, or none. Every fire burns as if it had for hours, and what they had begun to take
+    /// apart is gone.
+    private func settleFires() {
+        raise(seen)
+        placementNodes.settle()
     }
 
     /// What they have on their back, and what lies where they left it. Whoever goes down does it
@@ -773,7 +791,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 settleIn(heading: outlook)
                 driver.rekindle()
                 driver.takeBack()
-                placementNodes.settle()
+                settleFires()
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
         }
@@ -844,7 +862,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             }
         }
         // Over and over, because nobody can say when the shutter will go.
-        if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .tend) }
+        if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -941,9 +959,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
-        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire))
+        placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
+        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare)
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
-        placementNodes.burn(seen, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
     }
@@ -954,7 +972,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let heard else { return }
         let place = SIMD2(player.worldX, player.worldZ), body = player.heard
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
-        for noise in Set(player.reached.flatMap(\.noises)) { heard.by.play(noise) }
+        for noise in Set(player.noises) { heard.by.play(noise) }
         heard.by.hear(heard.from.ear(at: place, looking: look.heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }
@@ -974,6 +992,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // follows from the next `step`.
         if driver.state.isDead, !isDown {
             isDown = true
+            // With all that is theirs on their back, whatever their hands were at.
+            player.person?.harness?.show(carried)
             driver.goDown(atX: player.worldX, z: player.worldZ)
             player.fall()
         }
@@ -988,7 +1008,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 // substituting whatever is in reach now.
                 if driver.take(point, now: now, keep: { found in written("what was picked up") { try $0.gather(found, worldID: $1, now: now) } }) {
                     player.see(to: Errand(act: Self.act(for: point.action), spot: SIMD2(point.x, point.z), edge: point.edge, reach: point.reach,
-                                          noises: [Self.noise(of: point.action)], thing: point.id, grasp: forageNodes.grasp(of: point.id),
+                                          noises: [(Self.noise(of: point.action), 0)], thing: point.id, grasp: forageNodes.grasp(of: point.id),
                                           brings: point.supply.map(Stock.one) ?? .none))
                 }
             case .takeBack: takeBack()

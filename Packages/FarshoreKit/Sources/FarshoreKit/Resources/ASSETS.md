@@ -60,6 +60,7 @@ the app beside the files it covers. Do not remove it while either person is here
 | `sound-feed.m4a` | Freesound 59319 — vibe_crc, Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |
 | `sound-wood.m4a` | Freesound 59319 — vibe_crc, Freesound 552006 — ZoshP | CC0 |
 | `sound-stone.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound | CC0 |
+| `sound-clack.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound | CC0 |
 | `sound-light.m4a` | Freesound 475879 — EpicSoundEffects, Freesound 414767 — samarobryn | CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |

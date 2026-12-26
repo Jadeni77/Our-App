@@ -9,6 +9,9 @@ import UIKit
 /// The look is mostly art, but the parts of it that are *settings* are cheap to
 /// pin and expensive to lose: ground silently missing one of its sheets looks
 /// merely "a bit flat", which nobody files a bug about.
+///
+/// On the main thread, because it makes shapes and what they are made of: see `SCNTransaction.workOff`.
+@MainActor
 struct IslandLookTests {
     private func sheet(_ material: SCNMaterial, _ name: String) -> Any? {
         (material.value(forKey: name) as? SCNMaterialProperty)?.contents

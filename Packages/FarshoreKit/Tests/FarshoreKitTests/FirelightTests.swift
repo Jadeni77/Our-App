@@ -24,6 +24,10 @@ struct FirelightTests {
         private let fire = FirePosition(id: UUID(), x: 0, z: 0)
         /// Seconds there are left in it.
         var left = FireRules.full
+        /// How much of it is there, for somebody who is at it, or `nil` if there is nobody.
+        var share: Double?
+        /// Where they are.
+        var somebody = SIMD2(0, -1.3)
         /// When it was last looked at.
         private var last: Double?
         nonisolated static let floor = SIMD3<Float>(0, 40, 0)
@@ -54,23 +58,25 @@ struct FirelightTests {
 
         /// A real one, stones and flames and all, where the light comes from.
         ///
-        /// - Parameter isNew: lit in front of the camera, and not there before it.
+        /// - Parameter isNew: laid in front of the camera, and lit just now.
         func build(isNew: Bool = false, only part: Part = .all) throws {
             let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module)))
             let fires = PlacementNodes(on: Ground.flat(at: Double(Self.floor.y)), kit: kit)
             if isNew { fires.reconcile([]) }
             fires.reconcile([(id: fire.id, kind: .campfire, x: 0, z: 0)])
             fires.enumerateHierarchy { node, _ in
-                guard let material = node.geometry?.firstMaterial else { return }
+                guard let material = node.geometry?.firstMaterial, material.lightingModel == .constant else { return }
                 switch part {
                 case .all: break
-                case .wood: if material.lightingModel == .constant { node.geometry = nil }
+                case .wood: node.geometry = nil
                 case .sparks: if material.shaderModifiers?[.geometry] != Shaders.sparkShape { node.geometry = nil }
                 }
             }
             kit.outdoors.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(fires)
             built = fires
+            // With nobody at it, that is how long it takes until it is there.
+            if isNew, share == nil { fires.burn(seconds: 0, dt: 0.25, eye: .zero, sky: SkyState(timeOfDay: night)) }
         }
 
         /// A spring, with its middle there.
@@ -93,6 +99,14 @@ struct FirelightTests {
             return node
         }
 
+        /// One stone of a fire, all by itself, so far from where it belongs.
+        func put(_ stone: SCNGeometry, of kit: FireKit, off: SIMD3<Float>) {
+            let node = SCNNode(geometry: stone)
+            node.simdPosition = Self.floor + off
+            kit.outdoors.forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(node)
+        }
+
         /// That is part of whoever is playing, or what they carry.
         func belong(_ thing: SCNNode, isLoad: Bool) { atmosphere.dress(player: thing, load: isLoad ? thing.geometry?.materials ?? [] : []) }
 
@@ -109,7 +123,8 @@ struct FirelightTests {
             eye.simdOrientation = Self.turned(back: from - spot)
             atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
             atmosphere.light(by: Firelight(fires: fires, seenFrom: eye.simdPosition, body: body, facing: facing))
-            built?.burn([Hearth(fire, left: left)], seconds: seconds, dt: seconds - (last ?? seconds), eye: eye.simdPosition, sky: atmosphere.state)
+            let work = share.map { PlacementNodes.Work(fire: fire.id, share: $0, from: somebody) }
+            built?.burn([Hearth(fire, left: left)], work: work, seconds: seconds, dt: seconds - (last ?? seconds), eye: eye.simdPosition, sky: atmosphere.state)
             last = seconds
             built?.isHidden = fires.isEmpty
             let size = CGSize(width: across, height: across)
@@ -277,10 +292,12 @@ struct FirelightTests {
         old.reconcile(fire)
         new.reconcile([])
         new.reconcile(fire)
-        let share = (0...40).map { tenth -> Float in
+        let all = (0...45).map { tenth -> Float in
             for fires in [old, new] { fires.burn(seconds: 50 + Double(tenth) / 10, dt: 0.1, eye: .zero, sky: sky) }
-            return new.lights[0].w / old.lights[0].w
+            return (new.lights.first?.w ?? 0) / old.lights[0].w
         }
+        let share = Array(all.drop { $0 == 0 })
+        #expect(all.count - share.count == 2, "it gives light before it is there: \(all.prefix(5))")
         #expect((0.05...0.3).contains(share[0]))
         #expect(zip(share, share.dropFirst()).allSatisfy { $0 <= $1 }, "\(share)")
         #expect((0.3...0.8).contains(share[13]), "half way there after a second or so: \(share[13])")
@@ -336,15 +353,60 @@ struct FirelightTests {
             return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
         }
         let cold = try embers(new, after: 0), hot = try embers(old, after: 0)
-        #expect(hot > 0.01 && cold < hot * 0.2, "\(cold), and \(hot) is usual")
-        let later = try embers(new, after: 3), then = try embers(old, after: 3)
+        #expect(hot > 0.005 && cold < hot * 0.2, "\(cold), and \(hot) is usual")
+        // The wood glows as soon as it has caught, and what lies under it only once there are coals.
+        let soon = try embers(new, after: 3), usual = try embers(old, after: 3)
+        #expect(soon > usual * 0.4 && soon < usual * 0.9, "\(soon), and \(usual) is usual")
+        let later = try embers(new, after: 13), then = try embers(old, after: 13)
         #expect(abs(later - then) < then * 0.05, "\(later), and \(then) is usual")
 
         let lit = Clearing(), justLit = Clearing()
         try lit.build()
         try justLit.build(isNew: true)
-        let usual = try glow(lit, 0.8).x, first = try glow(justLit, 0.8).x
-        #expect(usual > 0.02 && first < usual * 0.3, "\(first), and \(usual) is usual")
+        let much = try glow(lit, 0.8).x, first = try glow(justLit, 0.8).x
+        #expect(much > 0.02 && first < much * 0.3, "\(first), and \(much) is usual")
+    }
+
+    /// **Wood that is only being laid does not glow**, on its way there as little as when it lies
+    /// there. And what they take out of a fire glows no more than it did in there.
+    @Test(arguments: [SIMD2(0, -1.3), SIMD2(-1.3, 0)]) func whatIsInTheirHandsDoesNotGlow(somebody: SIMD2<Double>) throws {
+        let usual = Clearing(), laying = Clearing(), clearing = Clearing(), elsewhere = [SIMD4<Float>(500, 0, 0, 1)]
+        laying.share = 0
+        for one in [laying, clearing] { one.somebody = somebody }
+        try usual.build(only: .wood)
+        try laying.build(isNew: true, only: .wood)
+        try clearing.build(only: .wood)
+        func embers(_ clearing: Clearing, after seconds: Double) throws -> Double {
+            let seen = try clearing.photograph(SIMD3(0, 0.25, 0), from: SIMD3(0.6, 1.4, -2), after: seconds, fires: elsewhere, across: 96)
+            return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
+        }
+        let hot = try embers(usual, after: 0)
+        #expect(hot > 0.005, "or there is nothing to look for: \(hot)")
+        laying.left = 0
+        var before = try embers(clearing, after: 0)
+        clearing.left = 0
+        for time in stride(from: 0.1, to: Laying.seconds, by: 0.1) {
+            laying.share = time / Laying.seconds
+            clearing.share = 1 - time / Laying.seconds
+            let cold = try embers(laying, after: time), now = try embers(clearing, after: time)
+            #expect(cold < hot * 0.05, "\(time) s: \(cold), and \(hot) is usual once it burns")
+            #expect(now < before * 1.05 + hot * 0.02, "\(time) s: \(before), and then \(now)")
+            before = now
+        }
+    }
+
+    /// **Wood does not glow like a lamp, it glows in its cracks.** What is between them is black, and
+    /// by day there is more of that to be seen than of the glow.
+    @Test(arguments: [0.36, night]) func embersGlowInTheCracks(hour: Double) throws {
+        let clearing = Clearing(), across = 256
+        try clearing.build(only: .wood)
+        let seen = try clearing.photograph(SIMD3(0, 0.2, 0), from: SIMD3(0, 0.9, -1.3), hour: hour, fires: [SIMD4<Float>(500, 0, 0, 1)], across: across)
+        let glows = seen.map { $0.x > 0.15 && $0.x > $0.z * 4 }, black = seen.filter { max($0.x, $0.y, $0.z) < 0.06 }.count, many = glows.filter { $0 }.count
+        let share = Double(many) / Double(many + black)
+        /// How often one turns into the other, from left to right, for as much as there is of it.
+        let turns = Double(zip(glows, glows.dropFirst()).filter { $0 != $1 }.count) / Double(max(many, 1))
+        #expect(share > 0.05 && share < 0.35, "\(share) of what has burnt glows")
+        #expect(turns > 0.25, "it is one flat patch: \(turns)")
     }
 
     /// They fly up out of the flames, so they get no higher than those do.
@@ -364,21 +426,20 @@ struct FirelightTests {
         #expect(first.high < 0.005, "\(first), and \(usual) is usual")
     }
 
-    /// They are laying it on, so it is not all there yet.
-    @Test func theWoodGoesOnAsTheyLayIt() throws {
-        let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module)))
-        let fires = PlacementNodes(on: Ground.flat(), kit: kit), sky = SkyState(timeOfDay: Self.night)
-        fires.reconcile([])
-        fires.reconcile([(id: UUID(), kind: .campfire, x: 0, z: 0)])
-        let logs = try #require(kit.logs?.materials.first)
-        let burnt = fires.childNodes { node, _ in node.geometry?.materials.contains(logs) == true }, pile = try #require(burnt.first)
-        func high(after seconds: Double) -> Float {
-            fires.burn(seconds: 10, dt: seconds, eye: .zero, sky: sky)
-            return pile.simdScale.y
+    /// **Wood is not black before it has burnt.** By day, and only what lies there.
+    @Test func theWoodOfANewFireIsNotBurntYet() throws {
+        let old = Clearing(), new = Clearing()
+        try old.build(only: .wood)
+        try new.build(isNew: true, only: .wood)
+        /// How much of the picture is black, or red hot. In neither of them is there any blue.
+        func black(_ clearing: Clearing, after seconds: Double) throws -> Double {
+            let seen = try clearing.photograph(SIMD3(0, 0.25, 0), from: SIMD3(0, 1.1, -1.1), hour: 0.36, after: seconds, across: 96)
+            return Double(seen.filter { $0.z < 0.06 }.count) / Double(seen.count)
         }
-        let first = high(after: 0), later = high(after: 1.3)
-        #expect((0.4...0.75).contains(first) && later > first + 0.1 && later < 0.95, "\(first), \(later)")
-        #expect(high(after: 1.7) == 1)
+        let fresh = try black(new, after: 0), usual = try black(old, after: 0)
+        #expect(usual > 0.05 && fresh < usual * 0.4, "\(fresh), and \(usual) is usual")
+        let later = try black(new, after: 12), then = try black(old, after: 12)
+        #expect(abs(later - then) < then * 0.05, "\(later), and \(then) is usual")
     }
 
     // MARK: - One that runs out
@@ -479,8 +540,55 @@ struct FirelightTests {
             return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
         }
         let usual = try embers(FireRules.full), low = try embers(30), out = try embers(0)
-        #expect(usual > 0.01 && out < usual * 0.02, "\(out), and \(usual) is usual")
+        #expect(usual > 0.005 && out < usual * 0.02, "\(out), and \(usual) is usual")
         #expect(low > usual * 0.3, "one that is nearly out is a heap of coals: \(low), and \(usual) is usual")
+    }
+
+    /// **Nothing glows any more in a fire that they have put out**, however short it had been burning:
+    /// not by the time that they take the wood out of it.
+    @Test(arguments: [0.5, 1.2, 2, 5]) func whatIsPutOutGoesDark(after seconds: Double) throws {
+        let usual = Clearing(), clearing = Clearing(), elsewhere = [SIMD4<Float>(500, 0, 0, 1)]
+        try usual.build(only: .wood)
+        try clearing.build(isNew: true, only: .wood)
+        func embers(_ clearing: Clearing, after seconds: Double, across: Int = 96) throws -> Double {
+            let seen = try clearing.photograph(SIMD3(0, 0.2, 0), from: SIMD3(0, 1.4, -2), after: seconds, fires: elsewhere, across: across)
+            return seen.map { max($0.x - $0.z, 0) }.reduce(0, +) / Double(seen.count)
+        }
+        for when in [0, seconds] { _ = try embers(clearing, after: when, across: 8) }
+        clearing.left = 0
+        let out = try embers(clearing, after: seconds + 2), much = try embers(usual, after: 0)
+        #expect(much > 0.005 && out < much * 0.1, "\(out), and \(much) is usual")
+    }
+
+    /// **A stone is the same stone in their hand as in its place.** What it goes over on the way there
+    /// makes it no lighter and no darker.
+    @Test func nothingChangesItsShadeOnTheWay() throws {
+        let kit = FireKit(props: try #require(Props(terrain: Ground.flat(), in: .module))), stone = try #require(kit.stones.first)
+        let shades = try [0, 0.4, 0.8, 1.2, 1.6].map { (off: Float) -> Double in
+            let clearing = Clearing(), away = SIMD3(off, 0, off / 2), spot = stone.at + away
+            clearing.put(stone.shape, of: kit, off: away)
+            let seen = try clearing.photograph(spot, from: spot + SIMD3(0, 0.5, -0.5), hour: 0.36, fires: [], across: 48), across = 48
+            let middle = seen.indices.filter { hypot(Double($0 % across - across / 2), Double($0 / across - across / 2)) < 5 }
+            return middle.map { brightness(seen[$0]) }.reduce(0, +) / Double(middle.count)
+        }
+        #expect(shades[0] > 0.01 && shades.max()! < shades.min()! * 1.02, "\(shades)")
+    }
+
+    /// **Ashes are pale.** From where they stand it is to be seen that it is out, by day as well, when
+    /// it threw no light before either.
+    @Test func aFireThatIsOutIsPale() throws {
+        /// How much of the ground inside the ring is grey, and not dark.
+        func pale(_ left: Double) throws -> Double {
+            let clearing = Clearing(), across = 128
+            try clearing.build(only: .wood)
+            clearing.left = left
+            _ = try clearing.photograph(SIMD3(0, 0, 0), from: SIMD3(0, 2.2, -0.5), hour: 0.36, after: 0, across: 32)
+            let seen = try clearing.photograph(SIMD3(0, 0, 0), from: SIMD3(0, 2.2, -0.5), hour: 0.36, after: 8, across: across)
+            let inside = seen.indices.filter { hypot(Double($0 % across - across / 2), Double($0 / across - across / 2)) < Double(across) * 0.13 }.map { seen[$0] }
+            return Double(inside.filter { $0.y > 0.10 && $0.x < $0.z * 1.8 }.count) / Double(inside.count)
+        }
+        let burning = try pale(FireRules.full), low = try pale(30), out = try pale(0)
+        #expect(out > 0.06 && out > burning * 4 && out > low * 4, "\(burning) of it when it burns, \(low) when it is low, and \(out) when it is out")
     }
 
     /// It has caught, and it says so. A moment later it burns as it does with that much in it.
@@ -520,6 +628,7 @@ struct FirelightTests {
         burning.go(2, left: 0)
         #expect(burning.drawn.count > 2, "the ring, and what is left of the wood")
         burning.takeApart()
+        burning.go(0.4, left: 0)
         #expect(!burning.isThere && burning.drawn == [smoke])
         let much = try #require(burning.size(\.smoke))
         burning.go(6, left: 0)
@@ -529,13 +638,15 @@ struct FirelightTests {
         #expect(burning.fires.childNodes.isEmpty)
     }
 
-    /// Off again before their hands were at it, it has been put out all the same.
+    /// Off again before their hands were at it, it has been put out all the same: within a second,
+    /// and not from one picture to the next.
     @Test func aFireThatIsGoneBurnsNoMore() throws {
         let burning = try Burning(isDrawn: true), smoke = try #require(burning.kit?.smoke)
         burning.go(8, left: 600)
         burning.takeApart()
-        #expect(burning.fires.lights.isEmpty && burning.drawn == [smoke])
-        burning.go(0.1, left: 600)
+        burning.go(1.0 / 30, left: 600)
+        #expect(!burning.isThere && burning.bright() > 0.7)
+        burning.go(0.9, left: 600)
         #expect(burning.fires.lights.isEmpty && burning.drawn == [smoke])
     }
 
@@ -556,7 +667,10 @@ struct FirelightTests {
         burning.go(20, left: 0)
         found.go(1.0 / 30, left: 0)
         #expect(burning.size(\.smoke) == nil && found.size(\.smoke) == nil)
-        for fire in [burning, found] { fire.takeApart() }
+        for fire in [burning, found] {
+            fire.takeApart()
+            fire.go(0.3, left: 0)
+        }
         #expect(burning.fires.childNodes.isEmpty && found.fires.childNodes.isEmpty)
     }
 

@@ -1024,12 +1024,15 @@ struct IslandEngineTests: DrivesAnIsland {
         #expect(engine.clock.isNight(at: Date()))
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
 
-        // It has to catch first. The one that was there has been burning for hours.
+        // None burns before all of it is there, and then it has to catch first. The one that was
+        // there has been burning for hours.
         let home = try #require(engine.fires.first)
         func isHome(_ light: SIMD4<Float>) -> Bool { hypot(Double(light.x) - home.x, Double(light.z) - home.z) < 0.5 }
+        #expect(engine.fires.count == 2 && engine.placementNodes.lights.count == 1 && engine.placementNodes.lights.allSatisfy(isHome))
+        run(engine, for: 0.5, from: 1.2, renderer: renderer)
         let first = engine.placementNodes.lights
         #expect(try #require(first.first { !isHome($0) }).w < (try #require(first.first(where: isHome))).w * 0.4)
-        run(engine, for: 3, from: 1.2, renderer: renderer)
+        run(engine, for: 3, from: 1.8, renderer: renderer)
 
         let atNight = engine.placementNodes.lights
         #expect(engine.fires.count == 2 && atNight.count == 2)
@@ -1134,12 +1137,12 @@ struct IslandEngineTests: DrivesAnIsland {
     @Test func aFireThatIsOutThrowsNoLight() throws {
         let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 1)
-        run(engine, for: 3, from: 1.3, renderer: renderer)
+        run(engine, for: 8, from: 1.3, renderer: renderer)
         let built = try #require(engine.fires.last), lit = try told(ground(engine)).fires
         #expect(lit.count == 2 && Set(lit) == Set(engine.placementNodes.lights))
         #expect(hypot(Double(lit[0].x) - built.x, Double(lit[0].z) - built.z) < 0.15, "the one they are standing at, first")
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 5)
-        run(engine, for: 3, from: 5.3, renderer: renderer)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 10)
+        run(engine, for: 5, from: 10.3, renderer: renderer)
         let left = try told(ground(engine)).fires, home = try #require(engine.fires.first)
         #expect(left.count == 1 && engine.fires.count == 1)
         #expect(hypot(Double(left[0].x) - home.x, Double(left[0].z) - home.z) < 0.15)
@@ -1163,14 +1166,25 @@ struct IslandEngineTests: DrivesAnIsland {
         for material in materials.values { #expect(try told(material).fires.count == 1, "\(material.name ?? "one without a name")") }
     }
 
-    /// Nothing grows in a fire, from the frame it is there to the frame it is not.
+    /// Nothing grows in a fire. **The grass gives way as its stones are laid**, and comes back as they
+    /// are taken away: there is no picture in which all of it is suddenly gone, or there again.
     @Test func theGrassKnowsWhereTheFiresAre() throws {
         let terrain = try island(), renderer = frames(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = spots(on: terrain)[0]
         let grass = try #require(engine.scene.rootNode.childNodes { node, _ in node.geometry?.firstMaterial?.shaderModifiers?[.geometry] == Shaders.bladeShape }
             .first?.geometry?.firstMaterial)
-        func isBare(_ fire: FirePosition) throws -> Bool {
+        /// How far from the middle of it there is no grass.
+        func bare(_ fire: FirePosition) throws -> Double {
             let columns = simd_float4x4(try #require(grass.value(forKey: "meadowBare") as? NSValue).scnMatrix4Value).columns
-            return [columns.0, columns.1, columns.2, columns.3].contains { hypot(Double($0.x) - fire.x, Double($0.y) - fire.z) < 0.01 && Double($0.z) >= FireKit.radius }
+            let place = [columns.0, columns.1, columns.2, columns.3].first { hypot(Double($0.x) - fire.x, Double($0.y) - fire.z) < 0.01 }
+            return max(place.map { Double($0.z) } ?? 0, 0)
+        }
+        func isBare(_ fire: FirePosition) throws -> Bool { try bare(fire) >= FireKit.radius }
+        /// Every picture of so many seconds.
+        func watch(_ fire: FirePosition, for seconds: Double, from: Double) throws -> [Double] {
+            try (1...Int(seconds * 30)).map { picture in
+                engine.renderer(renderer, updateAtTime: from + Double(picture) / 30)
+                return try bare(fire)
+            }
         }
         engine.renderer(renderer, updateAtTime: 1)
         let home = try #require(engine.fires.first)
@@ -1178,13 +1192,15 @@ struct IslandEngineTests: DrivesAnIsland {
         tapBuild(engine, at: spot, on: terrain, renderer: renderer, frame: 2)
         let built = try #require(engine.fires.last)
         #expect(built != home)
-        #expect(try !isBare(built), "nobody has laid it yet")
-        run(engine, for: 3, from: 2.3, renderer: renderer)
+        #expect(try bare(built) == 0, "nobody has laid it yet")
+        let laying = try watch(built, for: 5, from: 2.3)
+        #expect(zip(laying, laying.dropFirst()).allSatisfy { $1 >= $0 && $1 < $0 + 0.08 }, "\(laying)")
         #expect(try isBare(built) && isBare(home))
-        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 6)
+        tapPutOut(engine, fire: built.id, at: spot, on: terrain, renderer: renderer, frame: 8)
         #expect(try isBare(built), "and it is not gone before they have taken it apart")
-        run(engine, for: 3, from: 6.3, renderer: renderer)
-        #expect(try !isBare(built) && isBare(home))
+        let clearing = try watch(built, for: 5, from: 8.3)
+        #expect(zip(clearing, clearing.dropFirst()).allSatisfy { $1 <= $0 && $1 > $0 - 0.08 }, "\(clearing)")
+        #expect(try bare(built) == 0 && isBare(home))
     }
 
     /// Whoever is playing keeps the light of the fire off what is behind them, as
@@ -1208,7 +1224,7 @@ struct IslandEngineTests: DrivesAnIsland {
         }
         let straps = harness.cloth.filter { cloth in !harness.load.contains { $0 === cloth } }
         #expect(try straps.count == 1 && told(straps[0]).body == .zero)
-        person.perform(.tend)
+        person.perform(.lay)
         for frame in 1...45 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
         #expect(try told(ground(engine)).body.w < standing.w - 0.4)
     }
@@ -1615,8 +1631,9 @@ struct IslandEngineTests: DrivesAnIsland {
         let built = await Task.detached { () -> Built? in
             guard let opened = WorldStore.resolve(in: container, islandAsset: IslandDefinition.farshore02.assetName),
                   (try? opened.store.gather(FireRules.price, worldID: opened.worldID, now: Date())) != nil else { return nil }
-            return Built(camp: Camp(container: container, store: opened.store, worldID: opened.worldID),
-                         engine: IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID))
+            let engine = autoreleasepool { IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID) }
+            SCNTransaction.workOff()
+            return Built(camp: Camp(container: container, store: opened.store, worldID: opened.worldID), engine: engine)
         }.value
         let ready = try #require(built)
         return (camp: ready.camp, engine: ready.engine)
@@ -1813,7 +1830,9 @@ final class OffMainFrames: @unchecked Sendable {
         await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
             let turn: @Sendable () -> Void = { [self] in
                 note()
-                let result = work()
+                let result = autoreleasepool { work() }
+                // A picture that is drawn would have done this, and here none is.
+                SCNTransaction.workOff()
                 DispatchQueue.main.async { continuation.resume(returning: result) }
             }
             switch kind {

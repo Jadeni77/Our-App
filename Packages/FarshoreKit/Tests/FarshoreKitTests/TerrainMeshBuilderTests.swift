@@ -4,6 +4,8 @@ import simd
 import Testing
 @testable import FarshoreKit
 
+/// On the main thread, because it makes shapes and what they are made of: see `SCNTransaction.workOff`.
+@MainActor
 struct TerrainMeshBuilderTests {
     private func flatTerrain() -> Terrain {
         let n = 65   // exactly two chunks across, plus the shared seam column
@@ -111,7 +113,7 @@ struct TerrainMeshBuilderTests {
     /// Fewer triangles is the whole reason for it.
     @Test(arguments: [2, 4])
     func aCoarserChunkIsCheaper(step: Int) {
-        let coarse = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: step, skirt: 0)
+        let coarse = TerrainMeshBuilder.mesh(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: step, skirt: 0).geometry()
         #expect(coarse.elements.first?.primitiveCount == (32 / step) * (32 / step) * 2)
     }
 
@@ -120,7 +122,7 @@ struct TerrainMeshBuilderTests {
     @Test(arguments: [2, 4])
     func aCoarserChunkIsTheSameGround(step: Int) {
         let terrain = hills(), chunk = ChunkIndex(x: 1, z: 0)
-        let coarse = Self.placed(TerrainMeshBuilder.geometry(for: chunk, in: terrain, everyNth: step, skirt: 0), chunk, terrain)
+        let coarse = Self.placed(TerrainMeshBuilder.mesh(for: chunk, in: terrain, everyNth: step, skirt: 0).geometry(), chunk, terrain)
         #expect(coarse.map(\.x).min() == 32 && coarse.map(\.x).max() == 64)
         #expect(coarse.map(\.z).min() == 0 && coarse.map(\.z).max() == 32)
         #expect(coarse.allSatisfy { abs(Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z))) < 0.001 })
@@ -130,8 +132,8 @@ struct TerrainMeshBuilderTests {
     /// covers them hangs from the rim, straight down, and faces outward: the
     /// only side it is ever seen from.
     @Test func theSkirtHangsFromTheRimAndFacesOut() {
-        let plain = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: 4, skirt: 0)
-        let skirted = TerrainMeshBuilder.geometry(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: 4, skirt: 2)
+        let plain = TerrainMeshBuilder.mesh(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: 4, skirt: 0).geometry()
+        let skirted = TerrainMeshBuilder.mesh(for: ChunkIndex(x: 0, z: 0), in: hills(), everyNth: 4, skirt: 2).geometry()
         let points = Self.vectors(from: skirted.sources(for: .vertex).first), indices = Self.indices(from: skirted.elements.first)
         let inner = Self.vectors(from: plain.sources(for: .vertex).first).count, faces = Self.indices(from: plain.elements.first).count
         #expect(points.count == inner + 9 * 4)

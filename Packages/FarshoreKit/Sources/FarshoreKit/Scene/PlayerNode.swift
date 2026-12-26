@@ -26,8 +26,8 @@ public final class PlayerNode: SCNNode {
     private(set) var heard = Person.Sounds()
     /// What they have been asked to do with their hands and are not done with, in that order.
     private(set) var errands: [Errand] = []
-    /// What their hands have got to in the last frame.
-    private(set) var reached: [Errand] = []
+    /// What there was to hear of those in the last frame.
+    private(set) var noises: [Noise] = []
     /// How high the water has been on them, and how wet that still is.
     private var tide = (line: -1000.0, wet: 0.0)
 
@@ -54,7 +54,7 @@ public final class PlayerNode: SCNNode {
         worldZ = z
         velocity = .zero
         aside = 0
-        (errands, reached) = ([], [])
+        (errands, noises) = ([], [])
         person?.getUp()
         if let facing { self.facing = facing }
         person?.node.simdOrientation = simd_quatf(angle: Float(self.facing), axis: SIMD3(0, 1, 0))
@@ -62,7 +62,7 @@ public final class PlayerNode: SCNNode {
     }
 
     /// How far ahead of their feet somebody's hands are, down on one knee.
-    static let arm = 0.45
+    static let arm = 0.55
     /// How fast they go up to something of themselves. It is only ever a few steps.
     private static let pace = 2.0
     /// How deep the water is at most where they get down on one knee. In deeper water what they
@@ -78,7 +78,7 @@ public final class PlayerNode: SCNNode {
 
     /// Down, and staying there until they are put somewhere else.
     func fall() {
-        (errands, reached) = ([], [])
+        (errands, noises) = ([], [])
         person?.perform(.fall)
     }
 
@@ -90,10 +90,14 @@ public final class PlayerNode: SCNNode {
     public func step(input: SIMD2<Double>, heading: Double, dt: Double, terrain: Terrain,
                      obstacles: Obstacles = .none) {
         let asked = LocomotionRules.displacement(input: input, heading: heading, dt: 1)
-        reached = []
+        noises = []
         // Nobody is kept from walking off. What they had not got to yet they take in passing, and
         // what they have in their hand they put away as they go.
-        if asked != .zero { (reached, errands) = (errands.filter { !$0.isReached }, errands.filter(\.isReached)) }
+        if asked != .zero {
+            Errand.quiet(&errands)
+            for var errand in errands where !errand.isReached { noises += errand.go(on: 1) }
+            errands.removeAll { !$0.isReached }
+        }
         let wanted = asked == .zero ? onward(dt, terrain) : asked
         velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt)
         let before = SIMD2(worldX, worldZ)
@@ -122,7 +126,9 @@ public final class PlayerNode: SCNNode {
         // that a slope, or a tree, slows the legs with the rest of them.
         let covered = SIMD2(worldX, worldZ) - before
         let sine = sin(facing), cosine = cos(facing), foot = terrain.height(atX: worldX, z: worldZ)
-        heard = person.live(travelled: (covered.x * covered.x + covered.y * covered.y).squareRoot(), seconds: dt,
+        // Looking at what they go for, they may be going away from it.
+        let isBack = ahead != nil && simd_dot(covered, SIMD2(sine, cosine)) < 0
+        heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), seconds: dt,
                             gaze: heading - facing, aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }) { spot in
             let x = worldX + Double(spot.x) * cosine + Double(spot.y) * sine
             let z = worldZ - Double(spot.x) * sine + Double(spot.y) * cosine
@@ -130,18 +136,15 @@ public final class PlayerNode: SCNNode {
         }
         guard !errands.isEmpty else { return }
         if heard.hasDrawn || heard.isAtIt { errands[0].isDrawn = true }
-        if heard.isAtIt {
-            errands[0].isReached = true
-            reached = [errands[0]]
-            errands[0].grasp.map { person.hands?.take($0) }
-        }
+        if heard.isAtIt { errands[0].grasp.map { person.hands?.take($0) } }
+        if heard.isAtIt || errands[0].isReached { noises += errands[0].go(on: person.hands?.done ?? 1) }
     }
 
     /// Done with the first of them: out of their hands and on their back in one and the same
     /// picture. With nobody to be seen there are no hands to wait for.
     private func finish() {
-        guard let first = errands.first, first.isBegun, person?.isReaching != true else { return }
-        if !first.isReached { reached.append(first) }
+        guard errands.first?.isBegun == true, person?.hands?.isAtWork != true else { return }
+        noises += errands[0].go(on: 1)
         errands.removeFirst()
     }
 
@@ -161,20 +164,25 @@ public final class PlayerNode: SCNNode {
     /// - Returns: which way they walk for it, and how fast.
     private func onward(_ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         guard let next = errands.first, !next.isBegun else { return .zero }
-        let way = next.spot - SIMD2(worldX, worldZ), away = simd_length(way), speed = simd_length(velocity)
-        let isNearer = away < next.nearest - Self.pace / 4 * dt
-        (errands[0].nearest, errands[0].stuck) = isNearer ? (away, 0) : (next.nearest, next.stuck + dt)
+        let way = next.spot - SIMD2(worldX, worldZ), away = max(simd_length(way), 1e-6), speed = simd_length(velocity)
+        // A fire has stones round it, and nobody gets down with a boot in those: from there they
+        // step back. On anything else they may be standing.
+        let isStone = next.fire != nil, stand = next.edge + (isStone ? max(Self.arm, person?.room ?? 0) : Self.arm)
+        let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
+        (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + dt)
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
         // way, they do not lean on it for long.
-        let near = next.edge + Self.arm + (speed < 0.5 ? 0.25 : speed * LocomotionRules.answering)
-        guard away > near, errands[0].stuck < 0.5 else {
+        let isSlow = speed < 0.5, on = speed * LocomotionRules.answering
+        let isTooNear = isStone && away < stand - (isSlow ? 0.1 : on), isTooFar = away > (isSlow ? next.edge + Self.arm + 0.25 : stand + on)
+        guard isTooNear || isTooFar, errands[0].stuck < 0.5 else {
             person?.perform(next.act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow)
             errands[0].isBegun = true
             return .zero
         }
         person?.leave()
+        if isTooNear { person?.stepBack(by: stand - away) }
         // Turning round comes first.
-        return way / away * Self.pace * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
+        return way / away * Self.pace * (isTooNear ? -0.5 : 1) * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
     }
 
     /// One step, and by how much it had to turn aside.

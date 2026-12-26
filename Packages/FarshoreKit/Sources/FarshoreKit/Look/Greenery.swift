@@ -133,9 +133,10 @@ final class Greenery {
     }
 
     /// `player` parts the grass; `eye` decides what is worth drawing; and nothing
-    /// that can be walked through is left standing in one of the `fires`.
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition]) {
-        meadow.apply(eye: eye, player: player, fires: fires)
+    /// that can be walked through is left standing in one of the `fires`. There is
+    /// no grass where it is `bare`: x, z, and how far from there.
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>]) {
+        meadow.apply(eye: eye, player: player, bare: bare)
         if fires != self.fires {
             self.fires = fires
             for (thing, node) in litter { node.isHidden = isCleared(thing) }
@@ -312,16 +313,16 @@ final class Meadow {
               Self.crowd(Self.flowers, of: Self.crossedCards()))
     }
 
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition]) {
-        func nearest(_ spots: [SIMD2<Float>], _ most: Int, clear: Float) -> [SIMD4<Float>] {
-            let here = SIMD2(eye.x, eye.z)
-            return spots.sorted { simd_distance_squared($0, here) < simd_distance_squared($1, here) }.prefix(most).map { SIMD4($0.x, $0.y, clear, 0) }
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, bare: [SIMD3<Float>]) {
+        func nearest(_ spots: [SIMD3<Float>], _ most: Int) -> [SIMD3<Float>] {
+            func away(_ spot: SIMD3<Float>) -> Float { hypot(spot.x - eye.x, spot.y - eye.z) }
+            return Array(spots.sorted { away($0) < away($1) }.prefix(most))
         }
         // The one spring near enough to be looked into, since no two are that close;
         // and the fires.
-        let bare = nearest(springs, 1, clear: Float(ForageField.pool) - 0.06) + nearest(fires.map { SIMD2(Float($0.x), Float($0.z)) }, Firelight.most, clear: Float(FireKit.radius) + 0.06)
+        let pools = springs.map { SIMD3($0.x, $0.y, Float(ForageField.pool) - 0.06) }
         var places = simd_float4x4(columns: (Self.nowhere, Self.nowhere, Self.nowhere, Self.nowhere))
-        for (i, place) in bare.enumerated() { places[i] = place }
+        for (i, place) in (nearest(pools, 1) + nearest(bare, Firelight.most)).enumerated() { places[i] = SIMD4(place, 0) }
         let over = max(eye.y - Float(terrain.height(atX: Double(eye.x), z: Double(eye.z))), 0)
         for ring in rings {
             ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)

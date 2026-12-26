@@ -151,16 +151,17 @@ struct IslandSoundTests {
         #expect(isle.go(3).joined().isEmpty)
     }
 
-    /// They lay the wood, and it catches: when their hands are there, and not at the press.
+    /// They put down stone after stone, and then the wood, and it catches: as their hands do it, and
+    /// not at the press.
     @Test func aFireIsHeardToCatch() throws {
         let isle = try Isle(), landing = isle.terrain.landing
         isle.stand(landing.x, landing.z + 14)
         isle.go(0.2)
         isle.engine.ask(.build)
-        let heard = isle.go(4), when = heard.indices.filter { !heard[$0].isEmpty }
+        let heard = isle.go(5), when = heard.indices.filter { !heard[$0].isEmpty }, all = Array(heard.joined())
         #expect(isle.engine.fires.count == 2)
-        #expect(Set(heard.joined()) == [.wood, .light] && Array(heard.joined()).count == 2)
-        #expect(when.count == 1 && (18...33).contains(when[0]), "after \(when) frames")
+        #expect(all.filter { $0 == .clack }.count == Laying.stones.count && all.filter { $0 != .clack } == [.wood, .light] && all.last == .light, "\(all)")
+        #expect((25...41).contains(when[0]) && abs(Double(when.last! - when[0]) / 30 - Laying.seconds + Laying.fall) < 0.05, "after \(when) frames")
 
         // And there is nothing to hear where there may not be one.
         isle.engine.ask(.build)
@@ -187,27 +188,44 @@ struct IslandSoundTests {
         #expect(feed(after: 0).isEmpty)
     }
 
-    /// When they have gone up to it and their hands are there. One that is cold already is only
-    /// stones.
-    @Test(arguments: [(0.0, Noise.hiss), (FireRules.full, .stone)]) func aFirePutOutHisses(after seconds: Double, as noise: Noise) throws {
+    /// When they have gone up to it and their hands are there, and then they take it apart. One that is
+    /// cold already does not hiss.
+    @Test(arguments: [(0.0, true), (FireRules.full, false)]) func aFirePutOutHisses(after seconds: Double, does isBurning: Bool) throws {
         let isle = try Isle(), landing = isle.terrain.landing
         isle.stand(landing.x, landing.z + 14)
         isle.go(0.2)
         isle.engine.ask(.build)
-        isle.go(4)
+        isle.go(5)
         isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: seconds, isNight: false, now: Date())
         isle.go(0.1)
         isle.engine.ask(.putOut(try #require(isle.engine.fires.last).id))
-        let heard = isle.go(4)
+        let heard = isle.go(6), all = heard.joined().filter { if case .step = $0 { false } else { true } }
         #expect(isle.engine.fires.count == 1)
         #expect(heard[0].isEmpty, "not before they are there")
-        #expect(steps(heard).count + 1 == Array(heard.joined()).count && heard.joined().contains(noise), "\(Array(heard.joined()))")
+        let first: [Noise] = isBurning ? [.hiss, .wood] : [.wood], stones = [Noise](repeating: .clack, count: Laying.stones.count)
+        #expect(all == first + stones, "\(all)")
 
         // The last one stays, and says nothing.
         isle.stand(landing.x, landing.z)
         isle.go(0.2)
         isle.engine.ask(.putOut(try #require(isle.engine.fires.first).id))
         #expect(isle.go(3).joined().isEmpty)
+    }
+
+    /// They lay one, are to take it apart again, and walk off before either is done. It has never burnt:
+    /// it neither catches nor hisses.
+    @Test(arguments: [0.2, 2.0]) func whatHasNeverBurntDoesNotHiss(offAfter seconds: Double) throws {
+        let isle = try Isle(), landing = isle.terrain.landing
+        isle.stand(landing.x, landing.z + 14)
+        isle.go(0.2)
+        isle.engine.ask(.build)
+        isle.go(0.1)
+        isle.engine.ask(.putOut(try #require(isle.engine.fires.last).id))
+        let before = isle.go(seconds)
+        #expect(isle.engine.fires.count == 1 && isle.engine.player.errands.count == 2)
+        isle.engine.write { $0.input = SIMD2(0, -1) }
+        let all = (before + isle.go(2)).joined()
+        #expect(all.contains(.clack) && !all.contains(.light) && !all.contains(.hiss), "\(all)")
     }
 
     // MARK: - Ears

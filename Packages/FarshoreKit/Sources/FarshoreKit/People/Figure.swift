@@ -48,12 +48,15 @@ struct Figure {
         let loops: Bool
         /// Metres per second this was walked at. Zero for standing still.
         let speed: Double
-        let hips: [SIMD3<Float>]
+        var hips: [SIMD3<Float>]
         /// Frame by frame, every bone in order.
         let turns: [simd_quatf]
         let bones: [Bone]
         /// Which of the bones are the feet, left and right.
         let feet: [Int]
+        /// How far from where the turns put it each of them belongs, frame by frame. Empty if it is
+        /// there that they belong.
+        var shifts: [[SIMD3<Float>]] = []
 
         var seconds: Double { Double(loops ? frames : max(frames - 1, 1)) / fps }
         /// Metres from one left footfall to the next.
@@ -70,18 +73,22 @@ struct Figure {
             }
             let first = min(Int(at), frames - 1)
             let next = loops ? (first + 1) % frames : min(first + 1, frames - 1)
-            var pose = frame(first).toward(frame(next), Float(at - Double(first)))
+            let part = Float(at - Double(first))
+            var pose = frame(first).toward(frame(next), part)
             // Out of the turns between two frames as well: a foot goes round its knee in an arc.
             // The straight way is shorter, and running their knees would tremble.
             let places = Figure.joints(of: pose, bones).places
             pose.ankles = feet.map { places[$0] }
+            if !shifts.isEmpty {
+                for i in feet.indices { pose.ankles[i] += simd_mix(shifts[first][i], shifts[next][i], SIMD3(repeating: part)) }
+            }
             return pose
         }
 
         /// `through` is how far along it is, 0…1.
         func pose(through: Double) -> Pose { pose(at: through * seconds) }
 
-        private func frame(_ n: Int) -> Pose {
+        func frame(_ n: Int) -> Pose {
             Pose(hips: hips[n], turns: Array(turns[(n * bones.count)..<((n + 1) * bones.count)]), ankles: [])
         }
     }
@@ -125,6 +132,12 @@ struct Figure {
         return (turns, places)
     }
 
+    /// The way from the ankle to the toes, of the left foot and of the right one.
+    func feet(of pose: Pose) -> [SIMD3<Float>] {
+        let places = joints(of: pose).places
+        return ["L", "R"].compactMap { side in bone(side + " Foot").flatMap { ankle in bone(side + " Toe0").map { places[$0] - places[ankle] } } }
+    }
+
     /// Where a point of the skin is, in the same space: every bone that holds it has its say.
     func skin(_ point: Int, _ joints: Joints) -> SIMD3<Float> {
         let says = weights[point], bones = holds[point]
@@ -165,6 +178,12 @@ extension Figure {
             return Double((top + down) % frames) / Double(frames)
         }
         return SIMD2(lands("L"), lands("R"))
+    }
+
+    /// When the left foot swings past the right one, as a share of the stride.
+    func passing(of clip: Clip) -> Double {
+        let frames = 60, ahead = (0...frames).map { clip.pose(through: Double($0) / Double(frames)).ankles }.map { $0[0].z - $0[1].z }
+        return Double((1...frames).first { ahead[$0 - 1] <= 0 && ahead[$0] > 0 } ?? 0) / Double(frames)
     }
 }
 

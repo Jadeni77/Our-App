@@ -170,7 +170,7 @@ extension DrivesAnIsland {
                            fire: UUID,
                            at spot: (x: Double, z: Double), on terrain: Terrain,
                            renderer: SCNRenderer, frame: TimeInterval) {
-        engine.player.place(x: spot.x, z: spot.z, on: terrain)
+        stand(engine, short: spot, on: terrain)
         engine.renderer(renderer, updateAtTime: frame)
         engine.ask(.putOut(fire))
         for later in [0.1, 0.2] { engine.renderer(renderer, updateAtTime: frame + later) }

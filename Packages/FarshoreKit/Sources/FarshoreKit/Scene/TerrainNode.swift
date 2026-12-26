@@ -38,15 +38,15 @@ public final class TerrainNode: SCNNode {
     /// than used — the spike's whole gate is that it stays cheap.
     public func rebuild(chunks: Set<ChunkIndex>) {
         let wanted = Array(chunks.filter { chunkNodes[$0] != nil })
-        var built = [SCNGeometry?](repeating: nil, count: wanted.count)
+        var built = [[Level]](repeating: [], count: wanted.count)
         built.withUnsafeMutableBufferPointer { slots in
             // Each writes its own slot and nothing else.
             nonisolated(unsafe) let slots = slots
-            DispatchQueue.concurrentPerform(iterations: wanted.count) { slots[$0] = self.build(wanted[$0]) }
+            DispatchQueue.concurrentPerform(iterations: wanted.count) { slots[$0] = self.levels(of: wanted[$0]) }
         }
-        for (index, geometry) in zip(wanted, built) {
+        for (index, levels) in zip(wanted, built) {
             chunkNodes[index]?.simdPosition = TerrainMeshBuilder.middle(of: index, in: terrain)
-            chunkNodes[index]?.geometry = geometry
+            chunkNodes[index]?.geometry = shape(of: levels)
         }
     }
 
@@ -58,17 +58,24 @@ public final class TerrainNode: SCNNode {
     static let coarser: [(everyNth: Int, from: Double)] = [(2, 80), (4, 165)]
     private static let patience = 300.0
 
-    /// `nil` for seabed too deep to be seen through the water.
-    private func build(_ index: ChunkIndex) -> SCNGeometry? {
-        let full = TerrainMeshBuilder.geometry(for: index, in: terrain, everyNth: 1, skirt: 0.6)
-        guard Double(TerrainMeshBuilder.middle(of: index, in: terrain).y + full.boundingBox.max.y) > terrain.definition.seaLevel - 7 else { return nil }
-        full.materials = [material]
-        full.levelsOfDetail = Self.coarser.map { level in
-            let geometry = TerrainMeshBuilder.geometry(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth))
-            geometry.materials = [material]
+    /// What a chunk is drawn from, and from how many metres away on.
+    private typealias Level = (mesh: TerrainMeshBuilder.Mesh, from: Double)
+
+    /// The finest first. None for seabed too deep to be seen through the water.
+    private func levels(of index: ChunkIndex) -> [Level] {
+        let full = TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: 1, skirt: 0.6), highest = full.points.map(\.y).max() ?? 0
+        guard Double(TerrainMeshBuilder.middle(of: index, in: terrain).y + highest) > terrain.definition.seaLevel - 7 else { return [] }
+        return [(full, 0)] + Self.coarser.map { level in
             let lost = TerrainMeshBuilder.lost(from: index, in: terrain, everyNth: level.everyNth)
-            return SCNLevelOfDetail(geometry: geometry, worldSpaceDistance: max(level.from, lost * Self.patience))
+            return (TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth)),
+                    max(level.from, lost * Self.patience))
         }
-        return full
+    }
+
+    private func shape(of levels: [Level]) -> SCNGeometry? {
+        let shapes = levels.map { $0.mesh.geometry() }
+        for shape in shapes { shape.materials = [material] }
+        shapes.first?.levelsOfDetail = zip(shapes, levels).dropFirst().map { SCNLevelOfDetail(geometry: $0, worldSpaceDistance: $1.from) }
+        return shapes.first
     }
 }

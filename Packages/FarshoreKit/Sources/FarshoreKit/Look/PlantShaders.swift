@@ -219,11 +219,12 @@ extension Shaders {
     _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
     """
 
-    /// For wood and stone that never moves and is always all there.
-    static let stillShape = solidShape(tint: "fsRoll(floor(fsAt.xz * 1.3))", heat: "fsPack.y")
+    /// For what a fire is made of. How light it is goes by where it is in the fire, and not by where
+    /// that is: a stone in somebody's hand is the same stone.
+    static let fireShape = solidShape(tint: "fsRoll(floor(_geometry.position.xz * 1.3))", heat: "fsPack.y")
 
     /// For wood that is carried about. Each stick has a shade of its own and keeps it: by where
-    /// it is, as with what never moves, it would change at every other step.
+    /// it is, as with a tree, it would change at every other step.
     static let carriedShape = solidShape(tint: "fsPack.y", heat: "0.0")
 
     private static func solidShape(tint: String, heat: String) -> String { """
