@@ -34,8 +34,10 @@ final class Hands {
     /// Where a wrist is, how the hand is turned there, and which way the elbow points.
     private struct Hold {
         var wrist: SIMD3<Float>, turn: simd_quatf, elbow: SIMD3<Float>
+        /// How much of that is as it was recorded, 0 to 1.
+        var own: Float = 0
 
-        init(wrist: SIMD3<Float>, turn: simd_quatf, elbow: SIMD3<Float>) { (self.wrist, self.turn, self.elbow) = (wrist, turn, elbow) }
+        init(wrist: SIMD3<Float>, turn: simd_quatf, elbow: SIMD3<Float>, own: Float = 0) { (self.wrist, self.turn, self.elbow, self.own) = (wrist, turn, elbow, own) }
 
         /// With that spot in the palm, so far from the bones of it.
         init(at spot: SIMD3<Float>, turn: simd_quatf, elbow: SIMD3<Float>, deep: Float = 0.035) {
@@ -44,15 +46,15 @@ final class Hands {
 
         func toward(_ other: Hold, _ t: Float) -> Hold {
             let part = SIMD3<Float>(repeating: t)
-            return Hold(wrist: simd_mix(wrist, other.wrist, part), turn: Figure.between(turn, other.turn, t), elbow: simd_normalize(simd_mix(elbow, other.elbow, part)))
+            return Hold(wrist: simd_mix(wrist, other.wrist, part), turn: Figure.between(turn, other.turn, t), elbow: simd_normalize(simd_mix(elbow, other.elbow, part)), own: simd_mix(own, other.own, t))
         }
 
         /// The same within a joint, and out of it again.
         func within(_ at: SIMD3<Float>, _ turned: simd_quatf) -> Hold {
             let back = turned.inverse
-            return Hold(wrist: back.act(wrist - at), turn: back * turn, elbow: back.act(elbow))
+            return Hold(wrist: back.act(wrist - at), turn: back * turn, elbow: back.act(elbow), own: own)
         }
-        func out(of at: SIMD3<Float>, _ turned: simd_quatf) -> Hold { Hold(wrist: at + turned.act(wrist), turn: turned * turn, elbow: turned.act(elbow)) }
+        func out(of at: SIMD3<Float>, _ turned: simd_quatf) -> Hold { Hold(wrist: at + turned.act(wrist), turn: turned * turn, elbow: turned.act(elbow), own: own) }
     }
     /// From the wrist to where the hand closes round something.
     private static let palm: Float = 0.095
@@ -85,7 +87,7 @@ final class Hands {
         /// So long after they were asked for something else. No hand stops all at once.
         func after(_ seconds: Double) -> Hold {
             let on = 0.06 * (1 - exp(-Float(seconds) / 0.06))
-            return Hold(wrist: hold.wrist + speed * on, turn: hold.turn, elbow: simd_normalize(hold.elbow + swing * on))
+            return Hold(wrist: hold.wrist + speed * on, turn: hold.turn, elbow: simd_normalize(hold.elbow + swing * on), own: hold.own)
         }
     }
 
@@ -141,7 +143,7 @@ final class Hands {
                 var down = own.map { (from: times[$0] - 0.03, to: times[$0] + 0.10, place: Place.laying($0)) } + [(Laying.seconds - 0.09, Laying.seconds, .laying(times.count))]
                 if what == .clear { down = down.reversed().map { (Laying.seconds - $0.to, Laying.seconds - $0.from, $0.place) } }
                 (down[0].from, down[down.count - 1].to) = (0, Laying.seconds + 0.04)
-                return [(-0.45 + 0.09 * Double(hand), nil)] + down.flatMap { [($0.from, $0.place), ($0.to, $0.place)] } + [(Laying.seconds + 0.60, nil)]
+                return [(-0.45 + 0.09 * Double(hand), nil)] + down.flatMap { [($0.from, $0.place), ($0.to, $0.place)] } + [(Laying.seconds + 0.80, nil)]
             }
             return Plan(right: way(0), left: way(1), to: Laying.seconds, fist: 0.2, isCarried: false)
         case .gather:
@@ -347,16 +349,17 @@ final class Hands {
             let joints = figure.joints(of: leant), high = arms.reduce(.zero) { $0 + joints.places[$1.upper] * share }
             return (joints.places[pelvis], high, simd_distance(high, goal) - long)
         }
-        /// No more than `most`, and nobody sees when it is that much: at a hard stop so did they.
-        func most(_ most: Float, _ much: Float, soft: Float) -> Float {
-            let part = simd_clamp(0.5 + 0.5 * (most - much) / soft, 0, 1)
-            return simd_mix(most, much, part) - soft * part * (1 - part)
+        /// How far the back turns when it ought to turn so much. No farther than 1.2, and nobody sees
+        /// when it is that far: at a hard stop so did they.
+        func bent(_ much: Float) -> Float {
+            let part = simd_clamp(0.5 + 0.5 * (1.2 - much) / 0.3, 0, 1)
+            return max(simd_mix(1.2, much, part) - 0.3 * part * (1 - part), 0)
         }
         // The hips come along a little, the back does what it can, and the hips the rest of it.
         let first = now()
         guard first.short > 0 else { return lean }
         let ahead = SIMD3(goal.x - first.high.x, 0, goal.z - first.high.z)
-        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * most(0.12, first.short * 0.3, soft: 0.06)
+        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * min(0.12, first.short * 0.3)
         for _ in 0..<5 {
             let (low, high, short) = now()
             // Off by as much as could be seen, it was a twitch whenever it took one turn more.
@@ -364,8 +367,7 @@ final class Hands {
             let body = high - low, way = goal - low, r = simd_length(body), t = simd_length(way)
             axis = axis ?? simd_normalize(simd_cross(body, way))
             let between = acos(min(max(simd_dot(body, way) / (r * t), -1), 1)), left = acos(min(max((r * r + t * t - long * long) / (2 * r * t), -1), 1))
-            let angle = most(1.2, simd_length(lean.turn) + between - left, soft: 0.3)
-            lean.turn = axis! * max(angle, 0)
+            lean.turn = axis! * bent(simd_length(lean.turn) + between - left)
         }
         let rest = now()
         if rest.short > 0 { lean.hips += simd_normalize(goal - rest.high) * min(rest.short, 0.25) }
@@ -445,9 +447,11 @@ final class Hands {
     private func turns(_ arm: Arm, _ hold: Hold, _ joints: Figure.Joints) -> [simd_quatf] {
         let a = simd_length(figure.bones[arm.fore].offset), b = simd_length(figure.bones[arm.hand].offset)
         let way = hold.wrist - joints.places[arm.upper], far = max(simd_length(way), 1e-4), ahead = way / far
-        // Never quite straight. An elbow that has been comes out of it all at once.
+        // Never quite straight. An elbow that has been comes out of it all at once. As straight as it
+        // was recorded it may be: both of them jumped when somebody began on something, and again when
+        // they were done.
         let long = a + b, near = long * 0.93, room = long * 0.07, soft = far < near ? far : near + room * (1 - exp((near - far) / room))
-        let reach = max(soft, abs(a - b) + 0.01), out = simd_normalize(hold.elbow - ahead * simd_dot(hold.elbow, ahead))
+        let reach = max(simd_mix(soft, min(far, long), hold.own), abs(a - b) + 0.01), out = simd_normalize(hold.elbow - ahead * simd_dot(hold.elbow, ahead))
         let lift = acos(min(max((a * a + reach * reach - b * b) / (2 * a * reach), -1), 1)), inside = acos(min(max((a * a + b * b - reach * reach) / (2 * a * b), -1), 1))
         let along = ahead * cos(lift) + out * sin(lift), hinge = simd_normalize(simd_cross(ahead, out))
         let upper = simd_quatf(simd_float3x3(along, simd_cross(hinge, along), hinge)), fore = simd_quatf(angle: inside - .pi, axis: SIMD3(0, 0, 1))
@@ -457,7 +461,7 @@ final class Hands {
     /// The other way round: how it is held already. A straight arm has an elbow too.
     private func hold(of arm: Arm, _ joints: Figure.Joints) -> Hold {
         let wrist = joints.places[arm.hand], hinge = joints.turns[arm.upper].act(SIMD3(0, 0, 1))
-        return Hold(wrist: wrist, turn: joints.turns[arm.hand], elbow: simd_normalize(simd_cross(hinge, wrist - joints.places[arm.upper])))
+        return Hold(wrist: wrist, turn: joints.turns[arm.hand], elbow: simd_normalize(simd_cross(hinge, wrist - joints.places[arm.upper])), own: 1)
     }
 
     /// The fingers this way, and the palm that way as nearly as it can.

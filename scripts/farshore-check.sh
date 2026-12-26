@@ -32,5 +32,12 @@ TESTS=$!
 STATUS=0
 if wait $APP; then echo "App builds."; else STATUS=1; echo "App does NOT build:"; errors_in "$LOGS/app"; fi
 if wait $TESTS; then grep -E "Test run with" "$LOGS/tests" | tail -1
-else STATUS=1; echo "Tests FAILED:"; errors_in "$LOGS/tests"; grep -E "✘ Test [a-z]|Test run with" "$LOGS/tests" | sort -u | head -30; fi
+else
+  STATUS=1; echo "Tests FAILED:"
+  # Xcode goes on with whatever is left, and counts only that.
+  if grep -q "^Restarting after" "$LOGS/tests"; then
+    echo "The test program stopped in the middle and was started again. The reason is in the newest xctest report in ~/Library/Logs/DiagnosticReports."
+  fi
+  errors_in "$LOGS/tests"; grep -E "✘ Test [a-z]|Test run with" "$LOGS/tests" | sort -u | head -30
+fi
 exit $STATUS

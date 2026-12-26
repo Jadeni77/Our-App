@@ -336,7 +336,7 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.everything {
             var closest = (off: Float.infinity, what: "")
-            let last = act == .stoke ? 0.4 : [.lay, .clear].contains(act) ? Laying.seconds + 0.6 : 0.9
+            let last = act == .stoke ? 0.4 : [.lay, .clear].contains(act) ? Laying.seconds + 0.8 : 0.9
             for look in try somebody.go(act, act == .eat ? 0.67 : 0.6, seconds: 4.4) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
@@ -475,6 +475,36 @@ struct HandsTests {
                     #expect(most.step < 0.16 && most.jerk < 0.08, "\(act), and \(next.map { "\($0)" } ?? "off") after \(after) s: \(what.suffix(110))")
                 }
             }
+        }
+    }
+
+    /// **No arm gives a start**, neither as they begin on something nor when they are done with it.
+    /// Both elbows jumped by two centimetres in the first picture of everything they did, and his left
+    /// one by three as he got up from a fire.
+    @Test(arguments: Person.Who.allCases) func noArmGivesAStart(_ who: Person.Who) throws {
+        let somebody = try Handy(who), names = ["R Hand", "R Forearm", "L Hand", "L Forearm"]
+        for act in Self.everything {
+            somebody.stand()
+            for _ in 0..<5 { somebody.step() }
+            somebody.person.perform(act)
+            let (grasp, aim) = somebody.there(for: act)
+            for _ in 0..<Int((Person.busy(act) + 2.4) / Handy.frame) { somebody.step(to: somebody.looks.contains { $0.heard.isAtIt } ? nil : grasp, aim: aim) }
+            // His right hand is off to his back at once for one of them, and comes past his shoulder.
+            for name in names where !(name.hasPrefix("R") && [.stick, .stoke].contains(act)) {
+                let at = somebody.looks.map { $0.joints.places[somebody.bone(name)] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
+                let starts = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }, worst = starts.indices.max { starts[$0] < starts[$1] }!
+                #expect(starts.prefix(12).max()! < 0.005, "\(who), \(act): the \(name) starts by \(starts.prefix(12).max()!) m as they begin")
+                #expect(starts[worst] < 0.018, "\(who), \(act): the \(name) starts by \(starts[worst]) m, in picture \(worst) of \(starts.count)")
+            }
+        }
+    }
+
+    /// Whoever gets up from a fire takes their hands with them, and does not snatch them back.
+    @Test(arguments: Person.Who.allCases, [Person.Act.lay, .clear]) func theyTakeTheirHandsBackAtTheirLeisure(who: Person.Who, act: Person.Act) throws {
+        let looks = try Handy(who).go(act, seconds: 4.8).filter { $0.time >= Laying.seconds }
+        for hand in 0...1 {
+            let fastest = zip(looks, looks.dropFirst()).map { simd_distance($0.palms[hand], $1.palms[hand]) / Float(Handy.frame) }.max()!
+            #expect(fastest < 2.6, "\(who), \(act): hand \(hand) at \(fastest) m/s")
         }
     }
 
