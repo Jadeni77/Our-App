@@ -122,7 +122,13 @@ struct ActionButtonTests {
             game.ask = { [unowned self] in asked.append($0) }
         }
 
-        func show(_ offer: Offer) { game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), isPlaying: true, isDrawn: true)) }
+        /// It is there at once. Whoever waited for the next picture would let all the other tests
+        /// go first that are waiting for the main thread, and the button before it would be gone.
+        func show(_ offer: Offer) {
+            game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), isPlaying: true, isDrawn: true))
+            window.rootViewController?.view.setNeedsLayout()
+            window.layoutIfNeeded()
+        }
 
         /// Those that are there, and those that are still on their way out.
         var pads: [PressPad.Pad] {
@@ -135,18 +141,6 @@ struct ActionButtonTests {
             finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
             pad.touchesBegan([finger], with: nil)
         }
-
-        /// What is on the glass goes on, and nothing else does. With `await` all the other tests that
-        /// are waiting for the main thread come first, and that can take a minute.
-        func watch(until isSo: () -> Bool) -> Bool {
-            for _ in 0..<500 where !isSo() { RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.01)) }
-            return isSo()
-        }
-
-        func wait(until isSo: () -> Bool) async -> Bool {
-            for _ in 0..<500 where !isSo() { try? await Task.sleep(for: .milliseconds(10)) }
-            return isSo()
-        }
     }
 
     /// **The last button takes half a second to go**, and does not take with it what they have
@@ -155,12 +149,10 @@ struct ActionButtonTests {
     @Test func whoGoesStraightOnToTheNextButtonIsLeftAlone() async throws {
         let glass = try Glass(Offer(tap: .take(ForagePoint(id: 7, x: 1, z: 1, kind: .loose(.wood)))), pace: 2), old = try #require(glass.pads.first)
         glass.show(Offer(hold: .buildFire))
-        #expect(glass.watch { glass.pads.contains { $0 !== old } })
         glass.press(try #require(glass.pads.first { $0 !== old }))
         #expect(glass.game.isHolding && glass.pads.contains { $0 === old }, "or this is about something else")
-        #expect(glass.watch { !glass.pads.contains { $0 === old } })
-        #expect(glass.game.isHolding, "it was let go of for them")
-        #expect(await glass.wait { !glass.asked.isEmpty })
+        #expect(await eventually { !glass.pads.contains { $0 === old } })
+        #expect(await eventually { !glass.asked.isEmpty }, "it was let go of for them")
         #expect(glass.asked == [.build])
     }
 
@@ -172,8 +164,8 @@ struct ActionButtonTests {
         glass.press(try #require(glass.pads.first))
         #expect(glass.game.isHolding)
         glass.show(.nothing)
-        #expect(await glass.wait { glass.pads.isEmpty })
-        #expect(await glass.wait { !glass.game.isHolding })
+        #expect(await eventually { glass.pads.isEmpty })
+        #expect(await eventually { !glass.game.isHolding })
         #expect(glass.asked.isEmpty)
     }
 }
