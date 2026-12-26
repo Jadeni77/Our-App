@@ -51,6 +51,8 @@ final class Person {
     private let shoulders: [Int]
     /// When in each way of going along each foot comes down.
     private let landing: [String: SIMD2<Double>]
+    /// When in their walk the left foot swings past the right one.
+    private let passing: Double
     private let kneeling: Kneeling?
 
     private var pace = 0.0
@@ -58,6 +60,9 @@ final class Person {
     private var feet = GaitRules.Feet()
     private var clock = 0.0
     private var stillFor = 0.0
+    /// The step back they are taking: how much of it they have done, how long it is, and how much of
+    /// that is still to be seen in how they stand.
+    private var back: (gone: Double, whole: Double, part: Float)?
     /// How they looked around when they last did, and how much of that is still in them.
     private var glance: (pose: Figure.Pose, part: Float)?
     private var weariness: Float = 0
@@ -94,6 +99,7 @@ final class Person {
         head = figure.bone("Head")
         shoulders = ["Spine1", "L Clavicle", "R Clavicle", "L Forearm", "R Forearm"].compactMap(figure.bone)
         landing = figure.clips.filter { ["walk", "weary", "run"].contains($0.key) }.mapValues(figure.landing)
+        passing = figure.passing(of: figure.clips["walk"]!)
         kneeling = Kneeling(figure)
         let paints = figure.parts.map { Self.paint(who, $0.material, in: bundle) }
         materials = paints
@@ -126,6 +132,12 @@ final class Person {
         hands?.leave()
     }
 
+    /// One step back, to that far from where they are now.
+    func stepBack(by left: Double) {
+        let gone = back?.gone ?? 0
+        back = (gone, gone + left, back?.part ?? 1)
+    }
+
     /// On their feet and standing still, at once, whatever they were in the middle
     /// of. A foot that was in the air does not come down here.
     func getUp() {
@@ -134,9 +146,13 @@ final class Person {
         actSpeed = 0
         interrupted = nil
         pace = 0
+        back = nil
         feet = GaitRules.Feet()
         hands?.rest()
     }
+
+    /// How much room their boots take up in front of where they stand, down on one knee.
+    var room: Double { kneeling.map { Double($0.room) } ?? 0 }
 
     /// Seconds down, at it, and up again.
     private func times(of what: Act) -> (down: Double, busy: Double, up: Double)? {
@@ -160,33 +176,14 @@ final class Person {
     /// How high the top of their head is above their feet, just now.
     var tall: Float { mouth.map { $0.y + 0.15 - node.simdWorldPosition.y } ?? 0 }
 
-    /// How far down whatever they are doing has got: 0 standing, 1 at work.
+    /// Whether they are down for something, or on their way there or up again.
     var isBusy: Bool { act != nil }
-
-    /// Whether their hands do more for that than was recorded. Then it is they who say when they
-    /// are there and when they are done, and nobody else: two clocks came apart by a picture.
-    private func isByHand(_ what: Act) -> Bool { hands != nil && Hands.isPlanned(what) }
-
-    /// Whether their hands are not done yet with what they went down for. They may be on their
-    /// way again by then, and still putting it away.
-    var isReaching: Bool {
-        if hands?.isAtWork == true { return true }
-        guard let act, !isByHand(act.what), let (down, busy, _) = times(of: act.what) else { return false }
-        return act.elapsed < down + busy
-    }
-
-    /// How much of what they went down for their hands have done, 0 to 1. `nil` until they are at it.
-    var done: Double? {
-        guard let act else { return hands?.done }
-        guard !isByHand(act.what), let (down, busy, _) = times(of: act.what) else { return hands?.done }
-        return act.elapsed < down ? nil : min((act.elapsed - down) / busy, 1)
-    }
 
     /// One frame.
     ///
     /// - Parameters:
     ///   - travelled: metres covered since the last one — what the ground says,
-    ///     not what the thumb asked for.
+    ///     not what the thumb asked for. Less than nothing is backwards.
     ///   - gaze: where the camera looks, as an angle from where the body faces.
     ///   - aim: what they are to take, while they have not got to it.
     ///   - rise: how far the ground is above the feet, at a spot in the
@@ -221,8 +218,10 @@ final class Person {
             // Nearly standing, neither of them is off the ground to speak of.
             heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
         }
-        pose = doing(pose, seconds, &heard)
-        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn) = (heard.isAtIt || news.isThere, news.hasDrawn) }
+        let ahead = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
+        pose = doing(pose, seconds)
+        for i in pose.ankles.indices { pose.ankles[i].z += ahead[i] }
+        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn) = (news.isThere, news.hasDrawn) }
         look(&pose, toward, seconds)
         shiver(&pose)
         hands?.lean(&pose, downAt: knelt(from: pose), on: rise)
@@ -254,12 +253,36 @@ final class Person {
         return pose
     }
 
+    /// First with the left foot and then with the right one, like half a stride the other way round.
+    /// While one of them is on its way the other one stays where it is.
+    ///
+    /// - Returns: how far each of them is in front of where it belongs.
+    private func steppingBack(_ pose: inout Figure.Pose, _ covered: Double, _ seconds: Double, _ heard: inout Sounds) -> SIMD2<Float> {
+        guard var step = back else { return .zero }
+        let was = step.gone / step.whole
+        step.gone += covered
+        // They are there, or something is in their way.
+        if covered == 0, step.gone > 0 { step.part *= Float(exp(-seconds * 12)) }
+        back = step.part > 0.01 ? step : nil
+
+        let now = min(step.gone / step.whole, 1), ways = [(lifts: 0.0, lands: 0.42), (lifts: 0.5, lands: 0.95)]
+        heard.feet += ways.filter { was < $0.lands && now >= $0.lands }.count
+        let stood = pose, feet = figure.feet(of: stood), much = 0.6 * simd_smoothstep(0, 0.15, now) * simd_smoothstep(0, 0.15, 1 - now)
+        pose = pose.toward(figure.clips["walk"]!.pose(through: passing - now / 2), Float(much) * step.part)
+        // It is the toes that stay where they are. The heels come up.
+        for (i, foot) in figure.feet(of: pose).enumerated() {
+            let at = stood.ankles[i] + feet[i] - foot
+            (pose.ankles[i].x, pose.ankles[i].z) = (at.x, at.z)
+        }
+        let left = ways.map { step.gone - step.whole * simd_smoothstep($0.lifts, $0.lands, now) }
+        return SIMD2(Float(left[0]), Float(left[1])) * step.part
+    }
+
     /// Down on one knee, busy for a moment, and up again.
-    private func doing(_ pose: Figure.Pose, _ seconds: Double, _ heard: inout Sounds) -> Figure.Pose {
+    private func doing(_ pose: Figure.Pose, _ seconds: Double) -> Figure.Pose {
         guard let kneeling else { return pose }
         var wanted: Float = 0
         if var going = act, let (down, busy, up) = times(of: going.what) {
-            let before = going.elapsed
             going.elapsed += seconds
             if going.elapsed > down + busy + up {
                 act = nil
@@ -267,7 +290,6 @@ final class Person {
                 act = going
                 wanted = going.isUpright ? 0 : 1
                 let t = going.elapsed
-                if going.what != .fall, !isByHand(going.what), before <= down, t > down { heard.isAtIt = true }
                 /// How much of that time is over, slowly at first and slowly at last.
                 func part(from: Double, to: Double, _ now: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
                 if t < down || going.what == .fall {
@@ -416,22 +438,61 @@ final class Person {
 /// Getting down on one knee, being busy there, and getting up, out of three recordings.
 private struct Kneeling {
     let down: Part, work: Figure.Clip, up: Part
+    /// How far the tip of their front boot is then from where they stood.
+    let room: Float
     /// Seconds after they are up until they stand at ease. They begin with it as long before that.
     static let ease = 0.2
 
-    /// In the studio they were somewhere else each time. Here their feet are where they were when
-    /// they had knelt down, or they would slide there.
+    /// They kneel down where they stand, and get up again there. In the studio they were somewhere
+    /// else each time.
     init?(_ figure: Figure) {
-        guard let kneel = figure.clips["kneel"], var work = figure.clips["work"], var rise = figure.clips["rise"], min(kneel.frames, rise.frames) > 1 else { return nil }
-        let toes = ["L Toe0", "R Toe0"].compactMap(figure.bone)
-        func stand(_ clip: Figure.Clip, at time: Double) -> SIMD3<Float> {
-            let places = figure.joints(of: clip.pose(at: time)).places
-            return toes.reduce(.zero) { $0 + places[$1] / Float(toes.count) } * SIMD3(1, 0, 1)
+        guard let idle = figure.clips["idle"], let kneel = figure.clips["kneel"], let work = figure.clips["work"], let rise = figure.clips["rise"],
+              min(kneel.frames, rise.frames) > 1 else { return nil }
+        let stand = Self.toes(figure, idle.frame(0)), down = Self.planted(kneel, of: figure, from: stand)
+        self.down = Part(down.clip, within: 0.9)
+        self.work = Self.planted(work, of: figure, from: down.feet).clip
+        up = Part(Self.planted(rise, of: figure, from: down.feet, to: stand[0]).clip, within: 1.1)
+        room = down.feet.map(\.z).max()! + 0.09
+    }
+
+    /// Where both feet are, seen from above: the left one and the right one.
+    private static func toes(_ figure: Figure, _ pose: Figure.Pose) -> [SIMD3<Float>] {
+        let places = figure.joints(of: pose).places
+        return ["L Toe0", "R Toe0"].compactMap(figure.bone).map { places[$0] * SIMD3(1, 0, 1) }
+    }
+
+    /// The same recording, and what stands on the ground stays where it is. In the studio they
+    /// dragged their feet over the floor by up to twelve centimetres.
+    ///
+    /// The right one never leaves the ground, and all the rest of them goes along with it. With the
+    /// left one they may take a step. Then it stays where it comes down.
+    ///
+    /// - Parameters:
+    ///   - feet: where they are in the beginning.
+    ///   - back: where the left one comes down, if not where it would by itself.
+    /// - Returns: where they are in the end as well.
+    private static func planted(_ clip: Figure.Clip, of figure: Figure, from feet: [SIMD3<Float>], to back: SIMD3<Float>? = nil) -> (clip: Figure.Clip, feet: [SIMD3<Float>]) {
+        let was = (0..<clip.frames).map { toes(figure, clip.frame($0)) }
+        // They dragged it in fits and starts, and the rest of them is too heavy for that.
+        let along = was.indices.map { n in
+            let near = was[max(n - 4, 0)...min(n + 4, was.count - 1)]
+            return near.reduce(.zero) { $0 + feet[1] - $1[1] } / Float(near.count)
         }
-        let there = stand(kneel, at: kneel.seconds), way = (work: there - stand(work, at: 0), rise: there - stand(rise, at: 0))
-        for i in work.hips.indices { work.hips[i] += way.work }
-        for i in rise.hips.indices { rise.hips[i] += way.rise }
-        (self.work, down, up) = (work, Part(kneel, within: 0.85), Part(rise, within: 1.05))
+        var left = was.map { feet[0] - $0[0] }, end = feet[0]
+        let speeds = zip(was, was.dropFirst()).map { simd_distance($0[0], $1[0]) * Float(clip.fps) }
+        if let top = speeds.indices.max(by: { speeds[$0] < speeds[$1] }), speeds[top] > 0.4 {
+            // They never dragged it as fast as that.
+            let lifts = (speeds[..<top].lastIndex { $0 < 0.15 } ?? -1) + 1, lands = speeds[top...].firstIndex { $0 < 0.15 } ?? was.count - 1
+            end = back ?? was[lands][0] + along[lands]
+            left = was.indices.map { n in
+                let part = simd_smoothstep(Float(lifts), Float(lands), Float(n))
+                return simd_mix(feet[0] - was[min(n, lifts)][0], end - was[max(n, lands)][0], SIMD3(repeating: part))
+            }
+        }
+        var clip = clip
+        for n in was.indices { clip.hips[n] += along[n] }
+        clip.shifts = was.indices.map { [left[$0] - along[$0], feet[1] - was[$0][1] - along[$0]] }
+        return (clip, [end, feet[1]])
     }
 
     /// So much of a recording as they move in. They stood about before it and stayed there after it,

@@ -21,6 +21,13 @@ struct ErrandTests {
         /// What there was to hear of what they did, and when.
         private(set) var heard: [(what: Noise, at: Double)] = []
         var place: SIMD2<Double> { SIMD2(player.worldX, player.worldZ) }
+        /// Every point of the soles of their boots, and the middle of their knees, seen from above.
+        var legs: [SIMD2<Double>] {
+            guard let person = player.person else { return [] }
+            let joints = (turns: person.bones.map(\.simdWorldOrientation), places: person.bones.map(\.simdWorldPosition))
+            let soles = person.figure.points.indices.filter { person.figure.points[$0].y < 0.02 }.map { person.figure.skin($0, joints) }
+            return (soles + ["L Calf", "R Calf"].compactMap(person.figure.bone).map { joints.places[$0] }).map { SIMD2(Double($0.x), Double($0.z)) }
+        }
 
         init(_ who: Person.Who? = .woman, on terrain: Terrain = Ground.flat()) throws {
             self.terrain = terrain
@@ -96,6 +103,30 @@ struct ErrandTests {
         #expect(simd_distance(someone.place, Someone.start) > 1, "or they have not gone anywhere")
     }
 
+    /// **Nobody kneels among the stones of a fire**, with a boot or with a knee. A thumb takes them as
+    /// near to one as they can go. From there they take a step back first, and keep looking at it.
+    @Test(arguments: Person.Who.allCases, [FireKit.radius + Obstacles.body, 1.3, 2.4]) func theirLegsStayOutOfAFire(who: Person.Who, away: Double) throws {
+        let someone = try Someone(who), fire = Someone.start + SIMD2(0, away)
+        someone.obstacles = Obstacles([Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius)])
+        someone.player.see(to: Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
+        var nearest = Double.infinity, aside = 0.0, got: [Double] = [], back = 0.0, slid = 0.0, steps = 0
+        for i in 1...120 {
+            let was = (place: someone.place, legs: someone.legs)
+            got += someone.go(Someone.frame).map { _ in Double(i) * Someone.frame }
+            nearest = min(nearest, someone.legs.map { simd_distance($0, fire) }.min() ?? 0)
+            aside = max(aside, abs(someone.player.facing))
+            steps += someone.player.heard.feet
+            guard someone.place.y < was.place.y else { continue }
+            back += simd_distance(was.place, someone.place)
+            slid += zip(was.legs, someone.legs).map { simd_distance($0, $1) }.min() ?? 0
+        }
+        #expect(nearest > FireKit.radius - 0.02, "\(FireKit.radius - nearest) m into the stones")
+        #expect(got.count == 1 && (got.first ?? 9) < 2.2, "after \(got) s")
+        #expect(aside < 0.02, "and they looked \(aside) away from it")
+        #expect(slid <= back * 0.1, "\(back) m back, and \(slid) m of that both of their feet slid")
+        #expect(away > 2 || steps == (back > 0 ? 2 : 0), "\(steps) feet were heard, \(back) m back")
+    }
+
     /// For less than a step nobody gets going.
     @Test(arguments: [0.05, 0.4, 0.8]) func whatIsAtTheirFeetIsNotWalkedTo(away: Double) throws {
         let someone = try Someone(), stick = stick(away)
@@ -114,6 +145,18 @@ struct ErrandTests {
         let got = behind.go(4, past: stick.spot)
         #expect(got.count == 1 && (got.first?.after ?? 9) < 2.6, "\(got)")
         #expect(behind.nearest >= 1.3 + Obstacles.body - 1e-9)
+
+        // With a tree at their back they do not step back from a fire, either.
+        let between = try Someone(), fire = Someone.start + SIMD2(0, FireKit.radius + Obstacles.body)
+        between.obstacles = Obstacles([Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius), Obstacle(x: 32, z: 32 - 0.31 - 0.4, radius: 0.4)])
+        between.player.see(to: Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
+        let fed = between.go(3)
+        #expect(fed.count == 1 && (fed.first?.after ?? 9) < 1.7, "\(fed)")
+
+        // And from the very middle of one there is no way back.
+        let amid = try Someone()
+        amid.player.see(to: Errand(act: .stoke, spot: Someone.start, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
+        #expect(amid.go(3).count == 1 && amid.place == Someone.start)
 
         let above = try Someone(on: Ground.drawn { _, z in z < 33.6 ? 50 : 30 })
         above.player.see(to: stick)
@@ -293,10 +336,13 @@ struct ErrandTests {
 
     /// Nobody to be seen is nobody to wait for.
     @Test func withoutAFigureItIsDoneAllTheSame() throws {
-        let someone = try Someone(nil), stick = stick(2.4)
+        let someone = try Someone(nil)
+        var stick = stick(2.4)
+        stick.noises = [(.wood, 0), (.light, 1)]
         someone.player.see(to: stick)
         let got = someone.go(3)
         #expect(got.map(\.what.thing) == [1] && someone.player.errands.isEmpty)
+        #expect(someone.heard.map(\.what) == [.wood, .light])
         #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.06)
     }
 }

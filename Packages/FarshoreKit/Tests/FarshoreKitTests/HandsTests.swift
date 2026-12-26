@@ -8,6 +8,8 @@ import Testing
 /// picture. All of it is in their own space: +z is in front of them, and +x is their left.
 @MainActor private final class Handy {
     static let frame = 1.0 / 60
+    /// How far off a stick or a stone is from where they get down for it.
+    static let usual = Float(PlayerNode.arm) + 0.15
     /// Once for all of them: it is a hundred megabytes of pictures.
     private static let island = Props(terrain: Ground.flat(), in: .module)
 
@@ -77,7 +79,7 @@ import Testing
     /// From standing down for it, and up again.
     /// - Parameter asRecorded: with nothing there for their hands to go to.
     /// - Returns: every picture of that, the ones before their hands were at it as well.
-    func go(_ act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7, seconds: Double = 2.9, asRecorded: Bool = false) throws -> [Look] {
+    func go(_ act: Person.Act, _ away: Float = usual, turned: Float = 0.7, seconds: Double = 2.9, asRecorded: Bool = false) throws -> [Look] {
         stand()
         person.perform(act)
         let (grasp, aim) = asRecorded ? (nil, nil) : there(for: act, away, turned: turned)
@@ -95,7 +97,7 @@ import Testing
 
     /// What there is for that, that far in front of them: a stick or a stone that lies there turned
     /// by so much, the water of a spring, a fire that burns, or the stones round one.
-    func there(for act: Person.Act, _ away: Float = 0.6, turned: Float = 0.7) -> (grasp: Grasp?, aim: Hands.Aim?) {
+    func there(for act: Person.Act, _ away: Float = usual, turned: Float = 0.7) -> (grasp: Grasp?, aim: Hands.Aim?) {
         let ground = away * slope
         switch act {
         case .stick, .stone:
@@ -148,7 +150,7 @@ struct HandsTests {
     @Test(arguments: Person.Who.allCases) func theirHandsAreAtItWhenItIsTaken(_ who: Person.Who) throws {
         let somebody = try Handy(who)
         for act in Self.everything {
-            for (away, slope) in [(0.35, 0), (0.6, 0), (0.8, 0), (0.6, 0.35), (0.6, -0.35)] as [(Float, Float)] {
+            for (away, slope) in [(0.45, 0), (Handy.usual, 0), (0.9, 0), (Handy.usual, 0.35), (Handy.usual, -0.35)] as [(Float, Float)] {
                 somebody.slope = slope
                 let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope)
                 if Self.slow.contains(act) {
@@ -167,7 +169,7 @@ struct HandsTests {
                 for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
                     let off = there.palms[palm] - spot - SIMD3(side * wide, 0, 0)
                     // Right at their feet one of them gets it from a little higher up.
-                    #expect(simd_length(off) < (away < 0.5 ? 0.075 : 0.05), "\(act): palm \(palm) is \(off) off it, \(away) m away, rising \(slope)")
+                    #expect(simd_length(off) < (away < Handy.usual ? 0.075 : 0.05), "\(act): palm \(palm) is \(off) off it, \(away) m away, rising \(slope)")
                 }
             }
         }
@@ -194,12 +196,12 @@ struct HandsTests {
         for act in Self.slow {
             somebody.stand()
             somebody.person.perform(act)
-            let aim = somebody.there(for: act).aim, spot = Handy.spot(for: act, 0.6, 0)
+            let aim = somebody.there(for: act).aim, spot = Handy.spot(for: act, Handy.usual, 0)
             var off: [Float] = []
             repeat {
                 somebody.step(aim: aim)
                 if somebody.looks.last!.time >= 0 { off.append(simd_distance(somebody.looks.last!.palms[0], spot - SIMD3(Handy.apart, 0, 0))) }
-            } while somebody.person.isReaching && somebody.looks.count < 300
+            } while somebody.person.hands?.isAtWork == true && somebody.looks.count < 300
             let palms = somebody.looks.last!.palms
             for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
                 #expect(simd_distance(palms[palm], spot + SIMD3(side * Handy.apart, 0, 0)) < 0.05, "\(act): \(palms)")
@@ -217,7 +219,7 @@ struct HandsTests {
         for (i, beat) in (Laying.stones + Laying.wood).enumerated() where i > 0 {
             let at = act == .lay ? beat : Laying.seconds - beat, now = try #require(looks.firstIndex { $0.time > at - 1e-3 }), side = SIMD3<Float>(i % 2 == 0 ? -1 : 1, 1, 1)
             func speed(_ hand: Int) -> Float { simd_distance(looks[now + 1].palms[hand], looks[now - 1].palms[hand]) / Float(2 * Handy.frame) }
-            let off = simd_distance(looks[now].palms[i % 2], Handy.spot(for: act, 0.6, 0) + (SIMD3(Handy.apart, 0, 0) + Laying.reach(i)) * side)
+            let off = simd_distance(looks[now].palms[i % 2], Handy.spot(for: act, Handy.usual, 0) + (SIMD3(Handy.apart, 0, 0) + Laying.reach(i)) * side)
             #expect(off < 0.05 && speed(i % 2) < 0.2, "\(i): the hand is \(off) m off it after \(at) s, and goes \(speed(i % 2)) m/s")
             // The first and the last time both of them are there.
             #expect(i == 1 || speed(1 - i % 2) > 0.5, "\(i): the other goes \(speed(1 - i % 2)) m/s after \(at) s")
@@ -266,11 +268,12 @@ struct HandsTests {
         var done: [Double?] = []
         repeat {
             somebody.step(aim: aim)
-            done.append(somebody.person.done)
-        } while somebody.person.isReaching && done.count < 400
+            done.append(somebody.person.hands?.done)
+        } while somebody.person.hands?.isAtWork == true && done.count < 400
         let first = try #require(done.firstIndex { $0 != nil }), at = somebody.looks.firstIndex { $0.heard.isAtIt }, there = done[first...].compactMap { $0 }
         #expect(first == at && there.count == done.count - first && there[0] < 0.03 && there.last == 1, "\(there)")
-        #expect(zip(there, there.dropFirst()).allSatisfy { abs($1 - $0 - Handy.frame / Person.busy(act)) < 1e-6 || $1 == 1 }, "\(there)")
+        let more = zip(there, there.dropFirst()).filter { $1 < 1 }.map { $1 - $0 }, each = Handy.frame / Person.busy(act)
+        #expect(more.allSatisfy { abs($0 - each) < 1e-6 }, "\(there)")
     }
 
     /// **They lean over as far as it takes, and no farther**: with an arm that is all but straight.
@@ -306,7 +309,7 @@ struct HandsTests {
                 one.person.perform(act)
                 for _ in 0..<66 { one.step(aim: aim) }
                 one.person.leave()
-                #expect(!one.person.isReaching)
+                #expect(one.person.hands?.isAtWork == false)
                 for _ in 0..<40 { one.step(at: 2.8) }
             }
             let apart = zip(somebody.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!
@@ -337,7 +340,7 @@ struct HandsTests {
         for act in Self.everything {
             var closest = (off: Float.infinity, what: "")
             let last = act == .stoke ? 0.4 : [.lay, .clear].contains(act) ? Laying.seconds + 0.8 : 0.9
-            for look in try somebody.go(act, act == .eat ? 0.67 : 0.6, seconds: 4.4) where look.time > -0.4 && look.time < last {
+            for look in try somebody.go(act, Handy.usual + (act == .eat ? 0.07 : 0), seconds: 4.4) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
                     func see(_ spot: SIMD3<Float>, _ thick: Float, _ what: String) {
@@ -393,7 +396,7 @@ struct HandsTests {
     /// would see it.
     @Test(arguments: Person.Who.allCases) func whatTheyEatGetsToTheirMouth(_ who: Person.Who) throws {
         let somebody = try Handy(who), head = somebody.bone("Head")
-        let far = try somebody.go(.eat, 0.67).filter { $0.time > 0.55 && $0.time < 0.76 }.map { simd_distance($0.tips[0], $0.joints.places[head] + $0.joints.turns[head].act(SIMD3(0.044, 0.118, 0))) }
+        let far = try somebody.go(.eat, Handy.usual + 0.07).filter { $0.time > 0.55 && $0.time < 0.76 }.map { simd_distance($0.tips[0], $0.joints.places[head] + $0.joints.turns[head].act(SIMD3(0.044, 0.118, 0))) }
         #expect(far.count > 10 && far.max()! < 0.07, "\(far.max()!) m from it")
     }
 
@@ -437,7 +440,7 @@ struct HandsTests {
         #expect(looks.filter(\.heard.hasDrawn).count == 1 && looks.first { $0.lie != nil }?.heard.hasDrawn == true)
         let last = try #require(looks.lastIndex { $0.lie != nil }), there = try #require(looks.firstIndex { $0.heard.isAtIt })
         #expect(last == there - 1, "\(last - there) pictures after they got there")
-        #expect(simd_distance(looks[last].palms[0], Handy.spot(for: .stoke, 0.6, 0)) < 0.03)
+        #expect(simd_distance(looks[last].palms[0], Handy.spot(for: .stoke, Handy.usual, 0)) < 0.03)
     }
 
     // MARK: - The rest of them
@@ -531,7 +534,7 @@ struct HandsTests {
         // Nobody leans in what was recorded.
         let somebody = try Handy(who), plain = try Handy(who), feet = ["R Foot", "L Foot", "R Toe0", "L Toe0"].map(somebody.bone)
         for act in Self.everything {
-            for away in [0.35, 0.8] as [Float] {
+            for away in [0.45, 0.9] as [Float] {
                 let looks = try somebody.go(act, away), usual = try plain.go(act, asRecorded: true)
                 // Up again they are done with one of them sooner than with the other.
                 let off = zip(looks, usual).filter { $0.0.time < 0.3 }.map { look, usually in feet.map { simd_distance(look.joints.places[$0], usually.joints.places[$0]) }.max()! }
@@ -558,17 +561,30 @@ struct HandsTests {
         }
     }
 
-    /// **One of their feet always stands.** With both of them on the move they would be sliding over
-    /// the ground, whatever the rest of them does.
-    @Test(arguments: Person.Who.allCases) func oneOfTheirFeetAlwaysStands(_ who: Person.Who) throws {
-        let somebody = try Handy(who), toes = ["R Toe0", "L Toe0"].map(somebody.bone)
+    /// **A foot either takes a step or it stands.** Nobody drags one over the ground as they kneel
+    /// down, and it does not creep about under them while they are busy. And one of them always
+    /// stands, whatever the rest of them does. Down there the one is as far in front of the other as
+    /// it was in the studio.
+    @Test(arguments: Person.Who.allCases) func theyDoNotDragTheirFeet(_ who: Person.Who) throws {
+        let somebody = try Handy(who), feet = ["R Toe0", "L Toe0"], figure = somebody.person.figure
+        let studio = figure.joints(of: try #require(figure.clips["work"]).pose(at: 0)).places, wide = studio[somebody.bone(feet[1])] - studio[somebody.bone(feet[0])]
         for act in Self.everything {
             let looks = try somebody.go(act, seconds: Self.slow.contains(act) ? 5.4 : 3.4)
-            let slides = zip(looks, looks.dropFirst()).map { before, after in
-                toes.map { simd_length((after.joints.places[$0] - before.joints.places[$0]) * SIMD3(1, 0, 1)) / Float(Handy.frame) }.min()!
+            let spots = feet.map { foot in looks.map { $0.joints.places[somebody.bone(foot)] * SIMD3(1, 0, 1) } }
+            for (foot, at) in zip(feet, spots) {
+                var stood = at[0], slid: Float = 0
+                for (was, now) in zip(at, at.dropFirst()) {
+                    // A step is faster than that, but for its first picture and its last.
+                    if simd_distance(was, now) > 0.3 * Float(Handy.frame) { stood = now }
+                    slid = max(slid, simd_distance(stood, now))
+                }
+                #expect(slid < 0.015, "\(who), \(act): \(foot) goes \(slid) m over the ground without a step")
             }
-            let worst = slides.indices.max { slides[$0] < slides[$1] }!
-            #expect(slides[worst] < 0.2, "\(who), \(act): both of them go at \(slides[worst]) m/s, after \(looks[worst].time) s")
+            let kneel = try #require(looks.firstIndex { $0.time >= 0 }), apart = spots[1][kneel] - spots[0][kneel]
+            #expect(simd_distance(apart, wide * SIMD3(1, 0, 1)) < 0.1, "\(who), \(act): \(apart) between their feet, and \(wide) in the studio")
+            let ways = spots.map { at in zip(at, at.dropFirst()).map { simd_distance($0, $1) } }
+            let both = zip(ways[0], ways[1]).map { min($0, $1) }, worst = both.indices.max { both[$0] < both[$1] }!
+            #expect(both[worst] < 0.05 * Float(Handy.frame), "\(who), \(act): both of them go at \(both[worst] / Float(Handy.frame)) m/s, after \(looks[worst].time) s")
         }
     }
 

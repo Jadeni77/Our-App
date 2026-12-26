@@ -146,7 +146,8 @@ struct LayingTests {
     ///
     /// - Parameter fine: into how many each of them is cut.
     private func shares(from: Double = 0, to: Double = 1, fine: Int = 1) -> [Double] {
-        (0...Site.pictures * fine).map { from + (to - from) * Double($0) / Double(Site.pictures * fine) }
+        let count = Site.pictures * fine, whole = to - from
+        return (0...count).map { from + whole * (Double($0) / Double(count)) }
     }
 
     /// **There is no picture in which it is suddenly there.** The stones come first and then the

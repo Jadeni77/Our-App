@@ -44,7 +44,8 @@ struct Errand {
     /// of as soon as it is out of that: see `missing`.
     var brings = Stock.none
 
-    /// How near they have got to it, and for how many seconds they have got no nearer.
+    /// How near they have got to where they get down for it, and for how many seconds they have got
+    /// no nearer.
     var nearest = Double.infinity, stuck = 0.0
     /// Whether they are down at it, and whether what they need for it is off their back.
     var isBegun = false, isDrawn = false

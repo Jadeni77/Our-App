@@ -60,7 +60,7 @@ final class Hands {
     private static let palm: Float = 0.095
     /// How far in front of them they put their hands down at least. For what lies nearer than
     /// that they would have to bend over backwards.
-    static let nearest: Float = 0.2
+    static let nearest: Float = 0.3
 
     /// Where a hand can go: to what is there, to where a fire is laid the so many-eth time, to what
     /// they have on their back, to the mouth, and in front of the chest. `nil` is wherever it was
@@ -127,7 +127,7 @@ final class Hands {
     private static func plan(_ what: Person.Act) -> Plan? {
         switch what {
         case .stick:
-            return Plan(right: [(-0.45, nil), (0, .there), (0.08, .there), (0.62, .pack), (0.68, .pack), (1.16, nil)], to: 0.64)
+            return Plan(right: [(-0.45, nil), (0, .there), (0.08, .there), (0.70, .pack), (0.76, .pack), (1.24, nil)], to: 0.72)
         case .stone:
             let both: Way = [(-0.45, nil), (0, .there), (0.10, .there), (0.46, .chest), (0.50, .chest)]
             return Plan(right: both + [(0.85, nil)], left: both + [(0.86, .pack), (0.92, .pack), (1.30, nil)], to: 0.88, fist: 0.15)
@@ -135,7 +135,7 @@ final class Hands {
             return Plan(right: [(-0.42, nil), (0, .there), (0.14, .there), (0.52, .mouth), (0.78, .mouth), (1.15, nil)], to: 0.62, fist: 0.5)
         case .stoke:
             // The fire has it in the picture in which they are there, so their hand has it no more.
-            return Plan(right: [(-0.84, nil), (-0.48, .pack), (-0.44, .pack), (0, .there), (0.10, .there), (0.50, nil)], from: -0.46, to: 0)
+            return Plan(right: [(-0.89, nil), (-0.51, .pack), (-0.47, .pack), (0, .there), (0.10, .there), (0.50, nil)], from: -0.49, to: 0)
         case .lay, .clear:
             // Now the one and now the other, and both of them there in the beginning and in the end.
             func way(_ hand: Int) -> Way {
@@ -143,7 +143,7 @@ final class Hands {
                 var down = own.map { (from: times[$0] - 0.03, to: times[$0] + 0.10, place: Place.laying($0)) } + [(Laying.seconds - 0.09, Laying.seconds, .laying(times.count))]
                 if what == .clear { down = down.reversed().map { (Laying.seconds - $0.to, Laying.seconds - $0.from, $0.place) } }
                 (down[0].from, down[down.count - 1].to) = (0, Laying.seconds + 0.04)
-                return [(-0.45 + 0.09 * Double(hand), nil)] + down.flatMap { [($0.from, $0.place), ($0.to, $0.place)] } + [(Laying.seconds + 0.80, nil)]
+                return [(-0.45 + 0.09 * Double(hand), nil)] + down.flatMap { [($0.from, $0.place), ($0.to, $0.place)] } + [(Laying.seconds + 0.86, nil)]
             }
             return Plan(right: way(0), left: way(1), to: Laying.seconds, fist: 0.2, isCarried: false)
         case .gather:
@@ -214,8 +214,6 @@ final class Hands {
 
     // MARK: - What they are at
 
-    /// Whether they do anything for that beyond what was recorded.
-    static func isPlanned(_ what: Person.Act) -> Bool { plan(what) != nil }
     /// Whether it takes both hands.
     private static func isWithBoth(_ what: Person.Act) -> Bool { plan(what)?.left.isEmpty == false }
     /// How long it takes at least to be at it, for whoever is down there already.
@@ -224,7 +222,8 @@ final class Hands {
     /// the same recording.
     static func away(for what: Person.Act) -> Double? { plan(what)?.to }
 
-    /// Whether they are not done yet with what they were last asked for.
+    /// Whether they are not done yet with what they were last asked for. The rest of them may be on
+    /// its way up again by then, and they still putting it away.
     var isAtWork: Bool { work.map { $0.now < Self.plan($0.what)!.to } ?? false }
 
     /// How much of that is done, 0 to 1. `nil` until they are at it.
@@ -243,7 +242,7 @@ final class Hands {
     /// - Parameter seconds: until they are at it.
     func begin(_ what: Person.Act, in seconds: Double) {
         stop()
-        if Self.isPlanned(what) { work = (what, -seconds) }
+        if Self.plan(what) != nil { work = (what, -seconds) }
     }
 
     /// Off again. What they have in their hand they put away on the way.

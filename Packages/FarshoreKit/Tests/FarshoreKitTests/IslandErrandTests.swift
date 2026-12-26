@@ -75,7 +75,7 @@ struct IslandErrandTests: DrivesAnIsland {
 
         /// Frame by frame until that is so.
         /// - Returns: after how many seconds, or `nil` if it never was.
-        func wait(_ seconds: Double = 5, until isSo: () -> Bool) -> Double? {
+        func wait(_ seconds: Double = 6, until isSo: () -> Bool) -> Double? {
             for i in 1...Int(seconds / pace) {
                 frame()
                 if isSo() { return Double(i) * pace }
@@ -370,7 +370,8 @@ struct IslandErrandTests: DrivesAnIsland {
 
     /// **Whatever they lay leaves their hand, and whatever they take goes into it**, however the
     /// ground lies there and however little is left of the wood. Nothing comes out of the air beside
-    /// their hand, and nothing is gone before it gets there.
+    /// their hand, and nothing is gone before it gets there. And what has left their hand does not go
+    /// after it.
     @Test(arguments: [true, false]) func allOfItGoesThroughTheirHands(isLevel: Bool) throws {
         let isle = try isle(with: FireRules.price)
         stand(isle.engine, short: isLevel ? spots(on: isle.terrain)[0] : try slope(on: isle), on: isle.terrain)
@@ -380,16 +381,16 @@ struct IslandErrandTests: DrivesAnIsland {
         let fire = try #require(isle.engine.fires.last)
         #expect(isle.engine.fires.count == 2, "it was refused")
         isle.pace = 1.0 / 60
-        /// Where each thing is, picture by picture, for as long as they are at it, and how far that is
-        /// from the nearest palm.
-        func ways() throws -> [[(at: SIMD3<Float>, off: Float)]] {
-            var ways: [ObjectIdentifier: [(at: SIMD3<Float>, off: Float)]] = [:]
+        /// Where each thing is, picture by picture, for as long as they are at it, where on the ground
+        /// the fire stands on that is, and how far it is from the nearest palm.
+        func ways() throws -> [[(at: SIMD3<Float>, on: SIMD3<Float>, off: Float)]] {
+            var ways: [ObjectIdentifier: [(at: SIMD3<Float>, on: SIMD3<Float>, off: Float)]] = [:]
             _ = try #require(isle.wait(7) {
                 guard isle.engine.player.errands.first?.isReached == true else { return isle.engine.player.errands.isEmpty }
                 let palms = isle.palms
                 for piece in pieces(of: fire, on: isle) {
-                    let at = piece.simdConvertPosition(SIMD3(piece.boundingSphere.center), to: nil)
-                    ways[ObjectIdentifier(piece), default: []].append((at, palms.map { simd_distance($0, at) }.min() ?? .infinity))
+                    let at = piece.simdConvertPosition(SIMD3(piece.boundingSphere.center), to: nil), on = piece.parent!.simdConvertPosition(at, from: nil) * SIMD3(1, 0, 1)
+                    ways[ObjectIdentifier(piece), default: []].append((at, on, palms.map { simd_distance($0, at) }.min() ?? .infinity))
                 }
                 return false
             })
@@ -397,8 +398,14 @@ struct IslandErrandTests: DrivesAnIsland {
         }
         // By the time it is seen first it may have gone on for one picture, and so it may have to go
         // for one more after it was seen last. And a stone is as wide as a hand.
-        let laid = try ways().map { $0[0].off - simd_distance($0[0].at, $0[1].at) }
+        let falls = try ways(), laid = falls.map { $0[0].off - simd_distance($0[0].at, $0[1].at) }
         #expect(laid.count > 20 && laid.allSatisfy { $0 < 0.07 }, "\(laid.count) laid: \(laid)")
+        // How far beside the straight way it ever is.
+        let beside = falls.map { way in
+            let straight = simd_normalize(way.last!.on - way[0].on + SIMD3(1e-6, 0, 0))
+            return way.map { simd_length(simd_cross($0.on - way[0].on, straight)) }.max()!
+        }
+        #expect(beside.allSatisfy { $0 < 0.005 }, "\(beside)")
         // On the slope it has run out of wood before they get to it.
         if !isLevel { isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: 300, isNight: false, now: Date()) }
         for _ in 0..<60 { isle.frame() }

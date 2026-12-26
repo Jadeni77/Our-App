@@ -62,7 +62,7 @@ public final class PlayerNode: SCNNode {
     }
 
     /// How far ahead of their feet somebody's hands are, down on one knee.
-    static let arm = 0.45
+    static let arm = 0.55
     /// How fast they go up to something of themselves. It is only ever a few steps.
     private static let pace = 2.0
     /// How deep the water is at most where they get down on one knee. In deeper water what they
@@ -126,7 +126,9 @@ public final class PlayerNode: SCNNode {
         // that a slope, or a tree, slows the legs with the rest of them.
         let covered = SIMD2(worldX, worldZ) - before
         let sine = sin(facing), cosine = cos(facing), foot = terrain.height(atX: worldX, z: worldZ)
-        heard = person.live(travelled: (covered.x * covered.x + covered.y * covered.y).squareRoot(), seconds: dt,
+        // Looking at what they go for, they may be going away from it.
+        let isBack = ahead != nil && simd_dot(covered, SIMD2(sine, cosine)) < 0
+        heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), seconds: dt,
                             gaze: heading - facing, aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }) { spot in
             let x = worldX + Double(spot.x) * cosine + Double(spot.y) * sine
             let z = worldZ - Double(spot.x) * sine + Double(spot.y) * cosine
@@ -135,13 +137,13 @@ public final class PlayerNode: SCNNode {
         guard !errands.isEmpty else { return }
         if heard.hasDrawn || heard.isAtIt { errands[0].isDrawn = true }
         if heard.isAtIt { errands[0].grasp.map { person.hands?.take($0) } }
-        if heard.isAtIt || errands[0].isReached { noises += errands[0].go(on: person.done ?? 1) }
+        if heard.isAtIt || errands[0].isReached { noises += errands[0].go(on: person.hands?.done ?? 1) }
     }
 
     /// Done with the first of them: out of their hands and on their back in one and the same
     /// picture. With nobody to be seen there are no hands to wait for.
     private func finish() {
-        guard errands.first?.isBegun == true, person?.isReaching != true else { return }
+        guard errands.first?.isBegun == true, person?.hands?.isAtWork != true else { return }
         noises += errands[0].go(on: 1)
         errands.removeFirst()
     }
@@ -162,20 +164,25 @@ public final class PlayerNode: SCNNode {
     /// - Returns: which way they walk for it, and how fast.
     private func onward(_ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         guard let next = errands.first, !next.isBegun else { return .zero }
-        let way = next.spot - SIMD2(worldX, worldZ), away = simd_length(way), speed = simd_length(velocity)
-        let isNearer = away < next.nearest - Self.pace / 4 * dt
-        (errands[0].nearest, errands[0].stuck) = isNearer ? (away, 0) : (next.nearest, next.stuck + dt)
+        let way = next.spot - SIMD2(worldX, worldZ), away = max(simd_length(way), 1e-6), speed = simd_length(velocity)
+        // A fire has stones round it, and nobody gets down with a boot in those: from there they
+        // step back. On anything else they may be standing.
+        let isStone = next.fire != nil, stand = next.edge + (isStone ? max(Self.arm, person?.room ?? 0) : Self.arm)
+        let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
+        (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + dt)
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
         // way, they do not lean on it for long.
-        let near = next.edge + Self.arm + (speed < 0.5 ? 0.25 : speed * LocomotionRules.answering)
-        guard away > near, errands[0].stuck < 0.5 else {
+        let isSlow = speed < 0.5, on = speed * LocomotionRules.answering
+        let isTooNear = isStone && away < stand - (isSlow ? 0.1 : on), isTooFar = away > (isSlow ? next.edge + Self.arm + 0.25 : stand + on)
+        guard isTooNear || isTooFar, errands[0].stuck < 0.5 else {
             person?.perform(next.act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow)
             errands[0].isBegun = true
             return .zero
         }
         person?.leave()
+        if isTooNear { person?.stepBack(by: stand - away) }
         // Turning round comes first.
-        return way / away * Self.pace * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
+        return way / away * Self.pace * (isTooNear ? -0.5 : 1) * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
     }
 
     /// One step, and by how much it had to turn aside.

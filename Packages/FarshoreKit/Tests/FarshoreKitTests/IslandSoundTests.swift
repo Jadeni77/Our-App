@@ -202,7 +202,8 @@ struct IslandSoundTests {
         let heard = isle.go(6), all = heard.joined().filter { if case .step = $0 { false } else { true } }
         #expect(isle.engine.fires.count == 1)
         #expect(heard[0].isEmpty, "not before they are there")
-        #expect(all == (isBurning ? [.hiss] : []) + [.wood] + Array(repeating: .clack, count: Laying.stones.count), "\(all)")
+        let first: [Noise] = isBurning ? [.hiss, .wood] : [.wood], stones = [Noise](repeating: .clack, count: Laying.stones.count)
+        #expect(all == first + stones, "\(all)")
 
         // The last one stays, and says nothing.
         isle.stand(landing.x, landing.z)
