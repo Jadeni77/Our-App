@@ -36,7 +36,7 @@ public enum TerrainMeshBuilder {
     }
 
     /// What a chunk is drawn from. Only numbers, so that many threads can work them out at once:
-    /// what SceneKit is told has to be finished on the thread that told it (`SCNTransaction.workOff`).
+    /// what SceneKit is told has to be finished on the thread that told it (`SCNTransaction.workedOff`).
     struct Mesh: Sendable {
         let name: String
         var points: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], indices: [UInt16] = []
