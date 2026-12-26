@@ -9,16 +9,18 @@ import SwiftData
 /// violation, loudly, once per test — and SwiftData closes its connections in
 /// its own time, not when the container goes out of scope, so there is no
 /// point at which a test can be sure it is safe. Each new store instead clears
-/// out the leavings of earlier runs, taking only what is old enough that no
-/// test can still be using it.
+/// out the leavings of earlier runs. It never takes one of its own run, however
+/// old it is: on a slow Mac a run takes a quarter of an hour. Another run may be
+/// going on in the same simulator, and so what is not a few hours old stays too.
 enum TemporaryStores {
     private static let prefix = "farshore-store-"
+    private static let ours = "\(prefix)\(ProcessInfo.processInfo.processIdentifier)-"
 
     /// A fresh, empty directory's worth of store file URL.
     static func newStoreURL() throws -> URL {
         sweepStale()
         let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(prefix)\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("\(ours)\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("farshore.store")
     }
@@ -28,10 +30,10 @@ enum TemporaryStores {
         guard let entries = try? manager.contentsOfDirectory(
             at: manager.temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])
         else { return }
-        for entry in entries where entry.lastPathComponent.hasPrefix(prefix) {
+        for entry in entries where entry.lastPathComponent.hasPrefix(prefix) && !entry.lastPathComponent.hasPrefix(ours) {
             let modified = try? entry.resourceValues(forKeys: [.contentModificationDateKey])
                 .contentModificationDate
-            if let modified, Date().timeIntervalSince(modified) > 600 {
+            if let modified, Date().timeIntervalSince(modified) > 4 * 3600 {
                 try? manager.removeItem(at: entry)
             }
         }
