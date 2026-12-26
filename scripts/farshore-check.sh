@@ -23,10 +23,11 @@ xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore
   -derivedDataPath "$BUILD/app" CODE_SIGNING_ALLOWED=NO -quiet >"$LOGS/app" 2>&1 &
 APP=$!
 # After a test has failed, Xcode collects reports about the simulator for some minutes before
-# it says so, and nobody reads them.
+# it says so, and nobody reads them. Optimised, as the game is on a phone: the tests are done in
+# little more than a third of the time.
 (cd "$SOURCE/Packages/FarshoreKit" && xcodebuild test -scheme FarshoreKit \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -collect-test-diagnostics never \
-  -derivedDataPath "$BUILD/tests" CODE_SIGNING_ALLOWED=NO) >"$LOGS/tests" 2>&1 &
+  -derivedDataPath "$BUILD/tests" CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O) >"$LOGS/tests" 2>&1 &
 TESTS=$!
 
 STATUS=0

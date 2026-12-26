@@ -345,8 +345,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     func become(_ who: Person.Who) {
         wanted.withLock { $0 = who }
         wardrobe.async { [self] in
-            guard wanted.withLock({ $0 == who }), let person = autoreleasepool(invoking: { someone(who) }) else { return }
-            SCNTransaction.workOff()
+            guard wanted.withLock({ $0 == who }), let person = SCNTransaction.workedOff({ someone(who) }) else { return }
             nonisolated(unsafe) let arrived = person
             waiting.withLock { $0 = arrived }
         }

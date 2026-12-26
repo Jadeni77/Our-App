@@ -1631,8 +1631,7 @@ struct IslandEngineTests: DrivesAnIsland {
         let built = await Task.detached { () -> Built? in
             guard let opened = WorldStore.resolve(in: container, islandAsset: IslandDefinition.farshore02.assetName),
                   (try? opened.store.gather(FireRules.price, worldID: opened.worldID, now: Date())) != nil else { return nil }
-            let engine = autoreleasepool { IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID) }
-            SCNTransaction.workOff()
+            let engine = SCNTransaction.workedOff { IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID) }
             return Built(camp: Camp(container: container, store: opened.store, worldID: opened.worldID), engine: engine)
         }.value
         let ready = try #require(built)
@@ -1830,9 +1829,8 @@ final class OffMainFrames: @unchecked Sendable {
         await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
             let turn: @Sendable () -> Void = { [self] in
                 note()
-                let result = autoreleasepool { work() }
-                // A picture that is drawn would have done this, and here none is.
-                SCNTransaction.workOff()
+                // A picture that is drawn would have worked it off, and here none is.
+                let result = SCNTransaction.workedOff(work)
                 DispatchQueue.main.async { continuation.resume(returning: result) }
             }
             switch kind {

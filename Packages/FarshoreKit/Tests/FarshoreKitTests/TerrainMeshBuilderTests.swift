@@ -4,7 +4,7 @@ import simd
 import Testing
 @testable import FarshoreKit
 
-/// On the main thread, because it makes shapes and what they are made of: see `SCNTransaction.workOff`.
+/// On the main thread, because it makes shapes and what they are made of: see `SCNTransaction.workedOff`.
 @MainActor
 struct TerrainMeshBuilderTests {
     private func flatTerrain() -> Terrain {

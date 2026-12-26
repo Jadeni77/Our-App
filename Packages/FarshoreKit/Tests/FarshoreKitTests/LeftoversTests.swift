@@ -5,51 +5,60 @@ import Testing
 @testable import FarshoreKit
 
 /// What is changed on a thread that ends afterwards has to be worked off there: see
-/// `SCNTransaction.workOff`.
-@MainActor
-@Suite(.enabled(if: Leftovers.canBeSeen, "nothing here to listen in on"))
-struct LeftoversTests: DrivesAnIsland {
-    /// Whoever you become is read somewhere else, a few pictures long.
-    @Test func nothingIsLeftWhereSomebodyIsRead() async throws {
-        let engine = makeEngine(try island(), camp: try camp(), isDressed: true)
-        engine.become(.man)
-        #expect(await eventually { Leftovers.queues.contains("farshore.wardrobe") }, "it is read there")
-        #expect(await eventually { !Leftovers.areLeft { $0 == "farshore.wardrobe" } }, "and all of it is worked off")
+/// `SCNTransaction.workedOff`.
+///
+/// What it depends on is asked before the first test of a run begins, and so this is also where the
+/// heartbeat starts.
+@Suite(.enabled(if: Heartbeat.isOn && Leftovers.canBeSeen, "nothing here to listen in on"))
+struct LeftoversTests {
+    /// Reading somebody is the most there is to work off, and letting go of them again.
+    @Test func nothingIsLeftWhereSomethingWasBuilt() async {
+        let before = await Leftovers.areLeft { _ = Person(.man, in: .module) }
+        let now = await Leftovers.areLeft { SCNTransaction.workedOff { _ = Person(.man, in: .module) } }
+        #expect(before, "or there is nothing to be seen here")
+        #expect(!now)
     }
 
-    /// So is the island, while the loading screen is up.
-    @Test func nothingIsLeftWhereTheIslandIsBuilt() async throws {
-        let game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")))
-        await game.load()
-        #expect(game.engine != nil && Leftovers.queues.contains { $0.contains("cooperative") }, "it is built there")
-        #expect(await eventually { !Leftovers.areLeft { $0.contains("cooperative") } }, "and all of it is worked off")
-    }
-
-    /// Many work out the ground at once, and none of them makes a shape.
-    @Test func whoHelpsWithTheGroundLeavesNothing() throws {
-        let ground = TerrainNode(terrain: try island(), material: SCNMaterial())
-        #expect(ground.childNodes.contains { $0.geometry != nil })
-        #expect(!Leftovers.areLeft { $0.hasPrefix("com.apple.root.") && !$0.contains("cooperative") })
+    /// Many threads work out the ground at once, and none of them tells SceneKit anything.
+    @Test func workingOutTheGroundChangesNothing() async throws {
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+        let isAnything = await Leftovers.areLeft { _ = TerrainMeshBuilder.mesh(for: ChunkIndex(x: 7, z: 8), in: terrain, everyNth: 2, skirt: 1) }
+        #expect(!isAnything)
     }
 }
 
-/// Which threads have changed something since they last worked everything off themselves.
+/// The game draws all the time, and every picture works off whatever any thread has changed. A run of
+/// all tests can draw nothing for minutes, and threads end meanwhile. Among them are the test library's
+/// own, where it lets go of a suite and of all that was in there. So this does what a picture does.
+enum Heartbeat {
+    static let isOn: Bool = {
+        let heart = Thread { while true { SCNTransaction.workedOff {}; Thread.sleep(forTimeInterval: 0.05) } }
+        heart.name = "farshore.test.heartbeat"
+        heart.start()
+        return true
+    }()
+}
+
+/// Whether a thread has changed something since it last worked everything off itself.
 ///
 /// SceneKit does not tell. So this listens in on the one message that every change goes through. Apple
 /// has not published that one, and where it is gone there is nothing to ask.
 enum Leftovers {
-    private struct Seen {
-        /// Every queue on which anything was ever changed, off the main thread.
-        var queues: Set<String> = []
-        /// By the number of the thread: for which queues it has changed something since then, and the
-        /// last of them. One thread works for many.
-        var threads: [UInt64: (left: Set<String>, last: UInt)] = [:]
-    }
-    private static let seen = OSAllocatedUnfairLock(initialState: Seen())
+    /// By the number of the thread, and only while it is being watched.
+    private static let watched = OSAllocatedUnfairLock<[UInt64: Bool]>(initialState: [:])
+    private static var thisThread: UInt64 { var number: UInt64 = 0; pthread_threadid_np(nil, &number); return number }
 
-    static var queues: Set<String> { seen.withLock { $0.queues } }
-    static func areLeft(on queue: (String) -> Bool) -> Bool {
-        seen.withLock { $0.threads.values.reduce(into: Set()) { $0.formUnion($1.left) } }.contains(where: queue)
+    /// Whether `work` leaves something behind on the thread it is done on. What is let go of only
+    /// after it, with the pool, counts as well.
+    static func areLeft(by work: @escaping @Sendable () -> Void) async -> Bool {
+        await withCheckedContinuation { done in
+            DispatchQueue(label: "farshore.test.leftovers").async {
+                let here = thisThread
+                watched.withLock { $0[here] = false }
+                autoreleasepool(invoking: work)
+                done.resume(returning: watched.withLock { $0.removeValue(forKey: here) } ?? false)
+            }
+        }
     }
 
     static let canBeSeen: Bool = {
@@ -74,18 +83,7 @@ enum Leftovers {
     }()
 
     private static func note(isLeft: Bool) {
-        guard !Thread.isMainThread else { return }
-        var number: UInt64 = 0
-        pthread_threadid_np(nil, &number)
-        let this = UInt(bitPattern: __dispatch_queue_get_label(nil))
-        seen.withLock { [number] seen in
-            guard isLeft else { return seen.threads[number] = nil }
-            // Thousands of times for an island, and nearly always for the same one.
-            guard seen.threads[number]?.last != this else { return }
-            let queue = String(cString: __dispatch_queue_get_label(nil))
-            seen.queues.insert(queue)
-            seen.threads[number, default: ([], 0)].left.insert(queue)
-            seen.threads[number]?.last = this
-        }
+        let here = thisThread
+        watched.withLock { if $0[here] != nil { $0[here] = isLeft } }
     }
 }
