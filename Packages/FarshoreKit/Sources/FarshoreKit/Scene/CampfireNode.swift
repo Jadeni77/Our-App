@@ -14,18 +14,30 @@ public final class CampfireNode: SCNNode {
     /// So that two fires in sight of each other do not flicker together.
     private let beat: Double
 
-    /// Seconds for one that has just been lit to burn like any other, which is about
-    /// as long as they are laying wood on it; and for its smoke to get all the way up.
-    private static let catching = 2.6, climbing = 17.0
-    /// How much of the wood is there from the first; how high it still is when the last of it
-    /// burns, all of it coals by then; and how high the ashes are.
-    static let kindling: Float = 0.55, coals: Float = 0.76, ashes: Float = 0.45
+    /// Seconds for one that has just been lit to burn like any other, for its wood to be burnt
+    /// as black as anybody's, and for its smoke to get all the way up.
+    private static let catching = 2.6, charring = 10.0, climbing = 17.0
+    /// How high the wood still is when the last of it burns, all of it coals by then; how high the
+    /// ashes are; and from where on something in it glows.
+    static let coals: Float = 0.76, ashes: Float = 0.45, embers: Float = 0.55
+    /// How much of it is there, 0 to 1 as `Laying` has it. It is all in one as long as nobody is at
+    /// it, and in pieces while they are: when each of them gets there is in that, too.
+    private var laid: Double
+    private var ring = SCNNode(), wood = SCNNode()
+    private var pieces: [(node: SCNNode, at: Double)] = []
+    /// Seconds in which the rest is laid, or gone, once nobody is at it any more.
+    private static let hurry = 0.25
+    /// Whether it has been all there once. Before that nothing in it burns.
+    private var isLit: Bool
+    /// Whether they have taken it apart, or walked off before they had. Then there is none of it
+    /// as far as the rules go, and what is still to be seen of it goes, too.
+    private var isCleared = false
+    private let kit: FireKit?
     /// Seconds it has been alight **in the game**, where nothing burns while a menu is
     /// open. One that was there before anybody was has been alight for ever.
     private var age: Double
-    /// Seconds since they laid the wood for it, by the same clock. That is done once: whoever
-    /// lights it again puts a stick on what is still lying there.
-    private var stood: Double
+    /// How much of it has turned black, 0 to 1. That stays.
+    private var burnt: Double
     /// Seconds since there was last a stick put on it.
     private var stoked = Double.infinity
     /// Whether somebody has put it out, and it has not just run out of wood. Then its flames are
@@ -41,17 +53,17 @@ public final class CampfireNode: SCNNode {
     private var climbed: Double, gone = 0.0, looked = 0.0
     /// **How big each of these is drawn is how far it has got.** The cards of the
     /// flames work out for themselves where they are, and take it from there.
-    private var wood: SCNNode?
     private var fire: [SCNNode] = []
     private var smoke: SCNNode?
     private var glow: SCNNode?
 
-    /// - Parameter isNew: lit just now, and not hours ago.
+    /// - Parameter isNew: there is nothing of it yet, and it has not been burning for hours.
     init(x: Double, z: Double, on terrain: Terrain, kit: FireKit?, isNew: Bool = false) {
         worldX = x
         worldZ = z
+        self.kit = kit
+        (laid, isLit, burnt) = isNew ? (0, false, 0) : (1, true, 1)
         age = isNew ? 0 : .infinity
-        stood = age
         climbed = isNew ? 0.02 : 1
         beat = (x * 1.7 + z * 2.3).truncatingRemainder(dividingBy: 10)
         super.init()
@@ -62,11 +74,9 @@ public final class CampfireNode: SCNNode {
                              Float(terrain.height(atX: x, z: z - 0.7) - terrain.height(atX: x, z: z + 0.7)))
             let bed = SCNNode()
             bed.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(lean)) * simd_quatf(angle: Float(beat), axis: SIMD3(0, 1, 0))
-            bed.addChildNode(SCNNode(geometry: kit.ring?.toItself()))
-            let logs = SCNNode(geometry: kit.logs?.toItself())
-            bed.addChildNode(logs)
+            for part in [ring, wood] { bed.addChildNode(part) }
             addChildNode(bed)
-            wood = logs
+            if !isNew { show(from: nil) }
             // Drawn after the sea, which would otherwise be painted over any
             // flame it stands behind.
             for (geometry, order, reach, top) in [(kit.glow, 57, Float(3), Float(4)), (kit.smoke, 58, 10, 24), (kit.flames, 60, 1, 2), (kit.sparks, 61, 2, 5)] {
@@ -86,7 +96,8 @@ public final class CampfireNode: SCNNode {
 
     /// Another day. Whatever burns has been burning for hours.
     func settle() {
-        (age, stood, stoked, had, climbed, gone) = (.infinity, .infinity, .infinity, nil, 1, 0)
+        (laid, isLit, burnt) = (1, true, 1)
+        (age, stoked, had, climbed, gone) = (.infinity, .infinity, nil, 1, 0)
     }
 
     /// One frame: what hour it is, how much there is left in it, and how the flames happen to
@@ -94,10 +105,16 @@ public final class CampfireNode: SCNNode {
     ///
     /// - Parameters:
     ///   - left: seconds until it is out, as `FireRules` counts them.
+    ///   - work: what somebody is at who lays it or takes it apart, if there is anybody.
     ///   - seconds: what the flames move by. They leap on behind a menu, as the sea does.
     ///   - dt: how much of the game has gone by since the last one.
-    func burn(left: Double, seconds: Double, dt: Double, sky: SkyState) {
-        rise(by: max(seconds - looked, 0), isOut: left <= 0, dt)
+    func burn(left: Double, work: PlacementNodes.Work? = nil, seconds: Double, dt: Double, sky: SkyState) {
+        // Whoever is at it takes longer over it than this. It is for what they leave undone.
+        let most = dt / Self.hurry
+        laid = min(max(work?.share ?? (isCleared ? 0 : 1), laid - most), laid + most)
+        if laid >= 1 { isLit = true }
+        show(from: work?.from)
+        rise(by: max(seconds - looked, 0), isOut: left <= 0 || !isLit, dt)
         looked = seconds
         run(down: left, dt)
         // A flame goes up at once and sinks as it runs out of wood.
@@ -110,26 +127,62 @@ public final class CampfireNode: SCNNode {
         // By day there is nothing to see of it, and it is the biggest thing here to draw.
         if FireKit.darkness(sky) <= 0 { glow?.isHidden = true }
 
-        let laid = Self.kindling + (1 - Self.kindling) * Float(simd_smoothstep(0, Self.catching, stood))
-        let tall = simd_mix(simd_mix(Self.coals, 1, Float(pile)), Self.ashes, Float(ash)), wide = simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash))
-        wood?.simdScale = SIMD3(wide, tall, wide) * laid
+        // How black it is the shader takes from how much deeper than wide it is drawn: by a fiftieth
+        // at most, and nobody sees that.
+        let tall = simd_mix(simd_mix(Self.coals, 1, Float(pile)), Self.ashes, Float(ash)), wide = simd_mix(simd_mix(0.80, 1, Float(pile)), 0.74, Float(ash)), black = 1 + Float(burnt) / 50
+        wood.simdScale = SIMD3(wide, tall, wide * black)
+        ring.simdScale = SIMD3(1, 1, black)
 
         let flicker = 0.86 + 0.09 * sin(t * 9.1) + 0.06 * sin(t * 15.7 + 1.3) + 0.07 * sin(t * 3.3 + 0.6)
         let sway = SIMD3(Float(sin(t * 7.3)), Float(sin(t * 11.9)), Float(sin(t * 8.7 + 2))) * 0.05
         blaze = SIMD4(simdPosition + SIMD3(0, Firelight.height, 0) + sway, Firelight.strength(sky) * Float(flicker) * flames)
     }
 
+    /// All of it in one, or as much as is there by now. The stones in front of whoever lays it come
+    /// first, and then those next to them, round to the other side.
+    private func show(from somebody: SIMD2<Double>?) {
+        guard let kit else { return }
+        if laid >= 1 || laid <= 0 && isCleared {
+            for piece in pieces { piece.node.removeFromParentNode() }
+            pieces = []
+            if laid < 1 { (ring.geometry, wood.geometry) = (nil, nil) } else if ring.geometry == nil { (ring.geometry, wood.geometry) = (kit.ring?.toItself(), kit.logs?.toItself()) }
+            return
+        }
+        if pieces.isEmpty {
+            (ring.geometry, wood.geometry) = (nil, nil)
+            let way = (somebody ?? .zero) - SIMD2(worldX, worldZ), turn = ring.simdConvertVector(SIMD3(Float(way.x), 0, Float(way.y)), from: nil)
+            func off(_ stone: FireKit.Piece) -> Float { -simd_dot(simd_normalize(SIMD2(stone.at.x, stone.at.z)), SIMD2(turn.x, turn.z)) }
+            for (all, times, whole) in [(kit.stones.sorted { off($0) < off($1) }, Laying.stones, ring), (kit.wood, Laying.wood, wood)] {
+                for (i, piece) in all.enumerated() {
+                    let node = SCNNode(geometry: piece.shape.toItself())
+                    whole.addChildNode(node)
+                    pieces.append((node, times[i * times.count / all.count]))
+                }
+            }
+        }
+        for (node, at) in pieces {
+            let fallen = min((laid * Laying.seconds - at) / Laying.fall, 1)
+            node.isHidden = fallen < 0
+            node.simdPosition.y = Float(Laying.drop * (1 - fallen * fallen))
+        }
+    }
+
     /// Follows what there is left in it.
     private func run(down left: Double, _ dt: Double) {
+        guard isLit else {
+            // So much wood they lay for it, and it is still as it was.
+            pile = Self.pile(FireRules.laid)
+            return
+        }
         let isOut = left <= 0
         age += dt
-        stood += dt
+        if !isOut { burnt = min(burnt + dt / Self.charring, 1) }
         stoked += dt
         // Only a stick ever puts more in than there was, and only whoever puts it out takes all of
         // it at once.
         if let had, left > had + 1 { if had <= 0 { age = 0 } else { stoked = 0 } }
         if let had, isOut, had > 1 { isDoused = true }
-        let now = (high: FireRules.strength(left), pile: simd_smoothstep(0, FireRules.full * 0.75, left), ash: isOut ? 1.0 : 0)
+        let now = (high: FireRules.strength(left), pile: Self.pile(left), ash: isOut ? 1.0 : 0)
         func follow(_ value: inout Double, _ to: Double, up: Double, down: Double) {
             value += (to - value) * (had == nil ? 1 : 1 - exp(-dt * (to > value ? up : down)))
         }
@@ -141,22 +194,21 @@ public final class CampfireNode: SCNNode {
         had = left
     }
 
+    /// How much of the wood is still wood, with that much left in it.
+    private static func pile(_ left: Double) -> Double { simd_smoothstep(0, FireRules.full * 0.75, left) }
+
     /// How much higher the flames are for the stick that has just caught, 0 to 1.
     private var leap: Float {
         let t = min(stoked / 0.35, 100)
         return Float(t * exp(1 - t))
     }
 
-    /// They have taken it apart. What is in the air by then stays there, and goes on up.
-    /// - Returns: whether there is anything in the air.
-    func clear() -> Bool {
-        for part in childNodes where part !== smoke { part.removeFromParentNode() }
-        (wood, fire, glow, high, blaze) = (nil, [], nil, 0, .zero)
-        return isSmoking
-    }
+    /// They have taken it apart, or walked off before they had. What there is of it still goes,
+    /// and what is in the air by then goes on up.
+    func clear() { isCleared = true }
 
-    /// Whether any of its smoke is still in the air.
-    var isSmoking: Bool { smoke?.isHidden == false }
+    /// Whether there is nothing to be seen of it any more.
+    var isGone: Bool { isCleared && laid <= 0 && high <= 0 && smoke?.isHidden != false }
 
     /// The smoke of a new fire has to get up there first. When one goes out nothing more comes
     /// off it, and what there was goes on up, which takes as long as it took to get that far.

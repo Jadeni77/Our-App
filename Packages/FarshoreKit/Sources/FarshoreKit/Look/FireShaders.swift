@@ -8,15 +8,18 @@ import Foundation
 /// fireEye: the camera, and how dark it is, from 0 to 1.
 ///
 /// One that has just been lit is drawn small, one that runs out smaller and smaller, and how
-/// small is how far it has got: see `CampfireNode`.
+/// small is how far it has got. And what burns has been burning for as long as it is deeper than
+/// it is wide: see `CampfireNode`.
 extension Shaders {
     private static let howBig = "length(scn_node.modelTransform[1].xyz)"
+    private static let howBurnt = "saturate((length(scn_node.modelTransform[2].xyz) / length(scn_node.modelTransform[0].xyz) - 1.0) * 50.0)"
     private static let fireArguments = """
     float4 fireClock;
     float4 fireEye;
     """
 
-    /// Burnt where the mesh says it is hot, and glowing where it is hottest.
+    /// Burnt where the mesh says it is hot, and glowing where it is hottest: that is there
+    /// sooner than the wood is black.
     static let charred = """
     #pragma arguments
     \(solidArguments)
@@ -25,13 +28,13 @@ extension Shaders {
     \(solidWorkings)
     #pragma body
     \(solidBody)
-    float fsHot = in.fsLook.w;
-    float fsSoot = smoothstep(0.02, 0.70, fsHot);
+    float fsHot = in.fsLook.w, fsBurnt = \(howBurnt);
+    float fsSoot = smoothstep(0.02, 0.70, fsHot) * fsBurnt;
     _surface.diffuse = float4(mix(_surface.diffuse.rgb, float3(0.014, 0.012, 0.011), fsSoot * 0.95), 1.0);
     _surface.roughness = mix(_surface.roughness, 0.95, fsSoot);
     float fsCrack = saturate(1.35 - fsGrey * 5.0) + 0.25;
     float fsPulse = 0.62 + 0.38 * sin(fireClock.x * 1.9 + fsWhere.x * 9.0 + fsWhere.z * 5.0) * sin(fireClock.x * 1.1 + fsWhere.z * 11.0);
-    float fsCaught = smoothstep(\(CampfireNode.kindling), \(CampfireNode.coals), \(howBig));
+    float fsCaught = smoothstep(0.0, 0.25, fsBurnt) * smoothstep(\(CampfireNode.embers), \(CampfireNode.coals), \(howBig));
     _surface.emission = float4(float3(1.9, 0.27, 0.03) * smoothstep(0.55, 1.0, fsHot) * fsPulse * fsCrack * fsCaught * fireClock.y * fireClock.z, 1.0);
     """
 

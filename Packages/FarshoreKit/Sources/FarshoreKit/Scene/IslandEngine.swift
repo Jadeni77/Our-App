@@ -601,7 +601,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var new: UUID?
         if written("a fire", { new = try $0.place(kind: .campfire, x: spot.x, z: spot.z, worldID: $1, for: price, now: now).id }), let new {
             driver.use(price)
-            player.see(to: Errand(act: .tend, spot: SIMD2(spot.x, spot.z), edge: FireKit.radius, reach: FireKit.stones, noises: [.wood, .light], fire: .lays(new), uses: price))
+            player.see(to: Errand(act: .tend, spot: SIMD2(spot.x, spot.z), edge: FireKit.radius, reach: FireKit.brim, noises: [.wood, .light], fire: .lays(new), uses: price))
         }
         refresh()
     }
@@ -626,7 +626,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             try store.remove(row, givingBack: back, now: now)
             driver.gain(back)
             // One that is cold is only stones.
-            player.see(to: Errand(act: .tend, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.stones, noises: [hearth.isOut ? .stone : .hiss],
+            player.see(to: Errand(act: .tend, spot: SIMD2(hearth.fire.x, hearth.fire.z), edge: FireKit.radius, reach: FireKit.brim, noises: [hearth.isOut ? .stone : .hiss],
                                   fire: .clears(hearth), brings: back))
         }
         refresh()

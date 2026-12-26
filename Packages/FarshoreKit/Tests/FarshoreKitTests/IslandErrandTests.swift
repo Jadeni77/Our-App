@@ -397,8 +397,8 @@ struct IslandErrandTests: DrivesAnIsland {
             let engine = isle.engine
             #expect(isle.harness.shown == engine.driver.belongings.carried, "\(what): on their back \(isle.harness.shown)")
             #expect(engine.placementNodes.lights.count == engine.driver.hearths.filter { !$0.isOut }.count, "\(what): \(engine.placementNodes.lights)")
-            // Of one that they have taken apart there is only the smoke.
-            let fires = engine.placementNodes.childNodes.filter { $0.childNodes.count > 1 }
+            // Of one that they have taken apart there is only the smoke, and that casts no shadow.
+            let fires = engine.placementNodes.childNodes.filter { !$0.childNodes { part, _ in part.castsShadow && part.geometry != nil && !part.isHidden }.isEmpty }
             #expect(fires.count == engine.fires.count && engine.fires.allSatisfy { engine.placementNodes.isPresent(id: $0.id) }, "\(what)")
             #expect(!isle.isHolding && engine.player.errands.isEmpty, "\(what)")
         }
