@@ -1829,11 +1829,12 @@ final class OffMainFrames: @unchecked Sendable {
         await withCheckedContinuation { (continuation: CheckedContinuation<T, Never>) in
             let turn: @Sendable () -> Void = { [self] in
                 note()
-                let result = work()
+                let result = autoreleasepool { work() }
                 // A picture that is drawn ends with this. A thread that ends with something still queued
                 // leaves it to SceneKit to see to that while the thread is taken down, and the next one in
-                // its place can stop the whole program.
-                SCNTransaction.flush()
+                // its place can stop the whole program. More than once, because whatever is let go of
+                // lets go of what it held: a node of its shape, and the shape of what it is made of.
+                for _ in 0..<4 { autoreleasepool { SCNTransaction.flush() } }
                 DispatchQueue.main.async { continuation.resume(returning: result) }
             }
             switch kind {

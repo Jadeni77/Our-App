@@ -4,6 +4,9 @@ import simd
 import Testing
 @testable import FarshoreKit
 
+/// On the main thread, as everything here that makes shapes. What can happen on others is said in
+/// `OffMainFrames.run`.
+@MainActor
 struct TerrainMeshBuilderTests {
     private func flatTerrain() -> Terrain {
         let n = 65   // exactly two chunks across, plus the shared seam column

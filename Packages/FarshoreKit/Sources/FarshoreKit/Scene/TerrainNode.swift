@@ -48,6 +48,10 @@ public final class TerrainNode: SCNNode {
             chunkNodes[index]?.simdPosition = TerrainMeshBuilder.middle(of: index, in: terrain)
             chunkNodes[index]?.geometry = geometry
         }
+        // What the helpers let go of in there SceneKit still has queued on their threads, and works
+        // off with the next picture. If one of them ends before there is one, it can take the whole
+        // program with it.
+        SCNTransaction.flush()
     }
 
     /// How many metres ahead of the camera the middle of a chunk is when it is
