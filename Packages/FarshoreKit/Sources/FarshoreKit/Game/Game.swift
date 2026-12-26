@@ -160,8 +160,12 @@ final class Game {
             // store is not an error: the island can still be walked, there is
             // just nowhere to keep what is built on it.
             let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
-            return IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
-                                who: who, opening: .title, sound: sound) { news in self?.hear(news) }
+            let engine = autoreleasepool {
+                IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
+                             who: who, opening: .title, sound: sound) { news in self?.hear(news) }
+            }
+            SCNTransaction.workOff()
+            return engine
         }.value
         guard let built else { phase = .failed; return }
         heed(.default)

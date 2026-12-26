@@ -32,14 +32,28 @@ public enum TerrainMeshBuilder {
     /// only because SceneKit will not run a material with textures of its own
     /// on a mesh without them.
     public static func geometry(for chunk: ChunkIndex, in terrain: Terrain) -> SCNGeometry {
-        geometry(for: chunk, in: terrain, everyNth: 1, skirt: 0)
+        mesh(for: chunk, in: terrain, everyNth: 1, skirt: 0).geometry()
+    }
+
+    /// What a chunk is drawn from. Only numbers, so that many threads can work them out at once:
+    /// what SceneKit is told has to be finished on the thread that told it (`SCNTransaction.workOff`).
+    struct Mesh: Sendable {
+        let name: String
+        var points: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], indices: [UInt16] = []
+
+        func geometry() -> SCNGeometry {
+            let geometry = SCNGeometry(sources: [.points(points), .normals(normals), .uvs(points.map { SIMD2($0.x, $0.z) })],
+                                       elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+            geometry.name = name
+            return geometry
+        }
     }
 
     /// The same chunk from every `everyNth` vertex, with a skirt of `skirt`
     /// metres hanging from its rim. Two neighbours do not quite meet, and at
     /// different detail not nearly; the skirt is what you see through the gap in
     /// place of the sky.
-    static func geometry(for chunk: ChunkIndex, in terrain: Terrain, everyNth step: Int, skirt: Float) -> SCNGeometry {
+    static func mesh(for chunk: ChunkIndex, in terrain: Terrain, everyNth step: Int, skirt: Float) -> Mesh {
         let cells = ChunkGrid.cellsPerChunk / step
         let side = cells + 1
         let field = terrain.field
@@ -101,10 +115,7 @@ public enum TerrainMeshBuilder {
             }
         }
 
-        let geometry = SCNGeometry(sources: [.points(points), .normals(normals), .uvs(points.map { SIMD2($0.x, $0.z) })],
-                                   elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
-        geometry.name = "chunk-\(chunk.x)-\(chunk.z)"
-        return geometry
+        return Mesh(name: "chunk-\(chunk.x)-\(chunk.z)", points: points, normals: normals, indices: indices)
     }
 
     /// The most the ground moves, in metres, when a chunk is drawn from every

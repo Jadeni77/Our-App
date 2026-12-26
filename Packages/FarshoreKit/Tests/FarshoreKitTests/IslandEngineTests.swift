@@ -1631,8 +1631,9 @@ struct IslandEngineTests: DrivesAnIsland {
         let built = await Task.detached { () -> Built? in
             guard let opened = WorldStore.resolve(in: container, islandAsset: IslandDefinition.farshore02.assetName),
                   (try? opened.store.gather(FireRules.price, worldID: opened.worldID, now: Date())) != nil else { return nil }
-            return Built(camp: Camp(container: container, store: opened.store, worldID: opened.worldID),
-                         engine: IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID))
+            let engine = autoreleasepool { IslandEngine(terrain: terrain, store: opened.store, worldID: opened.worldID) }
+            SCNTransaction.workOff()
+            return Built(camp: Camp(container: container, store: opened.store, worldID: opened.worldID), engine: engine)
         }.value
         let ready = try #require(built)
         return (camp: ready.camp, engine: ready.engine)
@@ -1830,11 +1831,8 @@ final class OffMainFrames: @unchecked Sendable {
             let turn: @Sendable () -> Void = { [self] in
                 note()
                 let result = autoreleasepool { work() }
-                // A picture that is drawn ends with this. A thread that ends with something still queued
-                // leaves it to SceneKit to see to that while the thread is taken down, and the next one in
-                // its place can stop the whole program. More than once, because whatever is let go of
-                // lets go of what it held: a node of its shape, and the shape of what it is made of.
-                for _ in 0..<4 { autoreleasepool { SCNTransaction.flush() } }
+                // A picture that is drawn would have done this, and here none is.
+                SCNTransaction.workOff()
                 DispatchQueue.main.async { continuation.resume(returning: result) }
             }
             switch kind {
