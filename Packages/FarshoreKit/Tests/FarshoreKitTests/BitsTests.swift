@@ -151,6 +151,8 @@ struct BitsTests {
     @Test func chipsAreWhole() throws {
         let hill = try Hillside()
         hill.strike(isFirst: true)
+        hill.go(0.05)
+        try #require(hill.there.count >= 10)
         for chip in hill.there {
             let shape = try #require(chip.geometry), points = try #require(shape.sources(for: .vertex).first).places, normals = try #require(shape.sources(for: .normal).first).places
             let element = try #require(shape.elements.first), corners = element.data.withUnsafeBytes { raw in (0..<element.primitiveCount * 3).map { Int(raw.loadUnaligned(fromByteOffset: $0 * element.bytesPerIndex, as: UInt32.self)) } }
