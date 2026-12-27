@@ -149,7 +149,7 @@ struct TimberTests {
         let felled = timber.felled([timber.wood], notch), stump = room([felled.stump]), stem = room([felled.stem])
         #expect(holes(felled.stump) == 0 && holes(felled.stem) == 0, "\(holes(felled.stump)) and \(holes(felled.stem)) open edges")
         // Splinters are more than there was, but not by much.
-        #expect(stump > 0 && stem > stump && (stump + stem) / before > 0.999 && (stump + stem) / before < 1.01, "\(stump) and \(stem) of \(before)")
+        #expect(stump > 0 && stem > stump && (stump + stem) / before > 1.0001 && (stump + stem) / before < 1.01, "\(stump) and \(stem) of \(before)")
         // Torn, and not sawn: behind the notch it is higher than in it.
         let top = felled.stump.points.map(\.y).max()!
         #expect(top > notch.tip.y + 0.03 && top < notch.tip.y + 0.14, "\(top), and the notch ends at \(notch.tip.y)")
@@ -161,10 +161,11 @@ struct TimberTests {
 
     /// **What comes of it are logs**: so long that somebody can carry one, whole, without a branch on
     /// them, and cut at both ends.
-    @Test(arguments: [1.55, 1.8, 2.0, 2.19, 2.45] as [Float]) func logsAreLogs(of size: Float) {
+    @Test(arguments: [1.55, 1.8, 2.0, 2.19, 2.45] as [Float]) func logsAreLogs(of size: Float) throws {
         let way = SIMD3<Float>(0, 0, 1), notch = timber.notch(from: way, at: 0.73 / size + 0.06, done: 1)
         let felled = timber.felled([timber.wood], notch), count = timber.logs(above: notch, size: size)
-        #expect(count == (size < 1.95 ? 2 : 3), "\(count) logs of a tree of \(size)")
+        // With another number of them the rest of this takes for ever.
+        try #require(count == (size < 1.95 ? 2 : 3), "\(count) logs of a tree of \(size)")
         let (logs, rest) = timber.logs(of: felled.stem, above: notch, count: count)
         #expect(logs.count == count)
         // Whatever is not in one of them is a branch, and there is nothing more and nothing less than there was.

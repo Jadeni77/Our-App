@@ -98,13 +98,17 @@ struct MakingTests {
             // Across the palm, as far as anybody holds something that long.
             #expect(simd_dot(look.look.joints.turns[hand].act(SIMD3(0, 0, 1)), along) > 0.85, "after \(look.look.time) s")
         }
+        var eyes: [Float] = []
         for time in stride(from: 0.3, to: Making.seconds, by: 0.3) {
             let look = try maker.at(time), stone = look.axe(Axe.head), from = stone - look.look.joints.places[chest]
             #expect(from.z > 0.25 && abs(from.x) < 0.3, "the end of it is \(from) from their chest after \(time) s")
             // They look at it. Their eyes do the rest of it.
-            let eyes = look.look.joints.places[head], face = look.look.joints.turns[head].act(maker.person.figure.joints(of: maker.person.figure.clips["idle"]!.pose(at: 0)).turns[head].inverse.act(SIMD3(0, 0, 1)))
-            #expect(simd_dot(face, simd_normalize(stone - eyes)) > 0.7, "they look \(face) after \(time) s")
+            let brow = look.look.joints.places[head], face = look.look.joints.turns[head].act(maker.person.figure.joints(of: maker.person.figure.clips["idle"]!.pose(at: 0)).turns[head].inverse.act(SIMD3(0, 0, 1)))
+            eyes.append(simd_dot(face, simd_normalize(stone - brow)))
+            #expect(eyes.last! > 0.7, "they look \(face) after \(time) s")
         }
+        let most = eyes.sorted()[eyes.count / 2]
+        #expect(most > 0.977, "most of the time they look \(acos(most)) past it")
     }
 
     /// **The stone comes with the left hand**, out of the sack, and is in the same place in the picture in which it

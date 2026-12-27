@@ -172,16 +172,21 @@ struct ChoppingTests {
     /// **Nothing is anywhere else from one picture to the next.** A stroke is fast, and it stops in
     /// the wood. Everything else begins and ends like something that weighs something.
     @Test(arguments: Person.Who.allCases) func nothingJumps(_ who: Person.Who) throws {
-        let feller = try Feller(who), names = ["R Hand", "L Hand", "R Forearm", "L Forearm", "Head", "Pelvis"]
+        let feller = try Feller(who)
         feller.fell(in: 3)
+        checkThatNothingJumps(feller, who)
+    }
+
+    private func checkThatNothingJumps(_ feller: Feller, _ who: Person.Who, _ note: String = "") {
+        let names = ["R Hand", "L Hand", "R Forearm", "L Forearm", "Head", "Pelvis"]
         let ways = names.map { name in (name, feller.looks.map { $0.joints.places[feller.somebody.bone(name)] }) } + [("stone", feller.looks.map { $0.axe(0, Axe.head) }), ("end of the handle", feller.looks.map { $0.axe(0, 0) })]
         for (name, at) in ways {
             let steps = zip(at, at.dropFirst()).map { $1 - $0 }, starts = [0] + zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }, isBody = ["Head", "Pelvis"].contains(name)
             for isStroke in [false, true] {
                 let when = steps.indices.filter { i in feller.hits.contains { i > $0 - 18 && i < $0 + 3 } == isStroke }
                 let far = when.max { simd_length(steps[$0]) < simd_length(steps[$1]) }!, start = when.max { starts[$0] < starts[$1] }!
-                #expect(simd_length(steps[far]) < (isBody ? 0.03 : isStroke ? 0.24 : 0.12), "\(who): the \(name) goes \(simd_length(steps[far])) m in picture \(far), hits \(feller.hits)")
-                #expect(starts[start] < (isBody ? 0.012 : isStroke ? 0.25 : 0.03), "\(who): the \(name) gives a start of \(starts[start]) m in picture \(start), hits \(feller.hits)")
+                #expect(simd_length(steps[far]) < (isBody ? 0.03 : isStroke ? 0.24 : 0.12), "\(who)\(note): the \(name) goes \(simd_length(steps[far])) m in picture \(far), hits \(feller.hits)")
+                #expect(starts[start] < (isBody ? 0.012 : isStroke ? 0.25 : 0.03), "\(who)\(note): the \(name) gives a start of \(starts[start]) m in picture \(start), hits \(feller.hits)")
             }
         }
     }
@@ -204,7 +209,7 @@ struct ChoppingTests {
         feller.fell(in: 3)
         let looks = Array(feller.looks[feller.hits[0]...feller.hits[2]]), across = looks.map { $0.joints.places[left] - $0.joints.places[right] }
         let turned = across.map { atan2(-$0.z, $0.x) }, over = looks.map { $0.joints.places[neck].z - $0.joints.places[pelvis].z }, hips = looks.map { $0.joints.places[pelvis] }
-        #expect(turned.max()! - turned.min()! > 0.5, "their shoulders turn by \(turned.max()! - turned.min()!)")
+        #expect(turned.max()! - turned.min()! > 0.7, "their shoulders turn by \(turned.max()! - turned.min()!)")
         #expect(over.max()! - over.min()! > 0.12, "they lean over by \(over.max()! - over.min()!) m")
         #expect(hips.map { simd_distance($0, hips[0]) }.max()! > 0.04, "their hips move by \(hips.map { simd_distance($0, hips[0]) }.max()!) m")
     }
@@ -293,6 +298,23 @@ struct ChoppingTests {
             for _ in 0..<90 { feller.step() }
             #expect(feller.hits.count - before <= 1 && !feller.person.isBusy)
         }
+    }
+
+    /// **Asked again, they go on from where they are.** As long as they have it in front of them they do not fetch it from their
+    /// back once more, and what is on its way there gets there first.
+    @Test(arguments: Person.Who.allCases, [0.1, 0.45, 0.8, 1.1]) func askedAgainTheyGoOn(_ who: Person.Who, after pause: Double) throws {
+        let feller = try Feller(who)
+        feller.person.perform(.chop)
+        while !feller.step(), feller.looks.count < 300 {}
+        feller.person.finish()
+        for _ in 0..<Int(pause / Handy.frame) { feller.step() }
+        let from = feller.looks.count
+        feller.person.perform(.chop)
+        while !feller.step(), feller.looks.count < from + 300 {}
+        #expect(feller.hits.count == 2)
+        let took = Double(feller.looks.count - from) * Handy.frame, isBack = feller.looks[from...].contains { $0.axe(0, Axe.head).z < -0.1 && $0.axe(0, 0).z < -0.1 }
+        #expect(isBack == (pause > 0.6) && took < (isBack ? 2.8 : 1.7), "\(who), after \(pause) s: \(took) s until the next one, \(isBack ? "from their back" : "from in front of them")")
+        checkThatNothingJumps(feller, who, ", asked again after \(pause) s")
     }
 
     /// When the tree goes over they watch it, and have the axe in their hands for that long.

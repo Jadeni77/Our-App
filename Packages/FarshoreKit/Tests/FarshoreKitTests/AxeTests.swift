@@ -77,6 +77,13 @@ struct AxeTests {
         #expect(tied.high.x < Axe.edge - 0.03, "\(tied)")
         // On the outside of everything else.
         #expect(tied.high.z > max(box(stone).high.z, box(handle).high.z) && tied.low.z < min(box(stone).low.z, box(handle).low.z))
+        // On either side of the stone it goes crosswise over it: only round the handle it would let it fall out.
+        for side in [Float(1), -1] {
+            let over = cord.points.filter { $0.z * side > 0.012 && abs($0.y - Axe.head) < 0.03 }
+            for (across, up) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] as [(Float, Float)] {
+                #expect(over.contains { $0.x * across > 0.008 && ($0.y - Axe.head) * up > 0.01 }, "none on the side \(side) of it, toward \(across), \(up)")
+            }
+        }
     }
 
     /// **Nothing is made while somebody is looking.** And each has a paint of its own, because one

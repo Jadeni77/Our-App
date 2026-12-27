@@ -90,6 +90,14 @@ struct FellingRulesTests {
         #expect(abs(off(FellingRules.way(of: tree, from: player, looking: 0, on: Ground.flat(), among: Obstacles(([tree] + wall).map(\.obstacle))), from: 0)) < 1.4)
     }
 
+    /// Rather through the leaves of several than through one trunk, with nothing at all behind that.
+    @Test func aTrunkIsWorseThanLeaves() {
+        let tree = tall(), next = tall(32, 35), round = stride(from: -3.0, through: 3.0, by: 0.1).filter { abs($0) > 0.2 }
+        let others = [6.0, 7.2].flatMap { far in round.map { tall(32 + sin($0) * far, 32 + cos($0) * far) } }
+        let way = FellingRules.way(of: tree, from: SIMD2(32, 31.2), looking: 0, on: Ground.flat(), among: Obstacles(([tree, next] + others).map(\.obstacle)))
+        #expect(near(SIMD2(next.x, next.z), tree, way) - next.girth > 0.2, "it falls \(off(way, from: 0)) to the right, and there is a trunk straight ahead")
+    }
+
     /// **Not on a fire and not on what they left behind**, and rather not on something to eat.
     @Test func itFallsOnNothingOfTheirs() {
         let tree = tall(), player = SIMD2(32, 31.2)

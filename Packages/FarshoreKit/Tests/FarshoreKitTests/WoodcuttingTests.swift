@@ -101,19 +101,30 @@ struct WoodcuttingTests {
         #expect(one.looks.reduce(0) { $0 + $1.feet } == 2, "\(one.looks.reduce(0) { $0 + $1.feet }) feet were heard")
     }
 
+    /// **The last step of it, too.** From a hand's breadth too far off the edge does not get to the wood.
+    @Test(arguments: Person.Who.allCases, [0.12, 0.27]) func theyTakeTheLastStep(_ who: Person.Who, off: Double) throws {
+        let one = try Woodcutter(who, 0.9), best = try #require(one.person.stand(by: one.thick))
+        one.player.place(x: Woodcutter.foot.x, z: Woodcutter.foot.y - simd_length(best) - off, facing: 0, on: one.terrain)
+        one.ask()
+        one.go(5) { one.player.heard.hasStruck }
+        #expect(one.hits.count == 1)
+        #expect(simd_distance(one.stand, best) < 0.08, "it is \(one.stand) from them, and \(best) would be best")
+    }
+
     /// **What they are down on one knee for comes first**, and they are up from there before they take
-    /// the axe off their back.
-    @Test func theyGetUpBeforeTheyStrike() throws {
-        let one = try Woodcutter(.woman, 0.85)
+    /// the axe off their back. Whoever is where they strike from already takes no step that would get them up.
+    @Test(arguments: Person.Who.allCases) func theyGetUpBeforeTheyStrike(_ who: Person.Who) throws {
+        let any = try Woodcutter(who, 0.9), best = simd_length(try #require(any.person.stand(by: any.thick)))
+        let one = try Woodcutter(who, best)
         let up = one.person.bones[0].simdWorldPosition.y - 50
-        one.player.see(to: Errand(act: .stone, spot: SIMD2(32, 31.8), edge: 0.15, thing: 1))
+        one.player.see(to: Errand(act: .eat, spot: SIMD2(32, 31.75), edge: 0.15, thing: 1))
         one.ask()
         one.go(8) { one.player.heard.hasStruck }
         let drawn = try #require(one.looks.firstIndex { $0.isDrawn }), low = one.looks.map(\.hips).min()!
         #expect(one.hits.count == 1 && low < up * 0.7, "or they were never down")
         #expect(one.looks[drawn].hips > up * 0.93, "\(one.looks[drawn].hips) m up, and \(up) when they stand")
         let fall = zip(one.looks, one.looks.dropFirst()).map { abs($1.hips - $0.hips) / Float(Woodcutter.frame) }.max()!
-        #expect(fall < 2, "their hips go at \(fall) m/s")
+        #expect(fall < 1.2, "their hips go at \(fall) m/s")
     }
 
     /// If something is in the way they let it be. Strokes that do not get to it look foolish.
