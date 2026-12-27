@@ -32,12 +32,25 @@ public struct Obstacles: Sendable {
     /// Fires come and go, and there are never more than three.
     public var fires: [Obstacle] = []
 
-    public init(_ all: [Obstacle]) {
-        for obstacle in all where obstacle.radius > 0 {
-            let reach = obstacle.radius + Self.square / 2
-            let low = Self.cell(obstacle.x - reach, obstacle.z - reach), high = Self.cell(obstacle.x + reach, obstacle.z + reach)
-            for i in low.x...high.x { for j in low.y...high.y { standing[SIMD2(i, j), default: []].append(obstacle) } }
+    public init(_ all: [Obstacle]) { all.forEach { add($0) } }
+
+    /// Something has come to be there, such as what is left of a tree.
+    public mutating func add(_ obstacle: Obstacle) {
+        for square in Self.squares(obstacle) { standing[square, default: []].append(obstacle) }
+    }
+
+    /// Something that was there is not any more.
+    public mutating func remove(_ obstacle: Obstacle) {
+        for square in Self.squares(obstacle) {
+            if let i = standing[square]?.firstIndex(of: obstacle) { standing[square]?.remove(at: i) }
         }
+    }
+
+    private static func squares(_ obstacle: Obstacle) -> [SIMD2<Int>] {
+        guard obstacle.radius > 0 else { return [] }
+        let reach = obstacle.radius + square / 2
+        let low = cell(obstacle.x - reach, obstacle.z - reach), high = cell(obstacle.x + reach, obstacle.z + reach)
+        return (low.x...high.x).flatMap { i in (low.y...high.y).map { SIMD2(i, $0) } }
     }
 
     /// Where a step from one spot to another really ends: beside whatever was

@@ -24,6 +24,8 @@ final class Greenery {
         let at: SIMD3<Float>
         var node: Model?
         var isNear = false
+        /// What there is of its trunk, if somebody has put an axe to it.
+        var trunk: SCNGeometry?
     }
 
     /// A model on loan, near and mid.
@@ -41,9 +43,9 @@ final class Greenery {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("not used") }
 
-        func wear(isNear: Bool) {
+        func wear(isNear: Bool, trunk: SCNGeometry?) {
             for (part, (child, shape)) in zip(childNodes, isNear ? shapes.near : shapes.mid).enumerated() {
-                child.geometry = shape
+                child.geometry = part == 0 ? trunk ?? shape : shape
                 // A little way off, only a crown throws a shadow worth drawing.
                 child.castsShadow = isNear || (isTree && part == 1)
             }
@@ -159,14 +161,7 @@ final class Greenery {
 
     private func settle(_ plant: inout Standing, eye: SIMD3<Float>) {
         let away = isCleared(plant.thing) ? .infinity : simd_distance(plant.at, eye)
-        guard away < Self.far + 1 else {
-            if let node = plant.node {
-                node.removeFromParentNode()
-                pool[plant.thing.kind, default: []].append(node)
-                plant.node = nil
-            }
-            return
-        }
+        guard away < Self.far + 1 else { return giveBack(&plant) }
         // A step of slack, so standing on the line does not flicker.
         let isNear = away < Self.near + (plant.isNear ? 1.5 : 0)
         if plant.node == nil, let shapes = models[plant.thing.kind] {
@@ -175,11 +170,18 @@ final class Greenery {
             node.simdTransform = plant.transform
             root.addChildNode(node)
             plant.node = node
-            node.wear(isNear: isNear)
+            node.wear(isNear: isNear, trunk: plant.trunk)
         } else if isNear != plant.isNear {
-            plant.node?.wear(isNear: isNear)
+            plant.node?.wear(isNear: isNear, trunk: plant.trunk)
         }
         plant.isNear = isNear
+    }
+
+    private func giveBack(_ plant: inout Standing) {
+        guard let node = plant.node else { return }
+        node.removeFromParentNode()
+        pool[plant.thing.kind, default: []].append(node)
+        plant.node = nil
     }
 
     private func settleFerns(eye: SIMD3<Float>) {
@@ -209,6 +211,37 @@ final class Greenery {
                 fernNodes[cell] = (node, isNear, standing.count)
             }
         }
+    }
+
+    // MARK: - Trees that are cut down
+
+    /// That is what there is of its trunk now, for as long as it stands.
+    func wear(_ wood: [MeshPack.Mesh], on tree: IslandThing) {
+        guard let i = plants.firstIndex(where: { $0.thing == tree }) else { return }
+        var all = MeshPack.Mesh()
+        for part in wood { all.add(part, matrix_identity_float4x4) }
+        let trunk = all.geometry()
+        trunk.materials = [self.wood]
+        plants[i].trunk = trunk
+        plants[i].node?.wear(isNear: plants[i].isNear, trunk: trunk)
+    }
+
+    /// It has been struck, and is so far over, about its foot.
+    func lean(_ tree: IslandThing, _ turn: simd_quatf) {
+        guard let plant = plants.first(where: { $0.thing == tree }), let node = plant.node else { return }
+        var over = simd_float4x4(turn) * plant.transform
+        over.columns.3 = plant.transform.columns.3
+        node.simdTransform = over
+    }
+
+    /// Those do not stand there any more, if they did.
+    func take(_ trees: [IslandThing]) {
+        let gone = plants.indices.filter { trees.contains(plants[$0].thing) }
+        // What there is to see from far off is one shape, and all of it is made again.
+        guard !gone.isEmpty else { return }
+        for i in gone { giveBack(&plants[i]) }
+        for i in gone.reversed() { plants.remove(at: i) }
+        distance.geometry = asSeenFromFarOff()
     }
 
     // MARK: - Pieces
@@ -398,13 +431,16 @@ extension Terrain {
 }
 
 extension IslandThing {
+    /// How deep a slim tree is in the ground, and a bush, for every one of its size.
+    static let rooted = 0.06
+
     /// Where it stands and how. Trees grow upright and a little way into the
     /// ground; stones and ferns lie with the slope.
     func stance(on terrain: Terrain) -> simd_float4x4 {
         var foot = SIMD3(Float(x), Float(terrain.height(atX: x, z: z)), Float(z)), up = SIMD3<Float>(0, 1, 0)
         switch kind {
         case .windbent: foot.y -= 0.17 * Float(scale)
-        case .tall, .bush, .shrub: foot.y -= 0.06 * Float(scale)
+        case .tall, .bush, .shrub: foot.y -= Float(Self.rooted * scale)
         case .fern, .rock, .log, .driftwood, .shell, .stone:
             up = terrain.up(atX: x, z: z)
         }

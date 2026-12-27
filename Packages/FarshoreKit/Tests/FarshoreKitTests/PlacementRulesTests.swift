@@ -120,12 +120,13 @@ struct PlacementRulesTests {
     // MARK: - Which verb
 
     /// What the button says to somebody standing at the origin with open ground ahead of
-    /// them, unless told otherwise.
-    private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, hearths: [Hearth] = [], carried: Stock = Stock(wood: 8, stone: 8),
-                       height: Double = 10) -> Offer {
-        PlacementRules.offer(point, dropped: dropped, playerX: 0, playerZ: 0, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
-                             seaLevel: 0, hearths: hearths, carried: carried)
+    /// them, unless told otherwise. They have an axe, and are not looking for one.
+    private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, tree: Tree? = nil, hearths: [Hearth] = [], carried: Stock = Stock(wood: 8, stone: 8),
+                       hasAxe: Bool = true, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false) -> Offer {
+        PlacementRules.offer(point, dropped: dropped, tree: tree, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
+                             seaLevel: 0, hearths: hearths, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: isCutting)
     }
+    private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
     private func hearth(_ x: Double, _ z: Double, id: UUID = UUID(), left: Double = FireRules.full) -> Hearth { Hearth(fire(x, z, id: id), left: left) }
     private func berries(_ x: Double) -> ForagePoint { ForagePoint(id: 3, x: x, z: 0, kind: .berries) }
     private let elsewhere = FirePosition(id: UUID(), x: 5_000, z: 0)
@@ -204,6 +205,63 @@ struct PlacementRulesTests {
         #expect(offer(hearths: fires) == Offer(tap: .feed(id, isOut: true), hold: .putOut(id, isOut: true)))
     }
 
+    // MARK: - An axe, and trees
+
+    /// Two sticks and a stone. It is not said of what is missing: nobody who has never had an axe is waiting
+    /// for one.
+    @Test func whoeverHasWhatItTakesCanMakeAnAxe() {
+        let enough = Stock(wood: 2, stone: 1)
+        #expect(offer(carried: enough, hasAxe: false) == Offer(tap: .makeAxe, hold: .buildFire))
+        #expect(offer(carried: enough) == Offer(hold: .buildFire), "one is enough")
+        for supply in Supply.allCases { #expect(offer(carried: enough - .one(supply), hasAxe: false) == Offer(hold: .buildFire), "without a \(supply)") }
+        #expect(offer(carried: enough, hasAxe: false, standing: -1) == Offer(hold: .buildFire), "nobody gets down on one knee in the sea")
+        #expect(offer(carried: enough, hasAxe: false, height: -1) == Offer(tap: .makeAxe), "they look out to sea from the beach")
+    }
+
+    /// It takes no room, and nothing that there can only be three of.
+    @Test func anAxeCanBeMadeWhereNoFireCanBeBuilt() {
+        let id = UUID(), enough = AxeRules.price
+        let three = [900.0, 1_000, 1_100].map { hearth($0, 0) }
+        #expect(offer(hearths: three, carried: enough, hasAxe: false) == Offer(tap: .makeAxe))
+        // A fire that will hold no more wood wants nothing of their hands.
+        #expect(offer(hearths: [hearth(0, 1, id: id), Hearth(elsewhere, left: 300)], carried: enough, hasAxe: false) == Offer(tap: .makeAxe, hold: .putOut(id, isOut: false)))
+    }
+
+    @Test func whatIsInReachComesBeforeAnAxe() {
+        let id = UUID(), enough = AxeRules.price
+        #expect(offer(berries(2), carried: enough, hasAxe: false) == Offer(tap: .take(berries(2))))
+        #expect(offer(hearths: [hearth(0, 1, id: id, left: 300)], carried: enough, hasAxe: false) == Offer(tap: .feed(id, isOut: false)))
+    }
+
+    /// Without an axe it is a tree, and says nothing. With one there can still be a fire built beside it.
+    @Test func withAnAxeATreeCanBeCutDown() {
+        #expect(offer(tree: tree(0, 2)) == Offer(tap: .cutDown(7), hold: .buildFire))
+        #expect(offer(tree: tree(0, 2), hearths: [900.0, 1_000, 1_100].map { hearth($0, 0) }) == Offer(tap: .cutDown(7)))
+        #expect(offer(tree: tree(0, 2), carried: .none, hasAxe: false) == Offer(hold: .buildFire))
+        #expect(offer(tree: tree(0, 2), carried: AxeRules.price, hasAxe: false) == Offer(tap: .makeAxe, hold: .buildFire))
+    }
+
+    /// The same as for everything else that is in reach of them.
+    @Test func ofATreeAndSomethingElseTheNearerIsMeant() {
+        #expect(offer(berries(1), tree: tree(0, 2)).tap == .take(berries(1)))
+        #expect(offer(berries(2), tree: tree(0, 1)).tap == .cutDown(7))
+        #expect(offer(dropped: SIMD2(0, 1), tree: tree(0, 2)).tap == .takeBack)
+    }
+
+    /// **With every tree that they walk past, the button would come and go.** What takes them a while is
+    /// offered to whoever has stopped. A berry can be had in passing.
+    @Test func whoeverWalksPastIsNotAsked() {
+        #expect(offer(tree: tree(0, 2), isStanding: false) == Offer(hold: .buildFire))
+        #expect(offer(carried: AxeRules.price, hasAxe: false, isStanding: false) == Offer(hold: .buildFire))
+        #expect(offer(berries(1), isStanding: false) == Offer(tap: .take(berries(1))))
+    }
+
+    /// And nothing else, whatever there is beside it: that is what the button did when they pressed it last.
+    @Test func whoeverIsCuttingATreeDownCanStop() {
+        #expect(offer(berries(1), tree: tree(0, 2), hearths: [hearth(0, 1, left: 100)], isCutting: true) == Offer(tap: .stop))
+        #expect(offer(isStanding: false, isCutting: true) == Offer(tap: .stop), "they are on their way to it")
+    }
+
     // MARK: - What each verb is
 
     /// **What is taken or given is a tap, what is changed is held.** Three fires are all
@@ -212,7 +270,7 @@ struct PlacementRulesTests {
     @Test func onlyWhatChangesTheIslandHasToBeHeld() {
         let id = UUID()
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
-        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true)].contains { $0.isHeld })
+        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .makeAxe, .cutDown(7), .stop].contains { $0.isHeld })
     }
 
     /// Asked by the button, which shows it, and by the engine, which takes it.
@@ -220,6 +278,7 @@ struct PlacementRulesTests {
         let id = UUID()
         #expect(ContextualAction.buildFire.price == FireRules.price)
         #expect(ContextualAction.feed(id, isOut: true).price == Stock(wood: 1))
-        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false)].allSatisfy { $0.price == .none })
+        #expect(ContextualAction.makeAxe.price == Stock(wood: 2, stone: 1))
+        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop].allSatisfy { $0.price == .none })
     }
 }

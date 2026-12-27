@@ -63,6 +63,25 @@ struct ObstaclesTests {
         #expect(walk(obstacles, from: SIMD2(5, 2), by: SIMD2(0, 0.1), times: 100).y > 11)
     }
 
+    /// **A tree that was cut down is in nobody's way any more**, and what is left of it is. Wherever
+    /// they come from: a big one is listed in several squares.
+    @Test func whatIsGoneIsNotInTheWayAndWhatHasComeIs() {
+        let gone = Obstacle(x: 8.1, z: 11.9, radius: 2.6), stays = Obstacle(x: 14, z: 11.9, radius: 0.3), new = Obstacle(x: 3.9, z: 3.9, radius: 0.7)
+        var obstacles = Obstacles([gone, stays])
+        obstacles.remove(gone)
+        obstacles.add(new)
+        for i in 0..<24 {
+            let around = Double(i) / 24 * 2 * .pi, out = SIMD2(cos(around), sin(around))
+            #expect(obstacles.isClear(x: gone.x + out.x * 2, z: gone.z + out.y * 2, radius: body), "\(around)")
+            #expect(!obstacles.isClear(x: new.x + out.x * 0.9, z: new.z + out.y * 0.9, radius: body), "\(around)")
+        }
+        #expect(!obstacles.isClear(x: 14, z: 11.9, radius: body))
+        // Two of the same are two.
+        obstacles.add(stays)
+        obstacles.remove(stays)
+        #expect(!obstacles.isClear(x: 14, z: 11.9, radius: body))
+    }
+
     /// Something with no width is scenery, and scenery is walked through.
     @Test func undergrowthIsNotInTheWay() {
         let fern = IslandThing(kind: .fern, x: 1, z: 1, turn: 0, scale: 1, variant: 0)

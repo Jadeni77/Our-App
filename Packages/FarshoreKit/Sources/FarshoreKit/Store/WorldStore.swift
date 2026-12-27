@@ -93,9 +93,12 @@ public final class WorldStore {
     /// **Rows, not placements.** A placement two devices wrote is two rows
     /// here, and this returns both. Anything that counts, offers or draws
     /// placements reads them through `collapsingDuplicates`.
-    public func livePlacements(worldID: UUID) throws -> [FarshorePlacement] {
+    ///
+    /// - Parameter kinds: only those of them. All there are, if none is named.
+    public func livePlacements(worldID: UUID, of kinds: [PlacementKind] = []) throws -> [FarshorePlacement] {
+        let words = kinds.map(\.rawValue), isAny = kinds.isEmpty
         let descriptor = FetchDescriptor<FarshorePlacement>(
-            predicate: #Predicate { $0.worldID == worldID && $0.deletedAt == nil },
+            predicate: #Predicate { $0.worldID == worldID && $0.deletedAt == nil && (isAny || words.contains($0.kind)) },
             sortBy: [SortDescriptor(\.createdAt, order: .forward)])
         return try context.fetch(descriptor)
     }
@@ -195,6 +198,53 @@ public final class WorldStore {
         write(spent: price, worldID: worldID, now: now)
         try commit()
         return placement
+    }
+
+    // MARK: - Trees
+
+    /// A tree, cut down.
+    ///
+    /// **It and its logs are one save**, for the same reason as a fire and what it cost. Two phones that
+    /// cut down the same tree write the same records (`FarshorePlacement.treeID`), and the older ones count.
+    public func fell(_ tree: FelledTree, worldID: UUID, now: Date) throws {
+        let id = FarshorePlacement.treeID(tree.tree, worldID: worldID)
+        context.insert(FarshorePlacement(id: id, worldID: worldID, kind: .felled, x: tree.mark.x, z: tree.mark.y, yaw: tree.way, createdAt: now))
+        for (n, log) in tree.logs.enumerated() {
+            guard let log else { continue }
+            context.insert(FarshorePlacement(id: FarshorePlacement.logID(n, of: id), worldID: worldID, kind: .log, x: log.x, z: log.z, yaw: log.yaw, createdAt: now))
+        }
+        try commit()
+    }
+
+    /// Which of those trees have been cut down, in that order, and what there is left of them.
+    ///
+    /// Which tree a record is of can only be told by its id, and an id only by working out that of every
+    /// tree. Where none has been cut down there is no need to.
+    public func felled(among trees: some Sequence<Int>, worldID: UUID) throws -> [FelledTree] {
+        let rows = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.felled, .log]))
+        guard !rows.isEmpty else { return [] }
+        let known = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        return trees.compactMap { tree in
+            let id = FarshorePlacement.treeID(tree, worldID: worldID)
+            guard let row = known[id] else { return nil }
+            var logs = (0..<FelledTree.mostLogs).map { n in known[FarshorePlacement.logID(n, of: id)].map { FelledTree.Log(x: $0.x, z: $0.z, yaw: $0.yaw) } }
+            while logs.last == .some(nil) { logs.removeLast() }
+            return FelledTree(tree: tree, mark: SIMD2(row.x, row.z), way: row.yaw, logs: logs)
+        }
+    }
+
+    // MARK: - An axe
+
+    /// They have made one, of that much. One save, like everything that costs something.
+    public func makeAxe(for price: Stock, worldID: UUID, now: Date) throws {
+        context.insert(FarshoreGather(id: FarshoreGather.axeID(worldID: worldID), worldID: worldID, kind: FarshoreGather.axe, amount: 1, createdAt: now))
+        write(spent: price, worldID: worldID, now: now)
+        try commit()
+    }
+
+    public func hasAxe(worldID: UUID) throws -> Bool {
+        let axe = FarshoreGather.axe
+        return try context.fetchCount(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind == axe })) > 0
     }
 
     /// Tombstones, never deletes.

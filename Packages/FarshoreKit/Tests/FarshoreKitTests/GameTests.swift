@@ -556,6 +556,32 @@ struct GameTests {
         #expect((0.25...0.4).contains(Game.tapping))
     }
 
+    /// An axe is made with a tap, a tree is cut down with one, and with one they stop. Beside a tree
+    /// there is still room for a fire, and for that one has to hold.
+    @Test func oneTapIsEnoughForAnAxeAndForATree() async {
+        for (tap, asks) in [(ContextualAction.makeAxe, IslandEngine.Request.makeAxe), (.cutDown(7), .cutDown(7)), (.stop, .stop)] {
+            let offer = Offer(tap: tap, hold: tap == .stop ? nil : .buildFire), (game, asked) = standing(at: offer, pace: 10)
+            game.lean(on: offer)
+            #expect(asked.all.isEmpty == (offer.hold != nil), "\(tap)")
+            game.lift()
+            #expect(asked.all == [asks] && game.reply == nil)
+        }
+        let offer = Offer(tap: .cutDown(7), hold: .buildFire), (game, asked) = standing(at: offer)
+        game.lean(on: offer)
+        #expect(await eventually { asked.all == [.build] })
+    }
+
+    /// Each of them once, and nothing else that the island has to say.
+    @Test func aBlowIsFeltAndSoIsATreeThatLands() {
+        func felt(_ before: (Int, Int), _ now: (Int, Int)) -> [Haptics.Tap] {
+            Haptics.felt(from: IslandReport(strokes: before.0, falls: before.1), to: IslandReport(carried: .one(.wood), strokes: now.0, falls: now.1))
+        }
+        #expect(felt((2, 0), (3, 0)) == [.strike])
+        #expect(felt((8, 0), (8, 1)) == [.crash])
+        #expect(felt((8, 1), (8, 1)).isEmpty)
+        #expect(felt((8, 1), (0, 0)).isEmpty, "another island")
+    }
+
     /// And leaning on it puts the fire out. The stick stays in their hand.
     @Test func holdingAtAFirePutsItOut() async {
         let (game, asked) = standing(at: Self.atAFire)
@@ -696,6 +722,19 @@ struct GameTests {
         game.putCardAway()
         game.hear(news(water: 0.19, isFireLow: true))
         #expect(game.card == .fire)
+    }
+
+    /// The first time that they have what it takes, wherever that is. After that the button says it.
+    @Test func thatAnAxeCanBeMadeIsSaidOnce() {
+        let game = playing()
+        game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
+        #expect(game.card == nil)
+        game.hear(news(offer: Offer(tap: .makeAxe, hold: .buildFire), hour: 0))
+        #expect(game.card == .axe && !game.isRunning)
+        game.putCardAway()
+        #expect(game.settings.learned.contains(.axe) && game.isRunning)
+        game.hear(news(water: 0.9, offer: Offer(tap: .makeAxe), hour: 0))
+        #expect(game.card == nil)
     }
 
     // MARK: - Being shown how

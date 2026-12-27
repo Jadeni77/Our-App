@@ -414,6 +414,24 @@ struct SurvivalDriverTests {
         #expect(driver.hearths[0].left == FireRules.secondsPerStick)
     }
 
+    /// Once, and only of what they have on their back, and only if it is written down.
+    @Test func anAxeIsMadeOfTwoSticksAndAStone() {
+        let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 3, stone: 1))
+        var used: [Stock] = []
+        func make(_ isKept: Bool = true) -> Bool { driver.makeAxe { used.append($0); return isKept } }
+        #expect(!make(false))
+        #expect(!driver.belongings.hasAxe && driver.belongings.carried == Stock(wood: 3, stone: 1))
+        #expect(make())
+        #expect(driver.belongings.hasAxe && driver.belongings.carried == Stock(wood: 1))
+        driver.gain(Stock(wood: 5, stone: 5))
+        #expect(!make(), "they have one")
+        #expect(used == [Stock(wood: 2, stone: 1), Stock(wood: 2, stone: 1)])
+
+        let poor = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 1, stone: 8))
+        #expect(!poor.makeAxe() && !poor.belongings.hasAxe && poor.belongings.carried == Stock(wood: 1, stone: 8))
+        #expect(SurvivalDriver(fires: [], points: [], seaLevel: 0, hasAxe: true).belongings.hasAxe)
+    }
+
     /// Where they go down, what they had stays: it cannot be used until they have been back for
     /// it. A blackout does not bring it back, and another session does.
     @Test func whatTheyHadLiesWhereTheyWentDown() {

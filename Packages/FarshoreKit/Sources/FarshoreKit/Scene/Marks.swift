@@ -3,8 +3,9 @@ import UIKit
 
 /// Shows, on the island and not on the glass, what the button is about.
 ///
-/// A light over the bush or the spring it would take from, so that with three
-/// bushes in front of you there is no guessing which; and, only while the button
+/// A light over the bush or the spring it would take from, or on the tree that it
+/// would cut down, so that with three of them in front of you there is no guessing
+/// which; and, only while the button
 /// is being held, a ring on the ground where a fire would go or round the one
 /// that would go out. A fire is one of three there will ever be. It should not
 /// be a surprise where it lands.
@@ -28,8 +29,8 @@ final class Marks: SCNNode {
         }
     }
     /// Over a fire that is out, and over what lies where they fell. The sign hangs higher: it
-    /// is to be seen over grass and from far off.
-    private static let overAshes = 0.62, overTheBundle = 0.50, signed = 1.0
+    /// is to be seen over grass and from far off. And on a trunk, above where they strike it.
+    private static let overAshes = 0.62, overTheBundle = 0.50, signed = 1.0, onATrunk = 1.25
 
     override init() {
         glow = Self.paint(UIColor(red: 1, green: 0.72, blue: 0.42, alpha: 1))
@@ -58,9 +59,10 @@ final class Marks: SCNNode {
     /// One frame.
     ///
     /// - Parameters:
+    ///   - tree: the one that they are at.
     ///   - dropped: where what they left behind is lying.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
-    func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], dropped: SIMD2<Double>? = nil, isHolding: Bool,
+    func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, isHolding: Bool,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0, sign: 0.0)
         var around: SIMD2<Double>?
@@ -73,7 +75,8 @@ final class Marks: SCNNode {
         case .takeBack: about = dropped.map { ($0, Self.overTheBundle) }
         // A fire that burns can be seen to be what is meant.
         case .feed(let id, isOut: true): about = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.overAshes) }
-        case .feed, .buildFire, .putOut, nil: break
+        case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
+        case .feed, .buildFire, .putOut, .makeAxe, .stop, nil: break
         }
         if let about {
             wanted.glint = 1

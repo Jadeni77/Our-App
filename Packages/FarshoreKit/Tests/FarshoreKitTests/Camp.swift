@@ -64,22 +64,24 @@ extension DrivesAnIsland {
     }
 
     /// With enough to build whatever a test wants built. Only the tests that are about what
-    /// a fire costs ask for less.
-    func camp(with stock: Stock = Stock(wood: 40, stone: 40)) throws -> Camp {
+    /// a fire costs ask for less. And with an axe: whoever has none is asked to make one wherever
+    /// they stand.
+    func camp(with stock: Stock = Stock(wood: 40, stone: 40), hasAxe: Bool = true) throws -> Camp {
         let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
         let store = WorldStore(context: ModelContext(container))
         let world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
         if stock != .none { try store.gather(stock, worldID: world.id, now: Date()) }
+        if hasAxe { try store.makeAxe(for: .none, worldID: world.id, now: Date()) }
         return Camp(container: container, store: store, worldID: world.id)
     }
 
     /// Most of these ask the engine itself, on the frame, and not what the game
     /// hears of it a run loop later. The few that are about the telling hand in
     /// somebody to listen.
-    func makeEngine(_ terrain: Terrain, camp: Camp, opening framing: Cinema.Framing = .follow, isDressed: Bool = false, heard: Heard? = nil) -> IslandEngine {
-        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: isDressed, opening: framing) { heard?.hear($0) }
+    func makeEngine(_ terrain: Terrain, camp: Camp, opening framing: Cinema.Framing = .follow, isDressed: Bool = false, sound: Loudspeaker? = nil, heard: Heard? = nil) -> IslandEngine {
+        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: isDressed, opening: framing, sound: sound) { heard?.hear($0) }
     }
 
     /// Beside a fire, not in it: near enough to reach, and clear of the stones.

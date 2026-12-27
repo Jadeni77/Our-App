@@ -37,6 +37,7 @@ struct GameAndIslandTests {
             let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
             try store.gather(stock, worldID: world.id, now: Date())
+            try store.makeAxe(for: .none, worldID: world.id, now: Date())
             for (i, fire) in fires.enumerated() {
                 try store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: world.id, now: Date(timeIntervalSinceNow: Double(i) - 1000))
             }

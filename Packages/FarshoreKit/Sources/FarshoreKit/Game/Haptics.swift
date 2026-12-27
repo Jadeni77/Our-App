@@ -12,12 +12,16 @@ final class Haptics {
         case heavy
         /// One half of a heartbeat.
         case beat
+        /// An axe going into a tree, and a tree hitting the ground.
+        case strike, crash
     }
 
     var isOn = true
     private let soft = UIImpactFeedbackGenerator(style: .soft)
     private let light = UIImpactFeedbackGenerator(style: .light)
     private let heavy = UIImpactFeedbackGenerator(style: .medium)
+    private let hard = UIImpactFeedbackGenerator(style: .rigid)
+    private let weight = UIImpactFeedbackGenerator(style: .heavy)
 
     func play(_ tap: Tap) {
         guard isOn else { return }
@@ -26,6 +30,13 @@ final class Haptics {
         case .done: soft.impactOccurred(intensity: 0.9)
         case .heavy: heavy.impactOccurred(intensity: 0.9)
         case .beat: soft.impactOccurred(intensity: 0.55)
+        case .strike: hard.impactOccurred(intensity: 0.8)
+        case .crash: weight.impactOccurred(intensity: 1)
         }
+    }
+
+    /// What of the island's news is felt.
+    static func felt(from before: IslandReport, to news: IslandReport) -> [Tap] {
+        (news.strokes > before.strokes ? [.strike] : []) + (news.falls > before.falls ? [.crash] : [])
     }
 }

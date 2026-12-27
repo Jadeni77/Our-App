@@ -31,7 +31,7 @@ final class Props {
         }
         leaves = sheets("plants-leaves", "png", 6, true)
         pictures = sheets("plants-far", "png", 4, true)
-        wood = (sheets("wood", "jpg", 7, true), sheets("wood-n", "jpg", 7, false))
+        wood = (sheets("wood", "jpg", 8, true), sheets("wood-n", "jpg", 8, false))
         stone = (sheets("stone", "jpg", 3, true), sheets("stone-n", "jpg", 3, false))
         noise = Textures.property(Textures.data("noise", "png", in: bundle))
         ripples = Textures.property(Textures.data("ripples", "png", in: bundle))
@@ -67,14 +67,32 @@ final class Props {
         alive(painted(stuff, surface: Shaders.solid, shape: Shaders.plantShape, isLoose: isLoose), reach)
     }
 
+    /// What a tree is that does not stand where it grew any more: its wood, and its leaves. Where that was
+    /// it has to be told.
+    func falling(reach: SIMD4<Float>) -> (wood: SCNMaterial, leaves: SCNMaterial) {
+        (alive(painted(.wood, surface: Shaders.solid, shape: Shaders.fallingWood), reach), leafy(leaves, shape: Shaders.fallingLeaves, reach: reach))
+    }
+
+    /// What is left of a tree that was cut down.
+    func timber(reach: SIMD4<Float>) -> SCNMaterial { alive(painted(.wood, surface: Shaders.solid, shape: Shaders.timberShape), reach) }
+
     /// Wood and stone that a fire is made of.
     func charred(_ stuff: Stuff) -> SCNMaterial { painted(stuff, surface: Shaders.charred, shape: Shaders.fireShape) }
 
-    /// Wood that somebody has picked up, and carries. In its picture it is almost grey, and by
-    /// moonlight, which is blue, that was the colour of iron.
-    func carried() -> SCNMaterial {
-        let material = painted(.wood, surface: Shaders.carried, shape: Shaders.carriedShape)
-        material.setValue(NSValue(scnVector4: SCNVector4(SIMD4(0, -0.8, seaLevel, 0.35))), forKey: "solidLook")
+    /// What somebody has picked up, and carries.
+    enum Carried { case bark, handle, stone }
+
+    /// Bark is almost grey in its picture, and by moonlight, which is blue, that was the colour of
+    /// iron. A handle has been in somebody's hands for a while, and is no longer the colour of wood
+    /// that was cut just now.
+    func carried(_ what: Carried) -> SCNMaterial {
+        let material = painted(what == .stone ? .stone : .wood, surface: Shaders.carried, shape: Shaders.carriedShape)
+        let look = switch what {
+        case .bark: SIMD4(0, -0.8, seaLevel, 0.35)
+        case .handle: SIMD4(0, -0.2, seaLevel, -0.12)
+        case .stone: SIMD4(0, 0.75, seaLevel, 1.5)
+        }
+        material.setValue(NSValue(scnVector4: SCNVector4(look)), forKey: "solidLook")
         // Nowhere, until somebody says.
         material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
         return material

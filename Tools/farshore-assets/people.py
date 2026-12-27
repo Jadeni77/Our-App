@@ -7,8 +7,9 @@ its pictures. A phone cannot read FBX, and SceneKit's own format would hide the
 two things the game needs to know: how fast each walk really travels, so that
 feet stay where they land, and where the lowest foot is in every frame.
 
-Needs Blender as a module (`bpy`), numpy and pillow. The figures and the motion
-are Microsoft Rocketbox, MIT; see Resources/ASSETS.md.
+Needs Blender as a module (`bpy`), numpy and pillow. The figures and nearly all
+of the motion are Microsoft Rocketbox, MIT. Nobody in there swings an axe. That
+is a recording of Carnegie Mellon's, `80_71.bvh`; see Resources/ASSETS.md.
 """
 import json, math, os, sys
 import bpy
@@ -26,6 +27,13 @@ MOVES = {
     "weary": ("walk_slow_01", None, 1, True),
     "kneel": ("crouch_in", None, 1, False), "work": ("crouch_gestic", (40, 190), 2, True), "rise": ("crouch_out", None, 1, False),
 }
+# Out of another library: file, first and last frame, keep every nth, how many of them go by in a
+# second. It goes round from the moment the axe hits, through two strokes, to that moment again.
+BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84)}
+# Which joint there turns which bone here.
+JOINTS = {"Pelvis": "Hips", "Spine": "LowerBack", "Spine1": "Spine", "Spine2": "Spine1", "Neck": "Neck", "Head": "Head"}
+for side, s in (("Left", "L"), ("Right", "R")):
+    JOINTS |= {f"{s} {b}": side + j for b, j in dict(Clavicle="Shoulder", UpperArm="Arm", Forearm="ForeArm", Hand="Hand", Thigh="UpLeg", Calf="Leg", Foot="Foot", Toe0="ToeBase").items()}
 FACE = ("Eye", "Jaw", "Lip", "Tongue", "Mouth", "Masseter", "Caninus", "lip", "Cheek", "brow", "Nose")
 C = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float)        # Blender's z is up; the game's is y
 
@@ -177,7 +185,105 @@ def stands(rots, pos):
         wr[i], wp[i] = (rots[i], pos) if p < 0 else (wr[p] @ rots[i], wr[p] @ offset[i] + wp[p])
     return wp
 
+def onto(a, b):
+    """The shortest turn from the one way to the other."""
+    from mathutils import Vector
+    return np.array(Vector(a).rotation_difference(Vector(b)).to_matrix())
+
+def joints(path):
+    """A BVH: where each joint is and how it is turned, in every frame. In the first one they stand
+    straight and have their arms out."""
+    head, motion = open(path, errors="replace").read().split("MOTION"); names, above, offsets, channels, open_ones = [], [], [], [], []
+    for line in head.splitlines():
+        w = line.split()
+        if not w: continue
+        if w[0] in ("ROOT", "JOINT", "End"):
+            names.append(w[1] if w[0] != "End" else ""); above.append(open_ones[-1] if open_ones else -1); offsets.append(np.zeros(3)); channels.append([])
+        elif w[0] == "{": open_ones.append(len(names) - 1)
+        elif w[0] == "}": open_ones.pop()
+        elif w[0] == "OFFSET": offsets[-1] = np.array(w[1:4], float)
+        elif w[0] == "CHANNELS": channels[-1] = w[2:]
+    data = np.array([line.split() for line in motion.strip().splitlines()[2:]], float); at, places, turned = 0, [], []
+    for up, offset, own in zip(above, offsets, channels):
+        turn, move = np.tile(np.eye(3), (len(data), 1, 1)), np.tile(offset, (len(data), 1))
+        for channel in own:
+            v = data[:, at]; at += 1; k = "XYZ".index(channel[0])
+            if channel.endswith("position"): move[:, k] = v + (0 if up < 0 else offset[k]); continue
+            c, s = np.cos(np.radians(v)), np.sin(np.radians(v)); a, b = (k + 1) % 3, (k + 2) % 3; r = np.zeros((len(data), 3, 3))
+            r[:, k, k], r[:, a, a], r[:, b, b], r[:, a, b], r[:, b, a] = 1, c, c, -s, s; turn = turn @ r
+        places.append(move if up < 0 else places[up] + np.einsum("nij,nj->ni", turned[up], move)); turned.append(turn if up < 0 else turned[up] @ turn)
+    return names, np.array(places), np.array(turned)
+
+def borrowed(file, span, nth):
+    """Somebody else's movement on this body. Each bone turns as far from how it is when they stand
+    straight as the joint did. An arm that hangs lower here than there is first lifted to where it was."""
+    names_there, places, turned = joints(os.path.join(SRC, file)); there = {n: i for i, n in enumerate(names_there) if n}
+    def way(points, a, b): d = points[b] - points[a]; return d / np.linalg.norm(d)
+    straight = {}
+    for side, s in (("Left", "L"), ("Right", "R")):
+        for bone, after in (("UpperArm", "Forearm"), ("Forearm", "Hand"), ("Thigh", "Calf"), ("Calf", "Foot")):
+            own, other = f"Bip01 {s} {bone}", f"Bip01 {s} {after}"
+            straight[own] = onto(way(rest_p, index[own], index[other]), way(places[:, 0], there[JOINTS[own[6:]]], there[JOINTS[other[6:]]]))
+        straight[f"Bip01 {s} Hand"] = straight[f"Bip01 {s} Forearm"]
+        # Feet stand flat in both. They only point another way.
+        for bone in ("Foot", "Toe0"):
+            a = way(rest_p, index[f"Bip01 {s} Foot"], index[f"Bip01 {s} Toe0"]) * [1, 0, 1]; b = way(places[:, 0], there[side + "Foot"], there[side + "ToeBase"]) * [1, 0, 1]
+            straight[f"Bip01 {s} {bone}"] = onto(a, b)
+    def tipped(side, frames=slice(None)):
+        """How far the toes point up, compared with the first frame."""
+        d = places[there[side + "ToeBase"], frames] - places[there[side + "Foot"], frames]; up = np.arctan2(d[..., 1], np.hypot(d[..., 0], d[..., 2])); return d, up
+    def flat(side, f):
+        """Turns a foot whose toes are in the air down again, or nearly. In a studio people rock on
+        their heels. On soft ground and in boots nobody does. A heel that comes up may."""
+        ways, ups = tipped(side); up = ups[f] - np.median(ups); d = ways[f]; a = (min(up, 0) + max(up, 0) * 0.2) - (ups[f] - ups[0])
+        from mathutils import Matrix
+        return np.array(Matrix.Rotation(-a, 3, (d[2], 0, -d[0])))
+    long = sum(np.linalg.norm(places[there[a], 0] - places[there[b], 0]) for a, b in (("LeftUpLeg", "LeftLeg"), ("LeftLeg", "LeftFoot")))
+    def hinged(wr, s):
+        """A knee is a hinge, and in the recording it is not quite one. Here it is bent about the one way
+        that it does bend, so far that the foot is as far from the hip as it was, and the thigh is
+        turned until the foot is where it was."""
+        thigh, calf, foot = (f"Bip01 {s} {b}" for b in ("Thigh", "Calf", "Foot")); a, b = offset[index[calf]], offset[index[foot]]
+        to = wr[thigh] @ a + wr[calf] @ b; reach = np.linalg.norm(to)
+        def bent(angle): c, n = math.cos(angle), math.sin(angle); return a + np.array([c * b[0] - n * b[1], n * b[0] + c * b[1], b[2]])
+        near, far = -math.pi, 0.0
+        for _ in range(60):
+            mid = (near + far) / 2
+            if np.linalg.norm(bent(mid)) < reach: near = mid
+            else: far = mid
+        c, n = math.cos(far), math.sin(far); wr[thigh] = onto(wr[thigh] @ bent(far), to) @ wr[thigh]; wr[calf] = wr[thigh] @ np.array([[c, -n, 0], [n, c, 0], [0, 0, 1]])
+    def own(wr): return [wr[n] if parent[i] < 0 else wr[names[parent[i]]].T @ wr[n] for i, n in enumerate(names)]
+    lo, hi = span; quats, hips = [], []
+    for f in range(lo, hi + 1, nth):
+        wr = {}
+        soles = {s: flat(side, f) for side, s in (("Left", "L"), ("Right", "R"))}
+        for i, n in enumerate(names):
+            j = JOINTS.get(n[6:]); up = names[parent[i]] if parent[i] >= 0 else None
+            wr[n] = turned[there[j], f] @ turned[there[j], 0].T @ straight.get(n, np.eye(3)) @ rest_r[i] if j else wr[up] @ rest_r[parent[i]].T @ rest_r[i]
+            if n[8:] in ("Foot", "Toe0"): wr[n] = soles[n[6]] @ wr[n]
+        quats.append(own(wr)); hips.append(places[there["Hips"], f] * legs / long)
+    # It ends a little off how it began. Shared out over all of it that is not seen.
+    from mathutils import Matrix, Quaternion
+    count = len(quats) - 1; hips = np.array(hips); hips -= np.outer(np.arange(count + 1) / count, hips[-1] - hips[0])
+    for i in range(len(names)):
+        off = Matrix((quats[-1][i].T @ quats[0][i]).tolist()).to_quaternion()
+        for f in range(count): quats[f][i] = quats[f][i] @ np.array(Quaternion().slerp(off, f / count).to_matrix())
+    for f in range(count):
+        wr = {}
+        for i, n in enumerate(names): wr[n] = quats[f][i] if parent[i] < 0 else wr[names[parent[i]]] @ quats[f][i]
+        for s in "LR": hinged(wr, s)
+        quats[f] = own(wr)
+    return quats[:count], list(hips[:count])
+
 clips = []
+def write(move, quats, places, fps, loops, speed):
+    global blob
+    Q = np.array([[quat(r) for r in q] for q in quats])
+    for f in range(1, len(Q)): Q[f][(Q[f] * Q[f - 1]).sum(1) < 0] *= -1    # the short way round, always
+    if len(blob) % 4: blob += b"\0" * (4 - len(blob) % 4)
+    clips.append(dict(name=move, frames=len(Q), fps=fps, loops=loops, speed=round(speed, 3), at=len(blob)))
+    blob += places.astype("<f4").tobytes() + np.round(Q * 32767).astype("<i2").tobytes()
+
 for move, (file, span, nth, loops) in MOVES.items():
     rig = bring(f"{WHO}_{file}.max.fbx"); s = bpy.context.scene
     lo, hi = span or [int(x) for x in rig.animation_data.action.frame_range]
@@ -216,12 +322,15 @@ for move, (file, span, nth, loops) in MOVES.items():
         # walk can turn into a run without the feet changing places.
         ahead = [stands(q, p)[index["Bip01 L Foot"]][2] - stands(q, p)[index["Bip01 R Foot"]][2] for q, p in zip(quats, places)]
         start = int(np.argmax(ahead)); quats = quats[start:] + quats[:start]; places = np.roll(places, -start, 0)
-    Q = np.array([[quat(r) for r in q] for q in quats])
-    for f in range(1, len(Q)): Q[f][(Q[f] * Q[f - 1]).sum(1) < 0] *= -1    # the short way round, always
-    if len(blob) % 4: blob += b"\0" * (4 - len(blob) % 4)
-    clips.append(dict(name=move, frames=len(Q), fps=30 / nth, loops=loops, speed=round(speed, 3), at=len(blob)))
-    blob += places.astype("<f4").tobytes() + np.round(Q * 32767).astype("<i2").tobytes()
-    print(f"  {move}: {len(Q)} frames, {seconds:.2f} s, {speed:.2f} m/s, feet {low.min():+.3f} to {low.max():+.3f} m", flush=True)
+    write(move, quats, places, 30 / nth, loops, speed)
+    print(f"  {move}: {len(quats)} frames, {seconds:.2f} s, {speed:.2f} m/s, feet {low.min():+.3f} to {low.max():+.3f} m", flush=True)
+
+for move, (file, span, nth, rate) in BORROWED.items():
+    quats, places = borrowed(file, span, nth); places = np.array(places); places[:, [0, 2]] -= places.mean(0)[[0, 2]]
+    # Whoever chops has at least one foot on the ground.
+    low = np.array([lowest(q, p) for q, p in zip(quats, places)]); places[:, 1] -= low
+    write(move, quats, places, rate / nth, True, 0.0)
+    print(f"  {move}: {len(quats)} frames, {len(quats) * nth / rate:.2f} s, feet {low.min():+.3f} to {low.max():+.3f} m before", flush=True)
 
 head = dict(bones=[dict(name=n, parent=p, offset=[float(x) for x in o]) for n, p, o in zip(names, parent, offset)],
             vertices=len(V), indices=len(idx), indicesAt=at_indices, inverseAt=at_inverse, parts=parts, clips=clips,

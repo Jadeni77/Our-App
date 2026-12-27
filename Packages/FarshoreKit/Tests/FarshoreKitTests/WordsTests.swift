@@ -23,7 +23,7 @@ struct WordsTests {
         let cards = Lesson.allCases.filter { ![.walk, .look, .run].contains($0) }.map { "farshore.need.\($0.rawValue).first" }
         let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue }
         // What holding does is only said where a tap does something else.
-        let holds = Self.actions.filter { if case .putOut = $0 { true } else { false } }.map { "farshore.action.\($0.name).hold" }
+        let holds = Self.actions.filter(\.isHeld).map { "farshore.action.\($0.name).hold" }
         let pack = Supply.allCases.flatMap { ["farshore.pack." + $0.rawValue, "farshore.pack.\($0.rawValue).of"] }
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }
@@ -35,7 +35,8 @@ struct WordsTests {
     private static let actions: [ContextualAction] = [
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
-        .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true)
+        .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
+        .makeAxe, .cutDown(0), .stop
     ]
 
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {
@@ -52,8 +53,8 @@ struct WordsTests {
         var named = Set(composed)
         for file in files {
             for name in try String(contentsOf: file, encoding: .utf8).matches(of: /"(farshore\.[A-Za-z.]*[A-Za-z])"/).map({ String($0.1) }) {
-                // How a picture is asked for, what the phone remembers, and a queue.
-                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.sound"].contains(name) else { continue }
+                // How a picture is asked for, what the phone remembers, and queues.
+                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.timber", "farshore.yard", "farshore.sound"].contains(name) else { continue }
                 #expect(words[name] != nil, "\(name) in \(file.lastPathComponent)")
                 named.insert(name)
             }
@@ -67,6 +68,7 @@ struct WordsTests {
         func numbers(_ name: String) throws -> [Int] { try #require(words["farshore.guide." + name]).matches(of: /\d+/).compactMap { Int($0.0) } }
         #expect(try numbers("fire") == [FireRules.price.wood, FireRules.price.stone, PlacementRules.maxCampfires])
         #expect(try numbers("supplies") == [PackRules.most])
+        #expect(try numbers("axe") == [AxeRules.price.wood, AxeRules.price.stone])
     }
 
     @Test func nothingIsSaidInOneLanguageAndNotInAnother() throws {
@@ -144,7 +146,7 @@ struct ProvenanceTests {
         let rows = list.split(separator: "\n").filter { $0.hasPrefix("| `sound-") }
         #expect(rows.count > 15)
         let recordists = rows.flatMap { row in
-            let people = row.matches(of: /(?:Freesound \d+ —|`, by) ([\w.]+)/).map { String($0.1) }
+            let people = row.matches(of: /(?:Freesound \d+ —|(?:Radio Aporee|Internet Archive) `[\w-]+` —|`, by) ([^,|]+?)(?:,| \|)/).map { String($0.1) }
             #expect(CreditsList.archives.contains { row.contains($0) }, "\(row)")
             // What the parks recorded has no name to it but theirs.
             #expect(!people.isEmpty || row.contains("National Park Service"), "nobody recorded \(row)")
@@ -152,5 +154,13 @@ struct ProvenanceTests {
         }
         #expect(Set(recordists) == Set(CreditsList.recordists))
         #expect(Set(CreditsList.recordists).count == CreditsList.recordists.count, "once each")
+        // As many of them as there are recordings.
+        #expect(recordists.count == list.matches(of: /Freesound \d+ —|`, by |(?:Radio Aporee|Internet Archive) `[\w-]+` —/).count)
+    }
+
+    /// The strokes of an axe are theirs, and this is all that they ask for.
+    @Test func carnegieMellonIsThanked() throws {
+        let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
+        #expect(list.contains(CreditsList.strokes) && CreditsList.strokes.contains("mocap.cs.cmu.edu") && CreditsList.strokes.contains("NSF EIA-0196217"))
     }
 }

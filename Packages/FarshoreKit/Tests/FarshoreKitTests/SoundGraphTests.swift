@@ -74,7 +74,8 @@ import Testing
             let peak = samples.map(abs).max() ?? 0
             #expect(peak > 0.2)
             let begins = Double(samples.firstIndex { abs($0) > peak * 0.2 } ?? 0) / SoundGraph.rate
-            #expect(begins < 0.2, "\(noise) begins after \(begins) s")
+            // Wood creaks before it breaks, and leaves are in the air before they are on the ground.
+            #expect(begins < ([.crack, .crown].contains(noise) ? 0.45 : 0.2), "\(noise) begins after \(begins) s")
             #expect(samples.prefix(40).allSatisfy { abs($0) < peak * 0.2 }, "\(noise) begins in the middle")
             #expect(samples.suffix(200).allSatisfy { abs($0) < peak * 0.05 }, "\(noise) is cut off")
         }
@@ -96,9 +97,9 @@ import Testing
         for (noise, loudness) in all { #expect(abs(loudness - usual) < 1, "\(noise): \(loudness), and \(usual) is usual") }
     }
 
-    /// Sticks, stones, berries, one stick after the other on a fire and a dozen stones round one:
-    /// with one recording of it, that would soon be all there is to hear.
-    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
+    /// Sticks, stones, berries, one stick after the other on a fire, a dozen stones round one, and stroke after
+    /// stroke at a tree: with one recording of it, that would soon be all there is to hear.
+    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
         let takes = try samples(of: SoundGraph.takes(of: noise)), graph = try graph()
         #expect(takes.count > 1 && Set(takes).count == takes.count)
         let heard = try (0..<60).map { _ in try #require(graph.play(noise)) }
@@ -122,6 +123,22 @@ import Testing
             let peak = take.map(abs).max() ?? 0, begins = try #require(take.firstIndex { abs($0) > peak * 0.2 }), ends = try #require(take.lastIndex { abs($0) > peak * 0.05 })
             #expect(Double(begins) / SoundGraph.rate < 0.02 && Double(ends) / SoundGraph.rate < Laying.stones[1] - Laying.stones[0], "from \(begins) to \(ends)")
         }
+    }
+
+    /// **An axe is heard when it hits**, and has gone quiet before the next stroke comes down.
+    @Test func aStrokeIsHeardThereAndThen() throws {
+        for take in try samples(of: SoundGraph.takes(of: .chop)) {
+            let peak = take.map(abs).max() ?? 0, begins = try #require(take.firstIndex { abs($0) > peak * 0.5 }), ends = try #require(take.lastIndex { abs($0) > peak * 0.05 })
+            #expect(Double(begins) / SoundGraph.rate < 0.015 && Double(ends) / SoundGraph.rate < 0.4, "from \(begins) to \(ends)")
+        }
+    }
+
+    /// **The leaves hit the ground when they are seen to.** They are in the air for a while before that, and it is
+    /// one recording: see `Fall`.
+    @Test func theCrownIsDownWhenItIsSeenToBe() throws {
+        let take = try #require(try samples(of: SoundGraph.takes(of: .crown)).first), most = try #require(take.indices.max { abs(take[$0]) < abs(take[$1]) })
+        // From its first leaf on the ground to its trunk there it takes a fifth of a second.
+        #expect((0.55...0.85).contains(Double(most) / SoundGraph.rate), "after \(Double(most) / SoundGraph.rate) s")
     }
 
     /// A heart is lower than a phone's own loudspeaker goes, which is to about two

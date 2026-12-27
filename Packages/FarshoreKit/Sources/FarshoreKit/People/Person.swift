@@ -22,6 +22,10 @@ final class Person {
         case gather
         /// Laying a fire, and putting one out and taking it apart.
         case lay, clear
+        /// Making an axe.
+        case make
+        /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
+        case chop
         /// Going down and not getting up.
         case fall
     }
@@ -36,6 +40,8 @@ final class Person {
         var isAtIt = false
         /// Whether they have just taken something off their back.
         var hasDrawn = false
+        /// Whether an axe has just gone into the wood.
+        var hasStruck = false
     }
 
     /// Turned by whoever owns this to face the way they are going.
@@ -114,6 +120,12 @@ final class Person {
     /// asked on the way up, they go back down from there.
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
+        guard what != .chop else {
+            if actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
+            act = (what, 0, 0, true)
+            hands?.begin(what, in: 0)
+            return
+        }
         defer { if let act, let down = times(of: what)?.down { hands?.begin(what, in: down - act.elapsed) } }
         guard actWeight > 0, let body, let down = kneeling?.down else { return act = (what, 0, 0, isUpright) }
         // The way they are held now fades into going down, from the moment at which that is as low
@@ -131,6 +143,14 @@ final class Person {
         interrupted = nil
         hands?.leave()
     }
+
+    /// That was the last stroke: the axe goes back to where it was. When a tree goes over they watch it
+    /// first.
+    func finish(watching: Bool = false) { hands?.finish(after: watching ? 2.8 : 0.05) }
+
+    /// Where the middle of a tree is best that is so thick, to be felled from where they stand: how far
+    /// to their left, and how far in front of them.
+    func stand(by thick: Double) -> SIMD2<Double>? { hands?.chopping.map { SIMD2($0.stand(by: Float(thick))) } }
 
     /// One step back, to that far from where they are now.
     func stepBack(by left: Double) {
@@ -166,7 +186,8 @@ final class Person {
         case .stone: 0.4
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
-        case .fall: .infinity
+        case .make: Making.seconds
+        case .chop, .fall: .infinity
         }
     }
 
@@ -219,9 +240,9 @@ final class Person {
             heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
         }
         let ahead = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
+        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck) = (news.isThere, news.hasDrawn, news.hasStruck) }
         pose = doing(pose, seconds)
         for i in pose.ankles.indices { pose.ankles[i].z += ahead[i] }
-        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn) = (news.isThere, news.hasDrawn) }
         look(&pose, toward, seconds)
         shiver(&pose)
         hands?.lean(&pose, downAt: knelt(from: pose), on: rise)
@@ -278,11 +299,19 @@ final class Person {
         return SIMD2(Float(left[0]), Float(left[1])) * step.part
     }
 
-    /// Down on one knee, busy for a moment, and up again.
+    /// Down on one knee, busy for a moment, and up again. Or at a tree.
     private func doing(_ pose: Figure.Pose, _ seconds: Double) -> Figure.Pose {
         guard let kneeling else { return pose }
         var wanted: Float = 0
-        if var going = act, let (down, busy, up) = times(of: going.what) {
+        if act?.what == .chop {
+            // For as long as the axe is anywhere but on their back.
+            if let hands, hands.isAtWork, let strokes = hands.strokes, let chopping = hands.chopping {
+                wanted = 1
+                actPose = goingOn(to: pose.toward(chopping.body(at: strokes.beat, over: pose), strokes.body), seconds)
+            } else {
+                act = nil
+            }
+        } else if var going = act, let (down, busy, up) = times(of: going.what) {
             going.elapsed += seconds
             if going.elapsed > down + busy + up {
                 act = nil
@@ -302,11 +331,7 @@ final class Person {
                     actPose = kneeling.down.pose(at: t).toward(kneeling.up.pose(at: now - busy), part(from: 0, to: busy, now))
                         .toward(kneeling.work.pose(at: now), atIt).toward(pose, part(from: busy + up - 2 * Kneeling.ease, to: busy + up, now))
                 }
-                if var held = interrupted, let next = actPose {
-                    held.elapsed += seconds
-                    interrupted = held.elapsed < 0.3 ? held : nil
-                    actPose = held.pose.toward(next, simd_smoothstep(0, 0.3, Float(held.elapsed)))
-                }
+                actPose = actPose.map { goingOn(to: $0, seconds) }
             }
         }
         // From rest and back to rest, in about a quarter of a second. At full speed from the first
@@ -321,6 +346,14 @@ final class Person {
         body = now
         return now
     }
+    /// From how they were held when they were last asked for something.
+    private func goingOn(to next: Figure.Pose, _ seconds: Double) -> Figure.Pose {
+        guard var held = interrupted else { return next }
+        held.elapsed += seconds
+        interrupted = held.elapsed < 0.3 ? held : nil
+        return held.pose.toward(next, simd_smoothstep(0, 0.3, Float(held.elapsed)))
+    }
+
     /// How they are held once they are down there, for as long as they are not. The nearer they are to
     /// it the more it is how they are held now, and they come to rest there without a jerk.
     private func knelt(from now: Figure.Pose) -> Figure.Pose? {
@@ -448,17 +481,11 @@ private struct Kneeling {
     init?(_ figure: Figure) {
         guard let idle = figure.clips["idle"], let kneel = figure.clips["kneel"], let work = figure.clips["work"], let rise = figure.clips["rise"],
               min(kneel.frames, rise.frames) > 1 else { return nil }
-        let stand = Self.toes(figure, idle.frame(0)), down = Self.planted(kneel, of: figure, from: stand)
+        let stand = figure.toes(of: idle.frame(0)), down = Self.planted(kneel, of: figure, from: stand)
         self.down = Part(down.clip, within: 0.9)
         self.work = Self.planted(work, of: figure, from: down.feet).clip
         up = Part(Self.planted(rise, of: figure, from: down.feet, to: stand[0]).clip, within: 1.1)
         room = down.feet.map(\.z).max()! + 0.09
-    }
-
-    /// Where both feet are, seen from above: the left one and the right one.
-    private static func toes(_ figure: Figure, _ pose: Figure.Pose) -> [SIMD3<Float>] {
-        let places = figure.joints(of: pose).places
-        return ["L Toe0", "R Toe0"].compactMap(figure.bone).map { places[$0] * SIMD3(1, 0, 1) }
     }
 
     /// The same recording, and what stands on the ground stays where it is. In the studio they
@@ -472,7 +499,7 @@ private struct Kneeling {
     ///   - back: where the left one comes down, if not where it would by itself.
     /// - Returns: where they are in the end as well.
     private static func planted(_ clip: Figure.Clip, of figure: Figure, from feet: [SIMD3<Float>], to back: SIMD3<Float>? = nil) -> (clip: Figure.Clip, feet: [SIMD3<Float>]) {
-        let was = (0..<clip.frames).map { toes(figure, clip.frame($0)) }
+        let was = (0..<clip.frames).map { figure.toes(of: clip.frame($0)) }
         // They dragged it in fits and starts, and the rest of them is too heavy for that.
         let along = was.indices.map { n in
             let near = was[max(n - 4, 0)...min(n + 4, was.count - 1)]

@@ -156,6 +156,14 @@ struct SoundMixTests {
         #expect(running < SoundMix.level(of: .drink))
         #expect(walking > 0.05)
     }
+
+    /// **A tree that comes down is the loudest thing there is on the island**, and gets louder until its trunk is on the ground.
+    /// As every recording is cut to one loudness, this is what decides it. Nobody but themselves hears their heart.
+    @Test func nothingIsLouderThanATreeThatComesDown() {
+        let fall: [Noise] = [.crack, .crown, .thud], levels = fall.map(SoundMix.level(of:))
+        #expect(levels[0] < levels[1] && levels[1] < levels[2])
+        for noise in SoundGraph.everyNoise where !(fall + [.heartOne, .heartTwo]).contains(noise) { #expect(SoundMix.level(of: noise) <= levels[0], "\(noise)") }
+    }
 }
 
 /// The birds that are heard one at a time.

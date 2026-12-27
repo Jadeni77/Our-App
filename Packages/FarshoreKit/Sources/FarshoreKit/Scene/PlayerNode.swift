@@ -28,6 +28,9 @@ public final class PlayerNode: SCNNode {
     private(set) var errands: [Errand] = []
     /// What there was to hear of those in the last frame.
     private(set) var noises: [Noise] = []
+    /// Where the edge of their axe goes into the tree that they cut down, in the world: where it did
+    /// with the last stroke, and where it will with the next. Whoever knows the tree says so.
+    var edge: (last: SIMD3<Float>, next: SIMD3<Float>)?
     /// How high the water has been on them, and how wet that still is.
     private var tide = (line: -1000.0, wet: 0.0)
 
@@ -74,6 +77,28 @@ public final class PlayerNode: SCNNode {
     func see(to errand: Errand) {
         guard errand.thing == nil || !errands.contains(where: { $0.thing == errand.thing && !$0.isReached }) else { return }
         errands.append(errand)
+        // Whoever looks on while a tree falls has something else to do now.
+        if errands[0].isEnding { person?.finish() }
+    }
+
+    /// Whether they are cutting down a tree, or on their way to one, and are to go on with it.
+    var isFelling: Bool { errands.contains { $0.tree != nil && !$0.isEnding && !$0.isLeft } }
+
+    /// That is enough. A stroke that is on its way they finish.
+    func stopFelling() {
+        errands.removeAll { $0.tree != nil && !$0.isBegun }
+        guard let i = errands.firstIndex(where: { $0.tree != nil && !$0.isEnding }) else { return }
+        errands[i].isEnding = true
+        person?.finish()
+    }
+
+    /// That tree is through, and falls. They look at that before they put the axe away, unless there is
+    /// something else for them to do.
+    func watch(_ name: Int) {
+        errands.removeAll { $0.tree?.name == name && !$0.isBegun }
+        guard let i = errands.firstIndex(where: { $0.tree?.name == name }) else { return }
+        errands[i].isEnding = true
+        person?.finish(watching: errands.count == 1)
     }
 
     /// Down, and staying there until they are put somewhere else.
@@ -95,8 +120,10 @@ public final class PlayerNode: SCNNode {
         // what they have in their hand they put away as they go.
         if asked != .zero {
             Errand.quiet(&errands)
-            for var errand in errands where !errand.isReached { noises += errand.go(on: 1) }
-            errands.removeAll { !$0.isReached }
+            for var errand in errands where !errand.isReached && errand.tree == nil { noises += errand.go(on: 1) }
+            // A tree is not something that can be taken in passing.
+            errands.removeAll { $0.tree == nil ? !$0.isReached : !$0.isBegun }
+            for i in errands.indices where errands[i].tree != nil { errands[i].isLeft = true }
         }
         let wanted = asked == .zero ? onward(dt, terrain) : asked
         velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt)
@@ -113,8 +140,8 @@ public final class PlayerNode: SCNNode {
         // reversing looks where they mean to go before their weight follows.
         // Only where the ground turns them aside do they look along it.
         aside += (turn - aside) * (1 - exp(-dt / 0.15))
-        let ahead = asked == .zero ? errands.first { !$0.isReached || person?.isBusy == true } : nil
-        let toward = ahead.map { $0.spot - before } ?? LocomotionRules.turned(wanted, by: aside)
+        let ahead = asked == .zero ? errands.first { (!$0.isReached || person?.isBusy == true) && !$0.isLeft } : nil
+        let toward = ahead.map { look(to: $0, from: before) } ?? LocomotionRules.turned(wanted, by: aside)
         facing = FacingRules.face(current: facing, towards: toward, dt: dt)
 
         defer { finish() }
@@ -134,7 +161,7 @@ public final class PlayerNode: SCNNode {
             let z = worldZ - Double(spot.x) * sine + Double(spot.y) * cosine
             return Float(terrain.height(atX: x, z: z) - foot)
         }
-        guard !errands.isEmpty else { return }
+        guard let first = errands.first, first.tree == nil else { return }
         if heard.hasDrawn || heard.isAtIt { errands[0].isDrawn = true }
         if heard.isAtIt { errands[0].grasp.map { person.hands?.take($0) } }
         if heard.isAtIt || errands[0].isReached { noises += errands[0].go(on: person.hands?.done ?? 1) }
@@ -148,8 +175,25 @@ public final class PlayerNode: SCNNode {
         errands.removeFirst()
     }
 
+    /// Where a tree is best that is so thick, from where they stand.
+    private func stand(by thick: Double) -> SIMD2<Double> { person?.stand(by: thick) ?? SIMD2(0, Self.arm + thick) }
+
+    /// Which way they turn for that: to it, or past it as much as it takes to have a tree at their right
+    /// hand. From farther off they look where they go.
+    private func look(to errand: Errand, from place: SIMD2<Double>) -> SIMD2<Double> {
+        let way = errand.spot - place
+        guard let thick = errand.tree?.thick else { return way }
+        let best = stand(by: thick), near = 1 - simd_smoothstep(1.0, 1.6, simd_length(way))
+        return LocomotionRules.turned(way, by: -atan2(best.x, best.y) * near)
+    }
+
     /// Where their hands go for that.
     private func aim(for errand: Errand, _ person: Person, _ terrain: Terrain) -> Hands.Aim? {
+        if let thick = errand.tree?.thick {
+            guard let edge, !errand.isLeft else { return nil }
+            func own(_ at: SIMD3<Float>) -> SIMD3<Float> { person.node.simdConvertPosition(at, from: nil) }
+            return person.hands?.aim(from: own(edge.last), to: own(edge.next), thick: Float(thick))
+        }
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
         guard let reach = errand.reach else { return nil }
         // The edge of what they stand in is behind them. It is in front of them, too.
@@ -163,18 +207,33 @@ public final class PlayerNode: SCNNode {
     ///
     /// - Returns: which way they walk for it, and how fast.
     private func onward(_ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
-        guard let next = errands.first, !next.isBegun else { return .zero }
+        guard var next = errands.first, !next.isBegun else { return .zero }
+        // For that one place is as good as another.
+        if next.isAxe {
+            let here = ahead(Self.arm)
+            next.spot = SIMD2(here.x, here.z)
+            errands[0].spot = next.spot
+        }
         let way = next.spot - SIMD2(worldX, worldZ), away = max(simd_length(way), 1e-6), speed = simd_length(velocity)
         // A fire has stones round it, and nobody gets down with a boot in those: from there they
         // step back. On anything else they may be standing.
-        let isStone = next.fire != nil, stand = next.edge + (isStone ? max(Self.arm, person?.room ?? 0) : Self.arm)
+        let isStone = next.fire != nil, isTree = next.tree != nil
+        let stand = next.tree.map { simd_length(self.stand(by: $0.thick)) } ?? next.edge + (isStone ? max(Self.arm, person?.room ?? 0) : Self.arm)
         let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
         (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + dt)
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
         // way, they do not lean on it for long.
         let isSlow = speed < 0.5, on = speed * LocomotionRules.answering
-        let isTooNear = isStone && away < stand - (isSlow ? 0.1 : on), isTooFar = away > (isSlow ? next.edge + Self.arm + 0.25 : stand + on)
+        // A tree has to be where the axe comes down.
+        let isTooNear = (isStone || isTree) && away < stand - (isSlow ? (isTree ? 0.06 : 0.1) : on)
+        let isTooFar = away > (isSlow ? (isTree ? stand + 0.06 : next.edge + Self.arm + 0.25) : stand + on)
         guard isTooNear || isTooFar, errands[0].stuck < 0.5 else {
+            if isTree {
+                // Somewhere else they would strike at the air. And whoever is down on one knee gets up first.
+                if abs(away - stand) > 0.2 { errands.removeFirst(); return .zero }
+                if person?.isBusy == true { return .zero }
+                edge = nil
+            }
             person?.perform(next.act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow)
             errands[0].isBegun = true
             return .zero

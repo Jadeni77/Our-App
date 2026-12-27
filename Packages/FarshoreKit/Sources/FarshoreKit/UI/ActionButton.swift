@@ -86,7 +86,7 @@ struct ActionButton: View {
                 .contentTransition(.opacity)
             // It keeps its place while something else is said, or the words would jump.
             if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.opacity(game.isHolding && offer.tap != nil ? 0 : 1) }
-            if let note = Self.note(for: offer, reply: game.reply, isDown: isDown) {
+            if let note = Self.note(for: offer, reply: game.reply, isDown: isDown, carried: game.island.carried) {
                 ButtonNote(name: note.name, isLoud: note.isLoud).id(note.name).transition(.opacity)
             }
         }
@@ -99,13 +99,15 @@ struct ActionButton: View {
     }
 
     /// The small line under what it does: why it did not, or what else it can do.
-    static func note(for offer: Offer, reply: Game.Reply?, isDown: Bool) -> (name: String, isLoud: Bool)? {
+    static func note(for offer: Offer, reply: Game.Reply?, isDown: Bool, carried: Stock) -> (name: String, isLoud: Bool)? {
         switch reply {
         case .missing(let what): return ("farshore.missing." + what.rawValue, true)
         case .hold where offer.tap == nil: return ("farshore.action.hold", true)
         case .hold, nil: break
         }
         guard let held = offer.hold else { return nil }
+        // Nobody who is about to make an axe has to be told of a fire that they have too little for.
+        if offer.tap != nil, !carried.covers(held.price) { return nil }
         if offer.tap != nil { return ("farshore.action.\(held.name).hold", isDown || reply == .hold) }
         return isDown ? ("farshore.action.hold", true) : nil
     }
@@ -134,6 +136,9 @@ extension ContextualAction {
         case .feed(_, let isOut): return isOut ? "light" : "feed"
         case .buildFire: return "buildFire"
         case .putOut(_, let isOut): return isOut ? "remove" : "putOut"
+        case .makeAxe: return "makeAxe"
+        case .cutDown: return "cutDown"
+        case .stop: return "stop"
         }
     }
 }
@@ -183,6 +188,9 @@ struct ActionGlyph: View {
         case .putOut(_, let isOut):
             Group { if isOut { Campfire(hasFlame: false) } else { Image(systemName: "flame").resizable().scaledToFit() } }
                 .overlay { Capsule().frame(width: 2.5).rotationEffect(.degrees(45)).scaleEffect(1.12) }
+        case .makeAxe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
+        case .cutDown: FallingTree()
+        case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
         }
     }
 }

@@ -30,8 +30,8 @@ struct ActionButtonTests {
     }
 
     @Test func theSmallLineSaysWhyNotOrWhatElse() {
-        func note(_ offer: Offer, _ reply: Game.Reply? = nil, isDown: Bool = false) -> String? {
-            ActionButton.note(for: offer, reply: reply, isDown: isDown).map { ($0.isLoud ? "!" : "") + $0.name }
+        func note(_ offer: Offer, _ reply: Game.Reply? = nil, isDown: Bool = false, carried: Stock = .none) -> String? {
+            ActionButton.note(for: offer, reply: reply, isDown: isDown, carried: carried).map { ($0.isLoud ? "!" : "") + $0.name }
         }
         let build = Offer(hold: .buildFire)
         #expect(note(build) == nil)
@@ -44,6 +44,10 @@ struct ActionButtonTests {
         #expect(note(atAFire, .hold) == "!farshore.action.putOut.hold")
         #expect(note(atAFire, .missing(.wood)) == "!farshore.missing.wood")
         #expect(note(Offer(tap: .takeBack)) == nil && note(Offer(tap: .takeBack), isDown: true) == nil)
+        // Except when they have too little for that.
+        let both = Offer(tap: .makeAxe, hold: .buildFire)
+        #expect(note(both, carried: FireRules.price) == "farshore.action.buildFire.hold" && note(both, isDown: true, carried: FireRules.price) == "!farshore.action.buildFire.hold")
+        #expect(note(both, carried: AxeRules.price) == nil && note(both, isDown: true, carried: AxeRules.price) == nil)
     }
 
     // MARK: - A finger on it

@@ -169,6 +169,20 @@ struct IslandSoundTests {
         #expect(isle.engine.fires.count == 2)
     }
 
+    /// **An axe is heard as it is made**: the stick off their back, the stone into the end of it, and then the cord
+    /// every time that it goes round, and as it is pulled tight.
+    @Test func anAxeIsHeardAsItIsMade() throws {
+        let isle = try Isle(), landing = isle.terrain.landing
+        isle.stand(landing.x, landing.z + 14)
+        isle.go(0.2)
+        isle.engine.ask(.makeAxe)
+        let heard = isle.go(6), when = heard.indices.filter { !heard[$0].isEmpty }, all = Array(heard.joined())
+        #expect(all == [.wood, .clack] + Array(repeating: .cord, count: 5), "\(all)")
+        let times = when.map { Double($0 - when[0]) / 30 }, cord = times.dropFirst(2)
+        #expect(abs(times[1] - Making.stone) < 0.05 && cord.allSatisfy { Making.cord.contains($0) }, "\(times)")
+        #expect(zip(cord, cord.dropFirst()).allSatisfy { $1 - $0 > 0.3 } && abs(cord.last! - Making.cord.upperBound) < 0.1, "\(times)")
+    }
+
     /// Wood knocks on wood, when their hands get there; and one that was out catches.
     @Test func aStickIsHeardGoingOnAFire() throws {
         let isle = try Isle(), home = try #require(isle.engine.fires.first)

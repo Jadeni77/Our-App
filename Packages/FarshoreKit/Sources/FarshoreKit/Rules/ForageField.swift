@@ -252,7 +252,11 @@ public enum ForageField {
     /// Whatever was growing where a spring comes up, taken out.
     public static func cleared(_ things: [IslandThing], for points: [ForagePoint]) -> [IslandThing] {
         let springs = points.filter { $0.kind == .spring }
-        return things.filter { thing in !springs.contains { hypot($0.x - thing.x, $0.z - thing.z) < 2.6 } }
+        return things.filter { !isWhereWaterIs($0, springs) }
+    }
+
+    static func isWhereWaterIs(_ thing: IslandThing, _ springs: [ForagePoint]) -> Bool {
+        springs.contains { hypot($0.x - thing.x, $0.z - thing.z) < 2.6 }
     }
 
     /// The island with its food and water put into it, and without what can be picked up: that

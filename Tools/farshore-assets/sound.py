@@ -4,8 +4,8 @@ ones that answer something.
     python sound.py <folder of recordings> <Resources folder> [name ...]
 
 Wants, anywhere in the folder, one file for each key in the two tables below: a
-Freesound number or a word, found by looking for it in the file names. Where each
-of them comes from is in `Resources/ASSETS.md`. Writes `sound-<name>.m4a`.
+number or a word, found by looking for it in the file names. Where each of them
+comes from is in `Resources/ASSETS.md`. Writes `sound-<name>.m4a`.
 
 A recording that goes on for ever is cut so that its end is already turning into
 its beginning, and there is no seam to hear. All of those come out at one loudness
@@ -41,7 +41,8 @@ ENDLESS = {
 
 # name: how long each take is given, and then the takes. A take is one or more
 # pieces laid over each other: (recording, from, for how long, how many dB down,
-# how far in, and what is cut off below and above).
+# how far in, what is cut off below and above, and how fast it is played. Half as
+# fast is an octave lower: a trunk breaks like a twig, only bigger).
 SHORT = {
     "step-sand": (0.50, [[("564893", t, 0.46)] for t in (5.757, 6.730, 9.814, 10.837, 13.003, 14.068, 18.549, 20.750)]),
     "step-grass": (0.50, [[("556042", t, 0.48)] for t in (1.065, 2.125, 4.235, 6.325, 8.545, 12.475, 15.665, 16.835)]),
@@ -74,6 +75,20 @@ SHORT = {
                      [("558472", 7.453, 0.16, 5, 0, 120), ("556002", 42.465, 0.10, 0, 0.003, 200)],
                      [("558472", 14.092, 0.16, 4, 0, 120), ("556002", 38.756, 0.10, 1, 0.002, 200), ("556002", 15.648, 0.06, 11, 0.090, 300)],
                      [("558472", 17.035, 0.16, 5, 0, 120), ("556002", 6.038, 0.10, 0, 0.004, 200), ("556002", 43.521, 0.05, 12, 0.070, 300)]]),
+    # A stone edge in green wood: a stroke on a block, what a trunk makes of it, and a little of
+    # it back from the other trees.
+    "chop": (0.50, [[("47547", t, 0.24, 0, 0, 90), ("54309", 135.505, 0.17, down, 0, 70, 1400, speed), ("47547", t, 0.12, 21, 0.13, 250, 1600)]
+                    for t, down, speed in ((142.968, 5, 1), (196.104, 4, 0.92), (199.598, 6, 1.06), (198.254, 5, 0.96), (154.170, 6, 1.1), (184.375, 4, 0.88))]),
+    # The last of the wood gives way: it creaks, and then a bit of it breaks.
+    "crack": (1.10, [[("54309", 134.660, 0.44, 5, 0, 140), ("Branch-Snaps", 1.104, 0.24, 0, 0.36, 150, 7000, 0.5), ("54309", 135.505, 0.17, 6, 0.36, 70, 1400, 0.9)],
+                     [("42775", 21.720, 0.60, 6, 0, 160), ("Twig-Medium", 1.873, 0.20, 0, 0.42, 150, 7000, 0.45), ("Twig-Medium", 4.387, 0.20, 9, 0.60, 200, 7000, 0.5), ("54309", 135.505, 0.17, 6, 0.42, 70, 1400, 0.8)],
+                     [("42775", 26.860, 0.52, 5, 0, 160), ("Branch-Snaps", 4.791, 0.22, 1, 0.34, 150, 7000, 0.4), ("Twig-Medium", 8.967, 0.20, 8, 0.45, 200, 7000, 0.5), ("54309", 135.690, 0.17, 5, 0.34, 70, 1400, 0.9)]]),
+    # Leaves and twigs through the air and onto the ground, and what goes on giving way after that.
+    "crown": (3.60, [[("21933", 139.040, 1.90, 0, 0, 130), ("437356", 3.150, 2.10, 13, 1.10, 350), ("552006", 7.98, 0.14, 19, 1.35, 300), ("552006", 3.06, 0.14, 21, 1.85, 300), ("552006", 13.02, 0.30, 20, 2.45, 300)]]),
+    # The trunk, on soft ground. A second one came down right after that one.
+    "thud": (0.90, [[("21933", 139.800, 0.20, 2, 0, 60, 420), ("54309", 135.505, 0.17, 0, 0, 60, 1400, 0.7), ("59319", 4.14, 0.18, 13, 0.02, 200)]]),
+    # Cord pulled round a stick.
+    "cord": (0.60, [[("437356", t, 0.42, 0, 0, 900), ("42775", creak, 0.24, 5, 0.12, 300, None, 1.35)] for t, creak in ((3.30, 23.340), (3.82, 23.620), (4.30, 26.960), (4.62, 29.420))]),
     "light": (1.60, [[("475879", 0.0, 1.35), ("414767", 11.0, 1.40, 4, 0.15, 200)]]),
     "hiss": (3.40, [[("hot_stones", 0.42, 3.35, 0, 0, 200)]]),
     "gull": (4.60, [[("538016", 8.36, 4.40, 0, 0, 500, 6500)], [("538016", 14.42, 4.50, 0, 0, 500, 6500)]]),
@@ -128,6 +143,11 @@ def loudness(sound, window=0.4):
     return -0.691 + 10 * np.log10(loud.mean() + 1e-12)
 
 
+def played(sound, speed):
+    """So much faster, and that much higher."""
+    return np.interp(np.arange(0, len(sound) - 1, speed), np.arange(len(sound)), sound[:, 0])[:, None]
+
+
 def fade(sound, into, out):
     n, m = int(into * RATE), int(out * RATE); sound = sound.copy()
     if n: sound[:n] *= np.sin(np.linspace(0, np.pi / 2, n))[:, None] ** 2
@@ -180,8 +200,9 @@ def main():
         for pieces in takes:
             take = np.zeros((room, 1))
             for piece in pieces:
-                key, start, seconds, down, at, low, high = (*piece, *(0, 0, 60, None)[len(piece) - 3:])
+                key, start, seconds, down, at, low, high, speed = (*piece, *(0, 0, 60, None, 1)[len(piece) - 3:])
                 part = fade(read(source, key, start, seconds, 1, low, high), 0.004, min(seconds * 0.45, 0.6))
+                if speed != 1: part = played(part, speed)
                 part = part / np.sqrt((heard(part) ** 2).mean()) * 10 ** (-down / 20)
                 i = int(at * RATE); part = part[:room - i]; take[i:i + len(part)] += part
             laid.append(level(take, SHORT_LEVEL, window=0.1))

@@ -6,6 +6,8 @@ import CryptoKit
 /// see `FarshorePlacement.kind`.
 public enum PlacementKind: String, Sendable, CaseIterable {
     case campfire
+    /// A tree that was cut down, and one of its logs.
+    case felled, log
     /// A placement written by a build that knew something this one does not.
     /// It stays in the store and renders nothing.
     case unknown
@@ -86,9 +88,7 @@ public final class FarshorePlacement {
     public var kind: String = ""
     public var x: Double = 0
     public var z: Double = 0
-    /// Unused by a campfire, which is round. Present because every later
-    /// placement needs it and adding a field to a mirrored schema is a
-    /// migration.
+    /// Which way it lies. Unused by a campfire, which is round.
     public var yaw: Double = 0
     /// Also decides which fire is home — see `PlacementRules.homeFire`.
     public var createdAt: Date = Date.now
@@ -149,7 +149,7 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…0004`.
+    /// fire anyone has written. The next derived thing takes `…0007`.
     ///
     /// **One known edge.** Put the spawn fire out, and if the island later has
     /// no fire burning at all (two devices can each put out a different fire
@@ -161,6 +161,21 @@ public final class FarshorePlacement {
     public static func spawnFireID(worldID: UUID) -> UUID {
         let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000002")!
         return uuidV5(namespace: namespace, name: worldID.uuidString)
+    }
+
+    /// The id of a tree that was cut down, by what the tree is called (`Tree.name`).
+    ///
+    /// **Derived, because there is one of every tree** (F14). It stood there before anybody came, and two
+    /// phones can each cut it down before either has heard of the other. It is one stump all the same.
+    static func treeID(_ tree: Int, worldID: UUID) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000004")!
+        return uuidV5(namespace: namespace, name: worldID.uuidString + "/" + String(tree))
+    }
+
+    /// And of its logs, counted from the stump.
+    static func logID(_ log: Int, of treeID: UUID) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000005")!
+        return uuidV5(namespace: namespace, name: treeID.uuidString + "/" + String(log))
     }
 }
 
@@ -177,7 +192,7 @@ public final class FarshorePlacement {
 public final class FarshoreGather {
     public var id: UUID = UUID()
     public var worldID: UUID = UUID()
-    /// `Supply.rawValue`.
+    /// `Supply.rawValue`, or `axe`.
     public var kind: String = ""
     public var amount: Int = 0
     public var createdAt: Date = Date.now
@@ -185,14 +200,27 @@ public final class FarshoreGather {
     public var authorID: String?
 
     /// The id is a random one unless one is given, and only what comes back of something
-    /// that was taken down is given one: two sticks are two sticks, on however many phones
-    /// they were picked up.
-    public init(id: UUID = UUID(), worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+    /// that was taken down is given one, and an axe: two sticks are two sticks, on however
+    /// many phones they were picked up.
+    public convenience init(id: UUID = UUID(), worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
+        self.init(id: id, worldID: worldID, kind: supply.rawValue, amount: amount, createdAt: createdAt)
+    }
+
+    init(id: UUID, worldID: UUID, kind: String, amount: Int, createdAt: Date) {
         self.id = id
         self.worldID = worldID
-        self.kind = supply.rawValue
+        self.kind = kind
         self.amount = amount
         self.createdAt = createdAt
+    }
+
+    /// The word for an axe. It is not a `Supply`: nobody carries eight of them, or puts one on a fire.
+    static let axe = "axe"
+
+    /// The id of the axe. There is one, and it is theirs for good, whichever of their phones they made it on.
+    static func axeID(worldID: UUID) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000006")!
+        return uuidV5(namespace: namespace, name: worldID.uuidString)
     }
 
     /// The id of what comes back of something that is taken down.

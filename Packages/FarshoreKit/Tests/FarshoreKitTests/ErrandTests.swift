@@ -301,6 +301,39 @@ struct ErrandTests {
         #expect(someone.heard.count == Laying.stones.count + 2)
     }
 
+    // MARK: - An axe
+
+    /// **An axe is made right where they are**, whichever way they look: nobody takes a step for it, or turns
+    /// round. What it takes is on their back until they take it down. Then there is the stick to be heard, the
+    /// stone, and the cord every time that it goes round, as their hands do it.
+    @Test(arguments: Person.Who.allCases) func anAxeIsMadeRightHere(who: Person.Who) throws {
+        let someone = try Someone(who), player = someone.player, place = SIMD2(30.0, 35.0)
+        player.place(x: place.x, z: place.y, facing: 1.1, on: someone.terrain)
+        player.see(to: .making(for: AxeRules.price))
+        #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == .none - AxeRules.price, "it is on their back still")
+        #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == Stock.none, "they have taken it down")
+        let start = try #require(someone.go(5).first).after
+        var wanted: [(what: Noise, at: Double)] = [(.wood, 0), (.clack, Making.stone)]
+        for pull in Making.pulls { wanted.append((.cord, pull)) }
+        #expect(someone.heard.map(\.what) == wanted.map(\.what))
+        for (heard, wanted) in zip(someone.heard, wanted) { #expect(abs(heard.at - start - wanted.at) < 0.04, "\(heard.what) after \(heard.at - start) s") }
+        #expect(someone.place == place && abs(player.facing - 1.1) < 1e-6 && player.errands.isEmpty)
+    }
+
+    /// Whoever walks off in the middle of it has it all the same: the rest of it is heard there and then, and it is
+    /// on their back before they have gone far.
+    @Test(arguments: [0.4, 1.9, 3.0]) func whoWalksOffIsDoneWithTheirAxeOnTheWay(after seconds: Double) throws {
+        let someone = try Someone(), all = 2 + Making.pulls.count
+        someone.player.see(to: .making(for: AxeRules.price))
+        someone.go(seconds)
+        let before = someone.heard.count
+        someone.go(Someone.frame * 2, input: SIMD2(0, -1))
+        #expect(someone.heard.count == all && (seconds < 1) == (before == 0), "\(before) of \(someone.heard)")
+        someone.go(1.2, input: SIMD2(0, -1))
+        #expect(someone.heard.count == all && someone.player.errands.isEmpty && someone.player.person?.hands?.isAtWork == false)
+        #expect(simd_distance(someone.place, Someone.start) > 2, "they go where they are pushed")
+    }
+
     // MARK: - Off again
 
     /// Nobody is ever kept from walking off. What they had not got to yet they take in passing.
@@ -344,5 +377,10 @@ struct ErrandTests {
         #expect(got.map(\.what.thing) == [1] && someone.player.errands.isEmpty)
         #expect(someone.heard.map(\.what) == [.wood, .light])
         #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.06)
+
+        let maker = try Someone(nil)
+        maker.player.see(to: .making(for: AxeRules.price))
+        maker.go(0.1)
+        #expect(maker.player.errands.isEmpty && Set(maker.heard.map(\.what)) == [.wood, .clack, .cord] && maker.place == Someone.start)
     }
 }

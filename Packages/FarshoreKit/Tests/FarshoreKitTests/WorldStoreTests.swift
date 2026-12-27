@@ -345,6 +345,82 @@ struct WorldStoreTests {
         #expect(saves.all.dropFirst() == [["FarshoreGather", "FarshorePlacement"]])
     }
 
+    // MARK: - Trees
+
+    private static let slim = FelledTree(tree: 7, mark: SIMD2(31.4, 32.6), way: 0.8, logs: [.init(x: 33, z: 34, yaw: 0.8), .init(x: 34, z: 35.5, yaw: 0.7)])
+    private static let big = FelledTree(tree: 659, mark: SIMD2(272, 275), way: -2.9, logs: [.init(x: 270, z: 273, yaw: -2.9), .init(x: 269.6, z: 271.4, yaw: -2.8), .init(x: 269, z: 269.8, yaw: -3)])
+
+    /// Everything that is needed to have it lie there again tomorrow, and nothing about any other tree.
+    @Test func whatIsCutDownStaysCutDown() throws {
+        let (store, container) = try storeAndContainer(), world = UUID()
+        #expect(try store.felled(among: 0..<2_000, worldID: world).isEmpty)
+        try store.fell(Self.slim, worldID: world, now: Date())
+        try store.fell(Self.big, worldID: world, now: Date())
+        // Whoever opens it next.
+        let next = WorldStore(context: ModelContext(container))
+        #expect(try next.felled(among: 0..<2_000, worldID: world) == [Self.slim, Self.big])
+        // Of the trees that somebody asks about.
+        #expect(try next.felled(among: [3, 659, 1_999], worldID: world) == [Self.big])
+        #expect(try next.felled(among: 0..<2_000, worldID: UUID()).isEmpty)
+    }
+
+    /// One of its logs has been put on a fire. The others are still the ones they were.
+    @Test func aLogThatIsGoneLeavesTheOthersWhereTheyAre() throws {
+        let store = try store(), world = UUID()
+        try store.fell(Self.big, worldID: world, now: Date())
+        let middle = FarshorePlacement.logID(1, of: FarshorePlacement.treeID(Self.big.tree, worldID: world))
+        try store.remove(try #require(try store.livePlacements(worldID: world).first { $0.id == middle }), now: Date())
+        #expect(try store.felled(among: [659], worldID: world).first?.logs == [Self.big.logs[0], nil, Self.big.logs[2]])
+    }
+
+    /// **Two phones, one island, and one tree that both of them cut down** before either had heard of the
+    /// other. There was one tree, and it lies the way that it was cut down first, with its logs where they
+    /// came to lie then.
+    @Test func aTreeThatTwoPhonesCutDownIsOneTree() throws {
+        let store = try store(), world = UUID(), now = Date()
+        let theirs = FelledTree(tree: 7, mark: SIMD2(30.9, 31.2), way: -1.2, logs: [.init(x: 29, z: 30, yaw: -1.2), .init(x: 27.5, z: 29.5, yaw: -1.3), .init(x: 26, z: 29, yaw: -1.2)])
+        try store.fell(Self.slim, worldID: world, now: now + 60)
+        try store.fell(theirs, worldID: world, now: now)
+        #expect(try store.felled(among: 0..<100, worldID: world) == [theirs])
+    }
+
+    /// Asked about fires, the store says nothing about trees, and it does not have to read them either.
+    @Test func whoeverAsksAboutFiresHearsNothingOfTrees() throws {
+        let store = try store(), world = UUID()
+        let fire = try store.place(kind: .campfire, x: 1, z: 2, worldID: world, now: Date())
+        try store.fell(Self.slim, worldID: world, now: Date())
+        #expect(try store.livePlacements(worldID: world, of: [.campfire]).map(\.id) == [fire.id])
+        #expect(try store.livePlacements(worldID: world).map(\.placementKind.rawValue).sorted() == ["campfire", "felled", "log", "log"])
+    }
+
+    /// With the last stroke the tree is gone and its wood lies there. A phone that goes flat in between would
+    /// leave a stump and nothing beside it.
+    @Test func aTreeAndItsLogsAreOneSave() throws {
+        let (store, container) = try storeAndContainer(), saves = Saves(in: container)
+        try store.fell(Self.slim, worldID: UUID(), now: Date())
+        #expect(saves.all == [["FarshorePlacement", "FarshorePlacement", "FarshorePlacement"]])
+    }
+
+    // MARK: - An axe
+
+    @Test func anAxeIsTheirsForGood() throws {
+        let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
+        try store.gather(Stock(wood: 3, stone: 1), worldID: world, now: now)
+        #expect(try store.hasAxe(worldID: world) == false)
+        try store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: world, now: now)
+        let next = WorldStore(context: ModelContext(container))
+        #expect(try next.hasAxe(worldID: world) && !next.hasAxe(worldID: UUID()))
+        // It is neither wood nor stone, and what it was made of is used up.
+        #expect(try next.stock(worldID: world) == Stock(wood: 1))
+    }
+
+    /// The phone goes flat, and there is an axe for nothing, or no axe and the sticks are gone.
+    @Test func anAxeAndWhatItIsMadeOfAreOneSave() throws {
+        let (store, container) = try storeAndContainer(), saves = Saves(in: container)
+        try store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: UUID(), now: Date())
+        #expect(saves.all == [["FarshoreGather", "FarshoreSpend", "FarshoreSpend"]])
+    }
+
     // MARK: - Copies
 
     /// **Oldest wins** — and by `createdAt`, not by anything the row says
@@ -504,6 +580,28 @@ struct WorldStoreSaveFailureTests {
         #expect(throws: (any Error).self) { try kept.store.remove(row, givingBack: Stock(stone: 5), now: Date()) }
         #expect(try kept.store.livePlacements(worldID: kept.worldID).map(\.id) == [kept.seededID])
         #expect(try kept.store.stock(worldID: kept.worldID) == .none)
+    }
+
+    /// The tree stands, all of it, and there is no log of it anywhere.
+    @Test func aTreeThatWasNotSavedStillStands() throws {
+        let kept = try unwritable()
+        for _ in 0..<2 {
+            #expect(throws: (any Error).self) {
+                try kept.store.fell(FelledTree(tree: 7, mark: .zero, way: 0, logs: [.init(x: 1, z: 1, yaw: 0)]), worldID: kept.worldID, now: Date())
+            }
+            #expect(try kept.store.felled(among: 0..<100, worldID: kept.worldID).isEmpty)
+            #expect(try kept.store.livePlacements(worldID: kept.worldID).map(\.id) == [kept.seededID])
+        }
+    }
+
+    /// Neither the axe nor what it takes.
+    @Test func anAxeThatWasNotSavedWasNotMade() throws {
+        let kept = try unwritable()
+        for _ in 0..<2 {
+            #expect(throws: (any Error).self) { try kept.store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: kept.worldID, now: Date()) }
+            #expect(try kept.store.hasAxe(worldID: kept.worldID) == false)
+            #expect(try kept.store.stock(worldID: kept.worldID) == .none)
+        }
     }
 
     /// `remove` is asked about a row by id, so a placement this store has never
