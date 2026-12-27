@@ -109,7 +109,7 @@ struct IslandLogsTests: DrivesAnIsland {
         try pile.lift()
         isle.frame()
         await landed()
-        #expect(heard.last.offer == Offer(tap: .putDown))
+        #expect(heard.last.offer == Offer(tap: .putDown, hold: .buildShelter))
         #expect(pile.isOpen(pile.spot) && !pile.logs.lying.contains { $0.name == pile.name })
         #expect(try pile.written() == was, "it is written down somewhere that it does not lie yet")
 
@@ -206,7 +206,7 @@ struct IslandLogsTests: DrivesAnIsland {
         isFree("Back from the title")
     }
 
-    /// **With one of those on their shoulder there is nothing else to be done.** They have both hands on it.
+    /// **With one of those on their shoulder there is nothing else to be done** than something with that. They have both hands on it.
     @Test func theyDoNothingElseWithOne() async throws {
         // Beside something that could be picked up, and they have no room for it either.
         let heard = Heard(), pile = try woodpile(onto: { let stick = try aStick(on: $0, $1); return SIMD2(stick.x + 0.9, stick.z) }, with: Stock(wood: 8, stone: 8), heard: heard)
@@ -215,7 +215,7 @@ struct IslandLogsTests: DrivesAnIsland {
         for _ in 0..<3 { isle.frame() }
         await landed()
         #expect(engine.driver.noRoomFor == .wood && heard.last.noRoomFor == nil, "they are told that they have no room for it")
-        #expect(heard.last.offer.hold == nil && [.putDown, nil].contains(heard.last.offer.tap), "\(heard.last.offer)")
+        #expect([.buildShelter, nil].contains(heard.last.offer.hold) && [.putDown, nil].contains(heard.last.offer.tap), "\(heard.last.offer)")
         let fires = engine.fires.count, stock = engine.driver.belongings.carried
         for request in [.take(stick), .build, .cutDown(pile.tree.name), .lift(LogName(tree: pile.tree.name, n: 1)), .stop] as [IslandEngine.Request] {
             engine.ask(request)

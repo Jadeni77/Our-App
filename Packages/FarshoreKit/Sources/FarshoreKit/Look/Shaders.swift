@@ -191,6 +191,23 @@ enum Shaders {
     _output.color.rgb = fsDistance(fsWithFire(fsSeen, fsLit, outdoorLook.x), fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
     """
 
+    /// A log that is not there yet: see `Outlines`. It is a little bigger than one that is, or the two would flicker.
+    static let outlineShape = """
+    #pragma body
+    _geometry.position.xyz += _geometry.normal * 0.0025;
+    """
+    static let outline = """
+    #pragma arguments
+    float4 outlineLight;
+    #pragma transparent
+    #pragma body
+    float fsFacing = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float fsEdge = pow(1.0 - fsFacing, 2.0);
+    float fsThere = mix(0.20, 0.95, fsEdge);
+    float3 fsColor = mix(outlineLight.rgb * 0.45, outlineLight.rgb, saturate(fsEdge * 2.5)) * outlineLight.w;
+    _output.color = float4(fsColor * fsThere, fsThere);
+    """
+
     /// Tilts a surface by what a normal map says, for meshes that carry no
     /// tangents: which way the picture runs is read off the pixels themselves.
     ///

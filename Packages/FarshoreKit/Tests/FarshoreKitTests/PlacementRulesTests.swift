@@ -330,22 +330,24 @@ struct PlacementRulesTests {
         let fire = UUID(), id = UUID()
         #expect(loaded([hearth(0, -1.5, id: fire, left: 0)], shelters: [shelter(1.2, id: id)]) == Offer(tap: .placeLog(id)))
         #expect(loaded([hearth(0, -1.1, id: fire, left: 0)], shelters: [shelter(1.2, id: id)]) == Offer(tap: .burn(fire, isOut: true)))
-        // With no log on their shoulder they put out the one, or take down the other.
+        // With no log on their shoulder they put out the one, or take the other apart.
         let fires = [hearth(0, -1.5, id: fire), Hearth(elsewhere, left: 0)]
-        #expect(offer(hearths: fires, shelters: [shelter(1.2, id: id)], carried: .none) == Offer(hold: .takeDown(id)))
+        #expect(offer(hearths: fires, shelters: [shelter(1.2, id: id)], carried: .none) == Offer(hold: .takeLog(id)))
         #expect(offer(hearths: fires, shelters: [shelter(1.8, id: id)], carried: .none) == Offer(hold: .putOut(fire, isOut: false)))
     }
 
-    /// **What was built can be taken down again,** done or not, by whoever looks at it. Whoever turns their back on it wants a
+    /// **What was built can be taken apart again,** done or not, by whoever looks at it. Whoever turns their back on it wants a
     /// fire in front of it.
-    @Test func aShelterCanBeTakenDown() {
+    @Test func aLogCanBeTakenOutOfAShelter() {
         let id = UUID(), behind = Shelter(id: id, place: Shelter.Place(x: 0, z: -0.6, yaw: 0), logs: shelter(1).logs)
-        for logs in [0, 1, 4, 10] { #expect(offer(shelters: [shelter(2, id: id, logs: logs)]) == Offer(hold: .takeDown(id))) }
+        for logs in [1, 4, 10] { #expect(offer(shelters: [shelter(2, id: id, logs: logs)]) == Offer(hold: .takeLog(id))) }
+        // One that nobody knows yet what it is made of, there is nothing to be done with.
+        #expect(offer(shelters: [shelter(2, id: id, logs: 0)]) == .nothing)
         #expect(offer(shelters: [shelter(ProximityRules.reachDistance + 0.01, id: id)]) == .nothing, "there is no room for a fire that near to it")
         #expect(offer(shelters: [behind]) == Offer(hold: .buildFire))
         // What can be taken comes first, as everywhere.
         #expect(offer(berries(1), shelters: [shelter(0.8, id: id)]).tap == .take(berries(1)))
-        #expect(offer(tree: tree(1, 0), shelters: [shelter(2, id: id)]) == Offer(tap: .cutDown(7), hold: .takeDown(id)))
+        #expect(offer(tree: tree(1, 0), shelters: [shelter(2, id: id)]) == Offer(tap: .cutDown(7), hold: .takeLog(id)))
     }
 
     /// A fire warms whoever is in it from in front of it, and not from under it.
@@ -369,7 +371,7 @@ struct PlacementRulesTests {
     @Test func onlyWhatChangesTheIslandHasToBeHeld() {
         let id = UUID()
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
-        #expect([ContextualAction.buildShelter, .takeDown(id)].allSatisfy { $0.isHeld })
+        #expect([ContextualAction.buildShelter, .takeLog(id)].allSatisfy { $0.isHeld })
         #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .makeAxe, .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id)].contains { $0.isHeld })
     }
 
@@ -379,6 +381,6 @@ struct PlacementRulesTests {
         #expect(ContextualAction.buildFire.price == FireRules.price)
         #expect(ContextualAction.feed(id, isOut: true).price == Stock(wood: 1))
         #expect(ContextualAction.makeAxe.price == Stock(wood: 2, stone: 1))
-        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeDown(id)].allSatisfy { $0.price == .none })
+        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeLog(id)].allSatisfy { $0.price == .none })
     }
 }

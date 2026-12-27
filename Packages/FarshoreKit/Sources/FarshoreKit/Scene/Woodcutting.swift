@@ -8,8 +8,9 @@ import simd
 /// What their hands do for it is in `PlayerNode`, what a stroke does to a tree in `Felling`, how it falls
 /// in `Fall`, and what there is to see of all that in `TimberNodes`. Here it comes together.
 final class Woodcutting {
-    /// What there is to hear of it, and to feel. And one of its logs is on the ground again, or on that fire.
-    enum Event: Equatable { case strikes, falls(Fall.Event), lands, burns(UUID, Logs.Log) }
+    /// What there is to hear of it, and to feel. And one of its logs is on the ground again, or on that fire, or hits something on its way
+    /// into a shelter.
+    enum Event: Equatable { case strikes, falls(Fall.Event), lands, burns(UUID, Logs.Log), hits(Raising.Hit) }
 
     /// The ones that still stand.
     private(set) var trees: [Tree]
@@ -22,6 +23,7 @@ final class Woodcutting {
     private var down: TimberNodes.Fallen?
     /// What there is of the others besides their stumps.
     private var logs: Logs { nodes.logs }
+    private var shelters: Shelters { nodes.shelters }
 
     init?(_ trees: [Tree], _ props: Props, among greenery: Greenery, on terrain: Terrain) {
         guard let timber = Timber(props.pack) else { return nil }
@@ -29,22 +31,26 @@ final class Woodcutting {
         nodes = TimberNodes(timber, props, among: greenery, on: terrain)
     }
 
-    /// What was cut down on another day. As much of it as can be seen from their camp is there at once, and
-    /// the rest as soon as it has been worked out.
-    func lay(_ felled: [FelledTree], near camp: SIMD2<Double>, among obstacles: inout Obstacles) {
+    /// What was cut down on another day, and what was built of that. As much of it as can be seen from their camp is there at once,
+    /// and the rest as soon as it has been worked out.
+    func lay(_ felled: [FelledTree], _ built: [BuiltShelter] = [], near camp: SIMD2<Double>, among obstacles: inout Obstacles) {
         let known = Dictionary(uniqueKeysWithValues: trees.map { ($0.name, $0) })
         let all = felled.compactMap { felled in known[felled.tree].map { (tree: $0, felled: felled) } }, gone = Set(all.map { $0.tree.name })
         trees.removeAll { gone.contains($0.name) }
         nodes.clear(all.map { $0.tree })
         func isNear(_ x: Double, _ z: Double) -> Bool { hypot(x - camp.x, z - camp.y) < Self.near }
+        let parts = Set(built.flatMap(\.logs).map(\.name)), close = Set(built.filter { isNear($0.place.x, $0.place.z) }.flatMap(\.logs).map(\.name.tree))
         // Its stump may be far away, and one of its logs beside their fire: they have carried it there.
-        func isSeen(_ one: (tree: Tree, felled: FelledTree)) -> Bool { isNear(one.tree.thing.x, one.tree.thing.z) || one.felled.logs.contains { $0.map { isNear($0.x, $0.z) } == true } }
+        func isSeen(_ one: (tree: Tree, felled: FelledTree)) -> Bool {
+            isNear(one.tree.thing.x, one.tree.thing.z) || close.contains(one.tree.name) || one.felled.logs.contains { $0.map { isNear($0.x, $0.z) } == true }
+        }
+        shelters.expect(built)
         let near = all.filter(isSeen), far = all.filter { !isSeen($0) }
         var ready = [TimberNodes.Remains?](repeating: nil, count: near.count)
         ready.withUnsafeMutableBufferPointer { ready in
             nonisolated(unsafe) let ready = ready
             let nodes = nodes
-            DispatchQueue.concurrentPerform(iterations: near.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: near[i].tree, near[i].felled) } }
+            DispatchQueue.concurrentPerform(iterations: near.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: near[i].tree, near[i].felled, besides: parts) } }
         }
         for remains in ready.compactMap({ $0 }) {
             lay(remains, &obstacles)
@@ -53,7 +59,7 @@ final class Woodcutting {
         guard !far.isEmpty else { return }
         yard.async { [self] in
             for each in far {
-                let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled) }
+                let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled, besides: parts) }
                 found.withLockUnchecked { $0.append(remains) }
             }
         }
@@ -67,6 +73,7 @@ final class Woodcutting {
         nodes.lay(remains)
         obstacles.remove(remains.tree.thing.obstacle)
         obstacles.add(remains.stumpInTheWay)
+        shelters.handIn(remains.built).forEach { obstacles.add($0) }
     }
 
     /// They are to cut that one down, or to go on with it.
@@ -81,8 +88,10 @@ final class Woodcutting {
     /// Another day. What was on its way down lies there, and is in the way.
     func settle(among obstacles: inout Obstacles) {
         nodes.settle()
+        if case .stands(let log, let node, let built)? = logs.settle() { shelters.add(log, node, built) }
         comesApart()
         logs.block(&obstacles)
+        shelters.settle(among: &obstacles)
     }
 
     private func comesApart() {
@@ -127,6 +136,71 @@ final class Woodcutting {
     /// That is where it goes, once they let go of it.
     func send(_ goal: Logs.Goal) { logs.send(to: goal) }
 
+    // MARK: - Shelters
+
+    /// How the log that they have on their shoulder goes into that shelter, or into one that begins with it there.
+    func joint(for player: PlayerNode, in shelter: UUID?, at place: Shelter.Place) -> Shelters.Joint? {
+        guard let log = logs.carried, let isThinRight = player.isThinRight else { return nil }
+        return shelters.joint(for: log, isThinRight: isThinRight, in: shelter, at: place)
+    }
+
+    /// They are to put it there.
+    func build(in shelter: UUID?, at place: Shelter.Place, by player: PlayerNode, among obstacles: Obstacles) {
+        guard let joint = joint(for: player, in: shelter, at: place) else { return }
+        player.see(to: .building(site(of: joint, in: shelter, at: place, for: player, obstacles)))
+    }
+
+    /// Where logs would go, before they are there: see `Outlines`.
+    /// - Parameter site: where a shelter would be, as long as they are about to begin one.
+    func outlines(_ offer: Offer, for player: PlayerNode, isHolding: Bool, at site: Shelter.Place?) -> [Outlines.Outline] {
+        let asked = player.errands.first?.haul?.site
+        guard let log = logs.carried, let isThinRight = player.isThinRight else {
+            // Which one they are about to take out, and until they have it.
+            var about: UUID?
+            if case .takeLog(let id)? = offer.hold, isHolding { about = id }
+            guard let id = about ?? asked?.shelter, let last = shelters.last(of: id) else { return [] }
+            return [Outlines.Outline(of: .last(id), log: last.log, lie: last.joint.lie, clear: 1)]
+        }
+        guard player.carried != nil else { return [] }
+        if offer.hold == .buildShelter, isHolding, let site {
+            return shelters.plan(at: site, with: log, isThinRight: isThinRight).enumerated().map { Outlines.Outline(of: .new($0), log: log, lie: $1, clear: 1) }
+        }
+        // On the way there with the first one.
+        if let asked, asked.shelter == nil, let lie = shelters.plan(at: asked.place, with: log, isThinRight: isThinRight).first { return [Outlines.Outline(of: .new(0), log: log, lie: lie, clear: 1)] }
+        return shelters.all.compactMap { shelter in
+            guard !shelter.isDone, let joint = shelters.next(for: log, isThinRight: isThinRight, in: shelter) else { return nil }
+            let away = simd_distance(shelter.nearest(to: SIMD2(player.worldX, player.worldZ)), SIMD2(player.worldX, player.worldZ)), isMeant = offer.tap == .placeLog(shelter.id) || asked?.shelter == shelter.id
+            return Outlines.Outline(of: .next(shelter.id), log: log, lie: joint.lie, clear: isMeant ? 1 : 0.5 * (1 - simd_smoothstep(Self.clear.lowerBound, Self.clear.upperBound, away)))
+        }.filter { $0.clear > 0 }
+    }
+    /// From how far away the place of the next log is as clear as it gets, and from how far off it is not to be seen any more.
+    private static let clear: ClosedRange<Double> = 8...26
+
+    /// They stand there with it, and it is written down: it is part of that shelter from here on.
+    func put(_ joint: Shelters.Joint, into built: Logs.Built, by player: PlayerNode) {
+        logs.send(to: .shelter(built))
+        player.build(joint.seat)
+    }
+
+    /// They are to take the last one out of that shelter again.
+    func take(from shelter: UUID, by player: PlayerNode, among obstacles: Obstacles) {
+        guard let (log, joint, place) = shelters.last(of: shelter) else { return }
+        player.see(to: .taking(log, joint, at: site(of: joint, in: shelter, at: place, for: player, obstacles)))
+        // It may be for a fire: see `lift`.
+        workshop.async { SCNTransaction.workedOff { _ = log.halves.shapes } }
+    }
+
+    /// Where they stand for that part of it, and how they get there.
+    private func site(of joint: Shelters.Joint, in shelter: UUID?, at place: Shelter.Place, for player: PlayerNode, _ obstacles: Obstacles) -> Errand.Site {
+        let it = Shelter(id: UUID(), place: place, logs: []), stand = Shelter.stand(for: joint.part), here = SIMD2(player.worldX, player.worldZ), before = it.spot(stand.x, Self.before)
+        // From a step farther off, if there is room, and then straight up to it: with a log on their shoulder they do not turn round beside what is there already.
+        let isRoom = obstacles.isClear(x: before.x, z: before.y, radius: Obstacles.body) && LocomotionRules.canStand(atX: before.x, z: before.y, on: terrain)
+        let goal = it.spot(stand.x, stand.y), way = isRoom ? it.way(from: here, to: before) + [goal] : it.way(from: here, to: goal)
+        return Errand.Site(shelter: shelter, place: place, way: way, ahead: it.spot(stand.x, 0))
+    }
+    /// How far in front of the beam that is.
+    private static let before = 1.15
+
     // MARK: - One picture
 
     /// What has come of it since the last picture. They have moved for this one already.
@@ -169,14 +243,21 @@ final class Woodcutting {
             lay(remains, &obstacles)
             for log in remains.logs { logs.block(log) }
         }
+        for hit in player.hits {
+            if hit == .ground, let lie = player.logLie, let load = logs.carried?.load { nodes.knock(at: lie, load) }
+            events.append(.hits(hit))
+        }
+        if logs.carried == nil, let name = player.carried, let it = shelters.take(name, among: &obstacles) { logs.take(it.log, it.node, from: it.built) }
         for event in logs.step(player, dt, eye: eye, among: &obstacles) {
             switch event {
             case .lands(let log):
                 nodes.thud(under: log)
                 events.append(.lands)
             case .burns(let fire, let log): events.append(.burns(fire, log))
+            case .stands(let log, let node, let built): shelters.add(log, node, built)
             }
         }
+        shelters.step(player, eye: eye, among: &obstacles)
         return events
     }
 

@@ -222,7 +222,7 @@ public final class WorldStore {
     /// tree. Where none has been cut down there is no need to.
     ///
     /// A log in a shelter is not there any more. One whose shelter is gone, and only another phone can have
-    /// taken that down without it, lies where that was.
+    /// taken that apart without it, lies where that was.
     public func felled(among trees: some Sequence<Int>, worldID: UUID) throws -> [FelledTree] {
         let all = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.felled, .log, .built, .shelter]))
         let shelters = Set(all.filter { $0.placementKind == .shelter }.map(\.spot))
@@ -241,15 +241,20 @@ public final class WorldStore {
     /// One of its logs has been put down somewhere else. Nobody has heard of it as long as they had it on their
     /// shoulder: closed then, the island is opened again with it lying where they took it from.
     ///
-    /// `placementNotFound` if it is not there any more.
+    /// The same goes for one that they took out of a shelter: it is in there until it is somewhere else.
+    ///
+    /// `placementNotFound` if it is not to be had any more.
     public func move(_ log: LogName, to place: FelledTree.Log, worldID: UUID, now: Date) throws {
-        for row in try lying(log, worldID) { (row.x, row.z, row.yaw, row.updatedAt) = (place.x, place.z, place.yaw, now) }
+        let (rows, emptied) = try free(log, worldID)
+        for row in rows { (row.kind, row.x, row.z, row.yaw, row.updatedAt) = (PlacementKind.log.rawValue, place.x, place.z, place.yaw, now) }
+        tearDown(emptied, now: now)
         try commit()
     }
 
     /// And has burnt.
     public func burn(_ log: LogName, worldID: UUID, now: Date) throws {
-        tearDown(try lying(log, worldID), now: now)
+        let (rows, emptied) = try free(log, worldID)
+        tearDown(rows + emptied, now: now)
         try commit()
     }
 
@@ -262,12 +267,23 @@ public final class WorldStore {
         return rows
     }
 
-    /// Every copy of that log. It lies there, and is not part of anything.
-    private func lying(_ log: LogName, _ worldID: UUID) throws -> [FarshorePlacement] {
-        let id = Self.id(of: log, worldID: worldID), rows = try standing(id).filter { $0.placementKind == .log }
-        guard !rows.isEmpty else { throw WorldStoreError.placementNotFound(id) }
-        return rows
+    /// Every copy of a log that can be on somebody's shoulder: it lies there, or it was the last to go into its shelter. None of
+    /// the others comes out of there, or what they are in it would be something else. And the shelter that is no more without it.
+    private func free(_ log: LogName, _ worldID: UUID) throws -> (rows: [FarshorePlacement], emptied: [FarshorePlacement]) {
+        let id = Self.id(of: log, worldID: worldID), rows = try standing(id).filter { $0.placementKind == .log || $0.placementKind == .built }
+        guard let row = Self.collapsingDuplicates(rows).first else { throw WorldStoreError.placementNotFound(id) }
+        let shelter = row.placementKind == .built ? try livePlacements(worldID: worldID, of: [.shelter]).filter { $0.spot == row.spot } : []
+        guard !shelter.isEmpty else { return (rows, []) }
+        let logs = try built(into: row.spot, worldID)
+        guard logs.last?.id == id else { throw WorldStoreError.placementNotFound(id) }
+        return (rows, logs.count > 1 ? [] : shelter)
     }
+
+    /// The logs in the shelter there, in the order in which they went into it.
+    private func built(into spot: SIMD2<Double>, _ worldID: UUID) throws -> [FarshorePlacement] {
+        Self.inOrder(Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.built])).filter { $0.spot == spot })
+    }
+    private static func inOrder(_ logs: [FarshorePlacement]) -> [FarshorePlacement] { logs.sorted { ($0.updatedAt, $0.id.uuidString) < ($1.updatedAt, $1.id.uuidString) } }
 
     private func tearDown(_ rows: [FarshorePlacement], now: Date) {
         for row in rows { (row.deletedAt, row.updatedAt) = (now, now) }
@@ -279,9 +295,10 @@ public final class WorldStore {
     ///
     /// Two that are begun are two, on however many phones: the id is a random one.
     public func begin(_ place: Shelter.Place, with log: BuiltShelter.Log, worldID: UUID, now: Date) throws -> UUID {
-        let rows = try lying(log.name, worldID), shelter = FarshorePlacement(worldID: worldID, kind: .shelter, x: place.x, z: place.z, yaw: place.yaw, createdAt: now), id = shelter.id
+        let (rows, emptied) = try free(log.name, worldID), shelter = FarshorePlacement(worldID: worldID, kind: .shelter, x: place.x, z: place.z, yaw: place.yaw, createdAt: now), id = shelter.id
         context.insert(shelter)
         put(rows, log, into: shelter, now)
+        tearDown(emptied, now: now)
         try commit()
         return id
     }
@@ -291,26 +308,18 @@ public final class WorldStore {
     /// Which of its logs came first is all there is to say what each of them is in it. So the last one is the
     /// newest, whatever became of the clock in between.
     public func build(_ log: BuiltShelter.Log, into shelter: UUID, worldID: UUID, now: Date) throws {
-        let rows = try lying(log.name, worldID)
+        let (rows, emptied) = try free(log.name, worldID)
         guard let shelter = Self.collapsingDuplicates(try standing(shelter)).first else { return }
-        let last = try livePlacements(worldID: worldID, of: [.built]).filter { $0.spot == shelter.spot }.map(\.updatedAt).max()
+        let last = try built(into: shelter.spot, worldID).last?.updatedAt
         put(rows, log, into: shelter, last.map { max(now, $0 + 0.001) } ?? now)
+        // It may have come out of that very one.
+        tearDown(emptied.filter { $0.id != shelter.id }, now: now)
         try commit()
     }
 
     /// Part of a shelter it is where that is. It has no place of its own in there: see `Shelter.part`.
     private func put(_ rows: [FarshorePlacement], _ log: BuiltShelter.Log, into shelter: FarshorePlacement, _ now: Date) {
         for row in rows { (row.kind, row.x, row.z, row.yaw, row.updatedAt) = (PlacementKind.built.rawValue, shelter.x, shelter.z, log.isThinUp ? 0 : .pi, now) }
-    }
-
-    /// They have taken it down, and its logs lie there again. It is gone for good, and none of them is.
-    public func takeDown(_ shelter: UUID, leaving logs: [LogName: FelledTree.Log], worldID: UUID, now: Date) throws {
-        let gone = try standing(shelter), rows = try logs.map { (rows: try standing(Self.id(of: $0.key, worldID: worldID)), place: $0.value) }
-        for (rows, place) in rows {
-            for row in rows { (row.kind, row.x, row.z, row.yaw, row.updatedAt) = (PlacementKind.log.rawValue, place.x, place.z, place.yaw, now) }
-        }
-        tearDown(gone, now: now)
-        try commit()
     }
 
     /// All of them, oldest first, and which logs of those trees they are made of.
@@ -322,7 +331,7 @@ public final class WorldStore {
             let id = FarshorePlacement.treeID(tree, worldID: worldID)
             for n in 0..<FelledTree.mostLogs { names[FarshorePlacement.logID(n, of: id)] = LogName(tree: tree, n: n) }
         }
-        let logs = rows.filter { $0.placementKind == .built }.sorted { ($0.updatedAt, $0.id.uuidString) < ($1.updatedAt, $1.id.uuidString) }
+        let logs = Self.inOrder(rows.filter { $0.placementKind == .built })
         return shelters.map { shelter in
             BuiltShelter(id: shelter.id, place: Shelter.Place(x: shelter.x, z: shelter.z, yaw: shelter.yaw),
                          logs: logs.filter { $0.spot == shelter.spot }.compactMap { row in names[row.id].map { BuiltShelter.Log(name: $0, isThinUp: row.yaw == 0) } })

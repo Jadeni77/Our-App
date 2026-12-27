@@ -60,19 +60,19 @@ public enum ContextualAction: Hashable, Sendable {
     case lift(LogName)
     case putDown
     case burn(UUID, isOut: Bool)
-    /// A shelter with the log on their shoulder as its first, a log into that one, and all of one apart again.
+    /// A shelter with the log on their shoulder as its first, a log into that one, and its last one out of it again.
     case buildShelter
     case placeLog(UUID)
-    case takeDown(UUID)
+    case takeLog(UUID)
 
     /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
     /// nothing. A fire is one of three there will ever be, and so is a shelter. Putting out the one and
-    /// taking down the other are the only things on this island that take something away — so all of
-    /// them ask you to mean it.
+    /// taking the other apart are the only things on this island that undo what somebody has made — so
+    /// all of them ask you to mean it.
     public var isHeld: Bool {
         switch self {
         case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .putDown, .burn, .placeLog: return false
-        case .buildFire, .putOut, .buildShelter, .takeDown: return true
+        case .buildFire, .putOut, .buildShelter, .takeLog: return true
         }
     }
 
@@ -82,7 +82,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
         case .makeAxe: return AxeRules.price
-        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeDown: return .none
+        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog: return .none
         }
     }
 }
@@ -201,7 +201,7 @@ public enum PlacementRules {
     /// **What takes them a while is only offered to whoever has stopped.** The button would
     /// come and go with every tree that they walk past.
     ///
-    /// **A shelter is taken down by whoever looks at it.** Whoever has it at their back wants a fire in front of it.
+    /// **A shelter is taken apart by whoever looks at it.** Whoever has it at their back wants a fire in front of it.
     ///
     /// - Parameters:
     ///   - point: the nearest thing in reach that there is something to be had from, and
@@ -230,9 +230,10 @@ public enum PlacementRules {
         var held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires, shelters: shelters) ? .buildFire : nil)
         let here = SIMD2(playerX, playerZ), ahead = SIMD2(spot.x, spot.z)
         func off(_ shelter: Shelter, _ spot: SIMD2<Double>) -> Double { simd_distance(shelter.nearest(to: spot), spot) }
-        if let shelter = shelter(atX: playerX, z: playerZ, among: shelters, where: { off($0, ahead) < off($0, here) }) {
+        // One without a log is still being worked out: see `Shelters`.
+        if let shelter = shelter(atX: playerX, z: playerZ, among: shelters, where: { !$0.logs.isEmpty && off($0, ahead) < off($0, here) }) {
             let fire = hearths.map { away($0.fire.x, $0.fire.z) }.min() ?? .infinity
-            if out == nil || off(shelter, here) < fire { held = .takeDown(shelter.id) }
+            if out == nil || off(shelter, here) < fire { held = .takeLog(shelter.id) }
         }
         if let tree, hasAxe, isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
         if let log, isStanding {

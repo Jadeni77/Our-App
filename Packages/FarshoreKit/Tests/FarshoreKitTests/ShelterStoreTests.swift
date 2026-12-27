@@ -60,36 +60,65 @@ struct ShelterStoreTests {
         #expect(try store.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: one, place: Self.place, logs: [Self.log(0), Self.log(3)]), BuiltShelter(id: two, place: other, logs: [Self.log(1), Self.log(2)])])
     }
 
-    /// **Taken down it is gone for good, and all of its wood is there again.**
-    @Test func takenDownItIsLogsAgain() throws {
+    /// **It comes apart the way it went together, and its wood is there again,** where it was put down or on a fire. With its last log it is gone for good.
+    @Test func takenApartItIsLogsAgain() throws {
         let (store, container, world) = try withLogs(), id = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now)
-        try store.build(Self.log(1), into: id, worldID: world, now: Self.now + 1)
-        let lie = [Self.names[4]: FelledTree.Log(x: 243, z: 266, yaw: 1), Self.names[1]: FelledTree.Log(x: 244, z: 265, yaw: -2)]
-        try store.takeDown(id, leaving: lie, worldID: world, now: Self.now + 2)
-        let next = WorldStore(context: ModelContext(container))
+        for (n, i) in [1, 6].enumerated() { try store.build(Self.log(i), into: id, worldID: world, now: Self.now + 1 + Double(n)) }
+        let spot = FelledTree.Log(x: 243, z: 266, yaw: 1), other = FelledTree.Log(x: 244, z: 265, yaw: -2)
+        try store.move(Self.names[6], to: spot, worldID: world, now: Self.now + 5)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world).map(\.logs) == [[Self.log(4), Self.log(1)]])
+        try store.burn(Self.names[1], worldID: world, now: Self.now + 6)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world).map(\.logs) == [[Self.log(4)]])
+        try store.move(Self.names[4], to: other, worldID: world, now: Self.now + 7)
+        let next = WorldStore(context: ModelContext(container)), there = try lying(next, world)
         #expect(try next.shelters(among: 0..<1_000, worldID: world).isEmpty)
-        let there = try lying(next, world)
-        #expect(there.count == Self.names.count)
-        #expect(there[Self.names[4]] == lie[Self.names[4]] && there[Self.names[1]] == lie[Self.names[1]])
+        #expect(there.count == Self.names.count - 1 && there[Self.names[6]] == spot && there[Self.names[4]] == other && there[Self.names[1]] == nil)
         // A mark in its place, for whoever has not heard of that yet.
         let rows = try ModelContext(container).fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == id }))
-        #expect(rows.map(\.deletedAt) == [Self.now + 2])
-        // It cannot be taken down twice, and the same logs make another one.
-        #expect(throws: WorldStoreError.self) { try store.takeDown(id, leaving: lie, worldID: world, now: Self.now + 3) }
-        #expect(try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now + 4) != id)
+        #expect(rows.map(\.deletedAt) == [Self.now + 7])
+        // And the same logs make another one.
+        #expect(try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now + 8) != id)
         #expect(try store.shelters(among: 0..<1_000, worldID: world).map(\.logs) == [[Self.log(4)]])
     }
 
-    /// It is in one place at a time.
-    @Test func aLogInAShelterIsNothingElse() throws {
+    /// The only log of one is all of it: on a fire it takes the shelter along.
+    @Test func withItsLastLogOnAFireItIsGone() throws {
+        let (store, _, world) = try withLogs()
+        _ = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now)
+        try store.burn(Self.names[4], worldID: world, now: Self.now + 1)
+        #expect(try store.livePlacements(worldID: world, of: [.shelter, .built]).isEmpty)
+    }
+
+    /// Off one shelter and into another, or back into the same one.
+    @Test func aLogGoesFromOneShelterIntoAnother() throws {
+        let (store, _, world) = try withLogs(), other = Shelter.Place(x: 100, z: 90, yaw: 0)
+        let one = try store.begin(Self.place, with: Self.log(0), worldID: world, now: Self.now)
+        try store.build(Self.log(2), into: one, worldID: world, now: Self.now + 1)
+        // The other way round, and with a clock that is behind.
+        try store.build(Self.log(2, isThinUp: false), into: one, worldID: world, now: Self.now - 50)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: one, place: Self.place, logs: [Self.log(0), Self.log(2, isThinUp: false)])])
+        let two = try store.begin(other, with: Self.log(2), worldID: world, now: Self.now + 2)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: one, place: Self.place, logs: [Self.log(0)]), BuiltShelter(id: two, place: other, logs: [Self.log(2)])])
+        // The only one of it, back where it was: the shelter is still that one.
+        try store.build(Self.log(0, isThinUp: false), into: one, worldID: world, now: Self.now + 3)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world).first == BuiltShelter(id: one, place: Self.place, logs: [Self.log(0, isThinUp: false)]))
+        // And into the other one, which leaves nothing of it.
+        try store.build(Self.log(0), into: two, worldID: world, now: Self.now + 4)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: two, place: other, logs: [Self.log(2), Self.log(0)])])
+        #expect(try lying(store, world).count == Self.names.count - 2)
+    }
+
+    /// What holds the others up stays where it is: without it they would all be something else.
+    @Test func onlyTheLastOneComesOutOfAShelter() throws {
         let (store, _, world) = try withLogs(), id = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now), name = Self.names[4]
+        try store.build(Self.log(5), into: id, worldID: world, now: Self.now)
         #expect(throws: WorldStoreError.self) { try store.move(name, to: FelledTree.Log(x: 1, z: 1, yaw: 0), worldID: world, now: Self.now + 1) }
         #expect(throws: WorldStoreError.self) { try store.burn(name, worldID: world, now: Self.now + 1) }
         #expect(throws: WorldStoreError.self) { try store.build(Self.log(4), into: id, worldID: world, now: Self.now + 1) }
         #expect(throws: WorldStoreError.self) { try store.begin(Shelter.Place(x: 9, z: 9, yaw: 0), with: Self.log(4), worldID: world, now: Self.now + 1) }
-        #expect(throws: WorldStoreError.self) { try store.build(Self.log(5), into: UUID(), worldID: world, now: Self.now + 1) }
-        #expect(try store.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: id, place: Self.place, logs: [Self.log(4)])])
-        #expect(try lying(store, world)[Self.names[5]] == Self.trees[2].logs[0])
+        #expect(throws: WorldStoreError.self) { try store.build(Self.log(6), into: UUID(), worldID: world, now: Self.now + 1) }
+        #expect(try store.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: id, place: Self.place, logs: [Self.log(4), Self.log(5)])])
+        #expect(try lying(store, world)[Self.names[6]] == Self.trees[2].logs[1])
     }
 
     /// A log that has burnt makes no shelter, and there is none without it.
@@ -103,13 +132,19 @@ struct ShelterStoreTests {
         #expect(try store.livePlacements(worldID: world, of: [.shelter]).isEmpty)
     }
 
-    /// Another phone has taken it down without having heard of the last log. That lies where the shelter was, and is not lost.
+    /// Another phone has taken it apart without having heard of the last logs. Those lie where the shelter was, for anybody to pick up.
     @Test func aLogWhoseShelterIsGoneLiesThere() throws {
         let (store, _, world) = try withLogs(), id = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now)
-        try store.build(Self.log(1), into: id, worldID: world, now: Self.now + 1)
-        try store.takeDown(id, leaving: [Self.names[4]: FelledTree.Log(x: 1, z: 2, yaw: 3)], worldID: world, now: Self.now + 2)
-        let there = try lying(store, world)[Self.names[1]]
-        #expect(there?.x == Self.place.x && there?.z == Self.place.z)
+        for i in [1, 2] { try store.build(Self.log(i), into: id, worldID: world, now: Self.now + Double(i)) }
+        let shelter = try #require(try store.livePlacements(worldID: world, of: [.shelter]).first)
+        try store.remove(shelter, now: Self.now + 4)
+        #expect(try store.shelters(among: 0..<1_000, worldID: world).isEmpty)
+        for i in [1, 2, 4] {
+            let there = try lying(store, world)[Self.names[i]]
+            #expect(there?.x == Self.place.x && there?.z == Self.place.z)
+        }
+        try store.move(Self.names[1], to: FelledTree.Log(x: 1, z: 2, yaw: 3), worldID: world, now: Self.now + 5)
+        #expect(try lying(store, world)[Self.names[1]] == FelledTree.Log(x: 1, z: 2, yaw: 3))
     }
 
     /// **Every step is one save.** With two, a phone that goes flat in between has a log less, or one twice.
@@ -125,8 +160,10 @@ struct ShelterStoreTests {
         #expect(saves == [2])
         try store.build(Self.log(1), into: id, worldID: world, now: Self.now + 1)
         #expect(saves == [2, 1])
-        try store.takeDown(id, leaving: [Self.names[4]: FelledTree.Log(x: 1, z: 2, yaw: 3), Self.names[1]: FelledTree.Log(x: 1, z: 2, yaw: 3)], worldID: world, now: Self.now + 2)
-        #expect(saves == [2, 1, 3])
+        try store.move(Self.names[1], to: FelledTree.Log(x: 1, z: 2, yaw: 3), worldID: world, now: Self.now + 2)
+        #expect(saves == [2, 1, 1])
+        try store.move(Self.names[4], to: FelledTree.Log(x: 1, z: 2, yaw: 3), worldID: world, now: Self.now + 3)
+        #expect(saves == [2, 1, 1, 2])
     }
 
     /// Two copies of a log, off two phones: both go into it, or the older one would have it back where it was.
@@ -136,8 +173,9 @@ struct ShelterStoreTests {
         let id = try store.begin(Self.place, with: Self.log(0), worldID: world, now: Self.now + 1)
         #expect(try store.shelters(among: 0..<1_000, worldID: world).map(\.logs) == [[Self.log(0)]])
         #expect(try lying(store, world)[Self.names[0]] == nil)
-        try store.takeDown(id, leaving: [Self.names[0]: FelledTree.Log(x: 5, z: 6, yaw: 0)], worldID: world, now: Self.now + 2)
+        try store.move(Self.names[0], to: FelledTree.Log(x: 5, z: 6, yaw: 0), worldID: world, now: Self.now + 2)
         #expect(try lying(store, world)[Self.names[0]] == FelledTree.Log(x: 5, z: 6, yaw: 0))
+        #expect(try store.livePlacements(worldID: world, of: [.shelter, .built]).isEmpty)
     }
 
     /// The words are in stores on phones, and so they stay what they are. A build before this one keeps them and shows nothing.
@@ -150,7 +188,7 @@ struct ShelterStoreTests {
         #expect(shelter.x == Self.place.x && shelter.z == Self.place.z && shelter.yaw == Self.place.yaw)
     }
 
-    /// A disk that is full: nothing is begun, nothing is built, nothing is taken down.
+    /// A disk that is full: nothing is begun.
     @Test func whatCannotBeSavedHasNotHappened() throws {
         let kept = try UnwritableStore(fireAtX: 1, z: 1, with: .none, felled: UnwritableStore.felled), log = BuiltShelter.Log(name: LogName(tree: 7, n: 0), isThinUp: true)
         for _ in 0..<2 {

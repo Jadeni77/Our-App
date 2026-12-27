@@ -176,18 +176,18 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭上木頭" } }
       }
     },
-    "farshore.action.takeDown" : {
+    "farshore.action.takeLog" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take down shelter" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拆除木棚" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拆除木棚" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取下木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取下木頭" } }
       }
     },
-    "farshore.action.takeDown.hold" : {
+    "farshore.action.takeLog.hold" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to take down" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拆除" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拆除" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to take log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按取下木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按取下木頭" } }
       }
     },
     "farshore.missing.wood" : {

@@ -142,11 +142,15 @@ public struct Shelter: Equatable, Sendable {
 
     /// How far in front of the beam whoever builds stands.
     static let front = 0.5
-    /// Where that is for each of its parts, in its own space: they look right at it from there.
+    /// How far to the left of their middle a log is that they have on their shoulder, more or less.
+    private static let shoulder = 0.2
+    /// Where that is for each of its parts, in its own space. They look right into it from there, and have a log of the roof straight
+    /// behind where it goes: that one does not come off their shoulder before it is on the beam.
     static func stand(for part: Part) -> SIMD2<Double> {
         switch part {
-        case .post(let at), .roof(let at): return SIMD2(at, front)
+        case .post(let at): return SIMD2(at, front)
         case .beam: return SIMD2(0, front)
+        case .roof(let at): return SIMD2(at + shoulder, front)
         }
     }
 

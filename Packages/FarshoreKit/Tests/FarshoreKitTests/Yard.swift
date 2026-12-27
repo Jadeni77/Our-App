@@ -144,7 +144,8 @@ extension Yard {
     }
 
     /// `nil` as long as they have none.
-    var look: Look? {
+    var look: Look? { Self.look(at: player, among: logs) }
+    static func look(at player: PlayerNode, among logs: Logs) -> Look? {
         guard let person = player.person, let name = player.carried, let log = logs[name], let lie = person.hands?.lie else { return nil }
         var joints: Figure.Joints = ([], [])
         for (bone, node) in zip(person.figure.bones, person.bones) {

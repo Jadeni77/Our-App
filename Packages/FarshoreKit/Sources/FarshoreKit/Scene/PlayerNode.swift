@@ -33,6 +33,9 @@ public final class PlayerNode: SCNNode {
     var edge: (last: SIMD3<Float>, next: SIMD3<Float>)?
     /// The log that they have, and how it lay there. Or have just let go of: until their hands are beside them again.
     private var log: (name: LogName, lie: simd_float4x4, carrying: Carrying)?
+    /// Where that is to be in a shelter, or was, as which part of it, and what it is put on, in the world.
+    private var seat: Seat?
+    struct Seat { let kind: Raising.Kind, lie: simd_float4x4, on: SIMD3<Float> }
     /// How high the water has been on them, and how wet that still is.
     private var tide = (line: -1000.0, wet: 0.0)
 
@@ -59,7 +62,7 @@ public final class PlayerNode: SCNNode {
         worldZ = z
         velocity = .zero
         aside = 0
-        (errands, noises, log) = ([], [], nil)
+        (errands, noises, log, seat) = ([], [], nil, nil)
         person?.getUp()
         if let facing { self.facing = facing }
         person?.node.simdOrientation = simd_quatf(angle: Float(self.facing), axis: SIMD3(0, 1, 0))
@@ -107,7 +110,7 @@ public final class PlayerNode: SCNNode {
 
     /// Down, and staying there until they are put somewhere else.
     func fall() {
-        (errands, noises, log) = ([], [], nil)
+        (errands, noises, log, seat) = ([], [], nil, nil)
         person?.perform(.fall)
     }
 
@@ -133,6 +136,18 @@ public final class PlayerNode: SCNNode {
     }
     /// They may, or they keep it.
     func getRid(_ way: Carrying.Way) { log?.carrying.getRid(way) }
+    func build(_ seat: Seat) {
+        self.seat = seat
+        getRid(.into(seat.kind))
+        aimForTheSeat()
+    }
+    /// What the log that they have has hit in the last frame.
+    private(set) var hits: [Raising.Hit] = []
+    private func aimForTheSeat() {
+        guard let seat, log?.carrying.isHeld == true else { return }
+        let own = (person?.node.simdWorldTransform ?? simdWorldTransform).inverse
+        log!.carrying.aim(seat.kind, own * seat.lie, on: simd_make_float3(own * SIMD4(seat.on, 1)))
+    }
     func keepLog() { errands.removeAll { $0.haul != nil } }
 
     /// Where they would come to a stop if they were to now.
@@ -186,8 +201,9 @@ public final class PlayerNode: SCNNode {
         let ahead = asked == .zero ? errands.first { (!$0.isReached || person?.isBusy == true) && !$0.isLeft } : nil
         let toward = ahead.map { look(to: $0, from: before) } ?? LocomotionRules.turned(wanted, by: aside)
         facing = FacingRules.face(current: facing, towards: toward, dt: dt * nimble)
-        _ = log?.carrying.go(on: dt)
-        if log?.carrying.isOver == true { log = nil }
+        hits = log?.carrying.go(on: dt) ?? []
+        if log?.carrying.isOver == true { (log, seat) = (nil, nil) }
+        if log?.carrying.isUp == true { seat = nil }
 
         defer { finish() }
         guard let person else { return heard = Person.Sounds() }
@@ -200,6 +216,7 @@ public final class PlayerNode: SCNNode {
         let sine = sin(facing), cosine = cos(facing), foot = terrain.height(atX: worldX, z: worldZ)
         // Until it is off the ground they do not take it along when they turn.
         if let log, log.carrying.isLying { self.log!.carrying.lies(person.node.simdWorldTransform.inverse * log.lie) }
+        aimForTheSeat()
         // Looking at what they go for, they may be going away from it.
         let isBack = ahead != nil && simd_dot(covered, SIMD2(sine, cosine)) < 0
         heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), seconds: dt,
@@ -217,8 +234,14 @@ public final class PlayerNode: SCNNode {
 
     /// If it is a log, it is theirs now.
     private func take(_ errand: Errand, _ person: Person?) {
-        guard case .lifts(let name, let load, let lie, _)? = errand.haul else { return }
-        log = (name, lie, Carrying(load, lying: (person?.node.simdWorldTransform ?? simdWorldTransform).inverse * lie))
+        let own = (person?.node.simdWorldTransform ?? simdWorldTransform).inverse
+        switch errand.haul {
+        case .lifts(let name, let load, let lie, _)?: log = (name, lie, Carrying(load, lying: own * lie))
+        case .takes(_, let name, let load, let seat, let isThinUp)?:
+            log = (name, seat.lie, Carrying(load, outOf: seat.kind, lying: own * seat.lie, isThinUp: isThinUp, on: simd_make_float3(own * SIMD4(seat.on, 1))))
+            self.seat = seat
+        case .puts?, .burns?, .builds?, nil: break
+        }
     }
 
     /// Done with the first of them: out of their hands and on their back in one and the same
@@ -241,6 +264,11 @@ public final class PlayerNode: SCNNode {
     /// hand. From farther off they look where they go.
     private func look(to errand: Errand, from place: SIMD2<Double>) -> SIMD2<Double> {
         let way = errand.spot - place
+        // They walk up to a shelter and look at it from there. The last step of the way may be one back.
+        if let site = errand.haul?.site {
+            let off = site.way[min(errand.passed, site.way.count - 1)] - place
+            return errand.isBegun || errand.passed >= site.way.count - 1 && (simd_length(off) < 0.2 || Self.isBack(off, way)) ? way : off
+        }
         // Beside a log they turn to it, and until then they look where they go.
         if case .lifts(_, _, _, let stand)? = errand.haul, !errand.isBegun, !Self.offset(from: place, to: stand, beside: errand.spot).isBeside { return stand - place }
         guard let thick = errand.tree?.thick else { return way }
@@ -322,7 +350,14 @@ public final class PlayerNode: SCNNode {
         return (near, simd_length(way - out * near) < 0.15)
     }
 
-    /// The same for a log: beside the middle of it to lift it, and up to a fire with it. To put it down they only turn round.
+    /// Whether they get there by a step back from what they look at.
+    private static func isBack(_ off: SIMD2<Double>, _ sight: SIMD2<Double>) -> Bool {
+        let far = simd_length(off)
+        return far < 0.7 && simd_dot(off, simd_normalize(sight)) < -0.8 * far
+    }
+
+    /// The same for a log: beside the middle of it to lift it, up to a fire with it, and round a shelter to the front of that. To put it down they
+    /// only turn round.
     private func onward(for haul: Errand.Haul, _ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         let place = SIMD2(worldX, worldZ), sight = SIMD2(sin(facing), cos(facing)), spot = errands[0].spot
         errands[0].waited += dt
@@ -343,6 +378,21 @@ public final class PlayerNode: SCNNode {
             person?.leave()
             if isBack { person?.stepBack(by: tooNear) }
             return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.15)) * ahead
+        }
+        if let site = haul.site {
+            let last = site.way.count - 1, pace = log == nil ? Self.pace : LogRules.pace
+            while errands[0].passed < last, simd_distance(site.way[errands[0].passed], place) < 0.3 { (errands[0].passed, errands[0].nearest, errands[0].stuck) = (errands[0].passed + 1, .infinity, 0) }
+            let way = site.way[errands[0].passed] - place, away = max(simd_length(way), 1e-6), isLast = errands[0].passed == last, look = simd_normalize(spot - place), isBack = isLast && Self.isBack(way, look)
+            let ahead = max(simd_dot(isBack ? look : way / away, sight), 0)
+            guard !hasGot(to: isLast ? away - 0.05 : away, ahead) else {
+                // Not from anywhere: they would put it next to where it goes.
+                if away > 0.2 { errands.removeFirst(); return .zero }
+                errands[0].isBegun = simd_dot(look, sight) > 0.995 && simd_length(velocity) < 0.15
+                return .zero
+            }
+            if log == nil { person?.leave() }
+            if isBack { person?.stepBack(by: away) }
+            return way / away * pace * (isLast ? min(away / 0.3, 1) : 1) * (isBack ? 0.6 : 1) * ahead
         }
         let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - kneeling - 0.1, isFire = errands[0].edge > 0
         let ahead = simd_dot(way / away, sight)

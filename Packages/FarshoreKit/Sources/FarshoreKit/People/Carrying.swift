@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// A log in somebody's arms: off the ground, up in front of the chest and onto the left shoulder, and from
-/// there to the ground again or onto a fire.
+/// there to the ground again, onto a fire, or into a shelter (`Raising`).
 ///
 /// **This is the only clock there is for it**, as `Making` is for an axe. All in seconds: from when their
 /// hands are at it, and from when they begin to get rid of it. And all of it is in their own space, where +z
@@ -55,7 +55,9 @@ struct Carrying {
     /// they lift it. y is up then, and z away from them.
     struct Place {
         var at: SIMD3<Float>, turn: simd_quatf
-        func toward(_ other: Place, _ t: Float) -> Place { Place(at: simd_mix(at, other.at, SIMD3(repeating: t)), turn: Figure.between(turn, other.turn, t)) }
+        /// How far it has turned about itself since they lifted it. Their hands do not go along with that.
+        var roll: Float = 0
+        func toward(_ other: Place, _ t: Float) -> Place { Place(at: simd_mix(at, other.at, SIMD3(repeating: t)), turn: Figure.between(turn, other.turn, t), roll: simd_mix(roll, other.roll, t)) }
     }
 
     /// Where a hand has it, in metres and radians: how far from its middle toward the end that was at their left hand, and
@@ -64,13 +66,15 @@ struct Carrying {
         var far: Float, round: Float
         /// Which way the elbow points, as their chest has it.
         var elbow: SIMD3<Float>
+        /// Which way round it the fingers go: as `round` does (-1), or against it.
+        var sense: Float = 1
         func toward(_ other: Grip, _ t: Float) -> Grip {
-            Grip(far: simd_mix(far, other.far, t), round: simd_mix(round, other.round, t), elbow: simd_mix(elbow, other.elbow, SIMD3(repeating: t)))
+            Grip(far: simd_mix(far, other.far, t), round: simd_mix(round, other.round, t), elbow: simd_mix(elbow, other.elbow, SIMD3(repeating: t)), sense: other.sense)
         }
     }
 
-    /// How they get rid of it: it falls in front of them, or onto a fire.
-    enum Way { case down, onFire }
+    /// How they get rid of it: it falls in front of them, or onto a fire. Or it is part of a shelter, and in their hands until it is there.
+    enum Way: Equatable { case down, onFire, into(Raising.Kind) }
 
     let load: Load
     /// How it lay there, and how it lies in a `Place`: that way round for as long as they have it.
@@ -78,6 +82,9 @@ struct Carrying {
     private let within: simd_quatf
     private(set) var now = 0.0
     private var off: (way: Way, since: Double)?
+    /// How it gets into a shelter, or out of one, if it does. And how long they have been taking it out.
+    private var raising: Raising?, taken: Double?
+    private var built: (raising: Raising, since: Double)? { raising.flatMap { raising in (off?.since ?? taken).map { (raising, $0) } } }
 
     /// When it is off the ground and when it is in front of their chest, from when to when it goes over to the shoulder, and
     /// from when to when the right hand leaves it.
@@ -89,6 +96,8 @@ struct Carrying {
     private static let comes = 0.35, down: ClosedRange<Double> = 0.10...0.62, throwing: ClosedRange<Double> = 0.45...0.85, over = 1.35
     /// When they let go of it.
     static let letsGo = throwing.upperBound
+    private var letsGo: Double { raising?.letsGo ?? Self.letsGo }
+    private var over: Double { raising?.over ?? Self.over }
 
     /// - Parameter lie: how it lies there: from its own space into theirs.
     init(_ load: Load, lying lie: simd_float4x4) {
@@ -97,6 +106,18 @@ struct Carrying {
         let y = simd_normalize(SIMD3(0, 1, 0) - x * x.y), frame = simd_quatf(simd_float3x3(x, y, simd_cross(x, y)))
         within = frame.inverse * turn
         was = Place(at: simd_make_float3(lie * SIMD4(load.at(0).at, 1)), turn: frame)
+    }
+
+    /// Out of a shelter, where it is that part, with that end of it up: see `BuiltShelter.Log`.
+    init(_ load: Load, outOf kind: Raising.Kind, lying lie: simd_float4x4, isThinUp: Bool, on spot: SIMD3<Float>) {
+        self.load = load
+        let turn = Self.turn(of: lie), frame = Self.frame(kind, turn, isThinRight: (kind == .beam) == isThinUp), own = frame.inverse * turn
+        // On their shoulder it is bent down or to their left, and neither into that nor toward their head. They turn it no more than it takes.
+        let bow = own.act(load.at(0).at - (load.at(-load.half / 2).at + load.at(load.half / 2).at) / 2), bent = atan2(bow.z, bow.y)
+        within = simd_quatf(angle: bent >= .pi / 2 ? 0 : bent > -.pi / 4 ? .pi / 2 - bent : -.pi - bent, axis: SIMD3(1, 0, 0)) * own
+        was = Place(at: simd_make_float3(lie * SIMD4(load.at(0).at, 1)), turn: frame)
+        (now, taken) = (Self.leaves.upperBound, 0)
+        aim(kind, lie, on: spot)
     }
 
     /// Until it is off the ground it is not they who say where it is.
@@ -114,34 +135,53 @@ struct Carrying {
     /// Whether it lies where it lay, with their hands under it.
     var isLying: Bool { off == nil && now < Self.lifts.lowerBound }
     /// Whether it is on their shoulder, and nothing else is going on.
-    var isUp: Bool { off == nil && now >= Self.turns.upperBound }
+    var isUp: Bool { off == nil && taken == nil && now >= Self.turns.upperBound }
     /// Whether they still have it.
-    var isHeld: Bool { off.map { $0.since < Self.letsGo } ?? true }
+    var isHeld: Bool { off.map { $0.since < letsGo } ?? true }
     /// Whether their hands are through with it.
-    var isOver: Bool { off.map { $0.since >= Self.over } ?? false }
+    var isOver: Bool { off.map { $0.since >= over } ?? false }
     /// How fast they can walk just now, of how fast anybody can with one of these: not at all as long as it takes both of their
     /// feet.
     var pace: Double {
-        if let off { return off.since < Self.letsGo ? 0 : 1 }
-        return simd_smoothstep(Self.free, Self.full, now)
+        if let off { return off.since < letsGo ? 0 : 1 }
+        return taken == nil ? simd_smoothstep(Self.free, Self.full, now) : 0
     }
 
     /// They begin to get rid of it.
     mutating func getRid(_ way: Way) { if off == nil { off = (way, 0) } }
 
-    /// - Returns: whether they have just let go of it.
-    mutating func go(on seconds: Double) -> Bool {
-        let had = isHeld
+    /// It is to be part of a shelter, or was, and that is where. They do not stand quite still while they put it there, so this is said
+    /// again in every picture.
+    /// - Parameters:
+    ///   - lie: how it is there: from its own space into theirs.
+    ///   - on: what it is put on: see `Raising`.
+    mutating func aim(_ kind: Raising.Kind, _ lie: simd_float4x4, on spot: SIMD3<Float>) {
+        let turn = Self.turn(of: lie), frame = Self.frame(kind, turn, isThinRight: isThinRight), rolled = frame.inverse * turn * within.inverse
+        let roll = remainder(2 * atan2(rolled.imag.x, rolled.real), 2 * .pi)
+        raising = Raising(kind: kind, half: load.half, end: Place(at: simd_make_float3(lie * SIMD4(load.at(0).at, 1)), turn: frame, roll: roll), on: spot, isBack: taken != nil)
+    }
+    /// As they have it in their hands there: with its side that was away from them to their left, or still away from them.
+    private static func frame(_ kind: Raising.Kind, _ turn: simd_quatf, isThinRight: Bool) -> simd_quatf {
+        let x = simd_normalize(turn.act(SIMD3(1, 0, 0))) * (isThinRight ? -1 : 1), side = kind == .beam ? SIMD3<Float>(0, 1, 0) : SIMD3(1, 0, 0), flat = simd_normalize(side - x * simd_dot(side, x))
+        return simd_quatf(kind == .beam ? simd_float3x3(x, flat, simd_cross(x, flat)) : simd_float3x3(x, simd_cross(flat, x), flat))
+    }
+
+    /// - Returns: what it has hit meanwhile.
+    mutating func go(on seconds: Double) -> [Raising.Hit] {
+        let before = built?.since
         now += seconds
         off?.since += seconds
-        return had && !isHeld
+        if taken != nil { taken! += seconds }
+        guard let before, let (raising, since) = built else { return [] }
+        if taken != nil, since >= raising.isUp { (self.raising, taken) = (nil, nil) }
+        return raising.hits.filter { $0.at > before && $0.at <= since }.map(\.on)
     }
 
     /// How far up it is, from the ground to in front of their chest, how far over from there to the shoulder, and how far out from
     /// there to where they let go of it. Each of them 0 to 1.
     private var stage: (up: Float, over: Float, out: Float) {
         func part(_ of: ClosedRange<Double>, _ now: Double) -> Float { Float(simd_smoothstep(of.lowerBound, of.upperBound, now)) }
-        guard let off else { return (part(Self.lifts, now), part(Self.turns, now), 0) }
+        guard let off, raising == nil else { return (part(Self.lifts, now), part(Self.turns, now), 0) }
         // Faster and faster, and then it is on its way.
         let out = Float(min(max((off.since - Self.throwing.lowerBound) / (Self.throwing.upperBound - Self.throwing.lowerBound), 0), 1))
         return (1, 1 - part(Self.down, off.since), out * out)
@@ -154,24 +194,34 @@ struct Carrying {
 
     /// How much of each hand is on it, 0 to 1.
     var right: Float {
+        if let built { return built.raising.right(at: built.since) }
         if let off { return Float(simd_smoothstep(0, Self.comes, off.since) * (1 - simd_smoothstep(Self.letsGo, Self.over, off.since))) }
         return Float(1 - simd_smoothstep(Self.leaves.lowerBound, Self.leaves.upperBound, now))
     }
-    var left: Float { off.map { Float(1 - simd_smoothstep(Self.letsGo, Self.over, $0.since)) } ?? 1 }
+    var left: Float {
+        if let built { return built.raising.left(at: built.since) }
+        return off.map { Float(1 - simd_smoothstep(Self.letsGo, Self.over, $0.since)) } ?? 1
+    }
+    /// How far from the middle of the way there that hand passes, if there is something on that.
+    func detour(isLeft: Bool) -> SIMD3<Float>? { built?.raising.detour(isLeft: isLeft) }
 
     /// How far they lean because of it, as an axis as long as the angle: back with it in front of them, to the right with it on the
     /// left shoulder, and after it as they let go. And how far their head is out of its way.
     var lean: SIMD3<Float> {
+        if let built { let body = built.raising.body(at: built.since); return SIMD3(body.lean, 0, 0.07 * body.aside) }
         let (up, over, out) = stage, gone = off.map { Float(1 - simd_smoothstep(Self.letsGo, Self.over, $0.since)) } ?? 1
         return SIMD3((-0.10 * up * (1 - over) * (1 - out) + 0.30 * out) * gone, 0, 0.07 * over)
     }
-    var tilt: Float { 0.14 * stage.over }
+    var tilt: Float { 0.14 * aside }
     /// How far they can look to their left past it, in radians.
-    var view: Float { simd_mix(1, 0.25, stage.over) }
+    var view: Float { simd_mix(1, 0.25, aside) }
+    /// How much it is beside their head, 0 to 1.
+    private var aside: Float { built.map { $0.raising.body(at: $0.since).aside } ?? stage.over }
 
     /// How far they go down in their knees: as it comes down on their shoulder, a little for as long as it is there, and
     /// for the throw.
     var low: Float {
+        if let built { return built.raising.body(at: built.since).low }
         let (_, over, out) = stage, on = 0.02 * over
         if let off { return (on + (off.way == .down ? 0.14 : 0.06) * out) * Float(1 - simd_smoothstep(Self.letsGo, Self.over, off.since)) }
         let t = Float(min(max((now - Self.turns.upperBound + 0.2) / 0.55, 0), 1))
@@ -197,6 +247,7 @@ struct Carrying {
         // Beside their head, and as high as its bark is on the shoulder: a thicker one lies farther out, where the shoulder is lower.
         let on = Place(at: shoulders + along.act(SIMD3(0.09 + thick, 0.13 + 0.42 * thick, Self.ahead)), turn: across)
         let by = Place(at: shoulders + along.act(SIMD3(0.30, 0.22, 0.38)), turn: Figure.between(front.turn, on.turn, 0.5))
+        if let built { return built.raising.place(at: built.since, from: on, by: by, front: front) }
         var place = was.toward(front, up)
         // Round their knees.
         place.at.z += 0.2 * up * (1 - up)
@@ -206,23 +257,26 @@ struct Carrying {
         return place.toward(end, out)
     }
 
+    /// How it is turned there itself.
+    private func turn(_ place: Place) -> simd_quatf { place.turn * simd_quatf(angle: place.roll, axis: SIMD3(1, 0, 0)) * within }
+
     /// From its own space into theirs.
     func lie(_ place: Place) -> simd_float4x4 {
-        let turn = place.turn * within, own = simd_float3x3(turn) * load.size, at = place.at - own * load.at(0).at
+        let turn = turn(place), own = simd_float3x3(turn) * load.size, at = place.at - own * load.at(0).at
         return simd_float4x4(SIMD4(own.columns.0, 0), SIMD4(own.columns.1, 0), SIMD4(own.columns.2, 0), SIMD4(at, 1))
     }
 
     /// How far that is off its bark: less than nothing is in it.
     func off(_ spot: SIMD3<Float>, on place: Place) -> Float {
-        let own = (place.turn * within).inverse.act(spot - place.at) + load.at(0).at * load.size, middle = load.at(own.x).at * load.size
+        let own = turn(place).inverse.act(spot - place.at) + load.at(0).at * load.size, middle = load.at(own.x).at * load.size
         let side = SIMD2(own.y - middle.y, own.z - middle.z)
         return simd_length(side) - load.bark(own.x, toward: side)
     }
 
     // MARK: - The hands on it
 
-    /// Where each of them has it.
-    func grip(isLeft: Bool) -> Grip {
+    /// Where each of them has it when it is there.
+    func grip(isLeft: Bool, on place: Place) -> Grip {
         let side: Float = isLeft ? 1 : -1, degree = Float.pi / 180, (up, over, out) = stage
         // From behind and a little under it, then under it, and then the left one comes round to the front of it, over the side that
         // is out: round one that is as thick as they come their arm does not get so far. And from behind they push it off.
@@ -231,14 +285,15 @@ struct Carrying {
         let high = 40 - 60 * simd_smoothstep(0.13, 0.185, load.thick)
         let on = isLeft ? Grip(far: -0.20, round: high * degree, elbow: SIMD3(0.75, -0.7, 0.1)) : Grip(far: -0.24, round: -95 * degree, elbow: SIMD3(-0.4, -0.9, 0))
         let off = Grip(far: side * 0.24, round: -150 * degree, elbow: SIMD3(side * 0.6, -0.1, -0.75))
+        if let built { return built.raising.grip(isLeft: isLeft, at: built.since, on: place, from: on, front: front) }
         return low.toward(front, up).toward(on, over).toward(off, out)
     }
 
     /// The spot on the bark that this is, which way is out there, and which way the fingers go on round it.
     func spot(_ grip: Grip, on place: Place) -> (at: SIMD3<Float>, out: SIMD3<Float>, fingers: SIMD3<Float>) {
         // Its thinner end may be at either hand.
-        let far = isThinRight ? -grip.far : grip.far, way = SIMD3(0, sin(grip.round), cos(grip.round)), side = within.inverse.act(way)
-        let out = place.turn.act(way), fingers = place.turn.act(SIMD3(0, cos(grip.round), -sin(grip.round)))
+        let far = isThinRight ? -grip.far : grip.far, way = SIMD3(0, sin(grip.round), cos(grip.round))
+        let out = place.turn.act(way), fingers = place.turn.act(SIMD3(0, cos(grip.round), -sin(grip.round))) * grip.sense, side = turn(place).inverse.act(out)
         return (simd_make_float3(lie(place) * SIMD4(load.at(far).at, 1)) + out * load.bark(far, toward: SIMD2(side.y, side.z)), out, fingers)
     }
 }

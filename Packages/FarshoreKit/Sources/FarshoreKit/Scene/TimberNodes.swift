@@ -13,7 +13,9 @@ final class TimberNodes: SCNNode {
         let tree: Tree
         /// What there is of its stump to walk into.
         let stumpInTheWay: Obstacle
-        let logs: [Logs.Log]
+        var logs: [Logs.Log]
+        /// Those of them that are part of a shelter. Where they are in it is for `Shelters` to say.
+        var built: [Logs.Log] = []
         fileprivate let stump: SCNGeometry
     }
 
@@ -43,8 +45,9 @@ final class TimberNodes: SCNNode {
     /// The last stroke, for as long as the tree trembles.
     private var blow: (tree: IslandThing, axis: SIMD3<Float>, since: Double)?
     private var stumps: [SCNNode] = []
-    /// What is left of all of them besides.
-    let logs: Logs
+    /// What is left of all of them besides, and what was built of that.
+    let logs: Logs, shelters: Shelters
+    let outlines = Outlines()
     /// One of what lies there, to be drawn before there is any.
     private let sample = SCNNode()
     private var random = SeededRandom(seed: 0x71BE5)
@@ -64,13 +67,14 @@ final class TimberNodes: SCNNode {
         leaves = leafy.points
         bits = Bits(props, on: terrain)
         logs = Logs(on: terrain)
+        shelters = Shelters(on: terrain)
         super.init()
         crown.geometry = Self.twigs(leafy)
         crown.geometry?.materials = [falling.leaves]
         sample.geometry = timber.twigs.geometry()
         sample.geometry?.materials = [lying]
         for node in [stem, crown] { whole.addChildNode(node) }
-        for node in [whole, sample, bits, dust, logs] { addChildNode(node) }
+        for node in [whole, sample, bits, dust, logs, shelters, outlines] { addChildNode(node) }
         for node in [whole, sample] { node.isHidden = true }
         fade(0, 0)
     }
@@ -157,13 +161,17 @@ final class TimberNodes: SCNNode {
 
     /// What is left of one that was cut down on another day, by what was written down of it. May be asked
     /// on any thread.
-    func remains(of tree: Tree, _ known: FelledTree) -> Remains {
+    /// - Parameter built: which logs are part of a shelter.
+    func remains(of tree: Tree, _ known: FelledTree, besides built: Set<LogName> = []) -> Remains {
         let size = Float(tree.thing.scale), felled = timber.fell([timber.wood], behind: Felling.notch(at: known.mark, in: tree.thing, timber), size: size)
         let logs = zip(felled.logs, known.logs).enumerated().compactMap { n, log -> (n: Int, place: FelledTree.Log, lie: simd_float4x4)? in
             // Which side of it was up is not written down.
             log.1.map { (n, $0, log.0.rest(Fall.Place(x: $0.x, z: $0.z, yaw: $0.yaw, roll: 0), size: size, on: terrain)) }
         }
-        return remains(of: tree, felled, logs)
+        let part = felled.logs.indices.filter { built.contains(LogName(tree: tree.name, n: $0)) }.map { (n: $0, place: FelledTree.Log(x: 0, z: 0, yaw: 0), lie: matrix_identity_float4x4) }
+        var remains = remains(of: tree, felled, logs + part)
+        (remains.logs, remains.built) = (Array(remains.logs.prefix(logs.count)), Array(remains.logs.dropFirst(logs.count)))
+        return remains
     }
 
     private func remains(of tree: Tree, _ felled: Timber.Felled, _ logs: [(n: Int, place: FelledTree.Log, lie: simd_float4x4)]) -> Remains {
@@ -226,7 +234,7 @@ final class TimberNodes: SCNNode {
     private func put(_ remains: Remains) {
         greenery.take([remains.tree.thing])
         if blow?.tree == remains.tree.thing { blow = nil }
-        for shape in [remains.stump] + remains.logs.map(\.shape) { shape.materials = [lying] }
+        for shape in [remains.stump] + (remains.logs + remains.built).map(\.shape) { shape.materials = [lying] }
         let stump = SCNNode(geometry: remains.stump)
         stump.simdTransform = remains.tree.thing.stance(on: terrain)
         addChildNode(stump)
@@ -308,6 +316,12 @@ final class TimberNodes: SCNNode {
         if node.castsShadow != isNear { node.castsShadow = isNear }
     }
 
+    /// The lower end of that one has come down on the ground, or out of it.
+    func knock(at lie: simd_float4x4, _ load: Carrying.Load) {
+        let ends = [load.long(1), -load.long(-1)].map { simd_make_float3(lie * SIMD4(load.at($0).at, 1)) }, low = ends[0].y < ends[1].y ? ends[0] : ends[1]
+        dust.rise(from: [SIMD3(low.x, Float(terrain.surface(atX: Double(low.x), z: Double(low.z))), low.z)], hard: 0.45)
+    }
+
     /// That one has come down there, off somebody's shoulder.
     func thud(under log: Logs.Log) {
         dust.rise(from: [-0.3, 0, 0.3].map { far in
@@ -327,6 +341,7 @@ final class TimberNodes: SCNNode {
         }
         root = place
         fade(0, 0)
+        outlines.rehearse({ timber.twigs.geometry() }, at: place)
         bits.chips(from: place, SIMD3(0, 0, 1), isFirst: true)
         bits.leaves(from: Array(repeating: place, count: 14), size: 1)
         bits.step(0.05, eye: place)
@@ -340,6 +355,6 @@ final class TimberNodes: SCNNode {
         for node in [whole, sample] { node.isHidden = true }
         bits.settle()
         dust.settle()
-        logs.settle()
+        outlines.settle()
     }
 }

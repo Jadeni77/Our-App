@@ -62,6 +62,36 @@ struct Carpentry {
         }
     }
 
+    /// What a log that is that part of it is put on, in the world: the ground, or the middle of the beam below it.
+    func spot(under part: Shelter.Part, on beam: (load: Carrying.Load, lie: simd_float4x4)? = nil) -> SIMD3<Float> {
+        var spot: SIMD3<Float>
+        switch part {
+        case .post(let at): spot = SIMD3(Float(at), Float(ground(at, 0)), 0)
+        case .beam: spot = SIMD3(0, Float(high), 0)
+        case .roof(let at):
+            spot = SIMD3(Float(at), Float(high), 0)
+            if let beam { spot = middle(of: Joined(load: beam.load, lie: frame.inverse * beam.lie), at: Float(at)) }
+        }
+        return simd_make_float3(frame * SIMD4(spot, 1))
+    }
+    /// Where the middle of the beam is there: so far to the left of the middle of it.
+    private func middle(of beam: Joined, at x: Float) -> SIMD3<Float> { beam.at(beam.lie.columns.0.x < 0 ? -x : x) }
+
+    /// What there is of it to walk into, in round pieces. Nobody has to know of anything that is higher than their chest: what somebody carries
+    /// on their shoulder goes over all of it.
+    func pieces(of part: Shelter.Part, _ load: Carrying.Load, lying lie: simd_float4x4) -> [Obstacle] {
+        let half = load.half, thick = Double(load.thick), isUpright = { if case .post = part { true } else { false } }(), count = isUpright ? 0 : Int((2 * half / 0.3).rounded(.up))
+        return (0...count).compactMap { n in
+            let far = count == 0 ? 0 : (Float(n) / Float(count) - 0.5) * 2 * (half - load.thick), at = simd_make_float3(lie * SIMD4(load.at(far).at, 1))
+            let x = Double(at.x), z = Double(at.z), above = Double(at.y) - terrain.height(atX: x, z: z)
+            // Under what is as high as that nobody has to duck.
+            guard isUpright || above < 1.6 else { return nil }
+            return Obstacle(x: x, z: z, radius: thick, top: min(isUpright ? Self.chest : above + thick, Self.chest))
+        }
+    }
+    /// As high as somebody's chest, or a little lower: see `PlayerNode.over`.
+    private static let chest = 1.15
+
     /// The middle of it at its very end, or nearly there. The last of what is known of it is a little short of that.
     private func end(_ load: Carrying.Load, _ far: Float) -> SIMD3<Float> {
         let last = load.at(far).at * load.size

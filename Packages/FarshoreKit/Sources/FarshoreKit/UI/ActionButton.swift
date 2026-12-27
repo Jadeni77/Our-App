@@ -144,7 +144,7 @@ extension ContextualAction {
         case .burn(_, let isOut): return isOut ? "light" : "burn"
         case .buildShelter: return "buildShelter"
         case .placeLog: return "placeLog"
-        case .takeDown: return "takeDown"
+        case .takeLog: return "takeLog"
         }
     }
 }
@@ -202,7 +202,7 @@ struct ActionGlyph: View {
         case .burn(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(LogBelow(symbol: "flame.fill", high: 0.56))
         case .buildShelter: LeanTo()
         case .placeLog: LogBelow(symbol: "plus", weight: .bold, high: 0.40)
-        case .takeDown: LeanTo(isStruck: true)
+        case .takeLog: LogBelow(symbol: "arrow.up", weight: .bold, high: 0.42)
         }
     }
 }

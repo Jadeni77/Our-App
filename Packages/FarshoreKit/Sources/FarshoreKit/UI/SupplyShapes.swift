@@ -135,10 +135,8 @@ struct CutLog: Shape {
     }
 }
 
-/// A post, and logs that lean side by side on what it holds up. And the same with a line through it.
+/// A post, and logs that lean side by side on what it holds up.
 struct LeanTo: Shape {
-    var isStruck = false
-
     func path(in box: CGRect) -> Path {
         let side = min(box.width, box.height), corner = CGPoint(x: box.midX - side / 2, y: box.midY - side / 2)
         func line(_ x: CGFloat, _ y: CGFloat, _ endX: CGFloat, _ endY: CGFloat, _ wide: CGFloat) -> Path {
@@ -151,8 +149,7 @@ struct LeanTo: Shape {
             let x = 0.07 + 0.145 * CGFloat(i), y = 0.21 - 0.045 * CGFloat(i)
             all = all.subtracting(line(x, y, x + 0.44, y + 0.71, 0.175)).union(line(x, y, x + 0.44, y + 0.71, 0.105))
         }
-        guard isStruck else { return all }
-        return all.subtracting(line(0.06, 0.98, 0.98, 0.06, 0.20)).union(line(0.06, 0.98, 0.98, 0.06, 0.075))
+        return all
     }
 }
 
@@ -237,7 +234,7 @@ struct StockRow: View {
         switch action {
         case .buildFire, .makeAxe: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeDown: return nil
+        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog: return nil
         }
     }
 

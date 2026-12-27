@@ -517,9 +517,9 @@ final class Game {
         case .placeLog(let shelter):
             haptics.play(.done)
             ask(.placeLog(shelter))
-        case .takeDown(let shelter):
+        case .takeLog(let shelter):
             haptics.play(.heavy)
-            ask(.takeDown(shelter))
+            ask(.takeLog(shelter))
         }
     }
 
