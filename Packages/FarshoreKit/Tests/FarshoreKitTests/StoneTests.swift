@@ -196,9 +196,10 @@ struct StoneTests {
         let floor = Floor(middle: SIMD2(32.4, 31.7), side: SIMD2(cos(turn), -sin(turn)) * 0.95, deep: 0.6)
         let before = try photograph(terrain, by: eye(over: 2.5), across: across), after = try photograph(terrain, by: eye(over: 2.5), across: across, floors: [floor])
         var there: [(was: SIMD3<Double>, now: SIMD3<Double>)] = [], beside = there
+        let along = simd_normalize(floor.side), aside = SIMD2<Float>(-along.y, along.x), dotWide: Float = 5 / Float(across), corner = SIMD2<Float>(29.5, 29.5) - floor.middle
         for (i, dot) in after.enumerated() {
-            let at = (SIMD2(Float(i % across), Float(i / across)) + 0.5) * (5 / Float(across)) - 2.5 + 32 - floor.middle, along = simd_normalize(floor.side)
-            let over = max(abs(simd_dot(at, along)) - 0.95, abs(simd_dot(at, SIMD2(-along.y, along.x))) - 0.6)
+            let spot = SIMD2<Float>(Float(i % across) + 0.5, Float(i / across) + 0.5), at: SIMD2<Float> = spot * dotWide + corner
+            let side: Float = abs(simd_dot(at, along)) - 0.95, front: Float = abs(simd_dot(at, aside)) - 0.6, over: Float = max(side, front)
             if over < -0.35 { there.append((before[i], dot)) } else if over > 0.42 { beside.append((before[i], dot)) }
         }
         try #require(there.count > 500 && beside.count > 5_000)

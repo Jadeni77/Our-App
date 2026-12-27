@@ -392,7 +392,8 @@ public final class PlayerNode: SCNNode {
             }
             if log == nil { person?.leave() }
             if isBack { person?.stepBack(by: away) }
-            return way / away * pace * (isLast ? min(away / 0.3, 1) : 1) * (isBack ? 0.6 : 1) * ahead
+            let slower: Double = isLast ? min(away / 0.3, 1) : 1, step: Double = isBack ? 0.6 : 1, speed: Double = pace * slower * step * ahead
+            return way / away * speed
         }
         let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - kneeling - 0.1, isFire = errands[0].edge > 0
         let ahead = simd_dot(way / away, sight)
