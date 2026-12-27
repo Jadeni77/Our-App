@@ -31,7 +31,7 @@ struct BitsTests {
 
         func strike(isFirst: Bool = false) { bits.chips(from: notch, out, isFirst: isFirst) }
         func shed(_ n: Int, from height: Float = 5) { bits.leaves(from: (0..<n).map { notch + SIMD3(Float($0 % 5) * 0.3, height - 0.8, Float($0 / 5) * 0.3) }, size: 2) }
-        func burst(_ n: Int) { bits.burst(from: (0..<n).map { notch + SIMD3(Float($0 % 5) * 0.3, 0.7, Float($0 / 5) * 0.1) }, size: 2) }
+        func burst(_ n: Int, high: Float = 0.7) { bits.burst(from: (0..<n).map { notch + SIMD3(Float($0 % 5) * 0.3, high, Float($0 / 5) * 0.1) }, size: 2) }
     }
 
     /// How far it is from one end of a thing to the other, as it lies there.
@@ -141,20 +141,27 @@ struct BitsTests {
         #expect(sizes[40] > 0.2 && sizes[59] < 0.5 && sizes[30] < 0.14, "\(sizes)")
         #expect(still[40] < 0.14, "\(still)")
         #expect(hill.go(8) > -0.001 && hill.there.count == 60)
+        // A crown goes into the ground where that is higher. What comes off it there comes off above it.
+        let deep = try Hillside()
+        deep.burst(20, high: -2)
+        #expect(deep.go(0.5) > -0.001 && deep.there.count == 20)
     }
 
-    /// Whoever looks at a chip sees the outside of it, from wherever.
+    /// Whoever looks at a chip sees the outside of it, from wherever, and it has one all round.
     @Test func chipsAreWhole() throws {
         let hill = try Hillside()
         hill.strike(isFirst: true)
         for chip in hill.there {
             let shape = try #require(chip.geometry), points = try #require(shape.sources(for: .vertex).first).places, normals = try #require(shape.sources(for: .normal).first).places
             let element = try #require(shape.elements.first), corners = element.data.withUnsafeBytes { raw in (0..<element.primitiveCount * 3).map { Int(raw.loadUnaligned(fromByteOffset: $0 * element.bytesPerIndex, as: UInt32.self)) } }
+            var open: Set<[SIMD3<Float>]> = []
             for i in stride(from: 0, to: corners.count, by: 3) {
                 let (a, b, c) = (points[corners[i]], points[corners[i + 1]], points[corners[i + 2]]), way = simd_normalize(simd_cross(b - a, c - a))
                 #expect(simd_dot(way, a + b + c) > 0, "the middle of it is at zero")
                 #expect(simd_dot(way, normals[corners[i]]) > 0.9)
+                for (from, to) in [(a, b), (b, c), (c, a)] where open.remove([to, from]) == nil { open.insert([from, to]) }
             }
+            #expect(open.isEmpty, "\(open.count) of its edges have a face on one side only")
         }
     }
 
