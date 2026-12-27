@@ -246,6 +246,33 @@ struct TimberNodesTests {
         }
     }
 
+    /// **Where it is cut it looks like wood with the sun on it, too**: it has the colour of it, and one can
+    /// see the grain. It used to be as white as paper there.
+    @Test func whereItIsCutItIsTheColourOfWood() throws {
+        let grove = try Grove()
+        grove.strike(grove.felling.many)
+        grove.nodes.fell(try grove.fallen())
+        grove.go(20) { grove.events.contains(.settles) }
+        // One of its logs stood on end, looked at from above.
+        let log = try #require(grove.shown.last), size = simd_length(log.simdWorldTransform.columns.0), corners = try #require(log.geometry?.sources(for: .vertex).first?.places)
+        let end = corners.reduce(0) { max($0, $1.x) } * size, foot = SIMD3<Float>(29, 51, 25)
+        log.simdWorldTransform = simd_float4x4(translation: foot) * simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 0, 1))) * simd_float4x4(diagonal: SIMD4(size, size, size, 1))
+        let top = foot + SIMD3(0, end, 0)
+        grove.eye = top + SIMD3(0, 1.9, 0.02)
+        let picture = try grove.photograph(toward: top)
+        var dots: [SIMD3<Double>] = []
+        for y in 139..<161 {
+            for x in 139..<161 {
+                let at = (y * 300 + x) * 4
+                dots.append(SIMD3(Double(picture[at]), Double(picture[at + 1]), Double(picture[at + 2])))
+            }
+        }
+        let colour = dots.reduce(.zero, +) / Double(dots.count), lights = dots.map { ($0.x + $0.y + $0.z) / 3 }, light = (colour.x + colour.y + colour.z) / 3
+        let grain = (lights.reduce(0) { $0 + ($1 - light) * ($1 - light) } / Double(lights.count)).squareRoot()
+        #expect(colour.y < 230 && colour.x - colour.z > 80, "it is \(colour)")
+        #expect(grain > 7, "it is flat: \(grain)")
+    }
+
     /// **It loses its leaves twig by twig**, each at a moment of its own, and not all of them at once like a
     /// ghost: a twig gets smaller as it drops, and is gone when all of it is over. Until then it is where
     /// it was.

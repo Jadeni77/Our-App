@@ -58,8 +58,6 @@ final class Bits: SCNNode {
         self.terrain = terrain
         let fading = SIMD4(Self.reach - 6, Self.reach, 0, 1)
         let wood = props.timber(reach: fading)
-        // In the sun a thing as small as that is nothing but white, unless it has more colour than a tree.
-        wood.setValue(NSValue(scnVector4: SCNVector4(0, -0.75, Float(terrain.definition.seaLevel), -0.12)), forKey: "solidLook")
         let green = props.leafy(props.leaves, shape: Shaders.timberShape, reach: fading)
         outdoors = [wood, green]
         func painted(_ mesh: MeshPack.Mesh, _ paint: SCNMaterial) -> SCNGeometry {

@@ -463,13 +463,17 @@ def pack(models, work, out):
     # Wood and stone: colour, and a normal with roughness where blue was.
     def fresh(px):
         """Wood that was bark on the outside a moment ago: the colour of a board, and the splits and
-        fibres of a beam that was never planed. The grain goes up the picture, as bark does."""
+        fibres of a beam that was never planed. The grain goes up the picture, as bark does.
+
+        A board has dried for years and is pale, and that beam has been handled until it shines. With the
+        sun on it wood like that was white in the game, without any grain. What was cut just now is deeper
+        in colour, and dull."""
         open_ = lambda model, map_, mode: Image.open(tex(model, f"{model}_{map_}_1k.jpg")).convert(mode)
         board = np.asarray(open_("oak_veneer_02", "diff", "RGB").transpose(Image.Transpose.ROTATE_90).resize((px, px), 3)).astype(float)
         beam = np.asarray(open_("rough_wood", "diff", "L").resize((px, px), 3)).astype(float); low, high = np.percentile(beam, (3, 97))
-        shape = np.asarray(open_("rough_wood", "nor_gl", "RGB").resize((px, px), 3)).copy(); shape[..., 2] = np.asarray(open_("rough_wood", "rough", "L").resize((px, px), 3))
-        colour = board * (0.52 + 0.60 * np.clip((beam - low) / (high - low), 0, 1))[..., None]
-        return Image.fromarray(np.clip(colour, 0, 255).astype(np.uint8)), Image.fromarray(shape)
+        shape = np.asarray(open_("rough_wood", "nor_gl", "RGB").resize((px, px), 3)).copy(); shape[..., 2] = np.clip(np.asarray(open_("rough_wood", "rough", "L").resize((px, px), 3)).astype(int) + 95, 0, 255)
+        colour = np.clip(board * (0.52 + 0.60 * np.clip((beam - low) / (high - low), 0, 1))[..., None] / 255, 0, 1) ** 1.7 * [1.06, 1.08, 1.11]
+        return Image.fromarray(np.clip(colour * 255, 0, 255).astype(np.uint8)), Image.fromarray(shape)
     def solid(sources, px, path, *more):
         colours, shapes = [c for c, _ in more], [n for _, n in more]
         for model, t in sources:
