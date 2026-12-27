@@ -1,3 +1,4 @@
+import os
 import SceneKit
 import simd
 
@@ -112,7 +113,7 @@ final class BurningLog {
         let along = turned.columns.0, out = simd_normalize(along * SIMD3(1, 0, 1)), rise = asin(along.y)
         let shift = -simd_dot(simd_make_float3(lie.columns.3), out) / cos(rise), middle = lie.columns.3.y + along.y * shift
         (self.lie, thick, reach) = (lie, log.load.thick, log.load.reach(shift, turned))
-        for (shape, side) in zip(log.wood.halves(size: log.size, tint: log.tint), [Float(-1), 1]) {
+        for (shape, side) in zip(log.halves.shapes, [Float(-1), 1]) {
             let seat = kit.seat(of: log.load, turned: turned, toward: side, shifted: shift), node = SCNNode(geometry: shape)
             shape.materials = [kit.log]
             let half = Half(long: log.wood.long * log.size / 2, thick: seat.thick, on: SIMD2(seat.far, seat.high), high: middle + tan(rise * side) * seat.far, lean: rise * side, slid: shift * side)
@@ -170,6 +171,23 @@ final class BurningLog {
             part.node.simdTransform = place * simd_float4x4(diagonal: SIMD4(1, 1 + hot / 50, 1 + half.gone / 50, 1))
         }
     }
+}
+
+/// The two halves of a log as a fire has them, cut up when somebody first asks for them. That takes longer than there is for a picture,
+/// so `Woodcutting` asks for them as soon as somebody is to lift it.
+final class Halves: @unchecked Sendable {
+    private let cut: () -> [SCNGeometry], made = OSAllocatedUnfairLock<[SCNGeometry]?>(uncheckedState: nil)
+
+    init(_ cut: @escaping () -> [SCNGeometry]) { self.cut = cut }
+
+    var shapes: [SCNGeometry] {
+        made.withLockUnchecked { made in
+            let shapes = made ?? cut()
+            made = shapes
+            return shapes
+        }
+    }
+    var isMade: Bool { made.withLockUnchecked { $0 != nil } }
 }
 
 extension Timber.Log {

@@ -101,7 +101,7 @@ struct IslandLogsTests: DrivesAnIsland {
     /// **From the button to the store and back.** It is offered, they take it on their shoulder, carry it off, and put it down
     /// again. There it lies, and there whoever opens the island tomorrow finds it.
     @Test func aLogIsCarriedOffAndStaysThere() async throws {
-        let heard = Heard(), pile = try woodpile(heard: heard), engine = pile.engine, isle = pile.isle
+        let heard = Heard(), sound = Recorder(), pile = try woodpile(sound: sound, heard: heard), engine = pile.engine, isle = pile.isle
         await landed()
         #expect(heard.last.offer.tap == .lift(pile.name), "\(heard.last.offer)")
         #expect(!pile.isOpen(pile.spot) && pile.logs.lying.contains { $0.name == pile.name })
@@ -114,10 +114,12 @@ struct IslandLogsTests: DrivesAnIsland {
         #expect(try pile.written() == was, "it is written down somewhere that it does not lie yet")
 
         try pile.walk(to: pile.spot + SIMD2(0, 4), within: 0.6)
+        sound.rewind()
         engine.ask(.putDown)
         #expect(isle.wait(6) { !engine.player.isHauling } != nil)
         isle.wait(2) { false }
         await landed()
+        #expect(sound.noises.filter { $0 == .log } == [.log], "\(sound.noises)")
         let place = try #require(try pile.written()), lies = try #require(pile.logs[pile.name])
         #expect(hypot(place.x - was.x, place.z - was.z) > 2 && lies.place == place)
         #expect(!pile.isOpen(SIMD2(place.x, place.z)) && pile.isOpen(pile.spot))
@@ -136,6 +138,72 @@ struct IslandLogsTests: DrivesAnIsland {
         #expect(try pile.written() == was)
         let again = try Isle(makeEngine(isle.terrain, camp: pile.camp, isDressed: true), isle.terrain, isle.forage)
         #expect(again.engine.woodcutting?.nodes.logs[pile.name]?.place == was && again.engine.player.carried == nil)
+
+        pile.engine.write { ($0.framing, $0.glide) = (.title, 0) }
+        isle.wait(0.5) { false }
+        #expect(pile.logs[pile.name]?.place == was && pile.logs.lying.count == 2 && !pile.isOpen(pile.spot))
+        #expect(try pile.written() == was && pile.engine.player.carried == nil && !pile.engine.player.isHauling)
+    }
+
+    /// Where a session begins if there is no log there, and which way they look then.
+    private func beginning() throws -> (place: SIMD2<Double>, heading: Double) {
+        let engine = makeEngine(try island(), camp: try camp())
+        return (SIMD2(engine.player.worldX, engine.player.worldZ), engine.player.facing)
+    }
+    /// How much room there is between them and the bark of a log.
+    private func room(_ engine: IslandEngine, _ name: LogName) throws -> Double {
+        let log = try #require(engine.woodcutting?.nodes.logs[name]).lying, place = SIMD2(engine.player.worldX, engine.player.worldZ)
+        return simd_distance(log.nearest(to: place), place) - log.thick - Obstacles.body
+    }
+
+    /// **Nobody comes to themselves in the middle of a log**: not with one that they had on their shoulder and that is back where it was,
+    /// whether they have been away or have gone down.
+    @Test(arguments: [false, true]) func theyDoNotStandInTheOneTheyHad(isWaking: Bool) throws {
+        let (beginning, heading) = try beginning(), pile = try woodpile(onto: { _, _ in beginning }), engine = pile.engine, isle = pile.isle
+        try pile.lift()
+        try pile.walk(to: beginning + simd_normalize(beginning - SIMD2(isle.terrain.landing.x, isle.terrain.landing.z)) * 3, within: 0.6)
+        if isWaking { engine.wake(now: Date(), heading: heading) } else { engine.write { ($0.framing, $0.glide) = (.title, 0) } }
+        isle.frame()
+        #expect(engine.player.carried == nil && hypot(isle.place.x - beginning.x, isle.place.y - beginning.y) < 6)
+        #expect(try room(engine, pile.name) > -0.01, "they stand in it")
+    }
+
+    /// **One that was carried home from far away is there from the first picture on**, and they begin beside it.
+    @Test func oneFromFarAwayIsThereAtOnce() throws {
+        let terrain = try island(), camp = try camp(), beginning = try beginning().place, points = forage(on: terrain)
+        let tree = try #require(FellingRules.trees(among: IslandThings.load(terrain.definition, from: .module), besides: points).first { hypot($0.thing.x - beginning.x, $0.thing.z - beginning.y) > 120 })
+        try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: [.init(x: beginning.x, z: beginning.y, yaw: 0.4)]), worldID: camp.worldID, now: Date())
+        let engine = makeEngine(terrain, camp: camp, isDressed: true)
+        #expect(try room(engine, LogName(tree: tree.name, n: 0)) > -0.01, "they stand in it")
+    }
+
+    /// **However many logs they have put down round their fire, they do not wake in it, and they get away from there.** Six are enough
+    /// to go all round it.
+    @Test(arguments: [5, 6]) func logsRoundTheirFireDoNotShutThemIn(_ count: Int) throws {
+        let terrain = try island(), camp = try camp(), home = terrain.landing, points = forage(on: terrain)
+        let trees = FellingRules.trees(among: IslandThings.load(terrain.definition, from: .module), besides: points).filter { (12...50).contains(hypot($0.thing.x - home.x, $0.thing.z - home.z)) }
+        try #require(trees.count > 2)
+        for (i, tree) in trees.prefix(3).enumerated() {
+            let logs = (0..<2).filter { i * 2 + $0 < count }.map { n -> FelledTree.Log in
+                let way = Double(i * 2 + n) / Double(count) * 2 * .pi
+                return .init(x: home.x + sin(way) * 1.58, z: home.z + cos(way) * 1.58, yaw: way + .pi / 2)
+            }
+            try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: logs), worldID: camp.worldID, now: Date())
+        }
+        let isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true), terrain, points), engine = isle.engine
+        try #require(engine.woodcutting?.nodes.logs.lying.count == count)
+        func isFree(_ when: String) {
+            let place = isle.place
+            #expect(hypot(place.x - home.x, place.y - home.z) > FireKit.radius + Obstacles.body - 0.01, "\(when) they are in the fire")
+            #expect(LocomotionRules.leadsAnywhere(fromX: place.x, z: place.y, on: terrain, among: engine.obstacles, trying: 0.25), "\(when) they are shut in")
+        }
+        isFree("To begin with")
+        engine.wake(now: Date(), heading: 2)
+        isle.wait(0.5) { false }
+        isFree("Waking")
+        engine.write { ($0.framing, $0.glide) = (.title, 0) }
+        isle.wait(0.5) { false }
+        isFree("Back from the title")
     }
 
     /// **With one of those on their shoulder there is nothing else to be done.** They have both hands on it.
@@ -213,17 +281,44 @@ struct IslandLogsTests: DrivesAnIsland {
         #expect(!engine.player.isHauling && pile.logs[pile.name]?.place == written && !pile.isOpen(SIMD2(written.x, written.z)))
     }
 
+    /// They go down in the very picture in which their hands get to it. It has not moved, and nobody finds it anywhere else.
+    @Test func whoPassesOutAtOneLeavesItWhereItIs() throws {
+        let first = try woodpile()
+        first.engine.ask(.lift(first.name))
+        var pictures = 0
+        while first.engine.player.carried == nil, pictures < 400 {
+            first.isle.frame()
+            pictures += 1
+        }
+        // The same again, up to the picture before.
+        let pile = try woodpile(), engine = pile.engine, was = try #require(try pile.written())
+        engine.ask(.lift(pile.name))
+        for _ in 1..<pictures { pile.isle.frame() }
+        try #require(engine.player.carried == nil && engine.player.isHauling)
+        engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: -100, dt: 1_000_000, isNight: true, now: Date())
+        pile.isle.wait(2) { false }
+        #expect(engine.driver.state.isDead && !engine.player.isHauling)
+        #expect(try pile.written() == was && pile.logs[pile.name]?.place == was)
+    }
+
     // MARK: - On a fire
 
     /// **It burns as long as five sticks, and is gone for good.** What the fire has of it, it has from when it lands there.
     @Test func aLogOnAFireBurns() async throws {
         let heard = Heard(), sound = Recorder(), pile = try woodpile(left: 300, sound: sound, heard: heard), engine = pile.engine, isle = pile.isle, fire = try #require(pile.fire)
         try pile.lift()
+        // Its halves are cut while they have it on their shoulder. In the picture in which it lands there is no time for that.
+        engine.woodcutting?.workshop.sync {}
+        #expect(pile.logs[pile.name]?.halves.isMade == true)
         let hearth = pile.spot + SIMD2(-3.4, 0)
         try pile.walk(to: hearth, within: 2.2)
         isle.frame()
         await landed()
         #expect(heard.last.offer == Offer(tap: .burn(fire, isOut: false)), "\(heard.last.offer)")
+        // It does not go on the one at home, and that is not where they are.
+        engine.ask(.burn(try #require(engine.fires.first { $0.id != fire }).id))
+        isle.frame()
+        #expect(engine.player.errands.isEmpty && engine.player.carried == pile.name)
         sound.rewind()
         let before = pile.left
         func seen() -> Double { engine.seen.first { $0.fire.id == fire }?.left ?? -1 }

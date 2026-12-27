@@ -68,6 +68,8 @@ public final class PlayerNode: SCNNode {
 
     /// How far ahead of their feet somebody's hands are, down on one knee.
     static let arm = 0.55
+    /// How far off they kneel from something that is as high as their boots: so far, or as far as it takes for those.
+    var kneeling: Double { max(Self.arm, person?.room ?? 0) }
     /// How fast they go up to something of themselves. It is only ever a few steps.
     private static let pace = 2.0
     /// How deep the water is at most where they get down on one knee. In deeper water what they
@@ -282,7 +284,7 @@ public final class PlayerNode: SCNNode {
         // A fire has stones round it, and nobody gets down with a boot in those: from there they
         // step back. On anything else they may be standing.
         let isStone = next.fire != nil, isTree = next.tree != nil
-        let stand = next.tree.map { simd_length(self.stand(by: $0.thick)) } ?? next.edge + (isStone ? max(Self.arm, person?.room ?? 0) : Self.arm)
+        let stand = next.tree.map { simd_length(self.stand(by: $0.thick)) } ?? next.edge + (isStone ? kneeling : Self.arm)
         let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
         (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + dt)
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
@@ -342,7 +344,7 @@ public final class PlayerNode: SCNNode {
             if isBack { person?.stepBack(by: tooNear) }
             return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.15)) * ahead
         }
-        let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - max(Self.arm, person?.room ?? 0) - 0.1, isFire = errands[0].edge > 0
+        let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - kneeling - 0.1, isFire = errands[0].edge > 0
         let ahead = simd_dot(way / away, sight)
         // They slow down before they are there: nobody stops dead with that on their shoulder.
         guard !isFire || hasGot(to: left - 0.06, ahead) else { return way / away * LogRules.pace * min(left / 0.4, 1) * max(ahead, 0) }

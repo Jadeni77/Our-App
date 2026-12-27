@@ -64,23 +64,23 @@ public enum LogRules {
 
     // MARK: - Putting it down
 
-    /// Where that is tried, from the best to the worst: how far they turn for it, how far in front of them it
-    /// is then, and by how much it does not lie straight across.
-    private static let tries: [(turn: Double, far: Double, slant: Double)] = {
+    /// Where that is tried, from the best to the worst: how far they turn for it, how much farther off it is than their
+    /// hands are when they kneel, and by how much it does not lie straight across.
+    private static let tries: [(turn: Double, farther: Double, slant: Double)] = {
         let degree = Double.pi / 180
-        var all: [(turn: Double, far: Double, slant: Double, worse: Double)] = []
+        var all: [(turn: Double, farther: Double, slant: Double, worse: Double)] = []
         for turn in stride(from: -180.0, to: 180, by: 20) {
-            for far in [0.72, 0.88, 1.04] {
+            for farther in [0, 0.16, 0.32] {
                 for slant in stride(from: -45.0, through: 45, by: 15) {
                     var worse = abs(turn) / 20
-                    worse += (far - 0.72) * 3
+                    worse += farther * 3
                     worse += abs(slant) / 30
-                    all.append((turn * degree, far, slant * degree, worse))
+                    all.append((turn * degree, farther, slant * degree, worse))
                 }
             }
         }
         all.sort { $0.worse < $1.worse }
-        return all.map { (turn: $0.turn, far: $0.far, slant: $0.slant) }
+        return all.map { (turn: $0.turn, farther: $0.farther, slant: $0.slant) }
     }()
 
     /// How much higher or lower than their feet it may lie. They let go of it in front of them.
@@ -89,11 +89,14 @@ public enum LogRules {
     /// Where somebody puts one down that is so big: across in front of them, or as near to that as there is
     /// room for all of it. `nil` if there is none anywhere round them.
     ///
+    /// They can lift it again from where they are: between trunks it may be what shuts them in.
+    ///
     /// - Parameters:
     ///   - isThinRight: whether its thinner end is at their right hand.
+    ///   - arm: how far in front of them their hands are, down on one knee.
     ///   - food: what it is not put down on, unless that only lies about.
     ///   - isOpen: whether nothing else is about to be there.
-    static func place(long: Double, thick: Double, isThinRight: Bool, from player: SIMD2<Double>, facing: Double, on terrain: Terrain, among obstacles: Obstacles,
+    static func place(long: Double, thick: Double, isThinRight: Bool, from player: SIMD2<Double>, reaching arm: Double, facing: Double, on terrain: Terrain, among obstacles: Obstacles,
                       clearOf food: [ForagePoint] = [], where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> FelledTree.Log? {
         let height = terrain.height(atX: player.x, z: player.y), sea = terrain.definition.seaLevel
         let near = food.filter { !$0.makesWay && hypot($0.x - player.x, $0.z - player.y) < 4 }
@@ -110,6 +113,7 @@ public enum LogRules {
             let half = log.along * (long / 2)
             guard abs(terrain.height(atX: log.place.x, z: log.place.z) - height) < step, spots.allSatisfy({ isDryAndClear(log.middle + log.along * $0) }) else { return false }
             guard canStand(log.middle), canStand(log.middle - half), canStand(log.middle + half) else { return false }
+            guard stand(at: log, from: player, reaching: arm, on: terrain, among: obstacles) != nil else { return false }
             return near.allSatisfy { point in
                 let at = SIMD2(point.x, point.z)
                 return simd_distance(log.nearest(to: at), at) > point.edge + thick
@@ -117,8 +121,8 @@ public enum LogRules {
         }
         // As a heading, what is to the right is less.
         let aside = isThinRight ? -Double.pi / 2 : Double.pi / 2
-        for (turn, far, slant) in tries {
-            let way = facing + turn, at = player + SIMD2(sin(way), cos(way)) * far
+        for (turn, farther, slant) in tries {
+            let way = facing + turn, at = player + SIMD2(sin(way), cos(way)) * (arm + thick + farther)
             let log = LyingLog(name: LogName(tree: 0, n: 0), place: FelledTree.Log(x: at.x, z: at.y, yaw: way + slant + aside), long: long, thick: thick)
             if isFree(log) { return log.place }
         }

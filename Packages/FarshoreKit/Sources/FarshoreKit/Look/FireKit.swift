@@ -170,6 +170,9 @@ final class FireKit {
         return sides.map(ring.part)
     }
 
+    /// How high the split wood of a fire goes, from the lowest of its tips to the highest there can be.
+    static let tips: ClosedRange<Float> = 0.36...0.58
+
     /// Split wood leaning in on itself, a log to either side of it, and
     /// the small stuff it was lit with lying about underneath. From the bottom up, as it is laid.
     ///
@@ -197,7 +200,7 @@ final class FireKit {
             let around = Float(i) / 7 * 2 * .pi + between(-0.16, 0.16), across = around + between(-0.9, 0.9)
             lay(split(arc: between(1.7, 2.9), turned: between(0, 6)),
                 from: SIMD3(cos(around), 0, sin(around)) * between(0.33, 0.40) + SIMD3(0, 0.02, 0),
-                to: SIMD3(cos(across), 0, sin(across)) * -between(0.02, 0.07) + SIMD3(0, between(0.36, 0.58), 0),
+                to: SIMD3(cos(across), 0, sin(across)) * -between(0.02, 0.07) + SIMD3(0, between(Self.tips.lowerBound, Self.tips.upperBound), 0),
                 roll: between(0, 6), thick: between(0.050, 0.066))
         }
         lay(split(arc: 3.5, turned: 0), from: SIMD3(-0.40, 0.055, -0.28), to: SIMD3(0.24, 0.06, -0.40), roll: 0.4, thick: 0.058)

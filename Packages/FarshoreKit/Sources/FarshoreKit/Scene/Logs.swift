@@ -18,12 +18,15 @@ final class Logs: SCNNode {
         /// The shade of its tree.
         let tint: Float
         let shape: SCNGeometry
+        /// What there is of it once it is on a fire.
+        let halves: Halves
         /// Where it lies, and how: from its own space into the world.
         var place: FelledTree.Log, lie: simd_float4x4
 
         init(name: LogName, wood: Timber.Log, size: Float, tint: Float, shape: SCNGeometry, place: FelledTree.Log, lie: simd_float4x4) {
             (self.name, self.wood, self.size, self.tint, self.shape, self.place, self.lie) = (name, wood, size, tint, shape, place, lie)
             load = wood.load(size)
+            halves = Halves { wood.halves(size: size, tint: tint) }
         }
 
         /// The same as the rules know it.
@@ -89,6 +92,11 @@ final class Logs: SCNNode {
 
     /// That one is in the way from now on, or as soon as nobody is where it is.
     func block(_ log: Log) { coming += log.pieces.map { (log.name, $0) } }
+    /// All of them are, now: whoever was there is about to be somewhere else.
+    func block(_ obstacles: inout Obstacles) {
+        for (_, piece) in coming { obstacles.add(piece) }
+        coming = []
+    }
 
     /// Whether one of them is about to lie there. What is there already is one of the obstacles.
     func comes(onX x: Double, z: Double) -> Bool { coming.contains { hypot($0.piece.x - x, $0.piece.z - z) < $0.piece.radius } }
@@ -97,6 +105,8 @@ final class Logs: SCNNode {
 
     // MARK: - From one place to another
 
+    /// The one that somebody has.
+    var carried: Log? { theirs?.log }
     /// Whether it is said already where that one goes, and which fire one is on its way to.
     var isSent: Bool { goal != nil }
     var bound: UUID? { if case .fire(let fire, _)? = goal { fire } else { falling?.fire } }

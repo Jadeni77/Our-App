@@ -440,15 +440,15 @@ struct FellingATreeTests {
         }
     }
 
-    /// Another day: nothing is in the air any more, and what was on its way lies there.
+    /// Another day: nothing is in the air any more, and what was on its way lies there. It is in the way before anybody is put
+    /// anywhere.
     @Test func onAnotherDayItLiesThere() throws {
         let glade = try Glade()
         glade.cutDown()
         glade.go(30) { !glade.records.isEmpty }
-        glade.woodcutting.settle()
-        glade.player.place(x: 32, z: 20, facing: 0, on: glade.terrain)
-        glade.go(0.1)
+        glade.woodcutting.settle(among: &glade.obstacles)
         for log in glade.records[0].logs.compactMap({ $0 }) { #expect(!glade.isOpen(log), "one can walk through \(log)") }
+        glade.player.place(x: 32, z: 20, facing: 0, on: glade.terrain)
         glade.go(6)
         #expect(!glade.has(.settles) && !glade.has(.touches))
     }

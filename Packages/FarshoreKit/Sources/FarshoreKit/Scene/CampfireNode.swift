@@ -34,8 +34,8 @@ public final class CampfireNode: SCNNode {
     private let coals = SCNNode()
     /// The logs on it, the oldest first.
     private var logs: [BurningLog] = []
-    /// How high the wood is under them, and how near to each other two of them can lie, as an angle.
-    private static let tips: Float = 0.58, apart = 35 * Float.pi / 180
+    /// How near to each other two of them can lie, as an angle.
+    private static let apart = 35 * Float.pi / 180
     /// And how far one that leans reaches beyond the stone it leans on.
     private static let over: Float = 0.05
 
@@ -171,7 +171,7 @@ public final class CampfireNode: SCNNode {
 
     /// How high that is which is under the middle of one of them: the wood, whose tips are hidden in it, or another one.
     private func under(_ n: Int, _ thick: Float) -> Float {
-        max(Self.tips * wood.simdScale.y + 0.03 - 2 * thick, logs[..<n].compactMap(\.top).max() ?? 0)
+        max(FireKit.tips.upperBound * wood.simdScale.y + 0.03 - 2 * thick, logs[..<n].compactMap(\.top).max() ?? 0)
     }
 
     /// It lies there now, and burns.
@@ -186,10 +186,10 @@ public final class CampfireNode: SCNNode {
 
     /// All of them burn at once, and before the wood under them, which lasts as long as the fire does. Whoever takes it apart
     /// is through with them before the first of the stones.
-    private func burnLogs(_ dt: Double, isOut: Bool) {
+    private func burnLogs(_ dt: Double) {
         guard !logs.isEmpty else { return }
         let most = Float(simd_smoothstep(Laying.wood[0], Laying.seconds, laid * Laying.seconds)), hot = Float(min(high * 4, 1))
-        for (n, log) in logs.enumerated() { log.burn(for: isOut ? 0 : dt / Double(logs.count), over: under(n, log.thick), most: most, hot: hot, dt) }
+        for (n, log) in logs.enumerated() { log.burn(for: dt / Double(logs.count), over: under(n, log.thick), most: most, hot: hot, dt) }
         for log in logs where log.isGone { log.node.removeFromParentNode() }
         logs.removeAll(where: \.isGone)
     }
@@ -212,7 +212,7 @@ public final class CampfireNode: SCNNode {
         if laid >= 1 { isLit = true }
         rise(by: max(seconds - looked, 0), isOut: left <= 0 || !isLit, dt)
         looked = seconds
-        burnLogs(dt, isOut: left <= 0 || !isLit)
+        burnLogs(dt)
         run(down: left, dt)
         // A flame goes up at once and sinks as it runs out of wood.
         let caught = Float(simd_smoothstep(0, Self.catching, age)), t = seconds + beat

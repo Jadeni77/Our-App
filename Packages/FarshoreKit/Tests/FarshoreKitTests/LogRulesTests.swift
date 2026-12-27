@@ -78,22 +78,26 @@ struct LogRulesTests {
 
     // MARK: - Putting it down
 
-    private func put(_ facing: Double = 0, isThinRight: Bool = true, on terrain: Terrain = Ground.flat(), among obstacles: Obstacles = .none, clearOf food: [ForagePoint] = [],
+    private func put(_ facing: Double = 0, isThinRight: Bool = true, reaching arm: Double = 0.55, on terrain: Terrain = Ground.flat(), among obstacles: Obstacles = .none, clearOf food: [ForagePoint] = [],
                      where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> FelledTree.Log? {
-        LogRules.place(long: 1.6, thick: 0.13, isThinRight: isThinRight, from: SIMD2(32, 32), facing: facing, on: terrain, among: obstacles, clearOf: food, where: isOpen)
+        LogRules.place(long: 1.6, thick: 0.13, isThinRight: isThinRight, from: SIMD2(32, 32), reaching: arm, facing: facing, on: terrain, among: obstacles, clearOf: food, where: isOpen)
     }
+    /// The one that somebody has put down there.
+    private func lying(_ place: FelledTree.Log) -> LyingLog { log(place.x, place.z, place.yaw) }
     /// Its two ends and the middle of it, or nearly its ends.
     private func along(_ place: FelledTree.Log, to end: Double = 0.8) -> [SIMD2<Double>] {
         [-end, 0, end].map { SIMD2(place.x + sin(place.yaw) * $0, place.z + cos(place.yaw) * $0) }
     }
 
-    /// **Straight across in front of them**, near enough to have come out of their arms, and with the end at
-    /// their right hand that was there when they lifted it.
-    @Test func itIsPutDownInFrontOfThem() throws {
+    /// **Straight across in front of them**, as far off as their hands are when they kneel: to lift it again they need not take a
+    /// step. And with the end at their right hand that was there when they lifted it.
+    @Test(arguments: [0.55, 0.71]) func itIsPutDownInFrontOfThem(_ arm: Double) throws {
         for facing in stride(from: -3.0, through: 3.0, by: 0.75) {
             for isThinRight in [false, true] {
-                let place = try #require(put(facing, isThinRight: isThinRight)), ahead = SIMD2(sin(facing), cos(facing)), right = SIMD2(-cos(facing), sin(facing))
-                #expect(simd_distance(SIMD2(place.x, place.z), SIMD2(32, 32) + ahead * 0.72) < 1e-9)
+                let place = try #require(put(facing, isThinRight: isThinRight, reaching: arm)), ahead = SIMD2(sin(facing), cos(facing)), right = SIMD2(-cos(facing), sin(facing))
+                #expect(simd_distance(SIMD2(place.x, place.z), SIMD2(32, 32) + ahead * (arm + 0.13)) < 1e-9)
+                let stand = try #require(LogRules.stand(at: lying(place), from: SIMD2(32, 32), reaching: arm, on: Ground.flat(), among: .none))
+                #expect(simd_distance(stand, SIMD2(32, 32)) < 1e-9, "they would have to go to \(stand) for it")
                 #expect(simd_dot(SIMD2(sin(place.yaw), cos(place.yaw)), right) * (isThinRight ? 1 : -1) > 0.9999)
             }
         }
@@ -106,12 +110,26 @@ struct LogRulesTests {
             let trunks = (0..<14).map { _ in Obstacle(x: 32 + (random.nextDouble() - 0.5) * 6, z: 32 + (random.nextDouble() - 0.5) * 6, radius: 0.15) }.filter { hypot($0.x - 32, $0.z - 32) > 0.5 }
             guard let place = put(random.nextDouble() * 6, among: Obstacles(trunks)) else { tight += 1; continue }
             found += 1
-            let lying = LyingLog(name: LogName(tree: 0, n: 0), place: place, long: 1.6, thick: 0.13), nearest = trunks.map { gap($0, lying) }.min()!
+            let lying = lying(place), nearest = trunks.map { gap($0, lying) }.min()!
             #expect(nearest > -0.03, "\(nearest) m from a trunk")
             #expect(away(SIMD2(32, 32), from: lying) > Obstacles.body + 0.13, "on their feet")
             #expect(simd_distance(SIMD2(32, 32), SIMD2(place.x, place.z)) < 1.1, "out of their hands")
         }
         #expect(found > 200 && tight < 60, "\(found) times there was room, and \(tight) times there was none")
+    }
+
+    /// **Whoever has put one down can lift it again from where they are**, however close the trunks are round them. They may be shut in
+    /// by it.
+    @Test(arguments: [0.55, 0.71]) func whatTheyHavePutDownTheyCanLiftAgain(_ arm: Double) {
+        var random = SeededRandom(seed: 23), found = 0
+        for _ in 0..<600 {
+            let trunks = (0..<12).map { _ in Obstacle(x: 32 + (random.nextDouble() - 0.5) * 4.4, z: 32 + (random.nextDouble() - 0.5) * 4.4, radius: 0.15) }
+            let solid = Obstacles(trunks.filter { hypot($0.x - 32, $0.z - 32) > $0.radius + Obstacles.body })
+            guard let place = put(random.nextDouble() * 6, reaching: arm, among: solid) else { continue }
+            found += 1
+            #expect(LogRules.stand(at: lying(place), from: SIMD2(32, 32), reaching: arm, on: Ground.flat(), among: solid) != nil, "\(place)")
+        }
+        #expect(found > 150, "\(found) times there was room")
     }
 
     /// The nearer to where they look the better: nobody turns round who has room in front of them.
@@ -130,13 +148,14 @@ struct LogRulesTests {
             for far in [-0.8, 0, 0.8] { #expect(shore.height(atX: place.x + along.x * far, z: place.z + along.y * far) > 49.85, "in the sea, looking \(facing)") }
         }
         #expect(put(on: Ground.drawn(seaLevel: 50) { _, _ in 49 }) == nil, "in the middle of it there is no such place")
-        let edge = Ground.drawn { _, z in z > 32 ? 30 : 50 }
-        #expect(try #require(put(on: edge)).z < 32, "over the edge")
+        // A step in front of them.
+        let edge = Ground.drawn { _, z in z > 33 ? 30 : 50 }
+        #expect(try #require(put(on: edge)).z < 32.5, "over the edge")
     }
 
     /// **None of it is over an edge.** With one end in the air it would hang there, and nobody could stand beside it.
     @Test func allOfItLiesOnTheGround() throws {
-        let edge = Ground.drawn { x, _ in x > 32 ? 30 : 50 }
+        let edge = Ground.drawn { x, _ in x > 33 ? 30 : 50 }
         for facing in stride(from: -3.0, through: 3.0, by: 0.5) {
             for spot in along(try #require(put(facing, on: edge))) { #expect(edge.height(atX: spot.x, z: spot.y) > 49.9, "\(spot) is over the edge, looking \(facing)") }
         }
@@ -161,8 +180,7 @@ struct LogRulesTests {
     @Test func itIsPutDownOnNothingToEatOrDrink() throws {
         for kind in [ForagePoint.Kind.berries, .spring] {
             let point = ForagePoint(id: 3, x: 32, z: 33.2, kind: kind), place = try #require(put(clearOf: [point]))
-            let lying = LyingLog(name: LogName(tree: 0, n: 0), place: place, long: 1.6, thick: 0.13)
-            #expect(away(SIMD2(32, 33.2), from: lying) > point.edge, "\(kind)")
+            #expect(away(SIMD2(32, 33.2), from: lying(place)) > point.edge, "\(kind)")
         }
         // What only lies about makes way, as it does for a fire.
         let stick = ForagePoint(id: 3, x: 32, z: 32.7, kind: .loose(.wood))
@@ -170,7 +188,7 @@ struct LogRulesTests {
     }
 
     /// **There is next to always somewhere**, at every tree on the island and in every direction from it.
-    @Test func thereIsRoomNextToEverywhere() throws {
+    @Test(arguments: [0.55, 0.71]) func thereIsRoomNextToEverywhere(_ arm: Double) throws {
         let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02), things = IslandThings.load(.farshore02, from: .module)
         let food = ForageField.points(in: terrain, clearOf: Obstacles(things.map(\.obstacle))), obstacles = Obstacles(ForageField.cleared(things, for: food).map(\.obstacle))
         var tried = 0, without = 0
@@ -179,7 +197,7 @@ struct LogRulesTests {
                 let round = Double(i) * 2.1 + Double(tree.name), spot = SIMD2(tree.thing.x + sin(round) * 1.4, tree.thing.z + cos(round) * 1.4)
                 guard LocomotionRules.canStand(atX: spot.x, z: spot.y, on: terrain), obstacles.isClear(x: spot.x, z: spot.y, radius: Obstacles.body), terrain.height(atX: spot.x, z: spot.y) > terrain.definition.seaLevel else { continue }
                 tried += 1
-                if LogRules.place(long: 1.7, thick: 0.16, isThinRight: true, from: spot, facing: round, on: terrain, among: obstacles, clearOf: food) == nil { without += 1 }
+                if LogRules.place(long: 1.7, thick: 0.16, isThinRight: true, from: spot, reaching: arm, facing: round, on: terrain, among: obstacles, clearOf: food) == nil { without += 1 }
             }
         }
         #expect(tried > 1200 && without * 200 < tried, "\(without) of \(tried) without")

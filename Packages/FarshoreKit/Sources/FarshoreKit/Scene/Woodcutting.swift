@@ -36,8 +36,10 @@ final class Woodcutting {
         let all = felled.compactMap { felled in known[felled.tree].map { (tree: $0, felled: felled) } }, gone = Set(all.map { $0.tree.name })
         trees.removeAll { gone.contains($0.name) }
         nodes.clear(all.map { $0.tree })
-        func isSeen(_ tree: Tree) -> Bool { hypot(tree.thing.x - camp.x, tree.thing.z - camp.y) < Self.near }
-        let near = all.filter { isSeen($0.tree) }, far = all.filter { !isSeen($0.tree) }
+        func isNear(_ x: Double, _ z: Double) -> Bool { hypot(x - camp.x, z - camp.y) < Self.near }
+        // Its stump may be far away, and one of its logs beside their fire: they have carried it there.
+        func isSeen(_ one: (tree: Tree, felled: FelledTree)) -> Bool { isNear(one.tree.thing.x, one.tree.thing.z) || one.felled.logs.contains { $0.map { isNear($0.x, $0.z) } == true } }
+        let near = all.filter(isSeen), far = all.filter { !isSeen($0) }
         var ready = [TimberNodes.Remains?](repeating: nil, count: near.count)
         ready.withUnsafeMutableBufferPointer { ready in
             nonisolated(unsafe) let ready = ready
@@ -56,7 +58,7 @@ final class Woodcutting {
             }
         }
     }
-    /// Metres. From farther off there is nothing to be seen of a stump, and the camera is not far from them.
+    /// Metres. From farther off there is nothing to be seen of a stump or a log, and the camera is not far from them.
     private static let near = Double(Greenery.far) + 12
     let yard = DispatchQueue(label: "farshore.yard", qos: .utility)
     private let found = OSAllocatedUnfairLock<[TimberNodes.Remains]>(uncheckedState: [])
@@ -76,10 +78,11 @@ final class Woodcutting {
         player.see(to: .felling(name, at: felling.spot, thick: felling.thick))
     }
 
-    /// Another day. What was on its way down lies there.
-    func settle() {
+    /// Another day. What was on its way down lies there, and is in the way.
+    func settle(among obstacles: inout Obstacles) {
         nodes.settle()
         comesApart()
+        logs.block(&obstacles)
     }
 
     private func comesApart() {
@@ -100,21 +103,23 @@ final class Woodcutting {
     }
 
     private func stand(at log: LyingLog, _ player: PlayerNode, _ obstacles: Obstacles) -> SIMD2<Double>? {
-        LogRules.stand(at: log, from: SIMD2(player.worldX, player.worldZ), reaching: max(PlayerNode.arm, player.person?.room ?? 0), on: terrain, among: obstacles)
+        LogRules.stand(at: log, from: SIMD2(player.worldX, player.worldZ), reaching: player.kneeling, on: terrain, among: obstacles)
     }
 
     /// They are to take that one on their shoulder.
     func lift(_ name: LogName, by player: PlayerNode, among obstacles: Obstacles) {
         guard let log = logs[name], let spot = stand(at: log.lying, player, obstacles) else { return }
         player.see(to: .lifting(log, from: spot))
+        // It may be for a fire, and it takes them longer to get there than this does.
+        workshop.async { SCNTransaction.workedOff { _ = log.halves.shapes } }
     }
 
     /// Where they would put the one down that they have on their shoulder. `nil` if there is no room for it anywhere
     /// round them.
     /// - Parameter turned: which way they would do that, from the way they face.
     func room(for player: PlayerNode, turned: Double = 0, among obstacles: Obstacles, clearOf food: [ForagePoint]) -> FelledTree.Log? {
-        guard let name = player.carried, let log = logs[name]?.lying, let isThinRight = player.isThinRight else { return nil }
-        return LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) { [self] at in
+        guard let log = logs.carried?.lying, let isThinRight = player.isThinRight else { return nil }
+        return LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, reaching: player.kneeling, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) { [self] at in
             !comesDown(onX: at.x, z: at.y)
         }
     }
@@ -190,7 +195,7 @@ final class Woodcutting {
     // MARK: - What becomes of it
 
     /// To work that out takes longer than there is for a picture. So it is done while they lift the axe for the
-    /// last stroke.
+    /// last stroke. And what a log is on a fire, while they lift the log.
     let workshop = DispatchQueue(label: "farshore.timber", qos: .userInitiated)
     private struct Next: Equatable { let name: Int, mark: SIMD2<Double>?, begun: Int }
     /// How often they have begun, or gone on. There may be something else now where it was to come down.

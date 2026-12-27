@@ -71,7 +71,7 @@ import Testing
     /// Where they would stand for that one.
     func stand(at name: LogName) throws -> SIMD2<Double> {
         let log = try #require(logs[name]).lying
-        return try #require(LogRules.stand(at: log, from: place, reaching: max(PlayerNode.arm, player.person?.room ?? 0), on: terrain, among: obstacles))
+        return try #require(LogRules.stand(at: log, from: place, reaching: player.kneeling, on: terrain, among: obstacles))
     }
 
     /// They are asked for that one, and have it on their shoulder when this is over.

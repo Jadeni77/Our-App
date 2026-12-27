@@ -391,25 +391,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Puts the player down beside their fire, facing the way the camera
     /// does, so that the first thing they see is the fire and what lies
-    /// beyond it.
-    ///
-    /// Beside, and never in: the first spot, going round the fire from
-    /// behind it, that is dry, level with it, not on a cliff, and has nothing
-    /// standing on it.
+    /// beyond it. Whatever is about to lie somewhere has to lie there by then.
     private func settleIn(heading: Double) {
-        let sea = terrain.definition.seaLevel
-        let level = terrain.height(atX: home.x, z: home.z)
-        var chosen = home
-        for around in [0.25, -0.25, 0.8, -0.8, 1.4, -1.4, 2.1, -2.1, 2.9] {
-            let x = home.x - sin(heading + around) * 1.9, z = home.z - cos(heading + around) * 1.9
-            let height = terrain.height(atX: x, z: z)
-            let isLevel = height > sea + 0.2 && abs(height - level) < 0.9
-            guard isLevel, LocomotionRules.canStand(atX: x, z: z, on: terrain),
-                  obstacles.isClear(x: x, z: z, radius: Obstacles.body) else { continue }
-            chosen = (x: x, z: z)
-            break
-        }
-        player.place(x: chosen.x, z: chosen.z, facing: heading, on: terrain)
+        let camp = SIMD2(home.x, home.z), spot = LocomotionRules.beside(camp, looking: heading, on: terrain, among: obstacles) ?? camp
+        player.place(x: spot.x, z: spot.y, facing: heading, on: terrain)
         look = (heading, FollowCamera.restingPitch)
         camera.follow(player, heading: heading, over: terrain, around: obstacles)
         isCut = true
@@ -424,7 +409,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func beginDay(now: Date) {
         driver.revive()
         settleFires()
-        woodcutting?.settle()
+        woodcutting?.settle(among: &obstacles)
         isDown = false
         clock = SessionClock(startedAt: now)
     }
@@ -449,8 +434,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// the moment you wake reads as dawn — is exactly, not approximately,
     /// testable.
     func wake(now: Date, heading: Double = 0) {
-        settleIn(heading: heading)
         beginDay(now: now)
+        settleIn(heading: heading)
     }
 
     /// Where you wake, and where each session begins: at the oldest fire
@@ -763,7 +748,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         getRid(now)
         // There, and out of the way before anybody is shown one: see `framesUnseen`.
         if framesDrawn == Self.framesUnseen {
-            woodcutting.settle()
+            woodcutting.settle(among: &obstacles)
             placementNodes.settle()
         }
         let theirs = fires.map { SIMD2($0.x, $0.z) } + (driver.belongings.dropped.map { [SIMD2($0.x, $0.z)] } ?? [])
@@ -975,11 +960,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 // They may have moved camp, and there is another way to look
                 // from there.
                 outlook = Outlook.best(from: home, on: terrain)
+                woodcutting?.settle(among: &obstacles)
                 settleIn(heading: outlook)
                 driver.rekindle()
                 driver.takeBack()
                 settleFires()
-                woodcutting?.settle()
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
         }
