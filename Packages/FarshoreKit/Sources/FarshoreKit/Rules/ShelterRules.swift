@@ -1,0 +1,278 @@
+import Foundation
+import simd
+
+/// How big a log is, in metres: from end to end, and from the middle of it to the bark.
+public struct LogSize: Equatable, Sendable {
+    public let long: Double, thick: Double
+
+    public init(long: Double, thick: Double) { (self.long, self.thick) = (long, thick) }
+}
+
+/// A lean-to that somebody builds of logs, one after the other: two posts, a beam across them, and a roof
+/// that leans on the beam from behind.
+///
+/// **What a log becomes is not up to anybody.** It is the next part there is, and where that goes comes from
+/// how big it is and from the ones that are there. So all that has to be known of a shelter is where it is,
+/// and which logs went into it in which order.
+///
+/// In its own space the middle between the posts is 0, +z is out of its open side, and +x to the left of
+/// whoever looks out there, as in somebody's own.
+public struct Shelter: Equatable, Sendable {
+    public let id: UUID, place: Place
+    /// In the order in which they were put there.
+    public var logs: [LogSize]
+
+    public init(id: UUID, place: Place, logs: [LogSize]) { (self.id, self.place, self.logs) = (id, place, logs) }
+
+    /// The middle between its posts, and which way it is open, as a heading.
+    public struct Place: Equatable, Sendable {
+        public let x: Double, z: Double, yaw: Double
+
+        public init(x: Double, z: Double, yaw: Double) { (self.x, self.z, self.yaw) = (x, z, yaw) }
+    }
+
+    /// What a log is in it, and how far along the beam.
+    public enum Part: Equatable, Sendable { case post(at: Double), beam, roof(at: Double) }
+
+    // MARK: - How big it is
+
+    /// From the middle of one post to that of the other. The shortest log there is lies on both.
+    static let apart = 1.2
+    /// How high the middle of the beam is. Any higher and the shortest logs would not get over it.
+    static let high = 1.10
+    /// How high that is over the sea, where the ground is so high: under each of the posts, and where the roof comes down on it. Where
+    /// it falls away behind, the beam is lower, for the same reason.
+    static func beam(posts: (left: Double, right: Double), feet: [Double]) -> Double {
+        let level = (posts.left + posts.right) / 2
+        return min(level + high, (feet.min() ?? level) + high + 0.06)
+    }
+    /// How far it goes to either side with its roof on, and how far back.
+    static let half = 0.98, deep = 1.25
+    /// Where the roof comes down on the ground, more or less: that of short logs, and that of the others.
+    static let feet = [SIMD2(0.8, -0.75), SIMD2(-0.8, -0.75), SIMD2(0.8, -1.15), SIMD2(-0.8, -1.15)]
+
+    // MARK: - What it is made of
+
+    /// How far from the end of the beam the first log of the roof lies, and how much room there is between two of them.
+    private static let margin = 0.05, gap = 0.012
+    /// With less than that left on the beam there may be nothing under the next one.
+    private static let least = 0.195
+
+    /// Where on the beam the roof ends so far.
+    private var edge: Double {
+        guard logs.count > 3 else { return logs.count > 2 ? logs[2].long / 2 : 0 }
+        return logs.dropFirst(4).reduce(logs[2].long / 2 - Self.margin - logs[3].thick) { $0 - Self.gap - 2 * $1.thick }
+    }
+    /// Whether nothing is missing any more.
+    public var isDone: Bool { logs.count > 3 && edge + logs[2].long / 2 < Self.least }
+
+    /// What that log is going to be if it is the next one.
+    ///
+    /// The roof grows from the right to the left of whoever stands in front of it and builds: they have the next log on
+    /// their left shoulder, and it must not go through the ones that lie there.
+    func part(for log: LogSize) -> Part {
+        switch logs.count {
+        case 0: return .post(at: Self.apart / 2)
+        case 1: return .post(at: -Self.apart / 2)
+        case 2: return .beam
+        case 3: return .roof(at: edge - Self.margin)
+        default: return .roof(at: edge - Self.gap - log.thick)
+        }
+    }
+
+    // MARK: - How a log leans
+
+    /// How a log of the roof lies: how steep, where the middle of its lower end is, so far out of the open side (that is less than
+    /// nothing: it is behind) and so high, and how far up from there it touches the beam.
+    struct Lean: Equatable { let angle: Double, foot: Double, low: Double, up: Double }
+
+    /// As a roof should be, and as steep as a log can get.
+    private static let slant = 0.92, steepest = 1.4
+    /// How much of a log there is above the beam at least, and how deep its foot is in the ground.
+    private static let over = 0.06, sunk = 0.02
+
+    /// Not as steep as a log can stand, but as much as it takes: a short one has to get over the beam.
+    ///
+    /// - Parameters:
+    ///   - foot: how far its bark is from its middle at the lower end, and `over` where it lies on the beam.
+    ///   - beam: how high the middle of that is there, and how far its bark is from it.
+    ///   - ground: how high it is, so far out of the open side.
+    static func lean(long: Double, foot: Double, over: Double, beam: (height: Double, thick: Double), ground: (Double) -> Double) -> Lean {
+        func lean(_ angle: Double) -> Lean {
+            let (sine, cosine) = (sin(angle), cos(angle)), apart = beam.thick + over
+            var low = ground(-1) + foot * cosine, at = -1.0
+            // The ground is not level, and where on it the foot is depends on that.
+            for _ in 0..<6 {
+                at = -(apart + (beam.height - low) * cosine) / sine
+                low = ground(at + foot * sine) + foot * cosine - Self.sunk
+            }
+            return Lean(angle: angle, foot: at, low: low, up: (beam.height - low) * sine - at * cosine)
+        }
+        func isOver(_ lean: Lean) -> Bool { lean.up + Self.over <= long }
+        let usual = lean(slant)
+        guard !isOver(usual) else { return usual }
+        var (low, high) = (slant, steepest)
+        for _ in 0..<24 {
+            let middle = (low + high) / 2
+            if isOver(lean(middle)) { high = middle } else { low = middle }
+        }
+        return lean(high)
+    }
+
+    // MARK: - Where it is
+
+    /// Out of its own space into the world, and back.
+    func spot(_ x: Double, _ z: Double) -> SIMD2<Double> {
+        let (sine, cosine) = (sin(place.yaw), cos(place.yaw))
+        return SIMD2(place.x + x * cosine + z * sine, place.z - x * sine + z * cosine)
+    }
+    func own(_ spot: SIMD2<Double>) -> SIMD2<Double> {
+        let (sine, cosine) = (sin(place.yaw), cos(place.yaw)), way = spot - SIMD2(place.x, place.z)
+        return SIMD2(way.x * cosine - way.y * sine, way.x * sine + way.y * cosine)
+    }
+
+    /// The spot of it that is nearest to there. Somebody behind it is at it as much as somebody in front of it.
+    func nearest(to spot: SIMD2<Double>) -> SIMD2<Double> {
+        let own = own(spot)
+        return self.spot(min(max(own.x, -Self.half), Self.half), min(max(own.y, -Self.deep), 0))
+    }
+
+    // MARK: - Building it
+
+    /// How far in front of the beam whoever builds stands.
+    static let front = 0.5
+    /// Where that is for each of its parts, in its own space: they look right at it from there.
+    static func stand(for part: Part) -> SIMD2<Double> {
+        switch part {
+        case .post(let at), .roof(let at): return SIMD2(at, front)
+        case .beam: return SIMD2(0, front)
+        }
+    }
+
+    /// The way to a spot in front of it from anywhere around it, one corner after the other: nobody walks through it.
+    func way(from start: SIMD2<Double>, to goal: SIMD2<Double>) -> [SIMD2<Double>] {
+        let from = own(start), to = own(goal), room = 0.42
+        let wide = Self.half + room, back = -Self.deep - room, before = max(to.y, 0.1)
+        /// Whether a straight line goes through it, as big as it is for somebody who is not a line themselves.
+        func isBlocked(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Bool {
+            let low = SIMD2(-wide, back) + 0.05, high = SIMD2(wide, before) - 0.05
+            var (first, last) = (0.0, 1.0)
+            for i in 0..<2 {
+                let step = b[i] - a[i]
+                guard abs(step) > 1e-9 else {
+                    if a[i] <= low[i] || a[i] >= high[i] { return false }
+                    continue
+                }
+                let (one, two) = ((low[i] - a[i]) / step, (high[i] - a[i]) / step)
+                (first, last) = (max(first, min(one, two)), min(last, max(one, two)))
+            }
+            return first < last
+        }
+        guard isBlocked(from, to) else { return [goal] }
+        func long(_ way: [SIMD2<Double>]) -> Double { zip([from] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
+        // Round the one end of it or round the other, whichever is shorter.
+        let ways = [wide, -wide].map { side -> [SIMD2<Double>] in
+            let corner = SIMD2(side, before)
+            return isBlocked(from, corner) ? [SIMD2(side, min(from.y, back)), corner, to] : [corner, to]
+        }
+        return ways.min { long($0) < long($1) }!.dropLast().map { spot($0.x, $0.y) } + [goal]
+    }
+}
+
+/// A shelter as it is written down: where it is, and which logs it is made of.
+public struct BuiltShelter: Equatable, Sendable {
+    public let id: UUID, place: Shelter.Place
+    /// In the order in which they were put there.
+    public let logs: [Log]
+
+    /// One of them, and which way round it is: whether its thinner end is up, or, for the beam, on the left of whoever looks out.
+    public struct Log: Equatable, Sendable {
+        public let name: LogName, isThinUp: Bool
+
+        public init(name: LogName, isThinUp: Bool) { (self.name, self.isThinUp) = (name, isThinUp) }
+    }
+
+    public init(id: UUID, place: Shelter.Place, logs: [Log]) { (self.id, self.place, self.logs) = (id, place, logs) }
+}
+
+/// Where a shelter can stand, and how many of them there are.
+public enum ShelterRules {
+    /// **Three,** as with fires, and for the same reason (`PlacementRules.maxCampfires`): so many places on the
+    /// island are theirs.
+    public static let most = 3
+    /// How far it is at least from the middle of one to that of the next, and from the edge of one to the middle of a
+    /// fire: somebody has to stand between them.
+    static let between = 4.0, toAFire = FireKit.radius + 0.9
+
+    /// Whether there is room for a fire there, as far as this one goes.
+    static func hasRoom(fireAt spot: SIMD2<Double>, beside shelters: [Shelter]) -> Bool { shelters.allSatisfy { simd_distance($0.nearest(to: spot), spot) >= toAFire } }
+
+    /// How far ahead of them the middle of it is: they walk up to it with the first log, and see all of it until then.
+    private static let ahead = 1.9
+    /// How much farther than that, how far to either side, and how far from looking right at them it is tried, the best first.
+    private static let tries: [(turn: Double, farther: Double, slant: Double)] = {
+        let degree = Double.pi / 180
+        var all: [(turn: Double, farther: Double, slant: Double, worse: Double)] = []
+        for turn in stride(from: -30.0, through: 30, by: 15) {
+            for farther in [0, 0.35, 0.7] {
+                for slant in stride(from: -45.0, through: 45, by: 15) {
+                    let worse = abs(turn) / 15 + farther * 2 + abs(slant) / 20
+                    all.append((turn * degree, farther, slant * degree, worse))
+                }
+            }
+        }
+        all.sort { $0.worse < $1.worse }
+        return all.map { (turn: $0.turn, farther: $0.farther, slant: $0.slant) }
+    }()
+
+    /// How much room there is to be round it, and how far apart the spots are where that is looked at.
+    private static let room = 0.3, spots: [SIMD2<Double>] = {
+        let wide = Shelter.half + 0.27, back = -Shelter.deep - 0.3, front = 0.95
+        var all: [SIMD2<Double>] = []
+        for i in 0...6 {
+            for j in 0...6 {
+                let x: Double = (Double(i) / 3 - 1) * wide, z: Double = back + Double(j) / 6 * (front - back)
+                all.append(SIMD2(x, z))
+            }
+        }
+        return all
+    }()
+    /// How much higher one of the posts may stand than the other, and how much lower and higher than those the ground may be
+    /// where the roof comes down on it.
+    private static let aslant = 0.28, lower = 0.28, higher = 0.35
+
+    /// Where somebody starts one: in front of them, and open toward them, or as near to that as there is room for it. `nil` if there
+    /// is none, or if there are as many as there can be.
+    ///
+    /// - Parameters:
+    ///   - food: what it does not stand on, unless that only lies about.
+    ///   - isOpen: whether nothing else is about to be there.
+    static func place(from player: SIMD2<Double>, facing: Double, on terrain: Terrain, among obstacles: Obstacles, fires: [FirePosition], shelters: [Shelter],
+                      clearOf food: [ForagePoint] = [], where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> Shelter.Place? {
+        guard shelters.count < most else { return nil }
+        let sea = terrain.definition.seaLevel, near = food.filter { !$0.makesWay && hypot($0.x - player.x, $0.z - player.y) < 7 }
+        func height(_ spot: SIMD2<Double>) -> Double { terrain.height(atX: spot.x, z: spot.y) }
+        func isFree(_ shelter: Shelter) -> Bool {
+            let middle = SIMD2(shelter.place.x, shelter.place.z)
+            guard shelters.allSatisfy({ hypot($0.place.x - middle.x, $0.place.z - middle.y) >= between }), fires.allSatisfy({ hasRoom(fireAt: SIMD2($0.x, $0.z), beside: [shelter]) }) else { return false }
+            guard spots.allSatisfy({ spot in
+                let at = shelter.spot(spot.x, spot.y)
+                return obstacles.isClear(x: at.x, z: at.y, radius: room) && height(at) > sea + 0.1 && isOpen(at)
+            }) else { return false }
+            guard near.allSatisfy({ let at = SIMD2($0.x, $0.z); return simd_distance(shelter.nearest(to: at), at) > $0.edge + room }) else { return false }
+            let left = height(shelter.spot(Shelter.apart / 2, 0)), right = height(shelter.spot(-Shelter.apart / 2, 0)), level = (left + right) / 2
+            guard abs(left - right) <= aslant else { return false }
+            guard Shelter.feet.allSatisfy({ let off = height(shelter.spot($0.x, $0.y)) - level; return off >= -lower && off <= higher }) else { return false }
+            return [-Shelter.apart / 2, 0, Shelter.apart / 2].allSatisfy { x in
+                let stand = shelter.spot(x, Shelter.front)
+                return LocomotionRules.canStand(atX: stand.x, z: stand.y, on: terrain) && abs(height(stand) - level) <= higher
+            }
+        }
+        for (turn, farther, slant) in tries {
+            let way = facing + turn, at = player + SIMD2(sin(way), cos(way)) * (ahead + farther)
+            let place = Shelter.Place(x: at.x, z: at.y, yaw: way + .pi + slant)
+            if isFree(Shelter(id: UUID(), place: place, logs: [])) { return place }
+        }
+        return nil
+    }
+}
