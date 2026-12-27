@@ -78,8 +78,13 @@ struct LogRulesTests {
 
     // MARK: - Putting it down
 
-    private func put(_ facing: Double = 0, isThinRight: Bool = true, on terrain: Terrain = Ground.flat(), among obstacles: Obstacles = .none, clearOf food: [ForagePoint] = []) -> FelledTree.Log? {
-        LogRules.place(long: 1.6, thick: 0.13, isThinRight: isThinRight, from: SIMD2(32, 32), facing: facing, on: terrain, among: obstacles, clearOf: food)
+    private func put(_ facing: Double = 0, isThinRight: Bool = true, on terrain: Terrain = Ground.flat(), among obstacles: Obstacles = .none, clearOf food: [ForagePoint] = [],
+                     where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> FelledTree.Log? {
+        LogRules.place(long: 1.6, thick: 0.13, isThinRight: isThinRight, from: SIMD2(32, 32), facing: facing, on: terrain, among: obstacles, clearOf: food, where: isOpen)
+    }
+    /// Its two ends and the middle of it, or nearly its ends.
+    private func along(_ place: FelledTree.Log, to end: Double = 0.8) -> [SIMD2<Double>] {
+        [-end, 0, end].map { SIMD2(place.x + sin(place.yaw) * $0, place.z + cos(place.yaw) * $0) }
     }
 
     /// **Straight across in front of them**, near enough to have come out of their arms, and with the end at
@@ -127,6 +132,29 @@ struct LogRulesTests {
         #expect(put(on: Ground.drawn(seaLevel: 50) { _, _ in 49 }) == nil, "in the middle of it there is no such place")
         let edge = Ground.drawn { _, z in z > 32 ? 30 : 50 }
         #expect(try #require(put(on: edge)).z < 32, "over the edge")
+    }
+
+    /// **None of it is over an edge.** With one end in the air it would hang there, and nobody could stand beside it.
+    @Test func allOfItLiesOnTheGround() throws {
+        let edge = Ground.drawn { x, _ in x > 32 ? 30 : 50 }
+        for facing in stride(from: -3.0, through: 3.0, by: 0.5) {
+            for spot in along(try #require(put(facing, on: edge))) { #expect(edge.height(atX: spot.x, z: spot.y) > 49.9, "\(spot) is over the edge, looking \(facing)") }
+        }
+    }
+
+    /// They let go of it in front of them, so it does not lie on a bank that is up to their knees, nor below one.
+    @Test func itLiesAboutAsHighAsTheyStand() throws {
+        let slope = Ground.drawn { _, z in 20 + z }
+        for facing in stride(from: -3.0, through: 3.0, by: 0.5) {
+            let place = try #require(put(facing, on: slope))
+            #expect(abs(slope.height(atX: place.x, z: place.z) - 52) < 0.61, "looking \(facing)")
+        }
+    }
+
+    /// A tree that is on its way down is not in the way yet, and it would come down on it.
+    @Test func itIsNotPutDownWhereSomethingIsAboutToLie() throws {
+        for spot in along(try #require(put { $0.y < 32 }), to: 0.73) { #expect(spot.y < 32) }
+        #expect(put { _ in false } == nil)
     }
 
     /// Not on what somebody lives on, either.
