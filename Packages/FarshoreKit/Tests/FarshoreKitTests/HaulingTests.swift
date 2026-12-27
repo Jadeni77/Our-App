@@ -95,7 +95,10 @@ struct HaulingTests {
         yard.go(1.1, input: SIMD2(0, 1))
         #expect(yard.player.carried == Self.name && yard.player.person?.isBusy == true, "they are done with getting up")
         #expect(simd_distance(yard.place, from) < 0.02 && abs(yard.player.facing - facing) < 0.02, "they are \(simd_distance(yard.place, from)) m on")
-        yard.go(3, input: SIMD2(0, 1))
+        // Under a weight that is still on its way to their shoulder nobody strides out.
+        yard.go(0.5, input: SIMD2(0, 1))
+        #expect(yard.player.shouldered == nil && simd_distance(yard.place, from) < 0.12, "they are \(simd_distance(yard.place, from)) m on, and it is not up yet")
+        yard.go(2.5, input: SIMD2(0, 1))
         #expect(yard.player.shouldered != nil && simd_distance(yard.place, from) > 1, "they are only \(simd_distance(yard.place, from)) m on")
     }
 

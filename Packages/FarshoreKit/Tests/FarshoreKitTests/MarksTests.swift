@@ -44,6 +44,14 @@ struct MarksTests {
         #expect(marks.ring.opacity > 0.9)
     }
 
+    /// Ashes are easily lost in the grass, so it is over them for whoever comes with a log as well.
+    @Test func aLogIsShownTheAshesThatItWouldLight() {
+        show(Offer(tap: .burn(fire.id, isOut: true)))
+        #expect(isOver(marks.glint, fire.x, fire.z))
+        show(Offer(tap: .burn(fire.id, isOut: false)))
+        #expect(marks.glint.opacity < 0.01)
+    }
+
     /// From wherever on the island they are, and as large from a long way off as from close by.
     @Test func whatWasLeftHasASignOverIt() {
         show(.nothing)
