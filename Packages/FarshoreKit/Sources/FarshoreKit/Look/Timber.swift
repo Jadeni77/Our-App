@@ -244,7 +244,7 @@ struct Timber {
             let (over, under) = stem.cut(by: across(high), .rings)
             if n == count - 1 { drop(over) }
             let part = n > 0 ? under.cut(by: across(low), .rings).above : under
-            let ys = (0...16).map { low + (high - low) * Float($0) / 16 }, line = ys.map(along)
+            let ys = (0...16).map { n -> Float in low + (high - low) * Float(n) / 16 }, line = ys.map(along)
             /// The middle of the trunk where that is nearest to it.
             func nearest(_ point: SIMD3<Float>) -> (at: SIMD3<Float>, thick: Float) { line.min { simd_distance_squared($0.at, point) < simd_distance_squared($1.at, point) }! }
             /// How far out that is, of how far the bark is.

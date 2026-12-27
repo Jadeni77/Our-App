@@ -283,7 +283,7 @@ final class TimberNodes: SCNNode {
     /// are everywhere.
     private func scatter(_ lie: simd_float4x4) {
         let size = simd_length(simd_make_float3(lie.columns.1))
-        let there = (0..<400).map { _ in leaf(lie) }.filter { $0.y > Float(terrain.height(atX: Double($0.x), z: Double($0.z))) }
+        let there = (0..<400).map { _ in leaf(lie) }.filter { (at: SIMD3<Float>) -> Bool in Double(at.y) > terrain.height(atX: Double(at.x), z: Double(at.z)) }
         bits.burst(from: Array(there.prefix(150)), size: size)
         dust(from: 2.4...3.6, 5, lie, hard: 0.55)
     }
