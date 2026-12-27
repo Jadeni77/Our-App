@@ -233,6 +233,34 @@ public final class WorldStore {
         }
     }
 
+    /// One of its logs has been put down somewhere else. Nobody has heard of it as long as they had it on their
+    /// shoulder: closed then, the island is opened again with it lying where they took it from.
+    ///
+    /// `placementNotFound` if it is not there any more.
+    public func move(_ log: LogName, to place: FelledTree.Log, worldID: UUID, now: Date) throws {
+        for row in try standing(Self.id(of: log, worldID: worldID)) { (row.x, row.z, row.yaw, row.updatedAt) = (place.x, place.z, place.yaw, now) }
+        try commit()
+    }
+
+    /// And has burnt.
+    public func burn(_ log: LogName, worldID: UUID, now: Date) throws {
+        tearDown(try standing(Self.id(of: log, worldID: worldID)), now: now)
+        try commit()
+    }
+
+    private static func id(of log: LogName, worldID: UUID) -> UUID { FarshorePlacement.logID(log.n, of: FarshorePlacement.treeID(log.tree, worldID: worldID)) }
+
+    /// Every copy that is live of the one placement with that id. There is at least one.
+    private func standing(_ id: UUID) throws -> [FarshorePlacement] {
+        let rows = try context.fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.id == id && $0.deletedAt == nil }))
+        guard !rows.isEmpty else { throw WorldStoreError.placementNotFound(id) }
+        return rows
+    }
+
+    private func tearDown(_ rows: [FarshorePlacement], now: Date) {
+        for row in rows { (row.deletedAt, row.updatedAt) = (now, now) }
+    }
+
     // MARK: - An axe
 
     /// They have made one, of that much. One save, like everything that costs something.
@@ -270,10 +298,7 @@ public final class WorldStore {
         guard !rows.isEmpty else { throw WorldStoreError.placementNotFound(id) }
         let standing = rows.filter { $0.deletedAt == nil }
         guard !standing.isEmpty else { return }
-        for row in standing {
-            row.deletedAt = now
-            row.updatedAt = now
-        }
+        tearDown(standing, now: now)
         write(gathered: givingBack, from: id, worldID: worldID, now: now)
         try commit()
     }
@@ -316,7 +341,7 @@ extension FarshoreGather: Counted {}
 extension FarshoreSpend: Counted {}
 
 public enum WorldStoreError: Error, Equatable {
-    /// `remove` was handed a placement this store has no row for.
+    /// `remove` was handed a placement this store has no row for, or a log was to be moved that is gone.
     case placementNotFound(UUID)
 }
 

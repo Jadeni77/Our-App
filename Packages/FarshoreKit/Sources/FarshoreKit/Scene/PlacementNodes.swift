@@ -1,5 +1,6 @@
 import Foundation
 import SceneKit
+import simd
 
 /// The rendered placements — one child node per live `FarshorePlacement` —
 /// kept in step with whatever the store currently calls live.
@@ -25,11 +26,18 @@ public final class PlacementNodes: SCNNode {
     /// Whether it has been told once what there is. All of that was alight before
     /// there was anybody to see it; whatever comes after that is only being laid.
     private var isTold = false
+    /// One corner of a log, to be drawn before there is any.
+    private let sample = SCNNode()
 
     init(on terrain: Terrain, kit: FireKit? = nil) {
         self.terrain = terrain
         self.kit = kit
         super.init()
+        guard let kit else { return }
+        let ups = [SIMD3<Float>](repeating: SIMD3(0, 1, 0), count: 3), spots = [SIMD2<Float>](repeating: .zero, count: 3)
+        sample.geometry = SCNGeometry(sources: [.points([.zero, SIMD3(0, 0, 1), SIMD3(1, 0, 0)]), .normals(ups), .uvs(spots), .uvs(spots), .uvs(spots)],
+                                      elements: [SCNGeometryElement(indices: [UInt32(0), 1, 2], primitiveType: .triangles)])
+        sample.geometry?.materials = [kit.log]
     }
 
     @available(*, unavailable)
@@ -103,8 +111,22 @@ public final class PlacementNodes: SCNNode {
         going.removeAll(where: \.isGone)
     }
 
+    /// Where a log comes to lie that somebody throws onto that fire, with its thinner end that way: see `CampfireNode`.
+    func lie(of log: Logs.Log, on fire: UUID, along way: SIMD3<Float>) -> simd_float4x4? { (nodesByID[fire] as? CampfireNode)?.lie(of: log, along: way) }
+
+    /// It is there, and burns.
+    func burn(_ log: Logs.Log, on fire: UUID) { (nodesByID[fire] as? CampfireNode)?.burn(log) }
+
+    /// What there may be on a fire one day, there in the picture before anybody looks. Until `settle`. It is beside
+    /// the fires and not among them: every child of this one is a fire.
+    func rehearse(at place: SIMD3<Float>) {
+        sample.simdTransform = simd_float4x4(translation: place) * simd_float4x4(diagonal: SIMD4(0.1, 0.1, 0.1, 1))
+        if sample.parent == nil { parent?.addChildNode(sample) }
+    }
+
     /// Another day: see `CampfireNode.settle`. The air is clear by then.
     func settle() {
+        sample.removeFromParentNode()
         for fire in going { fire.removeFromParentNode() }
         going = []
         for child in childNodes { (child as? CampfireNode)?.settle() }

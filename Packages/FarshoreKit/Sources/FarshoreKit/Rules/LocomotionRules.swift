@@ -69,19 +69,39 @@ public enum LocomotionRules {
     /// Whether there is anywhere to go from there: two hundred square metres, wherever they are.
     /// A ledge in the cliffs has a hundred at the most, and so has a rock in the sea.
     ///
-    /// `apart`: how far apart the spots are that are tried. The closer, the longer it takes, and
-    /// the fewer narrow ways out are missed.
-    static func leadsAnywhere(fromX x: Double, z: Double, on terrain: Terrain, trying apart: Double) -> Bool {
+    /// - Parameters:
+    ///   - obstacles: what else there is in their way.
+    ///   - apart: how far apart the spots are that are tried. The closer, the longer it takes, and
+    ///     the fewer narrow ways out are missed.
+    static func leadsAnywhere(fromX x: Double, z: Double, on terrain: Terrain, among obstacles: Obstacles = .none, trying apart: Double) -> Bool {
         let start = SIMD2(0, 0), deepest = terrain.definition.seaLevel - wadingDepth
         var seen: Set = [start], edge = [start], been = 0.0
         while let at = edge.popLast() {
             let there = SIMD2(x, z) + SIMD2<Double>(at) * apart
-            guard at == start || terrain.height(atX: there.x, z: there.y) >= deepest && canStand(atX: there.x, z: there.y, on: terrain) else { continue }
+            guard at == start || terrain.height(atX: there.x, z: there.y) >= deepest && canStand(atX: there.x, z: there.y, on: terrain)
+                && obstacles.isClear(x: there.x, z: there.y, radius: Obstacles.body) else { continue }
             been += apart * apart
             if been > 200 { return true }
             for way in [SIMD2(1, 0), SIMD2(-1, 0), SIMD2(0, 1), SIMD2(0, -1)] where seen.insert(at &+ way).inserted { edge.append(at &+ way) }
         }
         return false
+    }
+
+    /// Where somebody comes to be at their camp: beside it and never in it, and as near as there is room. That is the first spot,
+    /// going round it from behind and then round it again farther out, that is dry, about level with it, not on a cliff, and has
+    /// nothing standing on it. And it has to lead somewhere: they may have put logs down all the way round their fire.
+    static func beside(_ camp: SIMD2<Double>, looking heading: Double, on terrain: Terrain, among obstacles: Obstacles) -> SIMD2<Double>? {
+        let level = terrain.height(atX: camp.x, z: camp.y)
+        for far in [1.9, 2.5, 3.2, 4, 5, 6.2, 7.6, 9.2] {
+            for around in [0.25, -0.25, 0.8, -0.8, 1.4, -1.4, 2.1, -2.1, 2.9] {
+                let spot = camp - SIMD2(sin(heading + around), cos(heading + around)) * far, height = terrain.height(atX: spot.x, z: spot.y)
+                guard height > terrain.definition.seaLevel + 0.2, abs(height - level) < 0.47 * far, canStand(atX: spot.x, z: spot.y, on: terrain),
+                      obstacles.isClear(x: spot.x, z: spot.y, radius: Obstacles.body),
+                      leadsAnywhere(fromX: spot.x, z: spot.y, on: terrain, among: obstacles, trying: 0.5) else { continue }
+                return spot
+            }
+        }
+        return nil
     }
 
     /// Which ways are left to somebody when the way they want to go is barred: ever further to

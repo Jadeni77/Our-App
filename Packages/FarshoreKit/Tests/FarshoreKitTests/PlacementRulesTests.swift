@@ -121,9 +121,9 @@ struct PlacementRulesTests {
 
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe, and are not looking for one.
-    private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, tree: Tree? = nil, hearths: [Hearth] = [], carried: Stock = Stock(wood: 8, stone: 8),
+    private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], carried: Stock = Stock(wood: 8, stone: 8),
                        hasAxe: Bool = true, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false) -> Offer {
-        PlacementRules.offer(point, dropped: dropped, tree: tree, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
+        PlacementRules.offer(point, dropped: dropped, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
                              seaLevel: 0, hearths: hearths, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: isCutting)
     }
     private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
@@ -262,6 +262,38 @@ struct PlacementRulesTests {
         #expect(offer(isStanding: false, isCutting: true) == Offer(tap: .stop), "they are on their way to it")
     }
 
+    // MARK: - Logs
+
+    /// One that lies across in front of them, with its middle there.
+    private func log(_ x: Double, _ z: Double) -> LyingLog { LyingLog(name: LogName(tree: 7, n: 1), place: FelledTree.Log(x: x, z: z, yaw: .pi / 2), long: 1.6, thick: 0.13) }
+    private let one = LogName(tree: 7, n: 1)
+
+    /// **How far it is to the nearest of it, and not to the middle.** A bush that is nearer than that is what
+    /// they came for.
+    @Test func aLogIsPickedUpByWhoeverIsAtIt() {
+        #expect(offer(log: log(0, 1)) == Offer(tap: .lift(one), hold: .buildFire))
+        #expect(offer(log: log(0, 1), carried: .none, hasAxe: false) == Offer(tap: .lift(one), hold: .buildFire), "it takes no axe to carry one")
+        #expect(offer(berries(-1.2), log: log(1.5, 0.5)).tap == .lift(one), "the end of it is 0.9 m off")
+        #expect(offer(berries(-0.8), log: log(1.5, 0.5)).tap == .take(berries(-0.8)))
+        #expect(offer(tree: tree(0, 2), log: log(0, 1)).tap == .lift(one))
+        #expect(offer(tree: tree(0, 1), log: log(0, 2)).tap == .cutDown(7))
+        #expect(offer(log: log(0, 1), isStanding: false) == Offer(hold: .buildFire), "it takes them a while")
+        #expect(offer(log: log(0, 1), isCutting: true) == Offer(tap: .stop))
+    }
+
+    /// **With one on their shoulder there is nothing to do but to put it somewhere**, whatever else there is.
+    @Test func whoeverHasALogPutsItSomewhere() {
+        let id = UUID(), room = FireRules.full - LogRules.seconds
+        func loaded(_ hearths: [Hearth] = [], hasRoom: Bool = true) -> Offer { PlacementRules.offer(withLogAtX: 0, z: 0, hearths: hearths, hasRoom: hasRoom) }
+        #expect(loaded() == Offer(tap: .putDown))
+        #expect(loaded(hasRoom: false) == .nothing)
+        #expect(loaded([hearth(0, 1, id: id, left: room)]) == Offer(tap: .burn(id, isOut: false)))
+        #expect(loaded([hearth(0, 1, id: id, left: 0)], hasRoom: false) == Offer(tap: .burn(id, isOut: true)))
+        #expect(loaded([hearth(0, 1, id: id, left: room + 1)]) == Offer(tap: .putDown), "all of it goes on or none of it")
+        #expect(loaded([hearth(0, ProximityRules.reachDistance, id: id, left: 0)]) == Offer(tap: .burn(id, isOut: true)))
+        #expect(loaded([hearth(0, ProximityRules.reachDistance + 0.01, id: id, left: 0)]) == Offer(tap: .putDown))
+    }
+
     // MARK: - What each verb is
 
     /// **What is taken or given is a tap, what is changed is held.** Three fires are all
@@ -270,7 +302,7 @@ struct PlacementRulesTests {
     @Test func onlyWhatChangesTheIslandHasToBeHeld() {
         let id = UUID()
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
-        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .makeAxe, .cutDown(7), .stop].contains { $0.isHeld })
+        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .makeAxe, .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false)].contains { $0.isHeld })
     }
 
     /// Asked by the button, which shows it, and by the engine, which takes it.
@@ -279,6 +311,6 @@ struct PlacementRulesTests {
         #expect(ContextualAction.buildFire.price == FireRules.price)
         #expect(ContextualAction.feed(id, isOut: true).price == Stock(wood: 1))
         #expect(ContextualAction.makeAxe.price == Stock(wood: 2, stone: 1))
-        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop].allSatisfy { $0.price == .none })
+        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false)].allSatisfy { $0.price == .none })
     }
 }

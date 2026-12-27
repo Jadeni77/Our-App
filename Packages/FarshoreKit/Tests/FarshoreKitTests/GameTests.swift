@@ -572,7 +572,7 @@ struct GameTests {
     }
 
     /// Each of them once, and nothing else that the island has to say.
-    @Test func aBlowIsFeltAndSoIsATreeThatLands() {
+    @Test func aBlowIsFeltAndSoIsAnythingHeavyThatLands() {
         func felt(_ before: (Int, Int), _ now: (Int, Int)) -> [Haptics.Tap] {
             Haptics.felt(from: IslandReport(strokes: before.0, falls: before.1), to: IslandReport(carried: .one(.wood), strokes: now.0, falls: now.1))
         }
@@ -580,6 +580,8 @@ struct GameTests {
         #expect(felt((8, 0), (8, 1)) == [.crash])
         #expect(felt((8, 1), (8, 1)).isEmpty)
         #expect(felt((8, 1), (0, 0)).isEmpty, "another island")
+        // A log that they let go of, on the ground or on a fire.
+        #expect(Haptics.felt(from: IslandReport(falls: 1, thuds: 1), to: IslandReport(falls: 1, thuds: 2)) == [.heavy])
     }
 
     /// And leaning on it puts the fire out. The stick stays in their hand.

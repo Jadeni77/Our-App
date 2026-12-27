@@ -42,18 +42,19 @@ struct Timber {
         self.wood = wood
         twigs = pieces.dropFirst().reduce(into: Mesh()) { $0.add($1, matrix_identity_float4x4) }
         line = (1...Int(Self.top / Self.step)).compactMap { n in
-            wood.outlines(by: Plane(at: SIMD3(0, Float(n) * Self.step, 0), up: Self.up)).map(Self.middle).max { $0.thick < $1.thick }
+            wood.outlines(by: Plane(at: SIMD3(0, Float(n) * Self.step, 0), up: Self.up)).map { Self.middle(of: $0, from: Self.up) }.max { $0.thick < $1.thick }
         }
         guard line.count == Int(Self.top / Self.step) else { return nil }
     }
 
     /// The middle of an outline, and how thick something round is that has as much in it.
-    private static func middle(of outline: [SIMD3<Float>]) -> (at: SIMD3<Float>, thick: Float) {
+    /// - Parameter up: which way it is seen from.
+    private static func middle(of outline: [SIMD3<Float>], from up: SIMD3<Float>) -> (at: SIMD3<Float>, thick: Float) {
         guard let first = outline.first else { return (.zero, 0) }
         var area: Float = 0, at = SIMD3<Float>.zero
         let next: [SIMD3<Float>] = outline.dropFirst() + [first]
         for (a, b) in zip(outline, next) {
-            let one = a - first, other = b - first, part: Float = one.z * other.x - one.x * other.z
+            let part = simd_dot(simd_cross(a - first, b - first), up)
             let sum: SIMD3<Float> = a + b + first
             area += part / 2
             at += sum * (part / 6)
@@ -170,7 +171,7 @@ struct Timber {
     private static func splinters(in outline: [SIMD3<Float>], by torn: Plane, _ way: SIMD3<Float>, across: SIMD3<Float>, seed: UInt64) -> Mesh {
         var random = SeededRandom(seed: 0x5911 &+ seed), mesh = Mesh()
         func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }
-        let middle = middle(of: outline).at, count = 24
+        let middle = middle(of: outline, from: up).at, count = 24
         // Four corners at the foot of each, and an edge on top that goes up or down.
         let faces = [[0, 1, 4], [2, 3, 5], [1, 2, 5], [1, 5, 4], [3, 0, 4], [3, 4, 5], [0, 2, 1], [0, 3, 2]]
         for n in 0..<count {
@@ -212,6 +213,41 @@ struct Timber {
         let lie: simd_float4x4
         /// From end to end, and from the middle to the bark.
         let long: Float, thick: Float
+
+        /// Down the middle of it, for whoever takes hold of it: it is bent, and thinner toward one end.
+        /// - Parameter size: how many times as big as this it is.
+        func load(_ size: Float) -> Carrying.Load {
+            let along = SIMD3<Float>(1, 0, 0), whole = long * 0.94
+            /// All round it, and its middle, so much of the way from the one end to the other.
+            func cut(_ part: Float) -> (outline: [SIMD3<Float>], middle: (at: SIMD3<Float>, thick: Float))? {
+                wood.outlines(by: Plane(at: along * ((part - 0.5) * whole), up: along)).map { ($0, Timber.middle(of: $0, from: along)) }.max { $0.1.thick < $1.1.thick }
+            }
+            let line = (0...12).compactMap { cut(Float($0) / 12)?.middle }, round = Carrying.Load(line: line, bark: [], size: 1, half: long / 2)
+            // As close together as it takes for a hand: there may be the stump of a branch between two of the others.
+            let count = max(Int(whole * size / 0.04), 1)
+            let bark = (0...count).compactMap { n -> [Float]? in
+                let part = Float(n) / Float(count)
+                return cut(part).map { Self.round($0.outline, round.at((part - 0.5) * whole)) }
+            }
+            return Carrying.Load(line: line, bark: bark, size: size, half: long * size / 2)
+        }
+
+        /// How far an outline is from there, all the way round from +y toward +z.
+        private static func round(_ outline: [SIMD3<Float>], _ middle: (at: SIMD3<Float>, thick: Float)) -> [Float] {
+            let corners = outline.map { SIMD2($0.y - middle.at.y, $0.z - middle.at.z) }, next = corners.dropFirst() + corners.prefix(1), sides = 32
+            return (0..<sides).map { n in
+                let turn = Float(n) / Float(sides) * 2 * .pi, way = SIMD2(cos(turn), sin(turn))
+                func side(_ p: SIMD2<Float>) -> Float { way.x * p.y - way.y * p.x }
+                // Where a line that way goes through it, as far out as it does.
+                let far = zip(corners, next).compactMap { a, b -> Float? in
+                    let (from, to) = (side(a), side(b))
+                    guard (from < 0) != (to < 0) else { return nil }
+                    let at = simd_dot(a + (b - a) * (from / (from - to)), way)
+                    return at > 0 ? at : nil
+                }
+                return far.max() ?? middle.thick
+            }
+        }
     }
 
     /// How long a log is, in metres, or as nearly as it can be.
@@ -308,8 +344,8 @@ extension MeshPack.Mesh {
         }
     }
 
-    /// Both parts of it, each closed where it was cut.
-    func cut(by plane: Timber.Plane, _ face: Timber.Face) -> (above: Self, below: Self) {
+    /// Both parts of it, each closed where it was cut, if there is anything to see there.
+    func cut(by plane: Timber.Plane, _ face: Timber.Face?) -> (above: Self, below: Self) {
         let heights = points.map(plane.height)
         if !heights.contains(where: { $0 < 0 }) { return (self, Self()) }
         if !heights.contains(where: { $0 >= 0 }) { return (Self(), self) }
@@ -331,9 +367,11 @@ extension MeshPack.Mesh {
             // The way round as the part above is closed.
             if p.point != q.point { rim.append(heights[a] >= 0 ? (q, p) : (p, q)) }
         }
-        for loop in Self.loops(rim) {
-            Self.close(&above, loop, -plane.up, face)
-            Self.close(&below, loop.reversed(), plane.up, face)
+        if let face {
+            for loop in Self.loops(rim) {
+                Self.close(&above, loop, -plane.up, face)
+                Self.close(&below, loop.reversed(), plane.up, face)
+            }
         }
         return (above.mesh, below.mesh)
     }

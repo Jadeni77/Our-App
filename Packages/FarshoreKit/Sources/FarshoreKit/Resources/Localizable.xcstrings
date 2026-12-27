@@ -134,6 +134,27 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "停下" } }
       }
     },
+    "farshore.action.lift" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pick up log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "扛起木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "扛起木頭" } }
+      }
+    },
+    "farshore.action.putDown" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Put down log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "放下木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "放下木頭" } }
+      }
+    },
+    "farshore.action.burn" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Add log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "添木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "添木頭" } }
+      }
+    },
     "farshore.missing.wood" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more sticks" } },
@@ -741,6 +762,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "An axe takes 2 sticks and 1 stone, and never wears out. Next to a slim tree, tap the button to cut it down." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做一把斧头需要 2 根树枝和 1 块石头，做好后不会用坏。走到细一点的树旁，点一下按钮就能砍树。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做一把斧頭需要 2 根樹枝和 1 塊石頭，做好後不會用壞。走到細一點的樹旁，點一下按鈕就能砍樹。" } }
+      }
+    },
+    "farshore.guide.logs" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A tree you cut down turns into logs. You can carry one at a time. On a fire, a log burns as long as 5 sticks." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "砍倒的树会变成几段木头，一次只能扛一段。放进火里，一段木头能烧的时间抵得上 5 根树枝。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "砍倒的樹會變成幾段木頭，一次只能扛一段。放進火裡，一段木頭能燒的時間抵得上 5 根樹枝。" } }
       }
     },
     "farshore.guide.night" : {

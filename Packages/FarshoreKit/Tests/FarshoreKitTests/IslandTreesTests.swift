@@ -146,7 +146,8 @@ struct IslandTreesTests: DrivesAnIsland {
         isle.wait(4) { false }
         await landed()
         #expect(heard.last.falls == 1 && heard.last.strokes == wood.many)
-        #expect(heard.last.offer.tap == nil, "\(heard.last.offer)")
+        let logs = record.logs.indices.map { ContextualAction.lift(LogName(tree: wood.tree.name, n: $0)) }
+        #expect(heard.last.offer.tap.map(logs.contains) ?? true, "\(heard.last.offer)")
         // It is over only once.
         #expect(try wood.records() == records)
 
@@ -158,7 +159,7 @@ struct IslandTreesTests: DrivesAnIsland {
         for log in record.logs.compactMap({ $0 }) { #expect(!isOpen(SIMD2(log.x, log.z), on: again.engine) && !isOpen(SIMD2(log.x, log.z), on: engine)) }
         // The same of it to see, and in the same places.
         func lying(_ woodcutting: Woodcutting?) -> [SIMD3<Float>] {
-            (woodcutting?.nodes.childNodes ?? []).filter { $0.geometry != nil && $0.simdPosition != .zero && simd_distance(SIMD2($0.simdPosition.x, $0.simdPosition.z), SIMD2<Float>(wood.foot)) < 9 }
+            (woodcutting.map { $0.nodes.childNodes + $0.nodes.logs.childNodes } ?? []).filter { $0.geometry != nil && $0.simdPosition != .zero && simd_distance(SIMD2($0.simdPosition.x, $0.simdPosition.z), SIMD2<Float>(wood.foot)) < 9 }
                 .map(\.simdPosition).sorted { $0.x < $1.x }
         }
         let (then, now) = (lying(engine.woodcutting), lying(there))
@@ -357,7 +358,9 @@ struct IslandTreesTests: DrivesAnIsland {
     /// **All that there can be of it has been drawn before anybody sees a picture**, and is gone by then.
     @Test func nothingIsDrawnForTheFirstTime() throws {
         let terrain = try island(), isle = try Isle(makeEngine(terrain, camp: try camp(with: .none, hasAxe: false), isDressed: true), terrain, forage(on: terrain), isShown: false)
-        let nodes = try #require(isle.engine.woodcutting).nodes
+        let nodes = try #require(isle.engine.woodcutting).nodes, root = isle.engine.scene.rootNode
+        /// What stands for a log on a fire. It lies beside the fires, and nothing else that lies there is a shape by itself.
+        func burning() -> [SCNNode] { root.childNodes.filter { !$0.isHidden && $0.geometry?.sources(for: .texcoord).count == 3 } }
         func all(_ node: SCNNode) -> [SCNNode] { (node.geometry == nil ? [] : [node]) + node.childNodes.flatMap(all) }
         func shown(_ node: SCNNode) -> [SCNNode] { node.isHidden || node.opacity == 0 ? [] : (node.geometry == nil ? [] : [node]) + node.childNodes.flatMap(shown) }
         /// What it is made of, whatever it is.
@@ -369,9 +372,10 @@ struct IslandTreesTests: DrivesAnIsland {
             let eye = isle.engine.camera.simdWorldPosition, front = isle.engine.camera.simdWorldFront
             let there = shown(nodes).filter { simd_dot(simd_normalize($0.simdWorldPosition - eye), front) > 0.9 }
             #expect(paints(there) == paints(all(nodes)) && paints(there).count > 4 && !isle.harness.axe.isHidden)
+            #expect(burning().count == 1 && burning().allSatisfy { simd_dot(simd_normalize($0.simdWorldPosition - eye), front) > 0.9 })
         }
         isle.frame()
-        #expect(shown(nodes).isEmpty && isle.harness.axe.isHidden)
+        #expect(shown(nodes).isEmpty && isle.harness.axe.isHidden && burning().isEmpty)
     }
 
     /// Whoever goes down while it falls finds it lying there when they wake.
@@ -380,7 +384,7 @@ struct IslandTreesTests: DrivesAnIsland {
         engine.ask(.cutDown(wood.tree.name))
         #expect(isle.wait(30) { !wood.isStanding } != nil)
         isle.wait(1) { false }
-        let nodes = try #require(engine.woodcutting).nodes, logs = try #require(try wood.records().first).logs.compactMap { $0 }
+        let nodes = try #require(engine.woodcutting).nodes.logs, logs = try #require(try wood.records().first).logs.compactMap { $0 }
         func lies(_ log: FelledTree.Log) -> Bool {
             nodes.childNodes.contains { !$0.isHidden && $0.geometry != nil && hypot(Double($0.simdPosition.x) - log.x, Double($0.simdPosition.z) - log.z) < 0.01 }
         }

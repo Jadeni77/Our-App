@@ -21,6 +21,9 @@ struct TimberNodesTests {
         private(set) var events: [Fall.Event] = []
         private let scene = SCNScene(), camera = SCNNode(), atmosphere: Atmosphere
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        /// Nobody is anywhere near.
+        private let nobody = PlayerNode()
+        private var obstacles = Obstacles.none
 
         init(on terrain: Terrain = Ground.flat()) throws {
             self.terrain = terrain
@@ -53,6 +56,7 @@ struct TimberNodesTests {
         func go(_ seconds: Double, until isSo: () -> Bool = { false }) {
             for _ in 0..<Int((seconds / Self.frame).rounded()) {
                 events += nodes.step(Self.frame, eye: eye, sky: atmosphere.state)
+                _ = nodes.logs.step(nobody, Self.frame, eye: eye, among: &obstacles)
                 if isSo() { break }
             }
             greenery.apply(eye: eye, player: eye, fires: [], bare: [])
@@ -75,7 +79,8 @@ struct TimberNodesTests {
             return bytes
         }
 
-        /// What is to be seen of its shapes: everything that is not hidden, and neither is anything it is part of.
+        /// What is to be seen of its shapes: everything that is not hidden, and neither is anything it is part of. The logs
+        /// that lie there come last.
         var shown: [SCNNode] {
             var all: [SCNNode] = []
             func look(_ node: SCNNode) {
@@ -83,7 +88,7 @@ struct TimberNodesTests {
                 if node.geometry != nil { all.append(node) }
                 node.childNodes.forEach(look)
             }
-            nodes.childNodes.forEach(look)
+            (nodes.childNodes.filter { !($0 is Logs) } + [nodes.logs]).forEach(look)
             return all
         }
         var bits: [SCNNode] { nodes.childNodes.first { $0 is Bits }!.childNodes.filter { !$0.isHidden } }
@@ -239,6 +244,33 @@ struct TimberNodesTests {
             let own = try #require(node.geometry?.sources(for: .texcoord).last).pairs.map(\.y)
             #expect(own.allSatisfy { $0 == tint }, "\(Set(own)), and not \(tint)")
         }
+    }
+
+    /// **Where it is cut it looks like wood with the sun on it, too**: it has the colour of it, and one can
+    /// see the grain. It used to be as white as paper there.
+    @Test func whereItIsCutItIsTheColourOfWood() throws {
+        let grove = try Grove()
+        grove.strike(grove.felling.many)
+        grove.nodes.fell(try grove.fallen())
+        grove.go(20) { grove.events.contains(.settles) }
+        // One of its logs stood on end, looked at from above.
+        let log = try #require(grove.shown.last), size = simd_length(log.simdWorldTransform.columns.0), corners = try #require(log.geometry?.sources(for: .vertex).first?.places)
+        let end = corners.reduce(0) { max($0, $1.x) } * size, foot = SIMD3<Float>(29, 51, 25)
+        log.simdWorldTransform = simd_float4x4(translation: foot) * simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 0, 1))) * simd_float4x4(diagonal: SIMD4(size, size, size, 1))
+        let top = foot + SIMD3(0, end, 0)
+        grove.eye = top + SIMD3(0, 1.9, 0.02)
+        let picture = try grove.photograph(toward: top)
+        var dots: [SIMD3<Double>] = []
+        for y in 139..<161 {
+            for x in 139..<161 {
+                let at = (y * 300 + x) * 4
+                dots.append(SIMD3(Double(picture[at]), Double(picture[at + 1]), Double(picture[at + 2])))
+            }
+        }
+        let colour = dots.reduce(.zero, +) / Double(dots.count), lights = dots.map { ($0.x + $0.y + $0.z) / 3 }, light = (colour.x + colour.y + colour.z) / 3
+        let grain = (lights.reduce(0) { $0 + ($1 - light) * ($1 - light) } / Double(lights.count)).squareRoot()
+        #expect(colour.y < 230 && colour.x - colour.z > 80, "it is \(colour)")
+        #expect(grain > 7, "it is flat: \(grain)")
     }
 
     /// **It loses its leaves twig by twig**, each at a moment of its own, and not all of them at once like a
@@ -425,8 +457,9 @@ struct TimberNodesTests {
         again.nodes.lay(left)
         #expect(again.shown.count == grove.shown.count - 1)
         #expect(corners(again.shown[1]) == corners(grove.shown[2]) && again.shown[1].simdWorldTransform == grove.shown[2].simdWorldTransform)
-        #expect(left.logsInTheWay.count < all.logsInTheWay.count && left.stumpInTheWay == all.stumpInTheWay)
-        #expect(left.logsInTheWay.allSatisfy { all.logsInTheWay.contains($0) })
+        let (some, every) = (left.logs.flatMap(\.pieces), all.logs.flatMap(\.pieces))
+        #expect(some.count < every.count && left.stumpInTheWay == all.stumpInTheWay)
+        #expect(some.allSatisfy { every.contains($0) })
     }
 
     /// The next one can come down while the last one is still about it.

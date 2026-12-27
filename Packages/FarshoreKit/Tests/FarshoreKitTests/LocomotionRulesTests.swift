@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Testing
 @testable import FarshoreKit
 
@@ -113,5 +114,42 @@ struct LocomotionRulesTests {
         #expect(zip(depths, depths.dropFirst()).allSatisfy { $0 > $1 })
         // Slow, and never so slow that you could not walk back out.
         #expect(LocomotionRules.wadingFactor(depth: 50) > 0.3)
+    }
+
+    // MARK: - At their camp
+
+    /// **What is solid counts as much as the ground does**: a ring of logs leads nowhere, unless there is a gap in it.
+    @Test func aRingWithoutAGapLeadsNowhere() {
+        let ring = (0..<40).map { n in Obstacle(x: 32 + cos(Double(n) * .pi / 20) * 3, z: 32 + sin(Double(n) * .pi / 20) * 3, radius: 0.25) }
+        func leads(_ x: Double, _ ring: [Obstacle]) -> Bool { LocomotionRules.leadsAnywhere(fromX: x, z: 32, on: Ground.flat(), among: Obstacles(ring), trying: 0.5) }
+        #expect(!leads(32, ring) && leads(37, ring))
+        #expect(leads(32, Array(ring.dropFirst(6))) && leads(32, []))
+    }
+
+    /// Three steps behind the fire, so that it is the first thing they see. If there is something in the way there, beside it.
+    @Test func theyAreBehindTheirFireAsTheyLook() throws {
+        let camp = SIMD2(32.0, 32), fire = Obstacle(x: 32, z: 32, radius: FireKit.radius)
+        for heading in stride(from: 0.0, to: 6.2, by: 0.6) {
+            let ahead = SIMD2(sin(heading), cos(heading)), spot = try #require(LocomotionRules.beside(camp, looking: heading, on: Ground.flat(), among: Obstacles([fire])))
+            #expect(abs(simd_distance(spot, camp) - 1.9) < 1e-9 && simd_dot(camp - spot, ahead) > 1.8)
+            let barred = Obstacles([fire, Obstacle(x: spot.x, z: spot.y, radius: 0.3)]), other = try #require(LocomotionRules.beside(camp, looking: heading, on: Ground.flat(), among: barred))
+            #expect(abs(simd_distance(other, camp) - 1.9) < 1e-9 && simd_dot(camp - other, ahead) > 1.3 && barred.isClear(x: other.x, z: other.y, radius: Obstacles.body))
+        }
+    }
+
+    /// **However many logs lie round it, they are not in the fire, and they get away from there.** All of them were put down by
+    /// somebody who meant no harm.
+    @Test func logsRoundTheirFireDoNotShutThemIn() throws {
+        var random = SeededRandom(seed: 41)
+        for n in 0..<160 {
+            var solid = Obstacles([Obstacle(x: 32, z: 32, radius: FireKit.radius)])
+            for _ in 0..<(n % 20) {
+                let way = random.nextDouble() * 2 * .pi, far = 1.4 + random.nextDouble() * 1.4, lie = way + .pi / 2 + (random.nextDouble() - 0.5)
+                for part in [-0.6, -0.3, 0, 0.3, 0.6] { solid.add(Obstacle(x: 32 + sin(way) * far + sin(lie) * part, z: 32 + cos(way) * far + cos(lie) * part, radius: 0.13)) }
+            }
+            let spot = try #require(LocomotionRules.beside(SIMD2(32, 32), looking: random.nextDouble() * 6, on: Ground.flat(), among: solid), "in the fire, with \(n % 20) logs round it")
+            #expect(solid.isClear(x: spot.x, z: spot.y, radius: Obstacles.body) && simd_distance(spot, SIMD2(32, 32)) < 6)
+            #expect(LocomotionRules.leadsAnywhere(fromX: spot.x, z: spot.y, on: Ground.flat(), among: solid, trying: 0.2), "shut in by \(n % 20) logs")
+        }
     }
 }

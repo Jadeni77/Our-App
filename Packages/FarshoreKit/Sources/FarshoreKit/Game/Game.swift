@@ -502,6 +502,15 @@ final class Game {
         case .stop:
             haptics.play(.light)
             ask(.stop)
+        case .lift(let log):
+            haptics.play(.done)
+            ask(.lift(log))
+        case .putDown:
+            haptics.play(.light)
+            ask(.putDown)
+        case .burn(let fire, _):
+            haptics.play(.done)
+            ask(.burn(fire))
         }
     }
 

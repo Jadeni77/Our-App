@@ -414,6 +414,23 @@ struct SurvivalDriverTests {
         #expect(driver.hearths[0].left == FireRules.secondsPerStick)
     }
 
+    /// A log is five sticks at once, and costs them none. What could not be written down is still on their
+    /// shoulder.
+    @Test func aLogKeepsAFireGoingForANight() {
+        let fire = FirePosition(id: UUID(), x: 0, z: 0), driver = gatherer(owned: Stock(wood: 1), fires: [fire])
+        #expect(!driver.burnLog(on: fire.id), "not all of it goes on")
+        pass(LogRules.seconds + 1, driver)
+        let left = driver.hearths[0].left
+        #expect(!driver.burnLog(on: fire.id) { false })
+        #expect(driver.hearths[0].left == left)
+        #expect(driver.burnLog(on: fire.id))
+        #expect(driver.hearths[0].left == left + LogRules.seconds && driver.belongings.carried == Stock(wood: 1))
+        #expect(!driver.burnLog(on: fire.id), "and a second one does not")
+        #expect(!driver.burnLog(on: UUID()), "there is no such fire")
+        pass(FireRules.full + 5, driver)
+        #expect(driver.hearths[0].isOut && driver.burnLog(on: fire.id) && driver.hearths[0].left == LogRules.seconds)
+    }
+
     /// Once, and only of what they have on their back, and only if it is written down.
     @Test func anAxeIsMadeOfTwoSticksAndAStone() {
         let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 3, stone: 1))

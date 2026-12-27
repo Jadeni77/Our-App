@@ -49,6 +49,9 @@ public final class SurvivalDriver {
     /// here always means "it was taken, and there may be nothing there yet."
     public private(set) var pickedAt: [Int: Date] = [:]
 
+    /// What has something lying on it, by `ForagePoint.id`. It is still there, but there is no getting at it.
+    var covered: Set<Int> = []
+
     /// - Parameter owned: everything that has been gathered and not used, by the store. All of
     ///   it is on their back when a session begins.
     /// - Parameter hasAxe: by the store as well.
@@ -91,7 +94,7 @@ public final class SurvivalDriver {
         for i in hearths.indices { hearths[i].left = max(hearths[i].left - dt, 0) }
 
         let place = (x: playerX, z: playerZ), fires = hearths.map(\.fire)
-        func isThere(_ point: ForagePoint) -> Bool { ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) }
+        func isThere(_ point: ForagePoint) -> Bool { !covered.contains(point.id) && ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) }
         offer = ProximityRules.reachable(from: place, among: points) { isThere($0) && hasRoom(for: $0) }
         noRoomFor = ProximityRules.reachable(from: place, among: points) { isThere($0) && !hasRoom(for: $0) }?.supply
     }
@@ -161,6 +164,15 @@ public final class SurvivalDriver {
               belongings.carried.covers(FireRules.helping), spend(FireRules.helping) else { return false }
         use(FireRules.helping)
         hearths[i].left += FireRules.secondsPerStick
+        return true
+    }
+
+    /// A log on that fire. `false`, and nothing at all has changed, if not all of it goes on, or if it could
+    /// not be written down that there is one less: `keep` does that.
+    @discardableResult
+    public func burnLog(on fire: UUID, keep: () -> Bool = { true }) -> Bool {
+        guard let i = hearths.firstIndex(where: { $0.fire.id == fire }), LogRules.hasRoom(hearths[i].left), keep() else { return false }
+        hearths[i].left += LogRules.seconds
         return true
     }
 
