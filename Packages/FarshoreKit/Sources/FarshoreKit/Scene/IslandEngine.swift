@@ -327,6 +327,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         inbox = OSAllocatedUnfairLock(initialState: Inbox(framing: framing))
 
         super.init()
+        #if DEBUG
+        if let stage = Stage.current, let logs = stage["shelter"] { raise(Int(logs), stage) }
+        #endif
         if isDressed { scene.rootNode.addChildNode(TerrainNode(terrain: terrain, material: ground)) }
         if let greenery {
             greenery.materials.forEach(atmosphere.dress)
@@ -1123,6 +1126,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
+        if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1131,6 +1135,20 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         inbox.pitch = stage["pitch"] ?? inbox.pitch
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
         if stage["hold"] != nil { inbox.isHolding = true }
+    }
+    /// A shelter in front of them that so many logs are in already, and one more beside them if it is for them. They are from the trees
+    /// that are the farthest from there.
+    private func raise(_ many: Int, _ stage: Stage) {
+        guard let woodcutting else { return }
+        let here = SIMD2(stage["x"] ?? player.worldX, stage["z"] ?? player.worldZ), way = stage["facing"] ?? stage["heading"] ?? 0, ahead = SIMD2(sin(way), cos(way))
+        let spot = here + ahead * (stage["away"] ?? 2.6), beside = here + SIMD2(ahead.y, -ahead.x) * 0.75
+        func away(_ tree: Tree) -> Double { simd_distance(SIMD2(tree.thing.x, tree.thing.z), here) }
+        let trees = woodcutting.trees.sorted { away($0) > away($1) }.prefix(many / 2 + 1), names = trees.flatMap { tree in [0, 1].map { LogName(tree: tree.name, n: $0) } }
+        let felled = trees.map { tree in
+            FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z), way: 0, logs: [0, 1].map { stage["log"] == 1 && names[many] == LogName(tree: tree.name, n: $0) ? FelledTree.Log(x: beside.x, z: beside.y, yaw: way) : nil })
+        }
+        let built = BuiltShelter(id: UUID(), place: Shelter.Place(x: spot.x, z: spot.y, yaw: way + .pi + (stage["slant"] ?? 0)), logs: names.prefix(many).enumerated().map { BuiltShelter.Log(name: $1, isThinUp: $0 % 3 != 1) })
+        woodcutting.lay(felled, many > 0 ? [built] : [], near: here, among: &obstacles)
     }
     private var posed = 0
     #endif

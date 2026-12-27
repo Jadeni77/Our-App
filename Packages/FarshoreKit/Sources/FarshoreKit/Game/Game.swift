@@ -751,6 +751,7 @@ final class Game {
             case "warmth": card = .warmth
             case "fire": card = .fire
             case "axe": card = .axe
+            case "shelter": card = .shelter
             case "out": isOut = true
             default: break
             }
