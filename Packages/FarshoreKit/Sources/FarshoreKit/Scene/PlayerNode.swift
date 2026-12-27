@@ -31,6 +31,8 @@ public final class PlayerNode: SCNNode {
     /// Where the edge of their axe goes into the tree that they cut down, in the world: where it did
     /// with the last stroke, and where it will with the next. Whoever knows the tree says so.
     var edge: (last: SIMD3<Float>, next: SIMD3<Float>)?
+    /// The log that they have, and how it lay there. Or have just let go of: until their hands are beside them again.
+    private var log: (name: LogName, lie: simd_float4x4, carrying: Carrying)?
     /// How high the water has been on them, and how wet that still is.
     private var tide = (line: -1000.0, wet: 0.0)
 
@@ -57,7 +59,7 @@ public final class PlayerNode: SCNNode {
         worldZ = z
         velocity = .zero
         aside = 0
-        (errands, noises) = ([], [])
+        (errands, noises, log) = ([], [], nil)
         person?.getUp()
         if let facing { self.facing = facing }
         person?.node.simdOrientation = simd_quatf(angle: Float(self.facing), axis: SIMD3(0, 1, 0))
@@ -103,9 +105,47 @@ public final class PlayerNode: SCNNode {
 
     /// Down, and staying there until they are put somewhere else.
     func fall() {
-        (errands, noises) = ([], [])
+        (errands, noises, log) = ([], [], nil)
         person?.perform(.fall)
     }
+
+    // MARK: - With a log
+
+    /// The one that they have. It is theirs from when their hands are at it until they let go of it.
+    var carried: LogName? { log.flatMap { $0.carrying.isHeld ? $0.name : nil } }
+    /// How it is in this picture, from its own space into the world. `nil` if there is nobody to be seen.
+    var logLie: simd_float4x4? { person.flatMap { person in person.hands?.lie.map { person.node.simdWorldTransform * $0 } } }
+    /// Whether the thinner end of it is at their right hand, or in front of them.
+    var isThinRight: Bool? { log?.carrying.isThinRight }
+    /// Where that end is as they let go of it, from the other one: across in front of them.
+    var thinWay: SIMD3<Float>? { isThinRight.map { SIMD3(Float(cos(facing)), 0, Float(-sin(facing))) * ($0 ? -1 : 1) } }
+    /// Whether their hands are full, from when they are asked to lift one until they are beside them again.
+    var isHauling: Bool { log != nil || errands.contains { $0.haul != nil } }
+    /// The same one, once it is on their shoulder and as long as they have not been asked for anything else.
+    var shouldered: Carrying? { log.flatMap { $0.carrying.isUp && errands.isEmpty ? $0.carrying : nil } }
+
+    /// What they are just about to do with it: they stand there, and somebody has to say whether they may.
+    var getsRid: Errand.Haul? {
+        guard let first = errands.first, first.isBegun, log?.carrying.isUp == true else { return nil }
+        return first.haul
+    }
+    /// They may, or they keep it.
+    func getRid(_ way: Carrying.Way) { log?.carrying.getRid(way) }
+    func keepLog() { errands.removeAll { $0.haul != nil } }
+
+    /// Where they would come to a stop if they were to now.
+    var halt: SIMD2<Double> { SIMD2(worldX, worldZ) + velocity * (LocomotionRules.answering / nimble) }
+
+    /// How fast they get going, come to a stop and turn round, of how fast they do without a log.
+    private var nimble: Double { carried == nil ? 1 : 0.35 }
+    /// How much of what the thumb asks for their feet do. As long as a log takes both of their feet they stand, and nobody runs with
+    /// one. What they are asked to do with it comes before the thumb, for a moment: they come to a stop for that.
+    private var share: Double {
+        guard let carrying = log?.carrying, carrying.isHeld else { return 1 }
+        if let first = errands.first, first.haul != nil, first.waited < Self.patience { return 0 }
+        return carrying.pace * LogRules.pace / LocomotionRules.walkSpeed
+    }
+    private static let patience = 1.0
 
     /// The spot this far in front of the body.
     func ahead(_ distance: Double) -> (x: Double, z: Double) {
@@ -114,25 +154,26 @@ public final class PlayerNode: SCNNode {
 
     public func step(input: SIMD2<Double>, heading: Double, dt: Double, terrain: Terrain,
                      obstacles: Obstacles = .none) {
-        let asked = LocomotionRules.displacement(input: input, heading: heading, dt: 1)
+        let asked = LocomotionRules.displacement(input: input, heading: heading, dt: 1) * share
         noises = []
         // Nobody is kept from walking off. What they had not got to yet they take in passing, and
         // what they have in their hand they put away as they go.
         if asked != .zero {
             Errand.quiet(&errands)
-            for var errand in errands where !errand.isReached && errand.tree == nil { noises += errand.go(on: 1) }
-            // A tree is not something that can be taken in passing.
+            for var errand in errands where !errand.isReached && errand.tree == nil && errand.haul == nil { noises += errand.go(on: 1) }
+            // A tree is not something that can be taken in passing, and a log is not either.
             errands.removeAll { $0.tree == nil ? !$0.isReached : !$0.isBegun }
             for i in errands.indices where errands[i].tree != nil { errands[i].isLeft = true }
         }
         let wanted = asked == .zero ? onward(dt, terrain) : asked
-        velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt)
+        velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt * nimble)
         let before = SIMD2(worldX, worldZ)
         // Only where a step ends is looked at. So a picture that took long is several short
         // steps: in a single one they could go right over the last bit of a cliff.
         let steps = max((dt * 30).rounded(.up), 0)
         var turn = 0.0
         if velocity != .zero { for _ in 0..<Int(steps) { turn = walk(dt / steps, terrain, obstacles) } }
+        keepOff(obstacles, dt, terrain)
         settle(on: terrain)
         soak(dt, terrain)
 
@@ -142,7 +183,9 @@ public final class PlayerNode: SCNNode {
         aside += (turn - aside) * (1 - exp(-dt / 0.15))
         let ahead = asked == .zero ? errands.first { (!$0.isReached || person?.isBusy == true) && !$0.isLeft } : nil
         let toward = ahead.map { look(to: $0, from: before) } ?? LocomotionRules.turned(wanted, by: aside)
-        facing = FacingRules.face(current: facing, towards: toward, dt: dt)
+        facing = FacingRules.face(current: facing, towards: toward, dt: dt * nimble)
+        _ = log?.carrying.go(on: dt)
+        if log?.carrying.isOver == true { log = nil }
 
         defer { finish() }
         guard let person else { return heard = Person.Sounds() }
@@ -153,10 +196,12 @@ public final class PlayerNode: SCNNode {
         // that a slope, or a tree, slows the legs with the rest of them.
         let covered = SIMD2(worldX, worldZ) - before
         let sine = sin(facing), cosine = cos(facing), foot = terrain.height(atX: worldX, z: worldZ)
+        // Until it is off the ground they do not take it along when they turn.
+        if let log, log.carrying.isLying { self.log!.carrying.lies(person.node.simdWorldTransform.inverse * log.lie) }
         // Looking at what they go for, they may be going away from it.
         let isBack = ahead != nil && simd_dot(covered, SIMD2(sine, cosine)) < 0
         heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), seconds: dt,
-                            gaze: heading - facing, aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }) { spot in
+                            gaze: heading - facing, aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }, log: log?.carrying) { spot in
             let x = worldX + Double(spot.x) * cosine + Double(spot.y) * sine
             let z = worldZ - Double(spot.x) * sine + Double(spot.y) * cosine
             return Float(terrain.height(atX: x, z: z) - foot)
@@ -164,13 +209,25 @@ public final class PlayerNode: SCNNode {
         guard let first = errands.first, first.tree == nil else { return }
         if heard.hasDrawn || heard.isAtIt { errands[0].isDrawn = true }
         if heard.isAtIt { errands[0].grasp.map { person.hands?.take($0) } }
+        if heard.isAtIt { take(first, person) }
         if heard.isAtIt || errands[0].isReached { noises += errands[0].go(on: person.hands?.done ?? 1) }
+    }
+
+    /// If it is a log, it is theirs now.
+    private func take(_ errand: Errand, _ person: Person?) {
+        guard case .lifts(let name, let load, let lie, _)? = errand.haul else { return }
+        log = (name, lie, Carrying(load, lying: (person?.node.simdWorldTransform ?? simdWorldTransform).inverse * lie))
     }
 
     /// Done with the first of them: out of their hands and on their back in one and the same
     /// picture. With nobody to be seen there are no hands to wait for.
     private func finish() {
-        guard errands.first?.isBegun == true, person?.hands?.isAtWork != true else { return }
+        guard let first = errands.first, first.isBegun, person?.hands?.isAtWork != true else { return }
+        if let haul = first.haul {
+            if haul.isLifting, log == nil { take(first, person) }
+            // Rid of one they are when they have let go of it.
+            if !haul.isLifting, carried != nil { return }
+        }
         noises += errands[0].go(on: 1)
         errands.removeFirst()
     }
@@ -182,6 +239,8 @@ public final class PlayerNode: SCNNode {
     /// hand. From farther off they look where they go.
     private func look(to errand: Errand, from place: SIMD2<Double>) -> SIMD2<Double> {
         let way = errand.spot - place
+        // Beside a log they turn to it, and until then they look where they go.
+        if case .lifts(_, _, _, let stand)? = errand.haul, !errand.isBegun, !Self.offset(from: place, to: stand, beside: errand.spot).isBeside { return stand - place }
         guard let thick = errand.tree?.thick else { return way }
         let best = stand(by: thick), near = 1 - simd_smoothstep(1.0, 1.6, simd_length(way))
         return LocomotionRules.turned(way, by: -atan2(best.x, best.y) * near)
@@ -195,6 +254,10 @@ public final class PlayerNode: SCNNode {
             return person.hands?.aim(from: own(edge.last), to: own(edge.next), thick: Float(thick))
         }
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
+        if case .lifts(_, let load, let lie, _)? = errand.haul {
+            let own = person.node.simdWorldTransform.inverse * lie
+            return Hands.Aim(at: simd_make_float3(own * SIMD4(load.at(0).at, 1)), log: Carrying(load, lying: own))
+        }
         guard let reach = errand.reach else { return nil }
         // The edge of what they stand in is behind them. It is in front of them, too.
         let place = SIMD2(worldX, worldZ), way = errand.spot - place, away = max(simd_length(way), 1e-6), at = place + way / away * max(away - errand.edge + reach.into, Double(Hands.nearest))
@@ -208,6 +271,7 @@ public final class PlayerNode: SCNNode {
     /// - Returns: which way they walk for it, and how fast.
     private func onward(_ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         guard var next = errands.first, !next.isBegun else { return .zero }
+        if let haul = next.haul { return onward(for: haul, dt, terrain) }
         // For that one place is as good as another.
         if next.isAxe {
             let here = ahead(Self.arm)
@@ -234,8 +298,7 @@ public final class PlayerNode: SCNNode {
                 if person?.isBusy == true { return .zero }
                 edge = nil
             }
-            person?.perform(next.act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow)
-            errands[0].isBegun = true
+            begin(terrain)
             return .zero
         }
         person?.leave()
@@ -243,6 +306,65 @@ public final class PlayerNode: SCNNode {
         // Turning round comes first.
         return way / away * Self.pace * (isTooNear ? -0.5 : 1) * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
     }
+
+    /// Down for the first of them.
+    private func begin(_ terrain: Terrain) {
+        errands[0].isBegun = true
+        if let act = errands[0].act { person?.perform(act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow) }
+    }
+
+    /// How far they are off where they stand for a log: so much too near to it, and whether they are beside the middle
+    /// of it.
+    private static func offset(from place: SIMD2<Double>, to stand: SIMD2<Double>, beside log: SIMD2<Double>) -> (tooNear: Double, isBeside: Bool) {
+        let way = stand - place, out = simd_normalize(stand - log), near = simd_dot(way, out)
+        return (near, simd_length(way - out * near) < 0.15)
+    }
+
+    /// The same for a log: beside the middle of it to lift it, and up to a fire with it. To put it down they only turn round.
+    private func onward(for haul: Errand.Haul, _ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
+        let place = SIMD2(worldX, worldZ), sight = SIMD2(sin(facing), cos(facing)), spot = errands[0].spot
+        errands[0].waited += dt
+        /// Whether they are where they want to be, or cannot get any nearer to it. As long as they turn round they do not try.
+        func hasGot(to left: Double, _ ahead: Double) -> Bool {
+            let isNearer = left < errands[0].nearest - LogRules.pace / 4 * dt
+            (errands[0].nearest, errands[0].stuck) = isNearer ? (left, 0) : (errands[0].nearest, errands[0].stuck + (ahead > 0.7 ? dt : 0))
+            return left <= 0 || errands[0].stuck >= 0.5
+        }
+        if case .lifts(_, _, _, let stand) = haul {
+            let way = stand - place, away = max(simd_length(way), 1e-6), (tooNear, isBeside) = Self.offset(from: place, to: stand, beside: spot), isBack = isBeside && tooNear > 0
+            let ahead = max(simd_dot(isBack ? simd_normalize(spot - place) : way / away, sight), 0)
+            guard !hasGot(to: isBeside && abs(tooNear) < 0.1 ? 0 : away, ahead) else {
+                // Not from anywhere: their hands are where they are, and so is the log.
+                if away < 0.3 { begin(terrain) } else { errands.removeFirst() }
+                return .zero
+            }
+            person?.leave()
+            if isBack { person?.stepBack(by: tooNear) }
+            return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.15)) * ahead
+        }
+        let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - max(Self.arm, person?.room ?? 0) - 0.1, isFire = errands[0].edge > 0
+        let ahead = simd_dot(way / away, sight)
+        // They slow down before they are there: nobody stops dead with that on their shoulder.
+        guard !isFire || hasGot(to: left - 0.06, ahead) else { return way / away * LogRules.pace * min(left / 0.4, 1) * max(ahead, 0) }
+        // From farther off it does not get there.
+        guard !isFire || left < 0.35 else { errands.removeFirst(); return .zero }
+        errands[0].isBegun = ahead > 0.98 && simd_length(velocity) < 0.3
+        return .zero
+    }
+
+    /// The end of a log that is in front of them does not go through a trunk: it keeps them off it. The one behind them they do
+    /// not see.
+    private func keepOff(_ obstacles: Obstacles, _ dt: Double, _ terrain: Terrain) {
+        guard let front = log?.carrying.front, log?.carrying.isUp == true else { return }
+        let place = SIMD2(worldX, worldZ), sine = sin(facing), cosine = cos(facing), left = Double(front.x), ahead = Double(front.y) - Self.end
+        let end = place + SIMD2(left * cosine + ahead * sine, ahead * cosine - left * sine), off = obstacles.step(from: end, to: end, body: Self.end, above: Self.over) - end, far = simd_length(off)
+        guard far > 1e-9 else { return }
+        let there = place + off / far * min(far, 3 * dt)
+        guard obstacles.step(from: place, to: there) == there, LocomotionRules.canStand(atX: there.x, z: there.y, on: terrain) else { return }
+        (worldX, worldZ) = (there.x, there.y)
+    }
+    /// How thick that end is, more or less, and what it goes over: whatever is not as high as their chest.
+    private static let end = 0.13, over = 1.2
 
     /// One step, and by how much it had to turn aside.
     private func walk(_ dt: Double, _ terrain: Terrain, _ obstacles: Obstacles) -> Double {

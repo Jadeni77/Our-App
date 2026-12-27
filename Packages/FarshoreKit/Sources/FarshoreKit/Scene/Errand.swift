@@ -8,7 +8,8 @@ import simd
 /// they are done with it it is not on their back. Of a fire they put down one thing after the other,
 /// or take it back. All of that is read off one list of these, so that no two of them can disagree.
 struct Errand {
-    let act: Person.Act
+    /// `nil` for what they do on their feet, with a log on their shoulder.
+    let act: Person.Act?
     var spot: SIMD2<Double>
     /// How far its edge is from the middle of it.
     let edge: Double
@@ -55,9 +56,22 @@ struct Errand {
     /// is on its way over their shoulder then, and until it is there they do nothing else.
     var isEnding = false, isLeft = false
 
+    /// What they do with a log.
+    var haul: Haul?
+    enum Haul {
+        /// They take it from where it lies, and stand beside the middle of it for that.
+        case lifts(LogName, Carrying.Load, lie: simd_float4x4, from: SIMD2<Double>)
+        /// The one on their shoulder goes there, or onto that fire.
+        case puts(FelledTree.Log), burns(UUID)
+
+        var isLifting: Bool { if case .lifts = self { true } else { false } }
+    }
+
     /// How near they have got to where they get down for it, and for how many seconds they have got
     /// no nearer.
     var nearest = Double.infinity, stuck = 0.0
+    /// How long ago they were asked to, for whoever has a log on their shoulder.
+    var waited = 0.0
     /// Whether they are down at it, and whether what they need for it is off their back.
     var isBegun = false, isDrawn = false
     /// How much of it is done, 0 to 1. `nil` until their hands have got to it.
@@ -93,6 +107,18 @@ struct Errand {
             errands[i].noises.removeAll { $0.what == .hiss }
         }
     }
+
+    /// A log onto their shoulder. They stand there for it, next to the middle of it.
+    static func lifting(_ log: Logs.Log, from spot: SIMD2<Double>) -> Errand {
+        let lying = log.lying
+        return Errand(act: .lift, spot: lying.middle, edge: lying.thick, noises: [(.wood, 0)], haul: .lifts(log.name, log.load, lie: log.lie, from: spot))
+    }
+
+    /// Off their shoulder again, onto the ground there.
+    static func putting(down place: FelledTree.Log) -> Errand { Errand(act: nil, spot: SIMD2(place.x, place.z), edge: 0, haul: .puts(place)) }
+
+    /// Or onto that fire.
+    static func burning(on fire: FirePosition) -> Errand { Errand(act: nil, spot: SIMD2(fire.x, fire.z), edge: FireKit.radius, haul: .burns(fire.id)) }
 
     /// Cutting down that tree, whose trunk is there, and so thick.
     static func felling(_ name: Int, at spot: SIMD2<Double>, thick: Double) -> Errand { Errand(act: .chop, spot: spot, edge: 0, tree: Trunk(name: name, thick: thick)) }

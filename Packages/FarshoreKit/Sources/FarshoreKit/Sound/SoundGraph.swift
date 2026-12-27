@@ -219,6 +219,7 @@ private extension Noise {
         case .crack: return "sound-crack"
         case .crown: return "sound-crown"
         case .thud: return "sound-thud"
+        case .log: return "sound-log"
         case .cord: return "sound-cord"
         case .gull: return "sound-gull"
         case .owl: return "sound-owl"

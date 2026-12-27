@@ -55,6 +55,10 @@ public enum ContextualAction: Hashable, Sendable {
     /// The tree that is called that (`Tree.name`). They go on until it falls, or until they are told to stop.
     case cutDown(Int)
     case stop
+    /// A log onto their shoulder, off it again, or onto that fire. One that is out is lit by it, as by a stick.
+    case lift(LogName)
+    case putDown
+    case burn(UUID, isOut: Bool)
 
     /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
     /// nothing. A fire is one of three there will ever be, and putting one out is
@@ -62,7 +66,7 @@ public enum ContextualAction: Hashable, Sendable {
     /// to mean it.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop: return false
+        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .putDown, .burn: return false
         case .buildFire, .putOut: return true
         }
     }
@@ -73,7 +77,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
         case .makeAxe: return AxeRules.price
-        case .take, .takeBack, .putOut, .cutDown, .stop: return .none
+        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn: return .none
         }
     }
 }
@@ -188,9 +192,10 @@ public enum PlacementRules {
     ///     room for.
     ///   - dropped: where what they left behind is lying.
     ///   - tree: the nearest in reach that can be cut down.
+    ///   - log: the nearest in reach that they can get beside.
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
-    ///   - isCutting: whether they are at that already.
-    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
+    ///   - isCutting: whether they are cutting down a tree already.
+    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
                              seaLevel: Double, hearths: [Hearth], carried: Stock, hasAxe: Bool, isStanding: Bool, isCutting: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
@@ -208,8 +213,26 @@ public enum PlacementRules {
         }
         let held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires) ? .buildFire : nil)
         if let tree, hasAxe, isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
+        if let log, isStanding {
+            let end = log.nearest(to: SIMD2(playerX, playerZ))
+            near.append((Offer(tap: .lift(log.name), hold: held), away(end.x, end.y)))
+        }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
         let canMakeAxe = !hasAxe && isStanding && carried.covers(AxeRules.price) && !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel)
         return Offer(tap: canMakeAxe ? .makeAxe : nil, hold: held)
+    }
+
+    /// The fire they are standing at, if all of a log still goes on it.
+    public static func fireToBurnALog(atX x: Double, z: Double, hearths: [Hearth]) -> Hearth? {
+        ProximityRules.nearestInReach(from: (x: x, z: z), among: hearths, at: { (x: $0.fire.x, z: $0.fire.z) }) { LogRules.hasRoom($0.left) }
+    }
+
+    /// What the button does for somebody with a log on their shoulder. There is nothing to be done with that but
+    /// to put it somewhere, and nothing else to be done with both hands on it.
+    ///
+    /// - Parameter hasRoom: whether there is anywhere round them to put it down.
+    public static func offer(withLogAtX x: Double, z: Double, hearths: [Hearth], hasRoom: Bool) -> Offer {
+        if let hearth = fireToBurnALog(atX: x, z: z, hearths: hearths) { return Offer(tap: .burn(hearth.fire.id, isOut: hearth.isOut)) }
+        return Offer(tap: hasRoom ? .putDown : nil)
     }
 }

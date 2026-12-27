@@ -109,6 +109,32 @@ struct FallingTree: Shape {
     }
 }
 
+/// A log with the stub of a branch on it. The end that was cut is to the left, with a ring to be seen in it.
+struct CutLog: Shape {
+    /// Its width by its height.
+    static let shape: CGFloat = 1.72
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        /// The end, or as much of it as that from its middle.
+        func end(_ share: CGFloat, and more: CGFloat = 0) -> Path {
+            let wide = (0.145 * share + more) * box.width, high = (0.375 * share + more * 1.2) * box.height, middle = at(0.145, 0.625)
+            return Path(ellipseIn: CGRect(x: middle.x - wide, y: middle.y - high, width: 2 * wide, height: 2 * high))
+        }
+        var wood = Path()
+        wood.move(to: at(0.145, 0.25))
+        wood.addLine(to: at(0.60, 0.267))
+        wood.addLine(to: at(0.675, 0.005))
+        wood.addLine(to: at(0.815, 0.07))
+        wood.addLine(to: at(0.80, 0.275))
+        wood.addLine(to: at(0.895, 0.31))
+        wood.addCurve(to: at(0.895, 0.93), control1: at(1.035, 0.36), control2: at(1.035, 0.88))
+        wood.addLine(to: at(0.145, 1))
+        wood.closeSubpath()
+        return wood.subtracting(end(1, and: 0.043)).union(end(1).subtracting(end(0.68)).union(end(0.38)))
+    }
+}
+
 /// Sticks tied together. What somebody was carrying, where they fell.
 struct SticksInABundle: Shape {
     func path(in box: CGRect) -> Path {
@@ -119,6 +145,26 @@ struct SticksInABundle: Shape {
         }
         let cord = Path(CGRect(x: box.midX - side * 0.3, y: box.midY + side * 0.13, width: side * 0.6, height: side * 0.075))
         return stick(-24, to: -0.05).union(stick(22, to: 0.05, isTurned: true)).union(stick(0, to: 0)).subtracting(cord)
+    }
+}
+
+/// A log, and over it what becomes of it: a flame, or an arrow to the ground.
+struct LogBelow: View {
+    let symbol: String
+    var weight = Font.Weight.regular
+    /// How high that is, as a share of all of it.
+    let high: CGFloat
+
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height), low = side / CutLog.shape
+            ZStack {
+                // Beside the stub of the branch.
+                Image(systemName: symbol).resizable().fontWeight(weight).scaledToFit().frame(height: side * high).offset(x: -side * 0.06, y: -side * (1 - high) / 2)
+                CutLog().frame(width: side, height: low).offset(y: (side - low) / 2)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
     }
 }
 
@@ -170,7 +216,7 @@ struct StockRow: View {
         switch action {
         case .buildFire, .makeAxe: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .take, .takeBack, .putOut, .cutDown, .stop: return nil
+        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn: return nil
         }
     }
 

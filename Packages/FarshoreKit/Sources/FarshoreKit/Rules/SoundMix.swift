@@ -17,6 +17,8 @@ enum Noise: Hashable, Sendable {
     /// An axe into a tree, another bit of it giving way, its leaves and twigs on their way down, and the
     /// trunk on the ground.
     case chop, crack, crown, thud
+    /// One log of it, let go of, on the ground or on a fire.
+    case log
     /// A cord pulled round a stick and a stone.
     case cord
     case gull, owl
@@ -32,7 +34,7 @@ enum Noise: Hashable, Sendable {
         case .stick, .cord: return 4
         case .clack, .chop: return 6
         case .feed, .crack: return 3
-        case .pick, .stone, .gull: return 2
+        case .pick, .stone, .gull, .log: return 2
         default: return 1
         }
     }
@@ -147,7 +149,7 @@ enum SoundMix {
         case .drink, .light, .hiss: return times(-4)
         // A tree that comes down is the loudest thing there is on the island, from the first of it to the last.
         case .chop: return times(-5)
-        case .crack: return times(-4)
+        case .crack, .log: return times(-4)
         case .crown: return times(-3)
         case .thud: return times(-2)
         case .cord: return times(-10)

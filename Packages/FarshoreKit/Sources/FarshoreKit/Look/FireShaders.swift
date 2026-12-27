@@ -9,7 +9,7 @@ import Foundation
 ///
 /// One that has just been lit is drawn small, one that runs out smaller and smaller, and how
 /// small is how far it has got. And what burns has been burning for as long as it is deeper than
-/// it is wide: see `CampfireNode`.
+/// it is wide: see `CampfireNode` and `BurningLog`.
 extension Shaders {
     private static let howBig = "length(scn_node.modelTransform[1].xyz)"
     private static let howBurnt = "saturate((length(scn_node.modelTransform[2].xyz) / length(scn_node.modelTransform[0].xyz) - 1.0) * 50.0)"
@@ -24,7 +24,49 @@ extension Shaders {
     ///
     /// fireLumps: how many lumps there are to its picture, across and along, how wide the cracks are
     /// between them, and how much of it is ash where it is not so hot. Stone does not crack.
-    static let charred = """
+    static let charred = charred(burnt: howBurnt, big: howBig, lumps: "fireLumps.xy")
+
+    /// The same for a log that lies on it. How hot that is, is how much higher than wide it is drawn, and where it was cut its
+    /// picture is much smaller: there `fireLumps` has a number of its own for that.
+    static let charredLog = charred(burnt: "1.0", big: "mix(\(CampfireNode.embers), \(CampfireNode.sunk), saturate((length(scn_node.modelTransform[1].xyz) / length(scn_node.modelTransform[0].xyz) - 1.0) * 50.0))",
+                                    lumps: "mix(fireLumps.x, fireLumps.y, fsFresh)")
+
+    /// How much is left of the thickness of half a log so far out from the middle of it, `whole` as long, when that much of it
+    /// has burnt: see `BurningLog.Half`.
+    static let eaten = """
+    static float fsEaten(float far, float whole, float gone) {
+        float end = (whole + \(BurningLog.Half.point)) * gone - \(BurningLog.Half.point);
+        return smoothstep(end, end + \(BurningLog.Half.point), far) * (1.0 - \(BurningLog.Half.thins) * gone);
+    }
+    """
+
+    /// For a log on a fire: thinner where it has burnt, and black there. It is hottest where there is least left of it, and on
+    /// its under side.
+    static let burningShape = """
+    #pragma varyings
+    \(plantVaryings)
+    #pragma declaration
+    \(eaten)
+    #pragma body
+    float2 fsPack = _geometry.texcoords[1];
+    float fsSheet = floor(fsPack.x * 0.5), fsSize = length(scn_node.modelTransform[0].xyz), fsGone = saturate((length(scn_node.modelTransform[2].xyz) / fsSize - 1.0) * 50.0);
+    float fsFar = abs(_geometry.position.x) * fsSize, fsWhole = _geometry.texcoords[2].x * fsSize, fsLeft = fsEaten(fsFar, fsWhole, fsGone);
+    // Where it gets thinner its bark no longer looks straight out.
+    float fsSteep = (fsEaten(fsFar + 0.01, fsWhole, fsGone) - fsEaten(fsFar - 0.01, fsWhole, fsGone)) / 0.02;
+    float3 fsN = _geometry.normal;
+    fsN.x -= sign(_geometry.position.x) * fsSteep * length(_geometry.position.yz) * fsSize * length(fsN.yz);
+    _geometry.normal = normalize(fsN);
+    _geometry.position.yz *= fsLeft;
+    out.fsOut = normalize((scn_node.modelTransform * float4(_geometry.normal, 0.0)).xyz);
+    float fsBlack = -0.12 + (fsWhole + 0.3) * (1.0 - exp(-5.0 * fsGone));
+    fsBlack = 1.0 - smoothstep(fsBlack - 0.15, fsBlack + 0.15, fsFar);
+    out.fsUV = float3(_geometry.texcoords[0], fsSheet);
+    out.fsLook = float4(fsPack.x - 2.0 * fsSheet, fsPack.y, 1.0, fsBlack * (0.70 + 0.32 * (1.0 - smoothstep(0.25, 0.85, fsLeft)) + 0.12 * saturate(-out.fsOut.y)));
+    out.fsFrom = float4(0.0);
+    out.fsLine = float3(0.0);
+    """
+
+    private static func charred(burnt: String, big: String, lumps: String) -> String { """
     #pragma arguments
     \(solidArguments)
     float4 fireClock;
@@ -53,11 +95,11 @@ extension Shaders {
     }
     #pragma body
     \(solidBody)
-    float fsHot = in.fsLook.w, fsBurnt = \(howBurnt), fsBig = \(howBig);
+    float fsHot = in.fsLook.w, fsBurnt = \(burnt), fsBig = \(big);
     float fsSoot = smoothstep(0.02, 0.70, fsHot) * fsBurnt;
     _surface.roughness = mix(_surface.roughness, 0.95, fsSoot);
     float3 fsChar = float3(0.014, 0.012, 0.011);
-    float2 fsAlong = in.fsUV.xy * fireLumps.xy;
+    float2 fsAlong = in.fsUV.xy * \(lumps);
     // From far off a lump is smaller than a dot of the screen, and all of them are one glow.
     float fsFar = max(length(dfdx(fsAlong)), length(dfdy(fsAlong)));
     if (fireLumps.x > 0.0) {
@@ -81,6 +123,7 @@ extension Shaders {
     }
     _surface.diffuse = float4(mix(_surface.diffuse.rgb, fsChar, fsSoot * 0.95), 1.0);
     """
+    }
 
     /// A card to each tongue. The mesh says where its foot is; texcoord 0 is
     /// the corner, texcoord 1 how wide and how tall, and the normal carries a

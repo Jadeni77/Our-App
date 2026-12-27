@@ -373,6 +373,44 @@ struct WorldStoreTests {
         #expect(try store.felled(among: [659], worldID: world).first?.logs == [Self.big.logs[0], nil, Self.big.logs[2]])
     }
 
+    private static let middle = LogName(tree: big.tree, n: 1), elsewhere = FelledTree.Log(x: 240.5, z: 260, yaw: 1.1)
+
+    /// **A log lies where it was last put down**, for whoever opens the island next, and the others lie where
+    /// they did.
+    @Test func aLogLiesWhereItWasPutDown() throws {
+        let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
+        try store.fell(Self.big, worldID: world, now: now)
+        try store.move(Self.middle, to: Self.elsewhere, worldID: world, now: now + 9)
+        let next = WorldStore(context: ModelContext(container))
+        #expect(try next.felled(among: [659], worldID: world).first?.logs == [Self.big.logs[0], Self.elsewhere, Self.big.logs[2]])
+        // When that was is what two phones will have to go by.
+        let id = FarshorePlacement.logID(1, of: FarshorePlacement.treeID(659, worldID: world))
+        #expect(try next.livePlacements(worldID: world, of: [.log]).filter { $0.updatedAt == now + 9 && $0.createdAt == now }.map(\.id) == [id])
+    }
+
+    /// **What has burnt is gone**, and does not come back by being put down somewhere.
+    @Test func aLogThatHasBurntIsGone() throws {
+        let store = try store(), world = UUID(), now = Date()
+        try store.fell(Self.big, worldID: world, now: now)
+        try store.burn(Self.middle, worldID: world, now: now)
+        #expect(try store.felled(among: [659], worldID: world).first?.logs == [Self.big.logs[0], nil, Self.big.logs[2]])
+        #expect(throws: WorldStoreError.self) { try store.move(Self.middle, to: Self.elsewhere, worldID: world, now: now) }
+        #expect(throws: WorldStoreError.self) { try store.burn(Self.middle, worldID: world, now: now) }
+        #expect(throws: WorldStoreError.self) { try store.burn(LogName(tree: 3, n: 0), worldID: world, now: now) }
+        #expect(try store.felled(among: [659], worldID: world).first?.logs == [Self.big.logs[0], nil, Self.big.logs[2]])
+    }
+
+    /// Every copy that there is of it, or the oldest of them would have it back where it was.
+    @Test func everyCopyOfALogGoesWithIt() throws {
+        let store = try store(), world = UUID(), now = Date()
+        try store.fell(Self.big, worldID: world, now: now + 60)
+        try store.fell(Self.big, worldID: world, now: now)
+        try store.move(Self.middle, to: Self.elsewhere, worldID: world, now: now + 90)
+        #expect(try store.felled(among: [659], worldID: world).first?.logs[1] == Self.elsewhere)
+        try store.burn(Self.middle, worldID: world, now: now + 95)
+        #expect(try store.felled(among: [659], worldID: world).first?.logs == [Self.big.logs[0], nil, Self.big.logs[2]])
+    }
+
     /// **Two phones, one island, and one tree that both of them cut down** before either had heard of the
     /// other. There was one tree, and it lies the way that it was cut down first, with its logs where they
     /// came to lie then.
@@ -504,8 +542,8 @@ struct WorldStoreTests {
 /// not be quietly written by the next save that happens to work.
 struct WorldStoreSaveFailureTests {
     /// One fire in the store and nothing else, and then no more writes — see `UnwritableStore`.
-    private func unwritable() throws -> UnwritableStore {
-        try UnwritableStore(fireAtX: 1, z: 1, with: .none)
+    private func unwritable(hasLogs: Bool = false) throws -> UnwritableStore {
+        try UnwritableStore(fireAtX: 1, z: 1, with: .none, felled: hasLogs ? UnwritableStore.felled : nil)
     }
 
     /// The row that was refused must not be in the live set afterwards — not
@@ -591,6 +629,16 @@ struct WorldStoreSaveFailureTests {
             }
             #expect(try kept.store.felled(among: 0..<100, worldID: kept.worldID).isEmpty)
             #expect(try kept.store.livePlacements(worldID: kept.worldID).map(\.id) == [kept.seededID])
+        }
+    }
+
+    /// It lies where it lay.
+    @Test func aLogThatWasNotSavedIsWhereItWas() throws {
+        let kept = try unwritable(hasLogs: true), log = LogName(tree: 7, n: 0)
+        for _ in 0..<2 {
+            #expect(throws: (any Error).self) { try kept.store.move(log, to: FelledTree.Log(x: 240.5, z: 260, yaw: 1.1), worldID: kept.worldID, now: Date()) }
+            #expect(throws: (any Error).self) { try kept.store.burn(log, worldID: kept.worldID, now: Date()) }
+            #expect(try kept.store.felled(among: 0..<100, worldID: kept.worldID) == [UnwritableStore.felled])
         }
     }
 

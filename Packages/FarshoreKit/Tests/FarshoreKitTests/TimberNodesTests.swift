@@ -21,6 +21,9 @@ struct TimberNodesTests {
         private(set) var events: [Fall.Event] = []
         private let scene = SCNScene(), camera = SCNNode(), atmosphere: Atmosphere
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        /// Nobody is anywhere near.
+        private let nobody = PlayerNode()
+        private var obstacles = Obstacles.none
 
         init(on terrain: Terrain = Ground.flat()) throws {
             self.terrain = terrain
@@ -53,6 +56,7 @@ struct TimberNodesTests {
         func go(_ seconds: Double, until isSo: () -> Bool = { false }) {
             for _ in 0..<Int((seconds / Self.frame).rounded()) {
                 events += nodes.step(Self.frame, eye: eye, sky: atmosphere.state)
+                _ = nodes.logs.step(nobody, Self.frame, eye: eye, among: &obstacles)
                 if isSo() { break }
             }
             greenery.apply(eye: eye, player: eye, fires: [], bare: [])
@@ -75,7 +79,8 @@ struct TimberNodesTests {
             return bytes
         }
 
-        /// What is to be seen of its shapes: everything that is not hidden, and neither is anything it is part of.
+        /// What is to be seen of its shapes: everything that is not hidden, and neither is anything it is part of. The logs
+        /// that lie there come last.
         var shown: [SCNNode] {
             var all: [SCNNode] = []
             func look(_ node: SCNNode) {
@@ -83,7 +88,7 @@ struct TimberNodesTests {
                 if node.geometry != nil { all.append(node) }
                 node.childNodes.forEach(look)
             }
-            nodes.childNodes.forEach(look)
+            (nodes.childNodes.filter { !($0 is Logs) } + [nodes.logs]).forEach(look)
             return all
         }
         var bits: [SCNNode] { nodes.childNodes.first { $0 is Bits }!.childNodes.filter { !$0.isHidden } }
@@ -425,8 +430,9 @@ struct TimberNodesTests {
         again.nodes.lay(left)
         #expect(again.shown.count == grove.shown.count - 1)
         #expect(corners(again.shown[1]) == corners(grove.shown[2]) && again.shown[1].simdWorldTransform == grove.shown[2].simdWorldTransform)
-        #expect(left.logsInTheWay.count < all.logsInTheWay.count && left.stumpInTheWay == all.stumpInTheWay)
-        #expect(left.logsInTheWay.allSatisfy { all.logsInTheWay.contains($0) })
+        let (some, every) = (left.logs.flatMap(\.pieces), all.logs.flatMap(\.pieces))
+        #expect(some.count < every.count && left.stumpInTheWay == all.stumpInTheWay)
+        #expect(some.allSatisfy { every.contains($0) })
     }
 
     /// The next one can come down while the last one is still about it.

@@ -28,10 +28,17 @@ public final class CampfireNode: SCNNode {
     /// How much of it is there, 0 to 1 as `Laying` has it. It is all in one as long as nobody is at
     /// it, and in pieces while they are.
     private var laid: Double
-    private var ring = SCNNode(), wood = SCNNode()
+    private let bed = SCNNode(), ring = SCNNode(), wood = SCNNode()
     private var pieces: [Piece] = []
     /// What the wood leaves behind as it burns. Nobody lays that.
     private let coals = SCNNode()
+    /// The logs on it, the oldest first.
+    private var logs: [BurningLog] = []
+    /// How high the wood is under them, and how near to each other two of them can lie, as an angle.
+    private static let tips: Float = 0.58, apart = 35 * Float.pi / 180
+    /// And how far one that leans reaches beyond the stone it leans on.
+    private static let over: Float = 0.05
+
     private struct Piece {
         let node: SCNNode
         /// Which of their hands has it, 0 for the right one, and when it leaves it.
@@ -100,7 +107,6 @@ public final class CampfireNode: SCNNode {
         if let kit {
             let lean = SIMD3(Float(terrain.height(atX: x - 0.7, z: z) - terrain.height(atX: x + 0.7, z: z)), 1.4,
                              Float(terrain.height(atX: x, z: z - 0.7) - terrain.height(atX: x, z: z + 0.7)))
-            let bed = SCNNode()
             bed.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(lean)) * simd_quatf(angle: Float(beat), axis: SIMD3(0, 1, 0))
             for part in [ring, wood, coals] { bed.addChildNode(part) }
             coals.geometry = kit.coals.toItself()
@@ -129,7 +135,66 @@ public final class CampfireNode: SCNNode {
     func settle() {
         (laid, isLit, burnt) = (1, true, 1)
         (age, stoked, had, climbed, gone) = (.infinity, .infinity, nil, 1, 0)
+        for log in logs { log.node.removeFromParentNode() }
+        logs = []
     }
+
+    // MARK: - Logs on it
+
+    /// Where a log comes to lie that somebody throws onto it, from its own space into the world: across the fire with its thinner
+    /// end that way, or as nearly that way as those let it that are there already.
+    func lie(of log: Logs.Log, along way: SIMD3<Float>) -> simd_float4x4? {
+        guard let kit else { return nil }
+        let there = bed.simdConvertVector(way, from: nil), angle = free(atan2(there.z, there.x)), roll = Float(Fall.place(of: log.lie).roll)
+        func turned(_ rise: Float) -> simd_float3x3 { Timber.Log.turned(along: SIMD3(cos(angle) * cos(rise), sin(rise), sin(angle) * cos(rise)), roll: roll) }
+        var rise: Float = 0, high: Float = 0, shift: Float = 0
+        // Which stones it lies on depends on how much it leans, and that on the stones.
+        for _ in 0..<4 {
+            let turn = turned(rise), seats = [Float(-1), 1].map { kit.seat(of: log.load, turned: turn, toward: $0, shifted: shift) }, far = seats[0].far + seats[1].far, share = seats[0].far / far
+            let stones = seats.map { $0.high + $0.thick }, ends = BurningLog.rests(on: stones, share: share, over: under(logs.count, log.load.thick) + log.load.reach(shift, turn).down)
+            (rise, high) = (atan2(ends[1] - ends[0], far), simd_mix(ends[0], ends[1], share))
+            // Held up in the middle it has only the one stone. Leaning, it may be too short for that, and then it lies farther over there.
+            shift = ends[1] > stones[1] ? max(seats[0].along + Self.over - log.load.long(-1), 0) : 0
+        }
+        let turn = turned(rise), middle = SIMD3(0, high, 0) - turn.columns.0 * shift, sized = turn * log.size
+        return bed.simdWorldTransform * simd_float4x4(SIMD4(sized.columns.0, 0), SIMD4(sized.columns.1, 0), SIMD4(sized.columns.2, 0), SIMD4(middle, 1))
+    }
+
+    /// That angle, or the nearest to it at which there is room for another one.
+    private func free(_ angle: Float) -> Float {
+        /// From the one to the other. Each of them has two ends, and it is no matter which is which.
+        func off(_ a: Float, _ b: Float) -> Float { (a - b).remainder(dividingBy: .pi) }
+        let taken = logs.map(\.angle), tries = [angle] + taken.flatMap { [$0 - Self.apart, $0 + Self.apart] }
+        let best = tries.filter { one in taken.allSatisfy { abs(off(one, $0)) > Self.apart - 0.01 } }.min { abs(off($0, angle)) < abs(off($1, angle)) }
+        return angle + (best.map { off($0, angle) } ?? 0)
+    }
+
+    /// How high that is which is under the middle of one of them: the wood, whose tips are hidden in it, or another one.
+    private func under(_ n: Int, _ thick: Float) -> Float {
+        max(Self.tips * wood.simdScale.y + 0.03 - 2 * thick, logs[..<n].compactMap(\.top).max() ?? 0)
+    }
+
+    /// It lies there now, and burns.
+    func burn(_ log: Logs.Log) {
+        guard let kit else { return }
+        logs.append(BurningLog(log, at: bed.simdWorldTransform.inverse * log.lie, on: kit))
+        bed.addChildNode(logs[logs.count - 1].node)
+    }
+
+    /// Seconds for which there is something left of them.
+    private var rest: Double { logs.reduce(0) { $0 + $1.rest } }
+
+    /// All of them burn at once, and before the wood under them, which lasts as long as the fire does. Whoever takes it apart
+    /// is through with them before the first of the stones.
+    private func burnLogs(_ dt: Double, isOut: Bool) {
+        guard !logs.isEmpty else { return }
+        let most = Float(simd_smoothstep(Laying.wood[0], Laying.seconds, laid * Laying.seconds)), hot = Float(min(high * 4, 1))
+        for (n, log) in logs.enumerated() { log.burn(for: isOut ? 0 : dt / Double(logs.count), over: under(n, log.thick), most: most, hot: hot, dt) }
+        for log in logs where log.isGone { log.node.removeFromParentNode() }
+        logs.removeAll(where: \.isGone)
+    }
+
+    // MARK: - One frame
 
     /// One frame: what hour it is, how much there is left in it, and how the flames happen to
     /// be leaping.
@@ -147,6 +212,7 @@ public final class CampfireNode: SCNNode {
         if laid >= 1 { isLit = true }
         rise(by: max(seconds - looked, 0), isOut: left <= 0 || !isLit, dt)
         looked = seconds
+        burnLogs(dt, isOut: left <= 0 || !isLit)
         run(down: left, dt)
         // A flame goes up at once and sinks as it runs out of wood.
         let caught = Float(simd_smoothstep(0, Self.catching, age)), t = seconds + beat
@@ -244,7 +310,7 @@ public final class CampfireNode: SCNNode {
         // it at once.
         if let had, left > had + 1 { if had <= 0 { age = 0 } else { stoked = 0 } }
         if let had, isOut, had > 1 { isDoused = true }
-        let now = (high: FireRules.strength(left), pile: Self.pile(left), ash: isOut ? 1.0 : 0)
+        let own = left - rest, now = (high: FireRules.strength(left), pile: Self.pile(own), ash: isOut || own < 1 ? 1.0 : 0)
         func follow(_ value: inout Double, _ to: Double, up: Double, down: Double) {
             value += (to - value) * (had == nil ? 1 : 1 - exp(-dt * (to > value ? up : down)))
         }

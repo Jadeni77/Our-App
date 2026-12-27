@@ -56,17 +56,18 @@ public struct Obstacles: Sendable {
     /// Where a step from one spot to another really ends: beside whatever was
     /// in the way, having slid along it. Wedged between two things, you stay
     /// where you were.
-    public func step(from start: SIMD2<Double>, to goal: SIMD2<Double>, body: Double = Obstacles.body) -> SIMD2<Double> {
+    /// - Parameter above: for something that is so far off the ground, and goes over whatever is not that high.
+    public func step(from start: SIMD2<Double>, to goal: SIMD2<Double>, body: Double = Obstacles.body, above: Double = 0) -> SIMD2<Double> {
         var at = goal
         for _ in 0..<4 {
-            guard let hit = blocking(at, body) else { return at }
+            guard let hit = blocking(at, body, above) else { return at }
             let off = SIMD2(at.x - hit.x, at.y - hit.z)
             let away = (off.x * off.x + off.y * off.y).squareRoot()
             // Just past touching, or rounding would call it a hit again.
             let clear = hit.radius + body + 1e-6
             at = away > 1e-9 ? SIMD2(hit.x, hit.z) + off / away * clear : SIMD2(hit.x + clear, hit.z)
         }
-        return blocking(at, body) == nil ? at : start
+        return blocking(at, body, above) == nil ? at : start
     }
 
     /// Whether there is room for something this wide.
@@ -83,11 +84,11 @@ public struct Obstacles: Sendable {
 
     /// The one it is deepest inside, so that sorting out the worst of them
     /// comes first.
-    private func blocking(_ at: SIMD2<Double>, _ body: Double) -> Obstacle? {
+    private func blocking(_ at: SIMD2<Double>, _ body: Double, _ above: Double = 0) -> Obstacle? {
         let near = (standing[Self.cell(at.x, at.y)] ?? []) + fires
         return near
             .map { ($0, $0.radius + body - hypot(at.x - $0.x, at.y - $0.z)) }
-            .filter { $0.1 > 0 }
+            .filter { $0.1 > 0 && $0.0.top > above }
             .max { $0.1 < $1.1 }?.0
     }
 

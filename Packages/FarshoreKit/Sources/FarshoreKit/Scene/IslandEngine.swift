@@ -23,9 +23,9 @@ struct IslandReport: Equatable, Sendable {
     var isFireLow = false
     /// Whether what they were carrying lies where they fell.
     var hasDropped = false
-    /// How many times they have struck a tree since the island was there, and how many trees have hit the
-    /// ground: one more is something to be felt.
-    var strokes = 0, falls = 0
+    /// How many times they have struck a tree since the island was there, how many trees have hit the ground,
+    /// and how many logs that they had on their shoulder: one more is something to be felt.
+    var strokes = 0, falls = 0, thuds = 0
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
@@ -84,8 +84,20 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         /// That tree (`Tree.name`), until it falls. And that is enough of it.
         case cutDown(Int)
         case stop
+        /// A log onto their shoulder, off it again, and onto that fire.
+        case lift(LogName)
+        case putDown
+        case burn(UUID)
         /// They have come round from a blackout.
         case wake
+
+        /// Whether it is for somebody with a log on their shoulder. All else they need their hands for.
+        var isWithALog: Bool {
+            switch self {
+            case .putDown, .burn: return true
+            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .wake: return false
+            }
+        }
     }
 
     /// Everything the game writes and the loop reads, behind one lock and read
@@ -691,11 +703,69 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         woodcutting?.begin(tapped, by: player)
     }
 
-    /// What has come of that since the last picture.
+    // MARK: - Logs
+
+    /// The log that they are at.
+    private var log: LyingLog? { woodcutting?.log(at: player, among: obstacles) }
+    /// Where they would put down the one on their shoulder.
+    private var room: FelledTree.Log? { woodcutting?.room(for: player, among: obstacles, clearOf: forage) }
+
+    /// The player asked for the log that was on the button. Refused, like everything else, unless it is still
+    /// the one they are at.
+    private func lift(_ tapped: LogName) {
+        guard log?.name == tapped else { return }
+        woodcutting?.lift(tapped, by: player, among: obstacles)
+    }
+
+    /// The player asked to put it down again, or onto the fire that was on the button. Nothing is written down
+    /// before they stand where they do it: until then they can walk off with it.
+    private func putDown() {
+        guard player.shouldered != nil, let room else { return }
+        player.see(to: .putting(down: room))
+    }
+    private func burn(_ tapped: UUID) {
+        guard player.shouldered != nil, let fire = PlacementRules.fireToBurnALog(atX: player.worldX, z: player.worldZ, hearths: driver.hearths)?.fire, fire.id == tapped else { return }
+        player.see(to: .burning(on: fire))
+    }
+
+    /// They stand there, and are about to let go of it.
+    private func getRid(_ now: Date) {
+        guard let woodcutting, let name = player.carried, let haul = player.getsRid else { return }
+        switch haul {
+        case .puts(let place):
+            putDown(name, at: place, now)
+            player.getRid(.down)
+        case .burns(let id):
+            guard let log = woodcutting.nodes.logs[name], let way = player.thinWay, let lie = placementNodes.lie(of: log, on: id, along: way),
+                  driver.burnLog(on: id, keep: { written("a log on a fire") { try $0.burn(name, worldID: $1, now: now) } }) else { return player.keepLog() }
+            woodcutting.send(.fire(id, lie))
+            player.getRid(.onFire)
+        case .lifts: break
+        }
+    }
+
+    /// If it cannot be written down it lies there all the same, for as long as anybody is here to see it.
+    private func putDown(_ name: LogName, at place: FelledTree.Log, _ now: Date) {
+        written("where a log is") { try $0.move(name, to: place, worldID: $1, now: now) }
+        woodcutting?.send(.ground(place))
+    }
+
+    /// Going down, they let go of what they have on their shoulder. It comes down beside them.
+    private func loseLog(_ now: Date) {
+        guard let woodcutting, let name = player.carried, !woodcutting.nodes.logs.isSent,
+              let place = woodcutting.room(for: player, turned: .pi / 2, among: obstacles, clearOf: forage) else { return }
+        putDown(name, at: place, now)
+    }
+
+    /// What has come of all that since the last picture.
     private func cut(_ dt: Double, _ now: Date) {
         guard let woodcutting else { return }
+        getRid(now)
         // There, and out of the way before anybody is shown one: see `framesUnseen`.
-        if framesDrawn == Self.framesUnseen { woodcutting.settle() }
+        if framesDrawn == Self.framesUnseen {
+            woodcutting.settle()
+            placementNodes.settle()
+        }
         let theirs = fires.map { SIMD2($0.x, $0.z) } + (driver.belongings.dropped.map { [SIMD2($0.x, $0.z)] } ?? [])
         let events = woodcutting.step(player, looking: look.heading, dt: dt, eye: camera.simdWorldPosition, sky: atmosphere.state, sparing: theirs, rather: yields, among: &obstacles) { tree in
             written("a tree that was cut down") { try $0.fell(tree, worldID: $1, now: now) }
@@ -711,10 +781,24 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                     jolt.hit()
                 }
                 if let noise = Self.noise(of: what) { heard?.by.play(noise) }
+            case .lands:
+                thuds += 1
+                heard?.by.play(.log)
+            case .burns(let fire, let log):
+                thuds += 1
+                let isOut = driver.hearths.contains { $0.fire.id == fire && $0.left <= LogRules.seconds }
+                for noise in [.log, isOut ? .light : .feed] as [Noise] { heard?.by.play(noise) }
+                placementNodes.burn(log, on: fire)
             }
         }
+        if woodcutting.nodes.logs.lying != covering {
+            covering = woodcutting.nodes.logs.lying
+            driver.covered = Set(forage.filter { point in covering.contains { $0.covers(point) } }.map(\.id))
+        }
     }
-    private(set) var strokes = 0, falls = 0
+    /// The logs that lay there when it was last worked out what is under them.
+    private var covering: [LyingLog] = []
+    private(set) var strokes = 0, falls = 0, thuds = 0
 
     /// What a tree sounds of on its way down. That its leaves are there and that it is in pieces is heard with
     /// what comes right before.
@@ -761,8 +845,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// they have not taken apart yet, and minus anything that needs somewhere to write when there
     /// is nowhere.
     private var offer: Offer {
+        // With one of those on their shoulder there is nothing else to be done, and nothing at all while they lift it or
+        // let go of it.
+        guard !player.isHauling else {
+            return player.shouldered == nil ? .nothing : PlacementRules.offer(withLogAtX: player.worldX, z: player.worldZ, hearths: hearths, hasRoom: room != nil)
+        }
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
-        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, playerX: player.worldX, playerZ: player.worldZ,
+        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: player.isFelling)
         if kept == nil { offer.hold = nil }
@@ -820,6 +909,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 for i in seen.indices where seen[i].fire.id == id { seen[i].left = 0 }
             case .feeds?, .clears?, nil: continue
             }
+        }
+        // And none has a log before that is there.
+        if let id = woodcutting?.nodes.logs.bound {
+            for i in seen.indices where seen[i].fire.id == id { seen[i].left = max(seen[i].left - LogRules.seconds, 0) }
         }
         return seen
     }
@@ -925,7 +1018,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         shown = shot
         if framesDrawn < Self.framesUnseen {
             let turn = Double(framesDrawn) / Double(Self.framesUnseen) * 2 * .pi, eye = camera.shot.aim, aim = eye + SIMD3(sin(turn), -0.05, cos(turn))
-            woodcutting?.nodes.rehearse(at: SIMD3<Float>(eye + (aim - eye) * 3))
+            let place = SIMD3<Float>(eye + (aim - eye) * 3)
+            woodcutting?.nodes.rehearse(at: place)
+            placementNodes.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
         guard cinema.isPlaying else { return camera.show(shot.clear(of: terrain)) }
@@ -1037,7 +1132,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         light(hour, seen, seconds: time - began, dt: dt)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
-        marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
+        marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let mouth = player.person?.mouth {
             let ahead = SIMD3(Float(sin(player.facing)), 0, Float(cos(player.facing)))
@@ -1050,8 +1145,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if framesDrawn > 60 { governor.note(frame: elapsed) }
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
-                          carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
-                          hasDropped: dropped != nil, strokes: strokes, falls: falls,
+                          carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
+                          hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
@@ -1099,11 +1194,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             // With all that is theirs on their back, whatever their hands were at.
             player.person?.harness?.show(carried, hasAxe: hasAxe)
             driver.goDown(atX: player.worldX, z: player.worldZ)
+            loseLog(now)
             player.fall()
         }
         // What was tapped just before that comes too late: a mouthful of water would have them back.
         guard !driver.state.isDead else { return }
-        for request in inbox.asked {
+        for request in inbox.asked where request.isWithALog == player.isHauling {
             switch request {
             case .take(let point):
                 // The point comes from the REQUEST, never from `driver.offer`:
@@ -1122,6 +1218,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .makeAxe: makeAxe(now: now)
             case .cutDown(let tree): cutDown(tree)
             case .stop: player.stopFelling()
+            case .lift(let log): lift(log)
+            case .putDown: putDown()
+            case .burn(let fire): burn(fire)
             case .wake: break
             }
         }

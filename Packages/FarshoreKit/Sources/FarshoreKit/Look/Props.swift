@@ -79,6 +79,9 @@ final class Props {
     /// Wood and stone that a fire is made of.
     func charred(_ stuff: Stuff) -> SCNMaterial { painted(stuff, surface: Shaders.charred, shape: Shaders.fireShape) }
 
+    /// A log that somebody has thrown onto one.
+    func burningLog() -> SCNMaterial { painted(.wood, surface: Shaders.charredLog, shape: Shaders.burningShape) }
+
     /// What somebody has picked up, and carries.
     enum Carried { case bark, handle, stone }
 

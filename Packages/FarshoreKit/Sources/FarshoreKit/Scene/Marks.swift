@@ -30,7 +30,7 @@ final class Marks: SCNNode {
     }
     /// Over a fire that is out, and over what lies where they fell. The sign hangs higher: it
     /// is to be seen over grass and from far off. And on a trunk, above where they strike it.
-    private static let overAshes = 0.62, overTheBundle = 0.50, signed = 1.0, onATrunk = 1.25
+    private static let overAshes = 0.62, overTheBundle = 0.50, overALog = 0.16, signed = 1.0, onATrunk = 1.25
 
     override init() {
         glow = Self.paint(UIColor(red: 1, green: 0.72, blue: 0.42, alpha: 1))
@@ -60,9 +60,11 @@ final class Marks: SCNNode {
     ///
     /// - Parameters:
     ///   - tree: the one that they are at.
+    ///   - log: where the one is that they are at, and how thick.
     ///   - dropped: where what they left behind is lying.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
-    func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, isHolding: Bool,
+    func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, log: (at: SIMD2<Double>, thick: Double)? = nil, dropped: SIMD2<Double>? = nil,
+              isHolding: Bool,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0, sign: 0.0)
         var around: SIMD2<Double>?
@@ -74,9 +76,10 @@ final class Marks: SCNNode {
         case .take(let point): about = (SIMD2(point.x, point.z), Self.height(over: point.kind))
         case .takeBack: about = dropped.map { ($0, Self.overTheBundle) }
         // A fire that burns can be seen to be what is meant.
-        case .feed(let id, isOut: true): about = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.overAshes) }
+        case .feed(let id, isOut: true), .burn(let id, isOut: true): about = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.overAshes) }
         case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
-        case .feed, .buildFire, .putOut, .makeAxe, .stop, nil: break
+        case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
+        case .feed, .buildFire, .putOut, .makeAxe, .stop, .putDown, .burn, nil: break
         }
         if let about {
             wanted.glint = 1

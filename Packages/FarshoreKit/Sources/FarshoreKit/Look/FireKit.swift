@@ -25,9 +25,13 @@ final class FireKit {
     let sparks: SCNGeometry
     let glow: SCNGeometry
     let smoke: SCNGeometry
+    /// What a log on one of them is made of.
+    let log: SCNMaterial
     /// What fades with distance, for `Atmosphere`.
     let outdoors: [SCNMaterial]
     private let burning: [SCNMaterial]
+    /// The tops of the stones, and whatever else a log can come to lie on.
+    private let brim: [SIMD3<Float>]
 
     /// Metres. Where the stones end, which is also where you have to stop.
     static let radius: Double = 0.80
@@ -50,8 +54,9 @@ final class FireKit {
 
     init(props: Props) {
         let stone = props.charred(.stone), wood = props.charred(.wood), coal = props.charred(.wood)
-        outdoors = [stone, wood, coal]
-        for (material, lumps) in [(stone, SIMD4<Float>.zero), (wood, SIMD4(9, 12, 0.20, 0)), (coal, SIMD4(12, 12, 0.22, 1))] {
+        log = props.burningLog()
+        outdoors = [stone, wood, coal, log]
+        for (material, lumps) in [(stone, SIMD4<Float>.zero), (wood, SIMD4(9, 12, 0.20, 0)), (coal, SIMD4(12, 12, 0.22, 1)), (log, SIMD4(104, 8.5, 0.20, 0))] {
             material.setValue(NSValue(scnVector4: SCNVector4(lumps)), forKey: "fireLumps")
             material.setValue(props.noise, forKey: "fireNoise")
         }
@@ -65,7 +70,9 @@ final class FireKit {
             meshes.map { Piece(shape: made($0, of: material), at: $0.points.reduce(.zero, +) / Float(max($0.points.count, 1))) }
         }
         let pile = Self.pile(in: props.pack)
-        ring = Self.ring(in: props.pack).map { made($0, of: stone) }
+        let round = Self.ring(in: props.pack)
+        ring = round.map { made($0, of: stone) }
+        brim = round?.points.filter { $0.y > 0.1 } ?? []
         logs = pile.isEmpty ? nil : made(pile.reduce(into: MeshPack.Mesh()) { $0.add($1, matrix_identity_float4x4) }, of: wood)
         stones = pieces(Self.stones(in: props.pack), of: stone)
         self.wood = pieces(pile, of: wood)
@@ -108,6 +115,33 @@ final class FireKit {
 
     /// 0 in full day, 1 at night: how much of what you see is by firelight.
     static func darkness(_ sky: SkyState) -> Float { simd_smoothstep(0.12, 0.88, sky.exposure) }
+
+    /// What a log lies on that goes right across the fire, on one side of it: how far out that is, how high, how far from there
+    /// up to the line between the ends of the log, and how far along that line from the middle of the fire.
+    struct Seat { var far: Float, high: Float, thick: Float, along: Float }
+
+    /// - Parameters:
+    ///   - turned: how it is turned, from its own space into that of the fire.
+    ///   - side: 1 for the side that its thinner end is on, and -1 for the other one.
+    ///   - shift: how far its middle is from the middle of the fire, toward its thicker end.
+    func seat(of log: Carrying.Load, turned: simd_float3x3, toward side: Float, shifted shift: Float) -> Seat {
+        let way = turned.columns.0, level = simd_length(SIMD2(way.x, way.z)), out = SIMD2(way.x, way.z) / level, rise = way.y / level * side, edge = Float(Self.radius) - 0.2
+        // Where it goes down toward its end, the bark over a stone belongs to a place farther along it.
+        let under = log.thick * way.y * side
+        var best = Seat(far: edge, high: 0, thick: log.reach(edge * side / level + shift, turned).down, along: edge / level), most = -Float.infinity
+        for at in brim {
+            let far = (at.x * out.x + at.z * out.y) * side
+            guard far > 0.4 else { continue }
+            let along = (far - under) / level, it = log.at(along * side + shift), middle = turned * SIMD3(0, it.at.y, it.at.z) * log.size
+            let aside = (at.x - middle.x) * out.y - (at.z - middle.z) * out.x
+            guard abs(aside) < it.thick else { continue }
+            // It is round, and beside the middle of it there is more room under it.
+            let line = at.y + (it.thick * it.thick - aside * aside).squareRoot() / level - middle.y, thick = it.thick / level - middle.y
+            // The one that holds it up is the one for which it has to be highest in the middle of the fire.
+            if line - far * rise > most { (most, best) = (line - far * rise, Seat(far: far, high: line - thick, thick: thick, along: along)) }
+        }
+        return best
+    }
 
     // MARK: - Shapes
 

@@ -121,7 +121,7 @@ struct FellingATreeTests {
         #expect(abs(simd_distance(record.mark, SIMD2(32, 32)) - 0.75) < 0.1, "\(record.mark)")
         glade.go(8) { glade.has(.settles) }
         #expect(glade.records.count == 1 && glade.tried == 1)
-        #expect(record.logs.count == glade.woodcutting.nodes.childNodes.filter { !$0.isHidden && $0.geometry != nil }.count - 1, "a stump, and so many logs: \(record.logs)")
+        #expect(record.logs.count == left(in: glade) - 1, "a stump, and so many logs: \(record.logs)")
         let along = SIMD2(sin(record.way), cos(record.way))
         for (n, log) in record.logs.compactMap({ $0 }).enumerated() { #expect(simd_dot(SIMD2(log.x - 32, log.z - 32), along) > 0.6 + Double(n), "\(log) and it fell to \(record.way)") }
     }
@@ -394,7 +394,10 @@ struct FellingATreeTests {
     // MARK: - On another day
 
     /// How many shapes there are of what lies there, and stands there.
-    private func left(in glade: Glade) -> Int { glade.woodcutting.nodes.childNodes.filter { !$0.isHidden && $0.geometry != nil }.count }
+    private func left(in glade: Glade) -> Int {
+        let nodes = glade.woodcutting.nodes
+        return (nodes.childNodes + nodes.logs.childNodes).filter { !$0.isHidden && $0.geometry != nil }.count
+    }
 
     /// **They come back tomorrow, and it is as they left it**: a stump where the tree was, its logs, and all of
     /// that as much in the way as it was. It is not to be cut down again.

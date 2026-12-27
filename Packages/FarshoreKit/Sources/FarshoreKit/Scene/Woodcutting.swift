@@ -8,8 +8,8 @@ import simd
 /// What their hands do for it is in `PlayerNode`, what a stroke does to a tree in `Felling`, how it falls
 /// in `Fall`, and what there is to see of all that in `TimberNodes`. Here it comes together.
 final class Woodcutting {
-    /// What there is to hear of it, and to feel.
-    enum Event: Equatable { case strikes, falls(Fall.Event) }
+    /// What there is to hear of it, and to feel. And one of its logs is on the ground again, or on that fire.
+    enum Event: Equatable { case strikes, falls(Fall.Event), lands, burns(UUID, Logs.Log) }
 
     /// The ones that still stand.
     private(set) var trees: [Tree]
@@ -18,9 +18,10 @@ final class Woodcutting {
     private let timber: Timber, terrain: Terrain
     /// What they have put an axe to since they came here, and are not through with.
     private var fellings: [Int: Felling] = [:]
-    /// The one on its way down, and what is in the way of what lies there as soon as nobody stands in the middle
-    /// of it any more.
-    private var down: TimberNodes.Fallen?, coming: [Obstacle] = []
+    /// The one on its way down.
+    private var down: TimberNodes.Fallen?
+    /// What there is of the others besides their stumps.
+    private var logs: Logs { nodes.logs }
 
     init?(_ trees: [Tree], _ props: Props, among greenery: Greenery, on terrain: Terrain) {
         guard let timber = Timber(props.pack) else { return nil }
@@ -45,7 +46,7 @@ final class Woodcutting {
         }
         for remains in ready.compactMap({ $0 }) {
             lay(remains, &obstacles)
-            remains.logsInTheWay.forEach { obstacles.add($0) }
+            for piece in remains.logs.flatMap(\.pieces) { obstacles.add(piece) }
         }
         guard !far.isEmpty else { return }
         yard.async { [self] in
@@ -82,14 +83,44 @@ final class Woodcutting {
     }
 
     private func comesApart() {
-        coming += down?.remains.logsInTheWay ?? []
+        for log in down?.remains.logs ?? [] { logs.block(log) }
         down = nil
     }
 
     /// Whether something is about to come down there. What lies there already is one of the obstacles.
     func comesDown(onX x: Double, z: Double) -> Bool {
-        down.map { FellingRules.comesDown($0.tree.thing, toward: $0.way, on: SIMD2(x, z)) } ?? false
+        down.map { FellingRules.comesDown($0.tree.thing, toward: $0.way, on: SIMD2(x, z)) } ?? false || logs.comes(onX: x, z: z)
     }
+
+    // MARK: - Its logs
+
+    /// The one that somebody is at who could stand beside it.
+    func log(at player: PlayerNode, among obstacles: Obstacles) -> LyingLog? {
+        LogRules.log(from: SIMD2(player.worldX, player.worldZ), among: logs.lying) { stand(at: $0, player, obstacles) != nil }
+    }
+
+    private func stand(at log: LyingLog, _ player: PlayerNode, _ obstacles: Obstacles) -> SIMD2<Double>? {
+        LogRules.stand(at: log, from: SIMD2(player.worldX, player.worldZ), reaching: max(PlayerNode.arm, player.person?.room ?? 0), on: terrain, among: obstacles)
+    }
+
+    /// They are to take that one on their shoulder.
+    func lift(_ name: LogName, by player: PlayerNode, among obstacles: Obstacles) {
+        guard let log = logs[name], let spot = stand(at: log.lying, player, obstacles) else { return }
+        player.see(to: .lifting(log, from: spot))
+    }
+
+    /// Where they would put the one down that they have on their shoulder. `nil` if there is no room for it anywhere
+    /// round them.
+    /// - Parameter turned: which way they would do that, from the way they face.
+    func room(for player: PlayerNode, turned: Double = 0, among obstacles: Obstacles, clearOf food: [ForagePoint]) -> FelledTree.Log? {
+        guard let name = player.carried, let log = logs[name]?.lying, let isThinRight = player.isThinRight else { return nil }
+        return LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) { [self] at in
+            !comesDown(onX: at.x, z: at.y)
+        }
+    }
+
+    /// That is where it goes, once they let go of it.
+    func send(_ goal: Logs.Goal) { logs.send(to: goal) }
 
     // MARK: - One picture
 
@@ -131,13 +162,15 @@ final class Woodcutting {
         // One of those from another day. For more there may not be time in one picture.
         if let remains = found.withLockUnchecked({ $0.popLast() }) {
             lay(remains, &obstacles)
-            coming += remains.logsInTheWay
+            for log in remains.logs { logs.block(log) }
         }
-        // Whoever is where one of them comes to lie gets out of it first.
-        coming.removeAll { log in
-            guard hypot(player.worldX - log.x, player.worldZ - log.z) > log.radius + Obstacles.body else { return false }
-            obstacles.add(log)
-            return true
+        for event in logs.step(player, dt, eye: eye, among: &obstacles) {
+            switch event {
+            case .lands(let log):
+                nodes.thud(under: log)
+                events.append(.lands)
+            case .burns(let fire, let log): events.append(.burns(fire, log))
+            }
         }
         return events
     }

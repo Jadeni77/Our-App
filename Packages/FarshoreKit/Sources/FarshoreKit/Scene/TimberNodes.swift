@@ -5,15 +5,16 @@ import simd
 /// Everything there is to see of a tree that somebody cuts down.
 ///
 /// As long as it stands it is one of those in `Greenery`, with a notch in it. From when it breaks it is
-/// here: its stump, the rest of it on its way down, and the logs that are left of that.
+/// here: its stump, and the rest of it on its way down. The logs that are left of that are in `Logs`.
 final class TimberNodes: SCNNode {
     /// What is left of a tree: its stump and its logs. To work that out takes longer than there is for a
     /// picture, so it can be done on any thread.
     struct Remains {
         let tree: Tree
-        /// What there is of it to walk into.
-        let stumpInTheWay: Obstacle, logsInTheWay: [Obstacle]
-        fileprivate let stump: SCNGeometry, logs: [(shape: SCNGeometry, lie: simd_float4x4)]
+        /// What there is of its stump to walk into.
+        let stumpInTheWay: Obstacle
+        let logs: [Logs.Log]
+        fileprivate let stump: SCNGeometry
     }
 
     /// A tree that is cut through, and every shape it takes from there on.
@@ -27,11 +28,8 @@ final class TimberNodes: SCNNode {
         var tree: Tree { remains.tree }
     }
 
-    /// Something that lies there, or stands there.
-    private struct Lying { let node: SCNNode, at: SIMD3<Float> }
-
-    /// The one on its way down.
-    private struct Falling { var fall: Fall, logs: [Lying]; let rest: SCNGeometry }
+    /// The one on its way down, and what shows its logs.
+    private struct Falling { var fall: Fall; let logs: [(log: Logs.Log, node: SCNNode)], rest: SCNGeometry }
 
     /// What everything that lies there is made of, and what a tree is that does not stand where it grew.
     private let lying: SCNMaterial, falling: (wood: SCNMaterial, leaves: SCNMaterial)
@@ -44,7 +42,9 @@ final class TimberNodes: SCNNode {
     private var down: Falling?
     /// The last stroke, for as long as the tree trembles.
     private var blow: (tree: IslandThing, axis: SIMD3<Float>, since: Double)?
-    private var left: [Lying] = []
+    private var stumps: [SCNNode] = []
+    /// What is left of all of them besides.
+    let logs: Logs
     /// One of what lies there, to be drawn before there is any.
     private let sample = SCNNode()
     private var random = SeededRandom(seed: 0x71BE5)
@@ -63,13 +63,14 @@ final class TimberNodes: SCNNode {
         let leafy = props.pack.mesh("tall-leaves") ?? MeshPack.Mesh()
         leaves = leafy.points
         bits = Bits(props, on: terrain)
+        logs = Logs(on: terrain)
         super.init()
         crown.geometry = Self.twigs(leafy)
         crown.geometry?.materials = [falling.leaves]
         sample.geometry = timber.twigs.geometry()
         sample.geometry?.materials = [lying]
         for node in [stem, crown] { whole.addChildNode(node) }
-        for node in [whole, sample, bits, dust] { addChildNode(node) }
+        for node in [whole, sample, bits, dust, logs] { addChildNode(node) }
         for node in [whole, sample] { node.isHidden = true }
         fade(0, 0)
     }
@@ -149,7 +150,8 @@ final class TimberNodes: SCNNode {
             mesh.add(timber.twigs, matrix_identity_float4x4)
             return mesh.geometry()
         }
-        let fall = Fall(felled, of: timber, tree.thing, toward: heading, on: terrain), logs = zip(felled.logs, fall.resting).map { (log: $0, lie: $1) }
+        let fall = Fall(felled, of: timber, tree.thing, toward: heading, on: terrain)
+        let logs = felled.logs.indices.map { n in (n: n, place: fall.places[n].written, lie: fall.resting[n]) }
         return Fallen(remains: remains(of: tree, felled, logs), fall: fall, way: heading, stem: withTwigs(felled.stem), rest: withTwigs(felled.rest))
     }
 
@@ -157,14 +159,14 @@ final class TimberNodes: SCNNode {
     /// on any thread.
     func remains(of tree: Tree, _ known: FelledTree) -> Remains {
         let size = Float(tree.thing.scale), felled = timber.fell([timber.wood], behind: Felling.notch(at: known.mark, in: tree.thing, timber), size: size)
-        let logs = zip(felled.logs, known.logs).compactMap { log, place -> (log: Timber.Log, lie: simd_float4x4)? in
+        let logs = zip(felled.logs, known.logs).enumerated().compactMap { n, log -> (n: Int, place: FelledTree.Log, lie: simd_float4x4)? in
             // Which side of it was up is not written down.
-            place.map { (log, log.rest(Fall.Place(x: $0.x, z: $0.z, yaw: $0.yaw, roll: 0), size: size, on: terrain)) }
+            log.1.map { (n, $0, log.0.rest(Fall.Place(x: $0.x, z: $0.z, yaw: $0.yaw, roll: 0), size: size, on: terrain)) }
         }
         return remains(of: tree, felled, logs)
     }
 
-    private func remains(of tree: Tree, _ felled: Timber.Felled, _ logs: [(log: Timber.Log, lie: simd_float4x4)]) -> Remains {
+    private func remains(of tree: Tree, _ felled: Timber.Felled, _ logs: [(n: Int, place: FelledTree.Log, lie: simd_float4x4)]) -> Remains {
         // By where a thing is it has a shade of its own, and these are all of one tree.
         let stance = tree.thing.stance(on: terrain), tint = Shaders.tint(ofRoot: simd_make_float3(stance.columns.3))
         func tinted(_ mesh: MeshPack.Mesh) -> SCNGeometry {
@@ -173,26 +175,24 @@ final class TimberNodes: SCNNode {
             return mesh.geometry()
         }
         let top = Double((stance * SIMD4(felled.notch.rim, 1)).y) - terrain.height(atX: tree.thing.x, z: tree.thing.z)
-        return Remains(tree: tree, stumpInTheWay: Obstacle(x: tree.thing.x, z: tree.thing.z, radius: tree.thing.girth, top: top),
-                       logsInTheWay: logs.flatMap { Self.round($0.log, $0.lie, tree.thing.scale) }, stump: tinted(felled.stump), logs: logs.map { (tinted($0.log.wood), $0.lie) })
-    }
-
-    /// A log that lies there, in round pieces: whatever is in the way is round.
-    private static func round(_ log: Timber.Log, _ lie: simd_float4x4, _ size: Double) -> [Obstacle] {
-        let thick = Double(log.thick) * size, long = Double(log.long) * size - 2 * thick, count = max(Int((long / 0.45).rounded(.up)), 1)
-        return (0...count).map { n in
-            let at = lie * SIMD4(Float((Double(n) / Double(count) - 0.5) * long / size), 0, 0, 1)
-            return Obstacle(x: Double(at.x), z: Double(at.z), radius: thick, top: 2 * thick)
+        let all = logs.map { n, place, lie in
+            Logs.Log(name: LogName(tree: tree.name, n: n), wood: felled.logs[n], size: Float(tree.thing.scale), tint: tint, shape: tinted(felled.logs[n].wood), place: place, lie: lie)
         }
+        return Remains(tree: tree, stumpInTheWay: Obstacle(x: tree.thing.x, z: tree.thing.z, radius: tree.thing.girth, top: top), logs: all, stump: tinted(felled.stump))
     }
 
     /// It breaks, and starts to fall.
     func fell(_ fallen: Fallen) {
         finish()
-        let logs = put(fallen.remains, isDown: false)
+        put(fallen.remains)
         for geometry in [fallen.stem, fallen.rest] { geometry.materials = [falling.wood] }
         stem.geometry = fallen.stem
-        down = Falling(fall: fallen.fall, logs: logs, rest: fallen.rest)
+        down = Falling(fall: fallen.fall, logs: fallen.remains.logs.map { log in
+            let node = SCNNode(geometry: log.shape)
+            node.isHidden = true
+            addChildNode(node)
+            return (log, node)
+        }, rest: fallen.rest)
         whole.simdTransform = fallen.fall.lie
         whole.isHidden = false
         root = simd_make_float3(fallen.tree.thing.stance(on: terrain).columns.3)
@@ -214,26 +214,23 @@ final class TimberNodes: SCNNode {
     }
 
     /// One that came down before, as it lies there.
-    func lay(_ remains: Remains) { put(remains, isDown: true) }
+    func lay(_ remains: Remains) {
+        put(remains)
+        for log in remains.logs { logs.lay(log) }
+    }
 
     /// Those came down before, and what there is of them is still to come.
     func clear(_ trees: [Tree]) { greenery.take(trees.map(\.thing)) }
 
-    @discardableResult private func put(_ remains: Remains, isDown: Bool) -> [Lying] {
+    /// Its stump, where it stood.
+    private func put(_ remains: Remains) {
         greenery.take([remains.tree.thing])
         if blow?.tree == remains.tree.thing { blow = nil }
-        func lay(_ shape: SCNGeometry, _ lie: simd_float4x4, isOut: Bool) -> Lying {
-            shape.materials = [lying]
-            let node = SCNNode(geometry: shape)
-            node.simdTransform = lie
-            node.isHidden = !isOut
-            addChildNode(node)
-            return Lying(node: node, at: simd_make_float3(lie.columns.3))
-        }
-        left.append(lay(remains.stump, remains.tree.thing.stance(on: terrain), isOut: true))
-        let logs = remains.logs.map { lay($0.shape, $0.lie, isOut: isDown) }
-        if isDown { left += logs }
-        return logs
+        for shape in [remains.stump] + remains.logs.map(\.shape) { shape.materials = [lying] }
+        let stump = SCNNode(geometry: remains.stump)
+        stump.simdTransform = remains.tree.thing.stance(on: terrain)
+        addChildNode(stump)
+        stumps.append(stump)
     }
 
     /// So much of it is gone, and the rest has gone down so far.
@@ -247,11 +244,7 @@ final class TimberNodes: SCNNode {
     /// The one on its way down is there at once.
     private func finish() {
         guard let down else { return }
-        for (log, lie) in zip(down.logs, down.fall.resting) {
-            log.node.simdTransform = lie
-            log.node.isHidden = false
-        }
-        left += down.logs
+        for (log, node) in down.logs { logs.lay(log, node) }
         whole.isHidden = true
         self.down = nil
     }
@@ -304,12 +297,23 @@ final class TimberNodes: SCNNode {
         let events = fall(dt)
         bits.step(dt, eye: eye)
         dust.step(dt, sky: sky)
-        for each in left {
-            let away = simd_distance(each.at, eye), isFar = away > Greenery.far + 1, isNear = away < Greenery.near
-            if each.node.isHidden != isFar { each.node.isHidden = isFar }
-            if each.node.castsShadow != isNear { each.node.castsShadow = isNear }
-        }
+        for stump in stumps { Self.show(stump, from: eye) }
         return events
+    }
+
+    /// From so far off that there is nothing to be seen of it, it is not drawn, and it has a shadow where trees do.
+    static func show(_ node: SCNNode, from eye: SIMD3<Float>) {
+        let away = simd_distance(node.simdPosition, eye), isFar = away > Greenery.far + 1, isNear = away < Greenery.near
+        if node.isHidden != isFar { node.isHidden = isFar }
+        if node.castsShadow != isNear { node.castsShadow = isNear }
+    }
+
+    /// That one has come down there, off somebody's shoulder.
+    func thud(under log: Logs.Log) {
+        dust.rise(from: [-0.3, 0, 0.3].map { far in
+            let at = log.lie * SIMD4(Float(far) * log.wood.long, 0, 0, 1)
+            return SIMD3(at.x, Float(terrain.surface(atX: Double(at.x), z: Double(at.z))), at.z)
+        }, hard: 0.35)
     }
 
     /// Everything that there can be of it, there, for the pictures that nobody sees.
@@ -336,5 +340,6 @@ final class TimberNodes: SCNNode {
         for node in [whole, sample] { node.isHidden = true }
         bits.settle()
         dust.settle()
+        logs.settle()
     }
 }

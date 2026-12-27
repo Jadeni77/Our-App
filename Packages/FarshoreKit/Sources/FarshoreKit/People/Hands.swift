@@ -21,6 +21,8 @@ final class Hands {
         var along: SIMD3<Float>?
         /// How far out it is to either side, for a hand on each.
         var wide: Float = 0
+        /// If it is a log.
+        var log: Carrying?
     }
 
     private struct Arm {
@@ -109,6 +111,8 @@ final class Hands {
         var from = 0.0, to: Double
         /// How far the hand closes.
         var fist: Float = 1
+        /// Seconds until their back is straight again, once they have it.
+        var rises = 0.45
         /// Whether they have it in their hand as they walk off, and put it away as they go. A fire
         /// they leave where it is.
         var isCarried = true
@@ -152,6 +156,10 @@ final class Hands {
         case .gather:
             let both: Way = [(-0.45, nil), (0, .there), (Person.busy(what) + 0.04, .there), (1.40, nil)]
             return Plan(right: both, left: both, to: Person.busy(what), fist: 0.4, isCarried: false)
+        case .lift:
+            // Once they have it `Carrying` says where their hands are.
+            let both: Way = [(-0.45, nil), (0, .there), (0.05, .there), (Carrying.free, nil)]
+            return Plan(right: both, left: both, to: Carrying.free, fist: Hands.round, rises: 1.0)
         case .make:
             return Plan(right: [(-0.89, nil), (-0.51, .pack), (-0.47, .pack), (0, .handle), (Making.seconds, .handle)],
                         left: [(-0.89, nil), (-0.27, .pack), (-0.19, .pack), (0.42, .head), (Making.seconds, .head)],
@@ -185,6 +193,12 @@ final class Hands {
     /// the way from the sack to the stick.
     private var made: Chopping.Held?
     private let chip = SCNNode()
+
+    /// The log that they have, and how it is in this picture, from its own space into theirs.
+    var log: Carrying?
+    private(set) var lie: simd_float4x4?
+    /// How far a hand closes on something as thick as that.
+    private static let round: Float = 0.3
 
     /// How far they lean over: about which axis, as long as the angle, and how far their hips
     /// come along.
@@ -297,7 +311,7 @@ final class Hands {
     /// At once, and as if there had never been anything.
     func rest() {
         (work, aim, bow, fists, shown, before) = (nil, nil, 0, .zero, nil, nil)
-        (strokes, trunk) = (nil, nil)
+        (strokes, trunk, log, lie) = (nil, nil, nil, nil)
         hang()
         drop()
     }
@@ -319,7 +333,7 @@ final class Hands {
                 aim.at.z = max(aim.at.z, Self.nearest)
                 self.aim = (aim, what)
             }
-            bow = Self.bow(plan.right, now)
+            bow = Self.bow(plan, now)
             let isOver = bow == 0 && now > max(plan.right.last?.at ?? 0, plan.left.last?.at ?? 0)
             work = isOver ? nil : (what, now)
             news = (was < 0 && now >= 0, plan.from < 0 && was < plan.from && now >= plan.from, false)
@@ -328,8 +342,10 @@ final class Hands {
             if what == .make { make(now) }
             fist = now >= plan.from && now < plan.opens ? plan.fist : 0
         }
+        var closed = SIMD2(fist, work.map { Self.isWithBoth($0.what) } == true ? fist : 0)
+        if let log { closed = SIMD2(log.right, log.left) * Self.round }
         let most = Float(seconds) * 12
-        fists += simd_clamp(SIMD2(fist, work.map { Self.isWithBoth($0.what) } == true ? fist : 0) - fists, SIMD2(repeating: -most), SIMD2(repeating: most))
+        fists += simd_clamp(closed - fists, SIMD2(repeating: -most), SIMD2(repeating: most))
         return news
     }
 
@@ -366,10 +382,11 @@ final class Hands {
 
     /// How far over they are for a hand that goes that way, 0 to 1. They get there with it, and come up
     /// at their leisure: a hand with a stone in it is at their chest before they are.
-    private static func bow(_ way: Way, _ now: Double) -> Float {
+    private static func bow(_ plan: Plan, _ now: Double) -> Float {
+        let way = plan.right
         guard let first = way.firstIndex(where: { $0.place?.isDown == true }), let last = way.last(where: { $0.place?.isDown == true })?.at, first > 0 else { return 0 }
         func part(_ from: Double, _ to: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
-        return part(way[first - 1].at, way[first].at) * (1 - part(last, last + 0.45))
+        return part(way[first - 1].at, way[first].at) * (1 - part(last, last + plan.rises))
     }
 
     /// How much of what they were at before is over.
@@ -395,10 +412,15 @@ final class Hands {
             lean.turn.y = chopping.twist(at: strokes.beat) * strokes.body
             lean.hips = SIMD3(off.x, 0, off.y) * min(0.1 / max(simd_length(off), 1e-4), 1) * strokes.body
         }
+        if let log {
+            lean.turn += log.lean
+            lean.hips.y -= log.low
+        }
         if let before { lean = before.lean.toward(lean, handedOver()) }
         // The arms have their say in the same picture.
-        shown = work == nil && strokes == nil && before == nil ? nil : (shown?.arms ?? [], lean)
+        shown = work == nil && strokes == nil && before == nil && log == nil ? nil : (shown?.arms ?? [], lean)
         apply(lean, to: &pose)
+        if let log { tilt(&pose, log.tilt) }
         if let strokes, let trunk { look(&pose, at: trunk.at, strokes.body) }
         if let work, work.what == .make { look(&pose, at: bench(figure.joints(of: pose), work.now).at(Axe.head), Making.look(at: work.now)) }
     }
@@ -412,6 +434,15 @@ final class Hands {
         let bent = Figure.between(still, turn, much / 2) * joints.turns[neck]
         pose.turns[neck] = joints.turns[figure.bones[neck].parent].inverse * bent
         pose.turns[head] = bent.inverse * (Figure.between(still, turn, much) * joints.turns[head])
+    }
+
+    /// Their head so far to the right.
+    private func tilt(_ pose: inout Figure.Pose, _ much: Float) {
+        guard much > 0 else { return }
+        let joints = figure.joints(of: pose), ahead = SIMD3<Float>(0, 0, 1)
+        let bent = simd_quatf(angle: much / 2, axis: ahead) * joints.turns[neck]
+        pose.turns[neck] = joints.turns[figure.bones[neck].parent].inverse * bent
+        pose.turns[head] = bent.inverse * (simd_quatf(angle: much, axis: ahead) * joints.turns[head])
     }
 
     /// Where the wrist is meant to be of an arm that goes that way, as far as they have to lean over
@@ -488,6 +519,8 @@ final class Hands {
         let joints = figure.joints(of: pose), at = joints.places[chest], turned = joints.turns[chest]
         var now: [Spot] = []
         axe = swung(joints)
+        let there = log.map { place(of: $0, joints) }
+        lie = there.flatMap { place in log.flatMap { $0.isHeld ? $0.lie(place) : nil } }
         for (i, arm) in arms.enumerated() {
             let own = Spot(hold: hold(of: arm, joints))
             var spot = own
@@ -504,6 +537,10 @@ final class Hands {
             if let strokes, let axe {
                 let part = i == 0 ? strokes.right : strokes.left, on = Spot(hold: hold(arm, on: axe, elbow: elbow(arm, strokes), joints), place: i == 0 ? .pack : nil)
                 spot = Spot(hold: way(arm, from: spot, to: on, part, joints), place: part < 0.5 ? spot.place : on.place)
+            }
+            if let log, let there {
+                let on = Spot(hold: hold(arm, on: log, there) { out(chest, joints, $0) })
+                spot = Spot(hold: way(arm, from: spot, to: on, i == 0 ? log.right : log.left, joints))
             }
             for (bone, turn) in zip([arm.upper, arm.fore, arm.hand], turns(arm, spot.hold, joints)) { pose.turns[bone] = turn }
             for (bone, bend) in arm.fingers where fists[i] > 0 { pose.turns[bone] = pose.turns[bone] * simd_quatf(angle: bend * fists[i], axis: SIMD3(0, 0, 1)) }
@@ -559,6 +596,28 @@ final class Hands {
             hold = Hold(at: spot, turn: simd_quatf(simd_float3x3(fingers, palm, simd_cross(fingers, palm))), elbow: elbow)
         }
         return hold
+    }
+
+    /// How a log is in this picture. Getting up with it they do not get anywhere without it: it hangs from their arms as soon
+    /// as those are straight.
+    private func place(of log: Carrying, _ joints: Figure.Joints) -> Carrying.Place {
+        var place = log.place(from: (joints.places[arms[0].upper] + joints.places[arms[1].upper]) / 2, chest: joints.turns[chest] * ease.turns[chest].inverse)
+        guard log.hangs > 0 else { return place }
+        for arm in arms {
+            let way = hold(arm, on: log, place) { out(chest, joints, $0) }.wrist - joints.places[arm.upper], most = long(arm) * (0.95 + log.stretch)
+            guard simd_length(way) > most else { continue }
+            // Up, and only a little toward them: their knees are there. Or straight to them, if up alone would not do.
+            let up = -simd_normalize(way * SIMD3(0.25, 1, 0.25)), along = simd_dot(way, up), left = along * along - simd_length_squared(way) + most * most
+            place.at += (left > 0 ? up * (-along - left.squareRoot()) : way * (most / simd_length(way) - 1)) * log.hangs
+        }
+        return place
+    }
+
+    /// On a log, with the palm on the bark and the fingers round it.
+    /// - Parameter elbow: what their elbow points at, from how their chest has it.
+    private func hold(_ arm: Arm, on log: Carrying, _ place: Carrying.Place, elbow: (SIMD3<Float>) -> SIMD3<Float>) -> Hold {
+        let grip = log.grip(isLeft: arm.side > 0), spot = log.spot(grip, on: place)
+        return Hold(at: spot.at, turn: Self.turned(fingers: spot.fingers, palm: -spot.out), elbow: simd_normalize(elbow(grip.elbow)), deep: 0.02)
     }
 
     /// On the way from one place to the other, and round themselves if they are in the way.
@@ -702,7 +761,10 @@ final class Hands {
         case .lay, .clear, .gather:
             // On it from above, and turned in a little.
             return Hold(at: aim.at + SIMD3(side * aim.wide, 0, 0), turn: Self.turned(fingers: SIMD3(-side * 0.25, -0.55, 0.8), palm: SIMD3(-side * 0.6, -0.8, 0)), elbow: elbow, deep: 0.02)
-        case .stick, .stoke, .chop, .make, .fall:
+        case .lift where aim.log != nil:
+            let log = aim.log!
+            return hold(arm, on: log, log.place(from: .zero, chest: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))) { $0 }
+        case .stick, .stoke, .chop, .make, .lift, .fall:
             // From above, and with the thumb at whichever end of it is more to the front.
             let along = simd_normalize(aim.along ?? SIMD3(0.8, 0, 0.6)), thumb = simd_dot(along, SIMD3(0.5, 0, 0.87)) < 0 ? -along : along
             let over = simd_normalize(simd_cross(thumb, SIMD3(0, 1, 0)))
@@ -744,7 +806,7 @@ final class Hands {
 
     /// Brings along what is in their hand.
     func carry(_ pose: Figure.Pose, _ seconds: Double) {
-        guard work != nil || strokes != nil || axe != nil else { return }
+        guard work != nil || strokes != nil || axe != nil || log != nil else { return }
         joints = figure.joints(of: pose)
         if let work, work.what == .make { axe = work.now < Making.handle ? nil : inHand(work.now) }
         hang()

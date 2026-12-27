@@ -139,6 +139,9 @@ extension ContextualAction {
         case .makeAxe: return "makeAxe"
         case .cutDown: return "cutDown"
         case .stop: return "stop"
+        case .lift: return "lift"
+        case .putDown: return "putDown"
+        case .burn(_, let isOut): return isOut ? "light" : "burn"
         }
     }
 }
@@ -191,6 +194,9 @@ struct ActionGlyph: View {
         case .makeAxe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .cutDown: FallingTree()
         case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
+        case .lift: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).rotationEffect(.degrees(-22))
+        case .putDown: LogBelow(symbol: "arrow.down", weight: .bold, high: 0.42)
+        case .burn(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(LogBelow(symbol: "flame.fill", high: 0.56))
         }
     }
 }

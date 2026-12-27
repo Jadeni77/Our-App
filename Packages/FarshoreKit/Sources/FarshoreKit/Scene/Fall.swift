@@ -27,12 +27,10 @@ struct Fall {
 
     /// Where a log lies: the middle of it, where its thinner end points, as a heading, and how far it is
     /// rolled over.
-    struct Place: Equatable { var x: Double, z: Double, yaw: Double, roll: Double }
-
-    /// One log on its way down from where it was in the trunk.
-    private struct Drop {
-        let from: simd_float4x4, to: simd_float4x4, long: Double
-        var isDown = false
+    struct Place: Equatable {
+        var x: Double, z: Double, yaw: Double, roll: Double
+        /// What is written down of it.
+        var written: FelledTree.Log { FelledTree.Log(x: x, z: z, yaw: yaw) }
     }
 
     private let stance: simd_float4x4, hinge: SIMD3<Float>, axis: SIMD3<Float>, way: SIMD3<Float>
@@ -45,7 +43,8 @@ struct Fall {
     private let touch: Double, land: Double, rest: Double
     /// How far on it is moved then, up or down and away from the stump, and how long that takes.
     private let shift: SIMD3<Float>, slip: Double
-    private var drops: [Drop]
+    /// Its logs, on their way down from where they were in the trunk, and how many of them are down.
+    private var drops: [Drop], down = 0
     /// And how each of them lies there in the end.
     var resting: [simd_float4x4] { drops.map(\.to) }
     private var time = 0.0, touched: Double?, landed: Double?, slipped: Double?
@@ -131,10 +130,7 @@ struct Fall {
             return (from, place)
         }
         places = ends.map(\.place)
-        drops = zip(cut, ends).map { log, end in
-            let to = log.rest(end.place, size: size, on: terrain), far = Double(max(end.from.columns.3.y - to.columns.3.y, 0))
-            return Drop(from: end.from, to: to, long: max((2 * far / Self.gravity).squareRoot(), 0.12))
-        }
+        drops = zip(cut, ends).map { log, end in Drop(from: end.from, to: log.rest(end.place, size: size, on: terrain)) }
         lie = stance
         lie = now
     }
@@ -160,7 +156,7 @@ struct Fall {
         func part(of long: Double, since then: Double) -> Float { simd_smoothstep(0, 1, Float((time - then) / long)) }
         lie = now
         if let slipped {
-            logs = drops.map { Self.at($0, time - slipped) }
+            logs = drops.map { $0.at(time - slipped) }
             sunk = part(of: Self.sinking, since: slipped)
         }
         if let touched { gone = part(of: Self.fading, since: touched) }
@@ -195,34 +191,13 @@ struct Fall {
             events.append(.breaks)
         }
         guard let slipped else { return }
-        for i in drops.indices where !drops[i].isDown && time - slipped >= drops[i].long {
-            drops[i].isDown = true
-            events.append(.thuds)
-        }
-        if drops.allSatisfy({ time - slipped > $0.long + Self.hop }), time - touched! >= Self.fading {
+        let was = down
+        down = drops.filter { time - slipped >= $0.long }.count
+        events += Array(repeating: .thuds, count: down - was)
+        if drops.allSatisfy({ time - slipped > $0.over }), time - touched! >= Self.fading {
             isOver = true
             events.append(.settles)
         }
-    }
-
-    /// How long a log is off the ground again once it has hit it.
-    private static let hop = 0.16
-
-    /// Where a log is so long after it has come loose.
-    private static func at(_ drop: Drop, _ time: Double) -> simd_float4x4 {
-        let t = Float(min(max(time / drop.long, 0), 1)), size = simd_length(simd_make_float3(drop.to.columns.0)), far = drop.from.columns.3.y - drop.to.columns.3.y
-        let again = Float(min(max((time - drop.long) / hop, 0), 1)), up = 4 * again * (1 - again) * min(max(far, 0) * 0.12, 0.03)
-        func turn(_ lie: simd_float4x4) -> simd_quatf {
-            let x = simd_make_float3(lie.columns.0) / size, y = simd_make_float3(lie.columns.1) / size
-            return simd_quatf(simd_float3x3(x, y, simd_cross(x, y)))
-        }
-        let from = drop.from.columns.3, to = drop.to.columns.3, out = 1 - (1 - t) * (1 - t)
-        var lie = simd_float4x4(simd_slerp(turn(drop.from), turn(drop.to), out))
-        lie.columns.0 *= size
-        lie.columns.1 *= size
-        lie.columns.2 *= size
-        lie.columns.3 = SIMD4(from.x + (to.x - from.x) * out, from.y + (to.y - from.y) * t * t + up, from.z + (to.z - from.z) * out, 1)
-        return lie
     }
 
     /// Where something lies that has its length along its own x.
@@ -233,14 +208,19 @@ struct Fall {
 }
 
 extension Timber.Log {
+    /// How it is turned when it goes that way, rolled over so far.
+    static func turned(along x: SIMD3<Float>, roll: Float) -> simd_float3x3 {
+        let side = simd_normalize(simd_cross(x, SIMD3(0, 1, 0))), over = simd_cross(side, x), y: SIMD3<Float> = over * cos(roll) + side * sin(roll)
+        return simd_float3x3(x, y, simd_cross(x, y))
+    }
+
     /// How it lies on the ground there: as low as it can. Something that is bent rolls over from how it
     /// came down until it lies on its side.
     func rest(_ place: Fall.Place, size: Float, on terrain: Terrain) -> simd_float4x4 {
         /// Its own space in the world, rolled over so far and with its thinner end so far up.
         func turn(_ roll: Float, _ pitch: Float) -> simd_float3x3 {
-            let level = SIMD3(Float(sin(place.yaw)), 0, Float(cos(place.yaw))), x: SIMD3<Float> = level * cos(pitch) + SIMD3(0, sin(pitch), 0)
-            let side = simd_normalize(simd_cross(x, SIMD3(0, 1, 0))), over = simd_cross(side, x), y: SIMD3<Float> = over * cos(roll) + side * sin(roll)
-            return simd_float3x3(x, y, simd_cross(x, y))
+            let level = SIMD3(Float(sin(place.yaw)), 0, Float(cos(place.yaw)))
+            return Self.turned(along: level * cos(pitch) + SIMD3(0, sin(pitch), 0), roll: roll)
         }
         /// The lowest that its middle can be if it is rolled over so far, and how far up its thinner end
         /// is then.

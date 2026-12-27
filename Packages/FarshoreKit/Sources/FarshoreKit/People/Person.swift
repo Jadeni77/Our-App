@@ -24,6 +24,8 @@ final class Person {
         case lay, clear
         /// Making an axe.
         case make
+        /// A log off the ground and onto the shoulder.
+        case lift
         /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
         case chop
         /// Going down and not getting up.
@@ -176,8 +178,11 @@ final class Person {
 
     /// Seconds down, at it, and up again.
     private func times(of what: Act) -> (down: Double, busy: Double, up: Double)? {
-        kneeling.map { ($0.down.seconds, Self.busy(what), $0.up.seconds + Kneeling.ease) }
+        kneeling.map { ($0.down.seconds, Self.busy(what), $0.up.seconds * Self.heavy(what) + Kneeling.ease) }
     }
+
+    /// How many times as long it takes them to get up again as it would without what they have by then.
+    private static func heavy(_ what: Act) -> Double { what == .lift ? 1.35 : 1 }
 
     /// Seconds they stay down there.
     static func busy(_ what: Act) -> Double {
@@ -187,6 +192,7 @@ final class Person {
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
         case .make: Making.seconds
+        case .lift: 0.15
         case .chop, .fall: .infinity
         }
     }
@@ -207,12 +213,14 @@ final class Person {
     ///     not what the thumb asked for. Less than nothing is backwards.
     ///   - gaze: where the camera looks, as an angle from where the body faces.
     ///   - aim: what they are to take, while they have not got to it.
+    ///   - log: the one that they have.
     ///   - rise: how far the ground is above the feet, at a spot in the
     ///     figure's own space.
     @discardableResult
-    func live(travelled: Double, seconds: Double, gaze toward: Double, aim: Hands.Aim? = nil, on rise: (SIMD2<Float>) -> Float) -> Sounds {
+    func live(travelled: Double, seconds: Double, gaze toward: Double, aim: Hands.Aim? = nil, log: Carrying? = nil, on rise: (SIMD2<Float>) -> Float) -> Sounds {
         var heard = Sounds()
         guard seconds > 0 else { return heard }
+        hands?.log = log
         clock += seconds
         pace += (travelled / seconds - pace) * (1 - exp(-seconds * 11))
         if travelled == 0, pace < 0.02 { pace = 0 }
@@ -328,7 +336,7 @@ final class Person {
                     // Every recording goes on while the next one takes over, and that one has begun by
                     // then. Held still where they meet, they stopped dead there.
                     let now = t - down, atIt = part(from: 0, to: 0.5, now) * (1 - part(from: busy - 0.5, to: busy, now))
-                    actPose = kneeling.down.pose(at: t).toward(kneeling.up.pose(at: now - busy), part(from: 0, to: busy, now))
+                    actPose = kneeling.down.pose(at: t).toward(kneeling.up.pose(at: (now - busy) / Self.heavy(going.what)), part(from: 0, to: busy, now))
                         .toward(kneeling.work.pose(at: now), atIt).toward(pose, part(from: busy + up - 2 * Kneeling.ease, to: busy + up, now))
                 }
                 actPose = actPose.map { goingOn(to: $0, seconds) }
@@ -371,8 +379,8 @@ final class Person {
         if angle > .pi { angle -= 2 * .pi }
         if angle < -.pi { angle += 2 * .pi }
         // Straight behind is nowhere: a head that snapped from one shoulder to
-        // the other would be worse than one that stayed put.
-        let wanted = abs(angle) > 2.3 || act != nil ? 0 : Float(min(max(angle, -1.0), 1.0))
+        // the other would be worse than one that stayed put. And nobody looks through a log.
+        let wanted = abs(angle) > 2.3 || act != nil ? 0 : min(max(Float(angle), -1), hands?.log?.view ?? 1)
         gaze += (wanted - gaze) * Float(1 - exp(-seconds * 5))
         guard abs(gaze) > 0.01 else { return }
         let turns = figure.joints(of: pose).turns
