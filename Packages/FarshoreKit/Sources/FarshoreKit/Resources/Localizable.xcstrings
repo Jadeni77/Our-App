@@ -155,6 +155,41 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "添木頭" } }
       }
     },
+    "farshore.action.buildShelter" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build shelter" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭木棚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭木棚" } }
+      }
+    },
+    "farshore.action.buildShelter.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to build a shelter" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按搭木棚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按搭木棚" } }
+      }
+    },
+    "farshore.action.placeLog" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Place log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭上木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭上木頭" } }
+      }
+    },
+    "farshore.action.takeDown" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take down shelter" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拆除木棚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拆除木棚" } }
+      }
+    },
+    "farshore.action.takeDown.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to take down" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拆除" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拆除" } }
+      }
+    },
     "farshore.missing.wood" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more sticks" } },

@@ -88,14 +88,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case lift(LogName)
         case putDown
         case burn(UUID)
+        /// A shelter that begins with the one on their shoulder, that one into a shelter, and all of one apart.
+        case buildShelter
+        case placeLog(UUID)
+        case takeDown(UUID)
         /// They have come round from a blackout.
         case wake
 
         /// Whether it is for somebody with a log on their shoulder. All else they need their hands for.
         var isWithALog: Bool {
             switch self {
-            case .putDown, .burn: return true
-            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .wake: return false
+            case .putDown, .burn, .buildShelter, .placeLog: return true
+            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .takeDown, .wake: return false
             }
         }
     }
@@ -614,7 +618,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func build(now: Date) {
         let spot = buildSpot, price = FireRules.price
         guard kept != nil, driver.belongings.carried.covers(price),
-              PlacementRules.canBuild(at: spot, seaLevel: terrain.definition.seaLevel, fires: fires) else { return }
+              PlacementRules.canBuild(at: spot, seaLevel: terrain.definition.seaLevel, fires: fires, shelters: []) else { return }
         // No `id:` — on purpose. A built fire gets a fresh random id
         // because building is a choice, and two fires built by two
         // hands are two fires: deriving this id would make them one.
@@ -1206,6 +1210,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .lift(let log): lift(log)
             case .putDown: putDown()
             case .burn(let fire): burn(fire)
+            case .buildShelter, .placeLog, .takeDown: break
             case .wake: break
             }
         }

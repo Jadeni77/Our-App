@@ -511,6 +511,15 @@ final class Game {
         case .burn(let fire, _):
             haptics.play(.done)
             ask(.burn(fire))
+        case .buildShelter:
+            haptics.play(.heavy)
+            ask(.buildShelter)
+        case .placeLog(let shelter):
+            haptics.play(.done)
+            ask(.placeLog(shelter))
+        case .takeDown(let shelter):
+            haptics.play(.heavy)
+            ask(.takeDown(shelter))
         }
     }
 

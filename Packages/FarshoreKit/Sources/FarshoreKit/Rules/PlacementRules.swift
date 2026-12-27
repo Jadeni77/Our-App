@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// A fire in the world, reduced to what the rules need to know about it.
 /// Deliberately not `FarshorePlacement`: `Rules/` does not import SwiftData,
@@ -59,15 +60,19 @@ public enum ContextualAction: Hashable, Sendable {
     case lift(LogName)
     case putDown
     case burn(UUID, isOut: Bool)
+    /// A shelter with the log on their shoulder as its first, a log into that one, and all of one apart again.
+    case buildShelter
+    case placeLog(UUID)
+    case takeDown(UUID)
 
     /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
-    /// nothing. A fire is one of three there will ever be, and putting one out is
-    /// the only thing on this island that takes something away — so both ask you
-    /// to mean it.
+    /// nothing. A fire is one of three there will ever be, and so is a shelter. Putting out the one and
+    /// taking down the other are the only things on this island that take something away — so all of
+    /// them ask you to mean it.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .putDown, .burn: return false
-        case .buildFire, .putOut: return true
+        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .putDown, .burn, .placeLog: return false
+        case .buildFire, .putOut, .buildShelter, .takeDown: return true
         }
     }
 
@@ -77,7 +82,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
         case .makeAxe: return AxeRules.price
-        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn: return .none
+        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeDown: return .none
         }
     }
 }
@@ -131,10 +136,11 @@ public enum PlacementRules {
     public static var minimumFireSpacing: Double { ProximityRules.fireWarmthRadius }
 
     /// Whether a fire may be built there: below the cap, on open dry ground,
-    /// and no closer than `minimumFireSpacing` to any existing fire.
-    public static func canBuild(at spot: BuildSpot, seaLevel: Double, fires: [FirePosition]) -> Bool {
+    /// no closer than `minimumFireSpacing` to any existing fire, and not in a shelter.
+    public static func canBuild(at spot: BuildSpot, seaLevel: Double, fires: [FirePosition], shelters: [Shelter] = []) -> Bool {
         guard spot.isOpen, fires.count < maxCampfires else { return false }
         guard !ProximityRules.isInSea(playerHeight: spot.height, seaLevel: seaLevel) else { return false }
+        guard ShelterRules.hasRoom(fireAt: SIMD2(spot.x, spot.z), beside: shelters) else { return false }
         // Inclusive at exactly one radius: a fire may sit exactly ON another's
         // warmth boundary, never inside it.
         return fires.allSatisfy { hypot(spot.x - $0.x, spot.z - $0.z) >= minimumFireSpacing }
@@ -173,6 +179,14 @@ public enum PlacementRules {
         return near
     }
 
+    /// The shelter they are at that is like that.
+    static func shelter(atX x: Double, z: Double, among shelters: [Shelter], where isMeant: (Shelter) -> Bool) -> Shelter? {
+        ProximityRules.nearestInReach(from: (x: x, z: z), among: shelters, at: { shelter in
+            let near = shelter.nearest(to: SIMD2(x, z))
+            return (x: near.x, z: near.y)
+        }, where: isMeant)
+    }
+
     /// What the button does.
     ///
     /// **What can be taken or given comes before what can be changed.** Standing at a bush
@@ -187,6 +201,8 @@ public enum PlacementRules {
     /// **What takes them a while is only offered to whoever has stopped.** The button would
     /// come and go with every tree that they walk past.
     ///
+    /// **A shelter is taken down by whoever looks at it.** Whoever has it at their back wants a fire in front of it.
+    ///
     /// - Parameters:
     ///   - point: the nearest thing in reach that there is something to be had from, and
     ///     room for.
@@ -196,7 +212,7 @@ public enum PlacementRules {
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are cutting down a tree already.
     public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
-                             seaLevel: Double, hearths: [Hearth], carried: Stock, hasAxe: Bool, isStanding: Bool, isCutting: Bool) -> Offer {
+                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, hasAxe: Bool, isStanding: Bool, isCutting: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
         let fires = hearths.map(\.fire)
@@ -211,7 +227,13 @@ public enum PlacementRules {
         if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
             near.append((Offer(tap: .feed(hearth.fire.id, isOut: hearth.isOut), hold: out), away(hearth.fire.x, hearth.fire.z)))
         }
-        let held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires) ? .buildFire : nil)
+        var held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires, shelters: shelters) ? .buildFire : nil)
+        let here = SIMD2(playerX, playerZ), ahead = SIMD2(spot.x, spot.z)
+        func off(_ shelter: Shelter, _ spot: SIMD2<Double>) -> Double { simd_distance(shelter.nearest(to: spot), spot) }
+        if let shelter = shelter(atX: playerX, z: playerZ, among: shelters, where: { off($0, ahead) < off($0, here) }) {
+            let fire = hearths.map { away($0.fire.x, $0.fire.z) }.min() ?? .infinity
+            if out == nil || off(shelter, here) < fire { held = .takeDown(shelter.id) }
+        }
         if let tree, hasAxe, isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
         if let log, isStanding {
             let end = log.nearest(to: SIMD2(playerX, playerZ))
@@ -230,9 +252,16 @@ public enum PlacementRules {
     /// What the button does for somebody with a log on their shoulder. There is nothing to be done with that but
     /// to put it somewhere, and nothing else to be done with both hands on it.
     ///
-    /// - Parameter hasRoom: whether there is anywhere round them to put it down.
-    public static func offer(withLogAtX x: Double, z: Double, hearths: [Hearth], hasRoom: Bool) -> Offer {
-        if let hearth = fireToBurnALog(atX: x, z: z, hearths: hearths) { return Offer(tap: .burn(hearth.fire.id, isOut: hearth.isOut)) }
-        return Offer(tap: hasRoom ? .putDown : nil)
+    /// - Parameters:
+    ///   - hasRoom: whether there is anywhere round them to put it down.
+    ///   - hasRoomForAShelter: whether there is any ahead of them for one that begins with it.
+    public static func offer(withLogAtX x: Double, z: Double, hearths: [Hearth], shelters: [Shelter] = [], hasRoom: Bool, hasRoomForAShelter: Bool = false) -> Offer {
+        let fire = fireToBurnALog(atX: x, z: z, hearths: hearths), here = SIMD2(x, z)
+        // One without a log is still being worked out: see `Shelters`.
+        if let shelter = shelter(atX: x, z: z, among: shelters, where: { !$0.isDone && !$0.logs.isEmpty }) {
+            let near = simd_distance(shelter.nearest(to: here), here)
+            if fire.map({ hypot($0.fire.x - x, $0.fire.z - z) > near }) ?? true { return Offer(tap: .placeLog(shelter.id)) }
+        }
+        return Offer(tap: fire.map { .burn($0.fire.id, isOut: $0.isOut) } ?? (hasRoom ? .putDown : nil), hold: hasRoomForAShelter ? .buildShelter : nil)
     }
 }
