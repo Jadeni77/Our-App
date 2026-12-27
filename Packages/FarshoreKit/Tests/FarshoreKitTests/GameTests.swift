@@ -727,15 +727,15 @@ struct GameTests {
     }
 
     /// The first time that they have what it takes, wherever that is. After that the button says it.
-    @Test func thatAnAxeCanBeMadeIsSaidOnce() {
+    @Test(arguments: [(Offer(tap: .makeAxe, hold: .buildFire), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
         #expect(game.card == nil)
-        game.hear(news(offer: Offer(tap: .makeAxe, hold: .buildFire), hour: 0))
-        #expect(game.card == .axe && !game.isRunning)
+        game.hear(news(offer: offer, hour: 0))
+        #expect(game.card == lesson && !game.isRunning)
         game.putCardAway()
-        #expect(game.settings.learned.contains(.axe) && game.isRunning)
-        game.hear(news(water: 0.9, offer: Offer(tap: .makeAxe), hour: 0))
+        #expect(game.settings.learned.contains(lesson) && game.isRunning)
+        game.hear(news(water: 0.9, offer: offer, hour: 0))
         #expect(game.card == nil)
     }
 

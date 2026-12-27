@@ -233,6 +233,8 @@ public enum ShelterRules {
     /// **Three,** as with fires, and for the same reason (`PlacementRules.maxCampfires`): so many places on the
     /// island are theirs.
     public static let most = 3
+    /// How many logs one takes, more or less, as the game says it. How many it is comes from how big they are.
+    static let usual = 9
     /// How far it is at least from the middle of one to that of the next, and from the edge of one to the middle of a
     /// fire: somebody has to stand between them.
     static let between = 4.0, toAFire = FireKit.radius + 0.9

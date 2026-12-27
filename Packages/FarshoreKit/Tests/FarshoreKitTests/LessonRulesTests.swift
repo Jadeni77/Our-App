@@ -32,7 +32,7 @@ struct LessonRulesTests {
     /// amount of walking about may use one up before it has been seen.
     @Test func walkingAboutTeachesNobodyAboutThirst() {
         let hours = Practice(walked: 9_999, ran: 9_999, turned: 9_999)
-        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe] {
+        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .shelter] {
             #expect(!LessonRules.isLearned(card, by: hours))
             #expect(!LessonRules.newlyLearned(hours, learned: []).contains(card))
         }
@@ -42,7 +42,7 @@ struct LessonRulesTests {
     /// One card at a time, each of them once, and what the body says first.
     @Test func aFireThatWantsWoodIsACardOfItsOwn() {
         let thirsty = SurvivalState(warmth: 1, water: 0.1, food: 1)
-        func card(_ needs: SurvivalState, _ isFireLow: Bool, _ learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: needs, isFireLow: isFireLow, canMakeAxe: false, learned: learned) }
+        func card(_ needs: SurvivalState, _ isFireLow: Bool, _ learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: needs, isFireLow: isFireLow, learned: learned) }
         #expect(card(.rested, false) == nil)
         #expect(card(.rested, true) == .fire)
         #expect(card(thirsty, true) == .water)
@@ -51,13 +51,14 @@ struct LessonRulesTests {
         #expect(card(thirsty, false, [.water]) == nil)
     }
 
-    /// The first time that they have what it takes. An axe can wait, and the rest of it cannot.
-    @Test func anAxeIsTheLastOfTheCards() {
+    /// The first time that they have what it takes. That can wait, and the rest of it cannot.
+    @Test(arguments: [(Offer(tap: .makeAxe), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsTheLastOfTheCards(_ offer: Offer, _ lesson: Lesson) {
         func card(_ needs: SurvivalState = .rested, isFireLow: Bool = false, learned: Set<Lesson> = []) -> Lesson? {
-            LessonRules.card(needs: needs, isFireLow: isFireLow, canMakeAxe: true, learned: learned)
+            LessonRules.card(needs: needs, isFireLow: isFireLow, offer: offer, learned: learned)
         }
-        #expect(card() == .axe)
-        #expect(card(learned: [.axe]) == nil)
+        #expect(card() == lesson)
+        #expect(card(learned: [lesson]) == nil)
+        #expect(card(learned: Set(Lesson.allCases).subtracting([lesson])) == lesson)
         #expect(card(isFireLow: true) == .fire)
         #expect(card(SurvivalState(warmth: 1, water: 0.1, food: 1)) == .water)
     }

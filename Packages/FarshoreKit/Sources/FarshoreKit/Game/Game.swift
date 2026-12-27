@@ -230,7 +230,7 @@ final class Game {
             letGo()
         }
         if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying { say(passed) }
-        if card == nil, !isOut, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, canMakeAxe: news.offer.tap == .makeAxe, learned: settings.learned) {
+        if card == nil, !isOut, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, learned: settings.learned) {
             card = lesson
             letGo()
         }

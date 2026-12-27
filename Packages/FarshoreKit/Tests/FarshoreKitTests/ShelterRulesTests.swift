@@ -92,7 +92,7 @@ struct ShelterRulesTests {
         for beam in Self.sizes { for log in Self.sizes { counts.insert(built(of: [log, log, beam] + Array(repeating: log, count: 12)).parts.count) } }
         // A roof of nothing but the thinnest logs there are takes more, and one of nothing but the thickest fewer. Nobody carries home only those.
         let usual = Set(Self.sizes.map(\.long).flatMap { long in [0.128, 0.135, 0.142].map { built(of: [LogSize(long: long, thick: $0)]).parts.count } })
-        #expect(usual.isSubset(of: [8, 9, 10]), "\(usual)")
+        #expect(usual.isSubset(of: [8, 9, 10]) && usual.contains(ShelterRules.usual), "\(usual)")
         #expect(counts.min()! >= 7 && counts.max()! <= 13, "\(counts)")
     }
 

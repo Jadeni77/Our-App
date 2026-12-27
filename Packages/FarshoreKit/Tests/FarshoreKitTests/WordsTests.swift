@@ -71,6 +71,8 @@ struct WordsTests {
         #expect(try numbers("supplies") == [PackRules.most])
         #expect(try numbers("axe") == [AxeRules.price.wood, AxeRules.price.stone])
         #expect(try numbers("logs") == [Int(LogRules.seconds / FireRules.secondsPerStick)])
+        #expect(try numbers("shelter") == [ShelterRules.usual, ShelterRules.most])
+        #expect(try #require(words["farshore.need.shelter.first"]).contains(" \(ShelterRules.usual) "))
     }
 
     @Test func nothingIsSaidInOneLanguageAndNotInAnother() throws {
@@ -105,15 +107,23 @@ struct WordsTests {
     /// **Every character of a Chinese line is as wide as every other one.** Left
     /// to itself the system puts half a character more after each comma and stop,
     /// which on a line across the sky looks like something has been left out.
+    /// A figure is as narrow as the lettering has it.
     @MainActor
     @Test(arguments: languages.dropFirst()) func aChineseLineHasNoHolesInIt(_ language: String) throws {
+        Typeface.light.register()
+        let font = CTFontCreateWithName(Typeface.light.rawValue as CFString, 1, nil)
+        func wide(_ row: Substring) -> Double {
+            var units = Array(row.utf16), glyphs = [CGGlyph](repeating: 0, count: units.count)
+            CTFontGetGlyphsForCharacters(font, &units, &glyphs, units.count)
+            return CTFontGetAdvancesForGlyphs(font, .horizontal, glyphs, nil, glyphs.count)
+        }
         for name in composed.filter({ $0.hasPrefix("farshore.moment.") || $0.hasPrefix("farshore.need.") }) {
             let line = Text(named: name).lettering(50).fixedSize().environment(\.locale, Locale(identifier: language))
             let picture = ImageRenderer(content: line)
             picture.scale = 1
             let width = Double(try #require(picture.cgImage).width) / 50, rows = try #require(try words(language)[name]).split(separator: "\n")
-            let letters = Double(rows.map(\.count).max() ?? 0)
-            #expect(letters > 0 && abs(width - letters) < 0.1, "\(name): \(letters) characters, room for \(width)")
+            let letters = rows.map(wide).max() ?? 0
+            #expect(letters > 0 && abs(width - letters) < 0.1, "\(name): \(letters) characters wide, room for \(width)")
         }
     }
 }

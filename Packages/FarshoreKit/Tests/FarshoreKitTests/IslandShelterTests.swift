@@ -313,7 +313,7 @@ struct IslandShelterTests: DrivesAnIsland {
 
     /// Nobody begins a day in one, and nobody is shut in by one that is beside their fire.
     @Test func nobodyWakesInOne() throws {
-        let terrain = try island(), points = forage(on: terrain), home = SIMD2(terrain.landing.x, terrain.landing.z), begins = makeEngine(terrain, camp: try camp()).player
+        let terrain = try island(), home = SIMD2(terrain.landing.x, terrain.landing.z), begins = makeEngine(terrain, camp: try camp()).player
         // Right where they would begin otherwise, as near to the fire as it can be.
         let way = simd_normalize(SIMD2(begins.worldX, begins.worldZ) - home), yaw = atan2(-way.x, -way.y), spot = home + way * (ShelterRules.toAFire + 0.02)
         let site = try site(built: 7, at: { _, _ in spot }), engine = site.engine
@@ -323,6 +323,5 @@ struct IslandShelterTests: DrivesAnIsland {
         let place = site.isle.place, shelter = try #require(site.shelters.all.first)
         #expect(simd_distance(shelter.nearest(to: place), place) > 0.2, "they wake in it")
         #expect(LocomotionRules.leadsAnywhere(fromX: place.x, z: place.y, on: terrain, among: engine.obstacles, trying: 0.25), "they are shut in")
-        _ = points
     }
 }
