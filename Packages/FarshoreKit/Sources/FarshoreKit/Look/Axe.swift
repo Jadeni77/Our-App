@@ -28,7 +28,7 @@ enum Axe {
     // MARK: - The handle
 
     /// Which picture is wood without bark, how many metres of it that shows, and where it is good.
-    private static let peeled = (sheet: Float(7), across: Float(0.42), corner: SIMD2<Float>(0.62, 0.30))
+    private static let peeled = (sheet: Float(Timber.pale), across: Float(0.42), corner: SIMD2<Float>(0.62, 0.30))
 
     /// Not quite straight, a little thicker at the end, and wider where the stone is in it.
     private static func handle() -> MeshPack.Mesh {

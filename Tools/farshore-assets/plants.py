@@ -9,6 +9,9 @@ leaves here is a simplified trunk, a few hundred cards each carrying a picture
 of a real clump of those leaves, and a strip of pictures of the whole tree from
 eight sides for when it is far away.
 
+Besides the models that folder holds two textures, `oak_veneer_02` and
+`rough_wood`: they are what wood looks like that was cut just now.
+
 Needs Blender as a module (`bpy`), numpy, scipy and pillow. The sources and
 their licences are in Resources/ASSETS.md.
 """

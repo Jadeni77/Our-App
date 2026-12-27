@@ -522,12 +522,12 @@ final class Hands {
         guard let strokes, let chopping, let harness else { return nil }
         let hung = simd_float4x4(translation: joints.places[chest]) * simd_float4x4(joints.turns[chest]) * harness.hung
         let turn = simd_quatf(simd_float3x3(simd_make_float3(hung.columns.0), simd_make_float3(hung.columns.1), simd_make_float3(hung.columns.2)))
-        let there = Chopping.Held(grip: simd_make_float3(hung * SIMD4(0, 0.08, 0, 1)), turn: turn, right: 0.08, left: 0.13)
+        let there = Chopping.Held(grip: simd_make_float3(hung * SIMD4(0, 0.08, 0, 1)), turn: turn, right: 0.08, left: Chopping.lower)
         guard strokes.drawn > 0 else { return there }
         /// Turned from there as little as it takes for the stone to be that way.
         func over(_ from: Chopping.Held, _ at: SIMD3<Float>, _ way: SIMD3<Float>, _ right: Float) -> Chopping.Held {
             let along = simd_normalize(out(chest, joints, way))
-            return Chopping.Held(grip: joints.places[arms[0].upper] + out(chest, joints, at), turn: simd_quatf(from: from.along, to: along) * from.turn, right: right, left: 0.13)
+            return Chopping.Held(grip: joints.places[arms[0].upper] + out(chest, joints, at), turn: simd_quatf(from: from.along, to: along) * from.turn, right: right, left: Chopping.lower)
         }
         let behind = over(there, SIMD3(-0.08, 0.34, -0.10), SIMD3(-0.05, -0.30, -0.95), 0.10), above = over(behind, SIMD3(-0.20, 0.30, 0.15), SIMD3(-0.35, 0.65, -0.68), 0.22)
         let shoulders = (joints.places[arms[0].upper] + joints.places[arms[1].upper]) / 2, turned = joints.turns[chest] * ease.turns[chest].inverse
@@ -626,7 +626,7 @@ final class Hands {
         let leant = Figure.between(simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), joints.turns[chest] * ease.turns[chest].inverse, 0.25)
         let give = SIMD3(cos(turn) - 1, 0, sin(turn)) * 0.05
         return Chopping.Held(grip: middle + leant.act(SIMD3(-0.07, -0.18, 0.22)), turn: Chopping.turned(leant.act(SIMD3(0.36, 0.74, 0.57) + give), leant.act(SIMD3(-0.2, -0.5, 0.8))),
-                             right: 0.21, left: 0.13)
+                             right: 0.21, left: Chopping.lower)
     }
 
     // MARK: - The places

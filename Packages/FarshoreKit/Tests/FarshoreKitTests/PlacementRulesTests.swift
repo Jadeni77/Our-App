@@ -122,8 +122,8 @@ struct PlacementRulesTests {
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe, and are not looking for one.
     private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, tree: Tree? = nil, hearths: [Hearth] = [], carried: Stock = Stock(wood: 8, stone: 8),
-                       hasAxe: Bool = true, height: Double = 10, isStanding: Bool = true, isCutting: Bool = false) -> Offer {
-        PlacementRules.offer(point, dropped: dropped, tree: tree, playerX: 0, playerZ: 0, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
+                       hasAxe: Bool = true, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false) -> Offer {
+        PlacementRules.offer(point, dropped: dropped, tree: tree, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
                              seaLevel: 0, hearths: hearths, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: isCutting)
     }
     private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
@@ -214,7 +214,8 @@ struct PlacementRulesTests {
         #expect(offer(carried: enough, hasAxe: false) == Offer(tap: .makeAxe, hold: .buildFire))
         #expect(offer(carried: enough) == Offer(hold: .buildFire), "one is enough")
         for supply in Supply.allCases { #expect(offer(carried: enough - .one(supply), hasAxe: false) == Offer(hold: .buildFire), "without a \(supply)") }
-        #expect(offer(carried: enough, hasAxe: false, height: -1) == .nothing, "nobody gets down on one knee in the sea")
+        #expect(offer(carried: enough, hasAxe: false, standing: -1) == Offer(hold: .buildFire), "nobody gets down on one knee in the sea")
+        #expect(offer(carried: enough, hasAxe: false, height: -1) == Offer(tap: .makeAxe), "they look out to sea from the beach")
     }
 
     /// It takes no room, and nothing that there can only be three of.

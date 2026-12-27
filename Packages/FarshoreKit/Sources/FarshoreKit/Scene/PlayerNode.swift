@@ -77,18 +77,28 @@ public final class PlayerNode: SCNNode {
     func see(to errand: Errand) {
         guard errand.thing == nil || !errands.contains(where: { $0.thing == errand.thing && !$0.isReached }) else { return }
         errands.append(errand)
+        // Whoever looks on while a tree falls has something else to do now.
+        if errands[0].isEnding { person?.finish() }
     }
 
     /// Whether they are cutting down a tree, or on their way to one, and are to go on with it.
     var isFelling: Bool { errands.contains { $0.tree != nil && !$0.isEnding && !$0.isLeft } }
 
     /// That is enough. A stroke that is on its way they finish.
-    /// - Parameter watching: it falls, and they look at that before they put the axe away.
-    func stopFelling(watching: Bool = false) {
+    func stopFelling() {
         errands.removeAll { $0.tree != nil && !$0.isBegun }
         guard let i = errands.firstIndex(where: { $0.tree != nil && !$0.isEnding }) else { return }
         errands[i].isEnding = true
-        person?.finish(watching: watching)
+        person?.finish()
+    }
+
+    /// That tree is through, and falls. They look at that before they put the axe away, unless there is
+    /// something else for them to do.
+    func watch(_ name: Int) {
+        errands.removeAll { $0.tree?.name == name && !$0.isBegun }
+        guard let i = errands.firstIndex(where: { $0.tree?.name == name }) else { return }
+        errands[i].isEnding = true
+        person?.finish(watching: errands.count == 1)
     }
 
     /// Down, and staying there until they are put somewhere else.

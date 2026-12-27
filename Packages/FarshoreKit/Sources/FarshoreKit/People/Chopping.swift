@@ -42,7 +42,7 @@ struct Chopping {
     /// Where on the handle the way of it is counted from: between the hands.
     private static let middle: Float = 0.22
     /// Where the lower hand is. The upper one goes up from there and comes down again.
-    private static let lower: Float = 0.13
+    static let lower: Float = 0.13
 
     /// How it hits: which way the handle goes and where the edge looks, in their own space.
     private static let hit = turned([-0.68, -0.14, 0.70], [0.56, -0.72, 0.40])
@@ -294,8 +294,9 @@ struct Strokes {
     }
 
     /// That was the last one. A stroke that is on its way they finish.
-    /// - Parameter seconds: how long they stay like that.
+    /// - Parameter seconds: how long they stay like that. What they are told last counts.
     mutating func finish(after seconds: Double) {
+        if last != nil { pause = seconds }
         guard !isLeaving, last == nil else { return }
         let whole = Int(beat), isOnItsWay = ways.swing.at > 0 && beat - Double(whole) > Self.committed
         if whole == 0, !isOnItsWay { return leave() }

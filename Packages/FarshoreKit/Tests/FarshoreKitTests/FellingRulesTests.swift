@@ -43,9 +43,9 @@ struct FellingRulesTests {
 
     /// How far a heading is from another one, to the right of it.
     private func off(_ way: Double, from other: Double) -> Double { -((way - other + 3 * .pi).truncatingRemainder(dividingBy: 2 * .pi) - .pi) }
-    /// How near something comes to where a trunk lies.
-    private func near(_ spot: SIMD2<Double>, _ tree: IslandThing, _ way: Double) -> Double {
-        let along = SIMD2(sin(way), cos(way)), from = spot - SIMD2(tree.x, tree.z), far = min(max(from.x * along.x + from.y * along.y, 0), 2.35 * tree.scale)
+    /// How near something comes to where a trunk lies, or the whole of the tree: that much of it.
+    private func near(_ spot: SIMD2<Double>, _ tree: IslandThing, _ way: Double, high: Double = 2.35) -> Double {
+        let along = SIMD2(sin(way), cos(way)), from = spot - SIMD2(tree.x, tree.z), far = min(max(from.x * along.x + from.y * along.y, 0), high * tree.scale)
         return hypot(from.x - along.x * far, from.y - along.y * far)
     }
 
@@ -81,6 +81,10 @@ struct FellingRulesTests {
             let way = FellingRules.way(of: tree, from: player, looking: 0, on: Ground.flat(), among: Obstacles(([tree] + round).map(\.obstacle)))
             let nearest = round.map { near(SIMD2($0.x, $0.z), tree, way) - $0.girth }.min()!
             #expect(nearest > 0.2, "it falls \(off(way, from: 0)) to the right, \(nearest) m from the next one, and the gap is at \(open)")
+            // Its leaves slide off another one, so that is still the best there is with one farther off in the gap.
+            let behind = tall(32 - sin(open) * 6.6, 32 + cos(open) * 6.6), other = FellingRules.way(of: tree, from: player, looking: 0, on: Ground.flat(), among: Obstacles(([tree, behind] + round).map(\.obstacle)))
+            let next = round.map { near(SIMD2($0.x, $0.z), tree, other) - $0.girth }.min()!
+            #expect(next > 0.2, "for the leaves of another one it falls \(off(other, from: 0)) to the right, \(next) m from a trunk, and the gap is at \(open)")
         }
         let wall = stride(from: -3.1, through: 3.1, by: 0.1).map { tall(32 + sin($0) * 3, 32 + cos($0) * 3) }
         #expect(abs(off(FellingRules.way(of: tree, from: player, looking: 0, on: Ground.flat(), among: Obstacles(([tree] + wall).map(\.obstacle))), from: 0)) < 1.4)
@@ -98,10 +102,37 @@ struct FellingRulesTests {
                 #expect(near(spot, tree, bush) > 1, "\(near(spot, tree, bush)) m from a bush \(away) m off at \(at)")
             }
         }
+        // Right behind the tree there is no missing it altogether, and it comes down as far to the side of it as it can.
+        for at in stride(from: -1.3, through: 1.3, by: 0.1) {
+            for away in [0.8, 1.2, 1.6] {
+                let spot = SIMD2(32 + sin(at) * away, 32 + cos(at) * away)
+                let theirs = FellingRules.way(of: tree, from: player, looking: -at, on: Ground.flat(), among: Obstacles([tree.obstacle]), sparing: [spot])
+                #expect(near(spot, tree, theirs) > away * 0.9, "\(near(spot, tree, theirs)) m from something \(away) m off at \(at)")
+                let bush = FellingRules.way(of: tree, from: player, looking: -at, on: Ground.flat(), among: Obstacles([tree.obstacle]), rather: [spot])
+                #expect(near(spot, tree, bush) > away * 0.7, "\(near(spot, tree, bush)) m from a bush \(away) m off at \(at)")
+            }
+        }
+        // Its crown is farther out than its trunk, and burns.
+        for at in stride(from: -1.3, through: 1.3, by: 0.1) {
+            for away in [6.3, 7, 7.7] {
+                let spot = SIMD2(32 + sin(at) * away, 32 + cos(at) * away), way = FellingRules.way(of: tree, from: player, looking: -at, on: Ground.flat(), among: Obstacles([tree.obstacle]), sparing: [spot])
+                #expect(near(spot, tree, way, high: 3.9) > 1.5, "its crown comes down \(near(spot, tree, way, high: 3.9)) m from a fire \(away) m off at \(at)")
+            }
+        }
         // Even if it has to go through another tree for that.
         let round = stride(from: -3.0, through: 3.1, by: 0.18).filter { abs($0) > 0.36 }.map { tall(32 + sin($0) * 3.2, 32 + cos($0) * 3.2) }
         let way = FellingRules.way(of: tree, from: player, looking: 0, on: Ground.flat(), among: Obstacles(([tree] + round).map(\.obstacle)), sparing: [SIMD2(32, 35)])
         #expect(near(SIMD2(32, 35), tree, way) > 1.5)
+    }
+
+    /// **On the beach, and not in the sea**, wherever they look. Logs that lie in the water cannot be got at.
+    @Test func itFallsOnDryLand() {
+        // Down to the right, a third of a metre with every metre, and nowhere as steep as a cliff.
+        let beach = Ground.drawn(seaLevel: 50) { x, _ in 50.4 - max(x - 32, 0) * 0.3 }, tree = tall(), player = SIMD2(31.2, 32)
+        for looking in stride(from: 0.4, through: 2.8, by: 0.2) {
+            let way = FellingRules.way(of: tree, from: player, looking: looking, on: beach, among: Obstacles([tree.obstacle])), end = beach.height(atX: 32 + sin(way) * 4.7, z: 32 + cos(way) * 4.7)
+            #expect(end > 49.85, "\(50 - end) m deep in the sea, falling \(way), and they look \(looking)")
+        }
     }
 
     /// **On the island itself**, for every tree and from all round it: what comes of it lies on dry

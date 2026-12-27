@@ -166,6 +166,30 @@ struct TimberNodesTests {
         #expect(changed(before, try grove.photograph()) > 0.2)
     }
 
+    /// Where it stood and what it comes down on is said to its paint from the start, and not only once
+    /// something falls: a shader that has not been told complains with every picture.
+    @Test func itsPaintKnowsEverythingItNeeds() throws {
+        let grove = try Grove(), falling = grove.nodes.outdoors.filter { $0.shaderModifiers?.values.contains { $0.contains("plantFloor") } == true }
+        #expect(falling.count == 2)
+        for paint in falling { #expect(paint.value(forKey: "plantRoot") is NSValue && paint.value(forKey: "plantFloor") is NSValue) }
+    }
+
+    /// **Its twigs come down with it**, and stay for as long as there are leaves on them. What is in pieces is not
+    /// there in one piece as well.
+    @Test func whatComesDownIsAllOfIt() throws {
+        let grove = try Grove(), twig = try #require(grove.timber.twigs.points.max { $0.y < $1.y })
+        grove.strike(grove.felling.many)
+        grove.nodes.fell(try grove.fallen())
+        /// The one that has the twigs on it.
+        func trunk() -> SCNNode? { grove.shown.first { $0.geometry?.sources(for: .vertex).first?.places.contains(twig) == true } }
+        let whole = corners(try #require(trunk())), felled = try #require(grove.felling.felled)
+        #expect(whole == felled.stem.points.count + grove.timber.twigs.points.count)
+        grove.go(9) { grove.events.contains(.breaks) }
+        #expect(corners(try #require(trunk())) == felled.rest.points.count + grove.timber.twigs.points.count, "the trunk is still there")
+        grove.go(9) { grove.events.contains(.settles) }
+        #expect(trunk() == nil)
+    }
+
     /// Down it goes, and there is a stump, and its logs lie where they are to lie. Nothing else of it is
     /// left.
     @Test func whatIsLeftIsAStumpAndLogs() throws {
@@ -322,14 +346,21 @@ struct TimberNodesTests {
         grove.go(9) { grove.events.filter { $0 == .cracks }.count == 3 }
         #expect(grove.dust.isEmpty)
         grove.go(9) { grove.events.contains(.touches) }
-        grove.go(0.3)
+        grove.go(0.05)
+        let light = grove.dust.count
+        #expect(light >= 4, "\(light)")
+        grove.go(0.25)
         let fresh = grove.bits.filter { !before.contains($0.simdPosition.x) }, way = SIMD2(Float(sin(Grove.way - 0.5)), Float(cos(Grove.way - 0.5)))
         #expect(fresh.count >= 130, "\(fresh.count) leaves")
         let along = fresh.map { simd_dot(SIMD2($0.simdPosition.x - 32, $0.simdPosition.z - 32), way) }
         #expect(along.filter { $0 > 1.5 && $0 < 11 }.count > fresh.count * 9 / 10, "\(along)")
         // Not only down on the ground.
         #expect(fresh.filter { $0.simdPosition.y > 52 }.count > fresh.count / 3, "\(fresh.map(\.simdPosition.y))")
-        #expect(grove.dust.count >= 4, "\(grove.dust.count)")
+        // The trunk is heavier than the leaves are, and raises dust of its own, nearer to the stump.
+        grove.go(9) { grove.events.contains(.lands) }
+        grove.go(0.1)
+        let near = grove.dust.filter { hypot($0.simdPosition.x - 32, $0.simdPosition.z - 32) < 5.2 }
+        #expect(grove.dust.count >= light + 4 && near.count >= 4, "\(grove.dust.count) puffs, \(near.count) of them near by, and \(light) before")
         grove.go(9)
         #expect(grove.dust.isEmpty)
         #expect(grove.bits.allSatisfy { abs($0.simdPosition.y - 50) < 0.05 }, "they are in the air still")

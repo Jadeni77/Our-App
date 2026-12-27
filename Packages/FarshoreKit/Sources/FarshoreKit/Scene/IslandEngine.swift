@@ -595,6 +595,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return BuildSpot(x: spot.x, z: spot.z, height: terrain.height(atX: spot.x, z: spot.z),
                          isOpen: terrain.steepness(atX: spot.x, z: spot.z, within: FireKit.radius) < BuildSpot.steepest
                              && obstacles.isClear(x: spot.x, z: spot.z, radius: FireKit.radius + 0.1)
+                             && woodcutting?.comesDown(onX: spot.x, z: spot.z) != true
                              && !forage.contains { !$0.makesWay && $0.isUnder(fireAtX: spot.x, z: spot.z) })
     }
 
@@ -730,7 +731,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The view comes round to what they have in front of them.
     private func attend(_ inbox: Inbox) {
         var sight: Vantage.Sight?
-        if let first = player.errands.first, first.isBegun { sight = first.isAxe ? .hands : player.isFelling ? .tree : nil }
+        if let first = player.errands.first, first.isBegun { sight = first.isAxe ? .hands : first.tree != nil && player.isFelling ? .tree : nil }
         guard sight != attended else { return }
         attended = sight
         if let sight, !inbox.isStill { vantage.attend(sight, facing: player.facing, looking: inbox.heading + vantage.turned) } else { vantage.leave() }
@@ -761,7 +762,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// is nowhere.
     private var offer: Offer {
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
-        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, playerX: player.worldX, playerZ: player.worldZ, spot: buildSpot,
+        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, playerX: player.worldX, playerZ: player.worldZ,
+                                         playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: player.isFelling)
         if kept == nil { offer.hold = nil }
         return offer

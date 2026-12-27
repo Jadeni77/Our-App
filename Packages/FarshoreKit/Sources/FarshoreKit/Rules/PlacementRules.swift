@@ -188,8 +188,9 @@ public enum PlacementRules {
     ///     room for.
     ///   - dropped: where what they left behind is lying.
     ///   - tree: the nearest in reach that can be cut down.
+    ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are at that already.
-    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, playerX: Double, playerZ: Double, spot: BuildSpot,
+    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
                              seaLevel: Double, hearths: [Hearth], carried: Stock, hasAxe: Bool, isStanding: Bool, isCutting: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
@@ -208,7 +209,7 @@ public enum PlacementRules {
         let held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires) ? .buildFire : nil)
         if let tree, hasAxe, isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
-        let canMakeAxe = !hasAxe && isStanding && carried.covers(AxeRules.price) && !ProximityRules.isInSea(playerHeight: spot.height, seaLevel: seaLevel)
+        let canMakeAxe = !hasAxe && isStanding && carried.covers(AxeRules.price) && !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel)
         return Offer(tap: canMakeAxe ? .makeAxe : nil, hold: held)
     }
 }

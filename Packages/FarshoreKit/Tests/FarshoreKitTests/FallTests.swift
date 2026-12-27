@@ -154,6 +154,15 @@ struct FallTests {
         #expect(looks[..<touches].allSatisfy { $0.gone == 0 } && zip(looks, looks.dropFirst()).allSatisfy { $1.gone >= $0.gone })
     }
 
+    /// **Its logs come down like anything else that falls.** They have hardly half a metre to go.
+    @Test(arguments: sizes) func itsLogsFallLikeLogs(_ size: Double) throws {
+        let looks = whole(fall(tree(size), toward: 1.2, on: flat), every: 1.0 / 120), breaks = try #require(looks.firstIndex { $0.events.contains(.breaks) })
+        let far = zip(looks[breaks].logs, looks.last!.logs).map { Double(max($0.columns.3.y - $1.columns.3.y, 0)) }
+        let long = far.map { max((2 * $0 / 9.8).squareRoot(), 0.12) }.sorted()
+        let took = looks.indices.flatMap { i in looks[i].events.filter { $0 == .thuds }.map { _ in Double(i - breaks) / 120 } }
+        #expect(took.count == long.count && zip(took, long).allSatisfy { abs($0 - $1) < 0.03 }, "\(far) m in \(took) s and not in \(long) s")
+    }
+
     /// **Its leaves are heard before they are down**, as long before as they are in the recording, however tall
     /// it is.
     @Test(arguments: sizes) func itsLeavesAreHeardComing(_ size: Double) throws {

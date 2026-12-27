@@ -57,7 +57,10 @@ public enum FellingRules {
     // MARK: - Which way it falls
 
     /// How far up it is a trunk, and how high the whole of it is, for every one of its size.
-    private static let trunk = 2.35, crown = 3.9
+    static let trunk = 2.35
+    private static let crown = 3.9
+    /// How far to either side of where its trunk goes it comes down on something.
+    private static let wide = 1.7
     /// How far to either side it may fall from straight away from them, and in which steps that is
     /// tried, in degrees.
     private static let widest = 75, step = 15
@@ -78,7 +81,7 @@ public enum FellingRules {
         let foot = SIMD2(tree.x, tree.z), away = atan2(foot.x - player.x, foot.y - player.y)
         // As a heading, what is to the right is less.
         let turned = away - heading + beside, best = min(max(atan2(sin(turned), cos(turned)) * 180 / .pi, -Double(widest)), Double(widest))
-        let near = (spared + food).filter { hypot($0.x - foot.x, $0.y - foot.y) < crown * tree.scale + 2 }, isTheirs = near.map(spared.contains)
+        let near = (spared + food).map { (spot: $0, isTheirs: spared.contains($0)) }
         func harm(_ right: Int) -> Double {
             let way = away - Double(right) * .pi / 180, along = SIMD2(sin(way), cos(way)), long = trunk * tree.scale
             var harm = 0.1 * abs(Double(right) - best) / Double(step), before = terrain.height(atX: foot.x, z: foot.y)
@@ -93,14 +96,24 @@ public enum FellingRules {
                 if !LocomotionRules.canStand(atX: at.x, z: at.y, on: terrain) || abs(height - before) > 0.5 { harm += 2 }
                 before = height
             }
-            for (spot, isTheirs) in zip(near, isTheirs) {
-                let from = spot - foot, far = from.x * along.x + from.y * along.y, off = abs(from.x * along.y - from.y * along.x)
-                guard far > -0.5, off < 1.7 else { continue }
-                harm += far < long + 1.2 ? (isTheirs ? 100 : 4) : isTheirs ? 20 : 0.5
+            for (spot, isTheirs) in near {
+                guard let hit = hit(spot, by: tree, toward: way) else { continue }
+                // Right behind the tree there is no way past it, and the farther off the better.
+                harm += hit.isTrunk ? (isTheirs ? 100 : 4) * (2 - hit.off / wide) : isTheirs ? 20 : 0.5
             }
             return harm
         }
         let right = stride(from: -widest, through: widest, by: step).map { (right: $0, harm: harm($0)) }.min { $0.harm < $1.harm }!.right
         return away - Double(right) * .pi / 180
+    }
+
+    /// Whether some of a tree comes down there that falls that way: its trunk, or what is farther out than that.
+    static func comesDown(_ tree: IslandThing, toward way: Double, on spot: SIMD2<Double>) -> Bool { hit(spot, by: tree, toward: way) != nil }
+
+    /// What of it comes down there, if anything does, and how far that is from the middle of it.
+    private static func hit(_ spot: SIMD2<Double>, by tree: IslandThing, toward way: Double) -> (isTrunk: Bool, off: Double)? {
+        let x = spot.x - tree.x, z = spot.y - tree.z, far = x * sin(way) + z * cos(way), off = abs(x * cos(way) - z * sin(way))
+        guard far > -0.5, off < wide, hypot(x, z) < crown * tree.scale + 2 else { return nil }
+        return (far < trunk * tree.scale + 1.2, off)
     }
 }

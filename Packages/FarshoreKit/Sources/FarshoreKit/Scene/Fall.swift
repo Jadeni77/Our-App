@@ -81,7 +81,7 @@ struct Fall {
         pull = 1.5 * Self.gravity / Double((timber.wood.points.map(\.y).max()! - notch.tip.y) * size)
 
         // The trunk, as it stands there: down the middle of it, and how far the bark is from that.
-        let line = stride(from: notch.tip.y + 0.06, through: 2.35, by: 0.06).map { y in
+        let line = stride(from: notch.tip.y + 0.06, through: Timber.top, by: 0.06).map { y in
             (at: simd_make_float3(stance * SIMD4(timber.middle(at: y), 1)), thick: timber.radius(at: y) * size)
         }
         let weight = line.reduce(0) { $0 + $1.thick * $1.thick }
@@ -184,8 +184,7 @@ struct Fall {
             angle += speed * Self.step
             if touched == nil, angle >= touch {
                 touched = time
-                events += cracks.map { _ in .cracks } + [.touches]
-                cracks = []
+                events.append(.touches)
             }
             if angle >= land {
                 (angle, landed) = (land, time)

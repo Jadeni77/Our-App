@@ -81,6 +81,30 @@ struct FellingTests {
         #expect(felling.isThrough && felled.logs.count == 3 && room([felled.stump]) > 0)
     }
 
+    /// **Whoever goes back to where they began goes on there**, in the notch that they left, and it breaks behind the
+    /// one that they struck last.
+    @Test func goingBackTheyGoOnInTheFirstNotch() throws {
+        var felling = felling(), alone = self.felling()
+        for _ in 0..<3 {
+            felling.strike(from: 0.2, standing: 50)
+            alone.strike(from: 0.2, standing: 50)
+        }
+        let one = felling.notch!
+        for _ in 0..<2 { felling.strike(from: 2.9, standing: 50) }
+        let both = room(felling.wood), far = room(alone.wood) - both, next = felling.edge(from: 0.3, standing: 50), same = alone.edge(from: 0.3, standing: 50)
+        #expect(simd_distance(next.last, same.last) < 1e-5 && simd_distance(next.next, same.next) < 1e-5, "\(next) and not \(same)")
+        felling.strike(from: 0.3, standing: 50)
+        #expect(felling.strokes == 6 && felling.notch!.depth > one.depth && simd_dot(felling.notch!.way, one.way) > 0.999)
+        #expect(room(felling.wood) < both, "it takes nothing out of it")
+        // What they did on the far side is still there.
+        alone.strike(from: 0.3, standing: 50)
+        #expect(far > 0 && abs(room(alone.wood) - room(felling.wood) - far) < far * 0.2, "\(room(alone.wood)) without it, \(room(felling.wood)), and it was \(far)")
+        let mark = try #require(felling.mark), way = atan2(32 - mark.x, 32 - mark.y)
+        #expect(apart(way, 0.2) < 0.01, "it breaks behind the notch at \(way)")
+        while !felling.isThrough { felling.strike(from: 0.3, standing: 50) }
+        #expect(try #require(felling.felled).logs.count >= 2)
+    }
+
     /// **Two numbers are enough to have it again**, and the stump is the same one tomorrow.
     @Test(arguments: [0.0, 1.9, -1.2, 3.0], [-0.35, 0, 0.4]) func whatIsWrittenDownOfItIsEnough(from way: Double, _ up: Double) throws {
         let there = Tree(name: 9, thing: IslandThing(kind: .tall, x: 267.94, z: 264.1, turn: 2.2, scale: 1.8, variant: 0))

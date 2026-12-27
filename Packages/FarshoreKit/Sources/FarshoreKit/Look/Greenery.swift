@@ -431,13 +431,16 @@ extension Terrain {
 }
 
 extension IslandThing {
+    /// How deep a slim tree is in the ground, and a bush, for every one of its size.
+    static let rooted = 0.06
+
     /// Where it stands and how. Trees grow upright and a little way into the
     /// ground; stones and ferns lie with the slope.
     func stance(on terrain: Terrain) -> simd_float4x4 {
         var foot = SIMD3(Float(x), Float(terrain.height(atX: x, z: z)), Float(z)), up = SIMD3<Float>(0, 1, 0)
         switch kind {
         case .windbent: foot.y -= 0.17 * Float(scale)
-        case .tall, .bush, .shrub: foot.y -= 0.06 * Float(scale)
+        case .tall, .bush, .shrub: foot.y -= Float(Self.rooted * scale)
         case .fern, .rock, .log, .driftwood, .shell, .stone:
             up = terrain.up(atX: x, z: z)
         }

@@ -30,6 +30,7 @@ struct DustTests {
 
     /// It has no light of its own.
     @Test func itIsAsLightAsTheDay() throws {
+        dust.rise(from: [SIMD3(1, 50, 1)], hard: 1)
         func color(_ sky: SkyState) throws -> [CGFloat] {
             dust.step(Self.frame, sky: sky)
             let paint = try #require(dust.childNodes[0].childNodes[0].geometry?.firstMaterial), color = try #require(paint.multiply.contents as? UIColor)

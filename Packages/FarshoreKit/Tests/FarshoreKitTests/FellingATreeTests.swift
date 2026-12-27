@@ -13,7 +13,7 @@ struct FellingATreeTests {
     /// Two trees in a meadow, and somebody with an axe.
     @MainActor private final class Glade {
         static let frame = 1.0 / 60
-        let terrain = Ground.flat(), player = PlayerNode(), harness: Harness, woodcutting: Woodcutting
+        let terrain = Ground.flat(), player = PlayerNode(), harness: Harness, woodcutting: Woodcutting, greenery: Greenery
         let trees = [Tree(name: 7, thing: IslandThing(kind: .tall, x: 32, z: 32, turn: 1, scale: 1.6, variant: 0)),
                      Tree(name: 9, thing: IslandThing(kind: .tall, x: 34.5, z: 32, turn: 2, scale: 2, variant: 0))]
         var obstacles: Obstacles
@@ -38,13 +38,16 @@ struct FellingATreeTests {
             harness.show(.none, hasAxe: true)
             person.harness = harness
             player.wear(person)
-            let greenery = Greenery(things: trees.map(\.thing), terrain: terrain, props: props, in: .module)
+            greenery = Greenery(things: trees.map(\.thing), terrain: terrain, props: props, in: .module)
             woodcutting = try #require(Woodcutting(trees, props, among: greenery, on: terrain))
             obstacles = Obstacles(trees.map(\.thing.obstacle))
             if !felled.isEmpty { woodcutting.lay(felled, near: camp, among: &obstacles) }
             player.place(x: 32, z: 31.1, facing: 0, on: terrain)
             go(0.3)
         }
+
+        /// How many trees there are to be seen in the meadow.
+        var standing: Int { (Mirror(reflecting: greenery).descendant("plants") as? [Any])?.count ?? 0 }
 
         func cutDown(_ tree: Tree? = nil) { woodcutting.begin((tree ?? self.tree).name, by: player) }
 
@@ -88,6 +91,21 @@ struct FellingATreeTests {
         glade.cutDown()
         glade.go(1)
         #expect(glade.player.errands.isEmpty && glade.strokes == glade.many)
+    }
+
+    /// **The edge goes in where the notch is**, with every stroke: into the roof of it, which gets higher.
+    @Test func theyStrikeTheNotch() throws {
+        let glade = try Glade()
+        glade.cutDown()
+        var off: [Float] = [], high: [Float] = []
+        for n in 1..<glade.many {
+            glade.go(20) { glade.strokes == n }
+            let there = try #require(glade.player.edge).last, edge = glade.harness.axe.simdConvertPosition(SIMD3(Axe.edge, Axe.head, 0), to: nil)
+            off.append(simd_distance(edge, there))
+            high.append(there.y)
+        }
+        #expect(off.allSatisfy { $0 < 0.04 }, "\(off)")
+        #expect(zip(high, high.dropFirst()).allSatisfy { $1 > $0 }, "\(high)")
     }
 
     /// **It is written down with the last stroke and not before**, once, and with all that there is to know
@@ -135,15 +153,57 @@ struct FellingATreeTests {
         #expect(glade.strokes == glade.many && done < glade.many, "\(done) and then \(glade.strokes) of \(glade.many)")
     }
 
-    /// Told to stop while the last stroke is on its way, they have struck it all the same, and it falls.
+    /// Told to stop while the last stroke is on its way, they have struck it all the same, and it falls. They watch
+    /// that like anybody else.
     @Test func theLastStrokeCounts() throws {
         let glade = try Glade()
         glade.cutDown()
         glade.go(20) { glade.strokes == glade.many - 1 }
         glade.go(0.95)
         glade.player.stopFelling()
+        glade.go(2) { glade.strokes == glade.many }
+        let struck = glade.pictures
+        glade.go(8) { glade.player.errands.isEmpty }
+        #expect(Double(glade.pictures - struck) * Glade.frame > 2.8, "they turn away after \(Double(glade.pictures - struck) * Glade.frame) s")
         glade.go(8) { glade.has(.settles) }
         #expect(glade.strokes == glade.many && glade.has(.settles) && glade.player.errands.isEmpty)
+    }
+
+    /// **What becomes of it is worked out once**, although they still turn when they have come round to another
+    /// side of it, and every picture has them strike it from a little farther round.
+    @Test func itIsWorkedOutOnce() throws {
+        let glade = try Glade()
+        glade.cutDown()
+        glade.go(20) { glade.strokes == glade.many - 1 }
+        glade.player.stopFelling()
+        glade.go(6) { glade.player.errands.isEmpty }
+        func notch() -> String? { Mirror(reflecting: glade.woodcutting).descendant("asked", "some", "mark", "some").map { "\($0)" } }
+        let one = notch()
+        // On its other side, with one stroke to go.
+        glade.player.place(x: 32.9, z: 32.4, facing: 0, on: glade.terrain)
+        glade.go(0.5)
+        glade.cutDown()
+        var others: Set<String> = []
+        glade.go(12) {
+            if let now = notch(), now != one { others.insert(now) }
+            return glade.strokes == glade.many
+        }
+        #expect(one != nil && glade.strokes == glade.many && others.count == 1, "\(others.count) times")
+        #expect(try #require(glade.records.first).mark.x > 32.4, "and it broke behind the other notch: \(glade.records)")
+    }
+
+    /// **They watch it fall for as long as nobody wants anything else of them.** Whoever is asked for something then
+    /// puts the axe away and goes about it.
+    @Test func nobodyWaitsForThemToWatchIt() throws {
+        let glade = try Glade()
+        glade.cutDown()
+        glade.go(20) { !glade.records.isEmpty }
+        glade.go(0.4)
+        #expect(!glade.player.errands.isEmpty)
+        glade.player.see(to: Errand(act: .gather, spot: SIMD2(glade.player.worldX, glade.player.worldZ + 0.5), edge: 0))
+        let asked = glade.pictures
+        glade.go(6) { glade.player.errands.first?.isReached == true }
+        #expect(glade.player.errands.first?.act == .gather && Double(glade.pictures - asked) * Glade.frame < 2.4, "after \(Double(glade.pictures - asked) * Glade.frame) s")
     }
 
     // MARK: - Which way
@@ -184,6 +244,32 @@ struct FellingATreeTests {
         #expect(abs(off.x * along.y - off.y * along.x) > 1.5, "it falls to \(record.way), on what is theirs")
     }
 
+    /// **And what was worked out for the time before does not count any more**, although it only gets done now,
+    /// because there was so much else to do.
+    @Test func whatGetsDoneTooLateDoesNotCount() throws {
+        let glade = try Glade(), workshop = glade.woodcutting.workshop, first = DispatchSemaphore(value: 0), later = DispatchSemaphore(value: 0)
+        workshop.suspend()
+        glade.cutDown()
+        glade.go(20) { glade.strokes == glade.many - 1 }
+        glade.go(0.3)
+        workshop.async {
+            first.signal()
+            later.wait()
+        }
+        glade.go(0.6, input: SIMD2(0, -1))
+        glade.go(1.5)
+        glade.spared = [SIMD2(31.6, 35)]
+        glade.cutDown()
+        glade.go(6) { glade.player.errands.first?.isBegun == true }
+        glade.go(0.2)
+        workshop.resume()
+        first.wait()
+        glade.go(12) { !glade.records.isEmpty }
+        later.signal()
+        let record = try #require(glade.records.first), along = SIMD2(sin(record.way), cos(record.way)), off = glade.spared[0] - SIMD2(32, 32)
+        #expect(abs(off.x * along.y - off.y * along.x) > 1.5, "it falls to \(record.way), on what is theirs")
+    }
+
     // MARK: - What is in the way
 
     /// **A stump is as much in the way as the tree was, and so are its logs**, once they lie there. Nobody
@@ -191,8 +277,10 @@ struct FellingATreeTests {
     @Test func nobodyWalksThroughWhatIsLeft() throws {
         let glade = try Glade()
         glade.cutDown()
-        glade.go(30) { glade.has(.settles) && glade.player.errands.isEmpty }
+        glade.go(30) { !glade.records.isEmpty }
         let logs = try #require(glade.records.first).logs.compactMap { $0 }, size = glade.tree.thing.scale
+        #expect(logs.allSatisfy(glade.isOpen), "there is something in the way where the tree is still in the air")
+        glade.go(30) { glade.has(.settles) && glade.player.errands.isEmpty }
         // Up to the stump, on through it if they could.
         glade.player.place(x: 32.02, z: 30.6, facing: 0, on: glade.terrain)
         var nearest = Double.infinity
@@ -225,8 +313,22 @@ struct FellingATreeTests {
         #expect(!glade.obstacles.isInStone(x: 32, z: 32, above: 0.5, margin: 0.3), "a trunk thins out for it")
         glade.cutDown()
         glade.go(30) { glade.has(.breaks) }
-        #expect(glade.obstacles.isInStone(x: 32, z: 32, above: 0.5, margin: 0.3))
+        // As near as that there is none of its logs.
+        #expect(glade.obstacles.isInStone(x: 32, z: 32, above: 0.5, margin: 0.05))
         #expect(!glade.obstacles.isInStone(x: 32, z: 32, above: 1.5, margin: 0.3))
+    }
+
+    /// Its stump is all that there is of it to walk into where it stood.
+    @Test func nothingElseIsThere() throws {
+        let glade = try Glade()
+        glade.cutDown()
+        glade.go(20) { !glade.records.isEmpty }
+        let stump = try #require(Mirror(reflecting: glade.woodcutting).descendant("down", "some", "remains", "stumpInTheWay") as? Obstacle)
+        #expect(stump.x == 32 && stump.z == 32 && stump.top < 1.5, "\(stump)")
+        var others = glade.obstacles
+        #expect(!others.isClear(x: 32, z: 32, radius: 0.1))
+        others.remove(stump)
+        #expect(others.isClear(x: 32, z: 32, radius: 0.1), "its trunk is still there")
     }
 
     /// **Nobody is caught under it.** Whoever has run to where a log comes down can walk off, and it is in
@@ -241,8 +343,14 @@ struct FellingATreeTests {
         #expect(hypot(glade.player.worldX - log.x, glade.player.worldZ - log.z) < 0.05, "they were pushed off it")
         // Off to the side of it, and back.
         let side = SIMD2(cos(log.yaw), -sin(log.yaw))
-        glade.go(1, input: SIMD2(-side.x, side.y))
+        var most = 0.0
+        for _ in 0..<60 {
+            let before = SIMD2(glade.player.worldX, glade.player.worldZ)
+            glade.go(Glade.frame, input: SIMD2(-side.x, side.y))
+            most = max(most, hypot(glade.player.worldX - before.x, glade.player.worldZ - before.y))
+        }
         #expect(glade.aside(log) > 0.9, "\(glade.aside(log)) m, and they cannot get away from it")
+        #expect(most < LocomotionRules.walkSpeed * Glade.frame * 1.1, "they are thrown \(most) m off it")
         var least = Double.infinity
         for _ in 0..<60 {
             glade.go(Glade.frame, input: SIMD2(side.x, -side.y))
@@ -261,6 +369,25 @@ struct FellingATreeTests {
         glade.cutDown(glade.trees[1])
         glade.go(40) { glade.records.count == 2 && glade.has(.settles) && glade.events.last?.what == .falls(.settles) }
         #expect(glade.records.count == 2 && glade.woodcutting.trees.isEmpty)
+        for record in glade.records { for log in record.logs.compactMap({ $0 }) { #expect(!glade.isOpen(log), "one can walk through \(log) of \(record.tree)") } }
+    }
+
+    /// However soon it comes down after the last one: that one lies there then, and is in the way.
+    @Test func theOneBeforeIsNotForgotten() throws {
+        let glade = try Glade(), other = glade.trees[1]
+        glade.spared = [SIMD2(32, 34)]
+        // This one has had all of its strokes but one.
+        glade.player.place(x: 34.5, z: 31.1, facing: 0, on: glade.terrain)
+        glade.cutDown(other)
+        glade.go(30) { glade.strokes == FellingRules.strokes(for: other.thing.scale) - 1 }
+        glade.player.place(x: 32, z: 31.1, facing: 0, on: glade.terrain)
+        glade.cutDown()
+        glade.go(30) { glade.records.count == 1 }
+        glade.player.place(x: 34.5, z: 31.1, facing: 0, on: glade.terrain)
+        glade.cutDown(other)
+        glade.go(10) { glade.records.count == 2 }
+        #expect(glade.records.count == 2 && !glade.has(.breaks), "the first one is down already")
+        glade.go(10) { glade.has(.settles) }
         for record in glade.records { for log in record.logs.compactMap({ $0 }) { #expect(!glade.isOpen(log), "one can walk through \(log) of \(record.tree)") } }
     }
 
@@ -299,6 +426,7 @@ struct FellingATreeTests {
             glade.woodcutting.lay(before.records, near: camp, among: &glade.obstacles)
             glade.go(Glade.frame)
             #expect(left(in: glade) == (camp == far ? 0 : left(in: before)) && glade.woodcutting.trees.count == 1)
+            #expect(glade.standing == 1, "it stands there again")
             #expect(!glade.obstacles.isClear(x: 32, z: 32, radius: 0.05))
             glade.woodcutting.yard.resume()
             glade.woodcutting.yard.sync {}

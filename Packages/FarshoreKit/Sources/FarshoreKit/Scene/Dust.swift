@@ -29,10 +29,12 @@ final class Dust: SCNNode {
 
     /// One picture.
     func step(_ dt: Double, sky: SkyState) {
+        let here = puffs.indices.filter { puffs[$0].puff.node.opacity > 0 || puffs[$0].puff.age == 0 }
+        guard !here.isEmpty else { return }
         // Dry earth, in the light that everything else stands in.
         let light: SIMD3<Float> = sky.ambient * (sky.ambientIntensity / 1000) + sky.keyColor * (sky.onTheGround * 0.8)
         Puff.tint(paint, light * SIMD3(0.40, 0.32, 0.22))
-        for i in puffs.indices where puffs[i].puff.node.opacity > 0 || puffs[i].puff.age == 0 {
+        for i in here {
             puffs[i].puff.age += dt
             let (puff, hard) = puffs[i], t = Float(min(puff.age / Self.life, 1)), out = 1 - exp(-t * 5), wide = (0.35 + 1.5 * out) * (0.45 + 0.55 * hard)
             puff.node.simdScale = SIMD3(repeating: wide)

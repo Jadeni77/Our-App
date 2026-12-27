@@ -71,6 +71,7 @@ final class TimberNodes: SCNNode {
         for node in [stem, crown] { whole.addChildNode(node) }
         for node in [whole, sample, bits, dust] { addChildNode(node) }
         for node in [whole, sample] { node.isHidden = true }
+        fade(0, 0)
     }
 
     @available(*, unavailable)
@@ -290,7 +291,7 @@ final class TimberNodes: SCNNode {
     /// From under that part of the trunk.
     private func dust(from part: ClosedRange<Float>, _ count: Int, _ lie: simd_float4x4, hard: Float) {
         dust.rise(from: (0..<count).map { n in
-            let y = part.lowerBound + (part.upperBound - part.lowerBound) * (Float(n) + between(0.2, 0.8)) / Float(count), at = lie * SIMD4(timber.middle(at: min(y, 2.35)) + Self.up * max(y - 2.35, 0), 1)
+            let y = part.lowerBound + (part.upperBound - part.lowerBound) * (Float(n) + between(0.2, 0.8)) / Float(count), at = lie * SIMD4(timber.middle(at: min(y, Timber.top)) + Self.up * max(y - Timber.top, 0), 1)
             return SIMD3(at.x, Float(terrain.surface(atX: Double(at.x), z: Double(at.z))), at.z)
         }, hard: hard)
     }

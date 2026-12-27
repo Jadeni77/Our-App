@@ -18,8 +18,9 @@ final class Woodcutting {
     private let timber: Timber, terrain: Terrain
     /// What they have put an axe to since they came here, and are not through with.
     private var fellings: [Int: Felling] = [:]
-    /// What the one on its way down leaves in the way, and what somebody still stands in the middle of.
-    private var falling: [Obstacle] = [], coming: [Obstacle] = []
+    /// The one on its way down, and what is in the way of what lies there as soon as nobody stands in the middle
+    /// of it any more.
+    private var down: TimberNodes.Fallen?, coming: [Obstacle] = []
 
     init?(_ trees: [Tree], _ props: Props, among greenery: Greenery, on terrain: Terrain) {
         guard let timber = Timber(props.pack) else { return nil }
@@ -38,7 +39,8 @@ final class Woodcutting {
         let near = all.filter { isSeen($0.tree) }, far = all.filter { !isSeen($0.tree) }
         var ready = [TimberNodes.Remains?](repeating: nil, count: near.count)
         ready.withUnsafeMutableBufferPointer { ready in
-            nonisolated(unsafe) let ready = ready, nodes = nodes
+            nonisolated(unsafe) let ready = ready
+            let nodes = nodes
             DispatchQueue.concurrentPerform(iterations: near.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: near[i].tree, near[i].felled) } }
         }
         for remains in ready.compactMap({ $0 }) {
@@ -48,7 +50,7 @@ final class Woodcutting {
         guard !far.isEmpty else { return }
         yard.async { [self] in
             for each in far {
-                nonisolated(unsafe) let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled) }
+                let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled) }
                 found.withLockUnchecked { $0.append(remains) }
             }
         }
@@ -69,15 +71,24 @@ final class Woodcutting {
         guard let tree = trees.first(where: { $0.name == name }) else { return }
         let felling = fellings[name] ?? Felling(tree, timber, on: terrain)
         fellings[name] = felling
-        // There may be something else where it was to come down.
-        asked = nil
+        begun += 1
         player.see(to: .felling(name, at: felling.spot, thick: felling.thick))
     }
 
     /// Another day. What was on its way down lies there.
     func settle() {
         nodes.settle()
-        (coming, falling) = (coming + falling, [])
+        comesApart()
+    }
+
+    private func comesApart() {
+        coming += down?.remains.logsInTheWay ?? []
+        down = nil
+    }
+
+    /// Whether something is about to come down there. What lies there already is one of the obstacles.
+    func comesDown(onX x: Double, z: Double) -> Bool {
+        down.map { FellingRules.comesDown($0.tree.thing, toward: $0.way, on: SIMD2(x, z)) } ?? false
     }
 
     // MARK: - One picture
@@ -115,7 +126,7 @@ final class Woodcutting {
         }
         for event in nodes.step(dt, eye: eye, sky: sky) {
             events.append(.falls(event))
-            if event == .breaks { (coming, falling) = (coming + falling, []) }
+            if event == .breaks { comesApart() }
         }
         // One of those from another day. For more there may not be time in one picture.
         if let remains = found.withLockUnchecked({ $0.popLast() }) {
@@ -136,10 +147,11 @@ final class Woodcutting {
         trees.removeAll { $0.name == end.tree.name }
         fellings[end.tree.name] = nil
         // One that was still on its way lies there now.
-        (coming, falling) = (coming + falling, end.remains.logsInTheWay)
+        comesApart()
+        down = end
         obstacles.remove(end.tree.thing.obstacle)
         obstacles.add(end.remains.stumpInTheWay)
-        player.stopFelling(watching: true)
+        player.watch(end.tree.name)
     }
 
     // MARK: - What becomes of it
@@ -147,27 +159,32 @@ final class Woodcutting {
     /// To work that out takes longer than there is for a picture. So it is done while they lift the axe for the
     /// last stroke.
     let workshop = DispatchQueue(label: "farshore.timber", qos: .userInitiated)
-    private struct Next: Equatable { let name: Int, mark: SIMD2<Double>? }
-    private var asked: Next?
+    private struct Next: Equatable { let name: Int, mark: SIMD2<Double>?, begun: Int }
+    /// How often they have begun, or gone on. There may be something else now where it was to come down.
+    private var begun = 0
+    /// Which it would have been in the last picture, and which has been worked out.
+    private var expected: Next?, asked: Next?
     private let ready = OSAllocatedUnfairLock<(next: Next, end: TimberNodes.Fallen)?>(uncheckedState: nil)
 
     private func prepare(_ felling: Felling, from way: Double, standing height: Double, toward fall: () -> Double) {
-        var through = felling
-        through.strike(from: way, standing: height)
-        let next = Next(name: felling.tree.name, mark: through.mark)
-        guard asked != next else { return }
+        let next = Next(name: felling.tree.name, mark: felling.mark(from: way, standing: height), begun: begun)
+        defer { expected = next }
+        // Whoever has come round to another side of it is still turning to it.
+        guard asked != next, expected == next else { return }
         asked = next
         ready.withLockUnchecked { $0 = nil }
+        var through = felling
+        through.strike(from: way, standing: height)
         let heading = fall()
         workshop.async { [self, through] in
-            nonisolated(unsafe) let end = SCNTransaction.workedOff { nodes.cut(through, toward: heading) }
+            let end = SCNTransaction.workedOff { nodes.cut(through, toward: heading) }
             ready.withLockUnchecked { $0 = end.map { (next, $0) } }
         }
     }
 
     private func end(of felling: Felling, toward fall: () -> Double) -> TimberNodes.Fallen? {
         let ready = ready.withLockUnchecked { ready in defer { ready = nil }; return ready }
-        if let ready, ready.next == Next(name: felling.tree.name, mark: felling.mark), ready.next == asked { return ready.end }
+        if let ready, ready.next == Next(name: felling.tree.name, mark: felling.mark, begun: begun) { return ready.end }
         return nodes.cut(felling, toward: fall())
     }
 }

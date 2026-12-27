@@ -116,8 +116,8 @@ Python, with `numpy`, `scipy` and `pillow`.
 |---|---|---|
 | `island.py` | the island | `numba` |
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
-| `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF; Blender's Python module (`bpy`) |
-| `people.py` | `person-*` | Rocketbox FBX and TGA; `bpy` |
+| `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
+| `people.py` | `person-*` | Rocketbox FBX and TGA, and `80_71.bvh`; `bpy` |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
 | `sound.py` | `sound-*` | the recordings; `ffmpeg` and macOS's `afconvert` |

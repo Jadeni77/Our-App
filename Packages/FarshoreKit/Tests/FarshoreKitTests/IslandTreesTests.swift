@@ -259,6 +259,34 @@ struct IslandTreesTests: DrivesAnIsland {
         #expect(abs(turned(record.way, third)) < 0.2, "\(record.way): \(first), \(second), \(third)")
     }
 
+    /// **And nobody lays a fire where one is coming down.** It is in the air for seconds after the last stroke, and
+    /// they have their hands free by then.
+    @Test func noFireIsLaidWhereATreeComesDown() async throws {
+        let heard = Heard(), wood = try wood(with: Stock(wood: 8, stone: 8), heard: heard), engine = wood.engine, isle = wood.isle
+        engine.ask(.cutDown(wood.tree.name))
+        #expect(isle.wait(30) { !wood.isStanding } != nil)
+        let record = try #require(try wood.records().first), log = try #require(record.logs.last ?? nil)
+        /// Beside that spot, with a fire going right there.
+        func stand(before spot: SIMD2<Double>, facing way: Double) {
+            engine.player.place(x: spot.x - sin(way) * BuildSpot.ahead, z: spot.y - cos(way) * BuildSpot.ahead, facing: way, on: isle.terrain)
+            isle.frame()
+        }
+        stand(before: SIMD2(log.x, log.z), facing: log.yaw + .pi / 2)
+        #expect(engine.obstacles.isClear(x: log.x, z: log.z, radius: FireKit.radius + 0.1), "something else is in the way there")
+        await landed()
+        #expect(heard.last.offer.hold == nil, "\(heard.last.offer) under a falling tree")
+        engine.ask(.build)
+        isle.frame()
+        #expect(engine.fires.count == 1, "it comes down on their new fire")
+        // On the other side of the stump there is room for one at the same time.
+        let back = record.way + .pi
+        stand(before: wood.foot + SIMD2(sin(back), cos(back)) * 3.5, facing: back)
+        #expect(engine.falls == 0, "it is down already")
+        engine.ask(.build)
+        isle.frame()
+        #expect(engine.fires.count == 2)
+    }
+
     // MARK: - Meanwhile
 
     /// Where the camera looks, across the ground.
@@ -291,6 +319,20 @@ struct IslandTreesTests: DrivesAnIsland {
             isle.wait(1.5) { false }
         }
         #expect(abs(turned(looking(engine), engine.outlook)) < 0.05)
+    }
+
+    /// **It comes round once they are at the tree**, and not while their hands are busy with what they were asked for
+    /// before.
+    @Test func theViewWaitsUntilTheyAreAtTheTree() throws {
+        let wood = try wood(), engine = wood.engine, isle = wood.isle, before = looking(engine), feet = engine.player.ahead(0.5)
+        engine.player.see(to: Errand(act: .gather, spot: SIMD2(feet.x, feet.z), edge: 0))
+        engine.ask(.cutDown(wood.tree.name))
+        #expect(isle.wait(4) { engine.player.errands.first?.isReached == true } != nil)
+        #expect(engine.player.errands.count == 2 && engine.player.errands.first?.tree == nil)
+        #expect(abs(turned(looking(engine), before)) < 0.02, "it is at the tree already")
+        #expect(isle.wait(6) { engine.player.errands.first?.tree != nil && engine.player.errands.first?.isBegun == true } != nil)
+        isle.wait(2.5) { false }
+        #expect(turned(looking(engine), before) > 0.3)
     }
 
     /// Whoever has asked for less motion sees them from where they are, and the ground keeps still.

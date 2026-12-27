@@ -32,7 +32,7 @@ struct Timber {
     private let line: [(at: SIMD3<Float>, thick: Float)]
     private static let step: Float = 0.05
     /// So far up it is a trunk. Above that there are only branches.
-    private static let top: Float = 2.35
+    static let top = Float(FellingRules.trunk)
     private static let up = SIMD3<Float>(0, 1, 0)
 
     init?(_ pack: MeshPack) {
