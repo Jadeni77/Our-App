@@ -53,10 +53,11 @@ public struct Shelter: Equatable, Sendable {
 
     // MARK: - What it is made of
 
-    /// How far from the end of the beam the first log of the roof lies, and how much room there is between two of them.
-    private static let margin = 0.05, gap = 0.012
+    /// How far from the end of the beam the middle of the first log of the roof is, and how much room there is between two of
+    /// them. The beam gets thin toward its end, or has the cut of the axe there.
+    private static let margin = 0.08, gap = 0.012
     /// With less than that left on the beam there may be nothing under the next one.
-    private static let least = 0.195
+    private static let least = 0.21
 
     /// Where on the beam the roof ends so far.
     private var edge: Double {

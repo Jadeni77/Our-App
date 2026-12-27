@@ -62,9 +62,10 @@ struct ShelterRulesTests {
             for start in Self.sizes.indices {
                 let sizes = [Self.log, Self.log, beam] + Self.sizes[start...] + Self.sizes[..<start], (shelter, parts) = built(of: sizes)
                 let roof = zip(parts, shelter.logs).compactMap { part, log in if case .roof(let at) = part { (at: at, thick: log.thick) } else { nil } }
-                #expect(roof.allSatisfy { abs($0.at) < beam.long / 2 }, "a log beside the beam")
-                let end = roof.last!.at - roof.last!.thick
-                #expect(end + beam.long / 2 < 2 * 0.100, "room for another one")
+                #expect(roof.allSatisfy { abs($0.at) < beam.long / 2 - 0.015 }, "a log beside the beam")
+                // Of the usual size it would lie on the very end of the beam, or beside it.
+                let next = roof.last!.at - roof.last!.thick - Self.log.thick
+                #expect(next + beam.long / 2 < 0.08, "room for another one")
             }
         }
     }

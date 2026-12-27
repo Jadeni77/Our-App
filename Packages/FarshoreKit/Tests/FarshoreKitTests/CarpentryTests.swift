@@ -1,0 +1,123 @@
+import Foundation
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// How the logs of a shelter lie on one another: real ones, as they come out of a tree.
+@MainActor
+struct CarpentryTests {
+    /// All of a shelter, out of logs of every size, on whatever ground there is.
+    private struct Built {
+        let carpentry: Carpentry, place: Shelter.Place, terrain: Terrain
+        var parts: [(part: Shelter.Part, log: Logs.Log, isThinUp: Bool, lie: simd_float4x4)] = []
+        var roof: [(part: Shelter.Part, log: Logs.Log, isThinUp: Bool, lie: simd_float4x4)] { Array(parts.dropFirst(3)) }
+
+        /// Every corner of the bark of that one, in the world.
+        func bark(_ n: Int) -> [SIMD3<Float>] { parts[n].log.wood.wood.points.map { simd_make_float3(parts[n].lie * SIMD4($0, 1)) } }
+        /// How near the bark of the one comes to that of the other. Less than nothing is in it.
+        func off(_ n: Int, _ other: Int) -> Float {
+            let load = parts[other].log.load, into = parts[other].lie.inverse
+            return bark(n).map { spot in
+                let own = simd_make_float3(into * SIMD4(spot, 1)) * load.size
+                guard abs(own.x) < load.half else { return .infinity }
+                let middle = load.at(own.x).at * load.size, side = SIMD2(own.y - middle.y, own.z - middle.z)
+                return simd_length(side) - load.bark(own.x, toward: side)
+            }.min()!
+        }
+        /// How far its lowest corner is over the ground there.
+        func low(_ n: Int) -> Double { bark(n).map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }.min()! }
+        /// The middle of that one so far from its middle toward its upper end, or toward the left of whoever looks out, in the shelter's own space.
+        func middle(_ n: Int, _ up: Float) -> SIMD3<Float> {
+            let it = parts[n], far: Float = it.isThinUp ? up : -up, own: SIMD3<Float> = it.log.load.at(far).at
+            let there: SIMD4<Float> = it.lie * SIMD4(own, 1)
+            return simd_make_float3(carpentry.frame.inverse * there)
+        }
+    }
+
+    /// - Parameter seed: which log comes next, and which way round.
+    private func built(_ seed: UInt64, at place: Shelter.Place = Shelter.Place(x: 32, z: 32, yaw: 0.6), on terrain: Terrain = Ground.flat()) throws -> Built {
+        var random = SeededRandom(seed: seed), all = Built(carpentry: Carpentry(place, on: terrain), place: place, terrain: terrain), shelter = Shelter(id: UUID(), place: place, logs: [])
+        while !shelter.isDone {
+            let log = try Yard.log(Yard.sizes[Int(random.next() % 3)], n: Int(random.next() % 2), at: 0, 0), isThinUp = random.nextDouble() < 0.5
+            let size = LogSize(long: log.lying.long, thick: log.lying.thick), part = shelter.part(for: size)
+            let beam = all.parts.count > 2 ? (load: all.parts[2].log.load, lie: all.parts[2].lie) : nil
+            all.parts.append((part, log, isThinUp, all.carpentry.lie(part, log.load, isThinUp: isThinUp, on: beam)))
+            shelter.logs.append(size)
+        }
+        return all
+    }
+    /// The ground that it stands on: level, and falling away to every side of it.
+    private static let grounds: [Terrain] = [Ground.flat(), Ground.drawn { x, _ in 40 + 0.15 * x }, Ground.drawn { x, _ in 60 - 0.15 * x }, Ground.drawn { _, z in 40 + 0.15 * z }, Ground.drawn { _, z in 60 - 0.15 * z }]
+
+    /// **A post stands upright,** with the end up that they had down, and as deep in the ground as it takes for the beam to lie level.
+    @Test func aPostStandsUprightWithItsTopUnderTheBeam() throws {
+        for (i, terrain) in Self.grounds.enumerated() {
+            let built = try built(UInt64(i), on: terrain)
+            for n in 0..<2 {
+                let half = built.parts[n].log.load.half * 0.9, top = built.middle(n, half), foot = built.middle(n, -half)
+                let at: Float = n == 0 ? 0.6 : -0.6
+                #expect(simd_length(SIMD2(top.x - at, top.z)) < 0.02 && simd_length(SIMD2(foot.x - at, foot.z)) < 0.02, "it leans from \(foot) to \(top)")
+                #expect(built.low(n) < -0.15, "it is only \(-built.low(n)) m deep in the ground")
+                // Bent outward: whoever stands between them has room.
+                #expect(built.middle(n, 0).x * at > 0.36)
+            }
+        }
+    }
+
+    /// The beam is level, lies on both of them, and is bent up and not down.
+    @Test func theBeamLiesOnBothPosts() throws {
+        for (i, terrain) in Self.grounds.enumerated() {
+            let built = try built(UInt64(10 + i), on: terrain), left = built.middle(2, 0.6), right = built.middle(2, -0.6), load = built.parts[2].log.load
+            for (n, spot) in [(0, left), (1, right)] {
+                #expect(simd_distance(spot, SIMD3(n == 0 ? 0.6 : -0.6, Float(built.carpentry.high), 0)) < 0.03, "\(spot)")
+                // The top of the post is in the wood of the beam: they have cut a seat for it.
+                let top = built.bark(n).map(\.y).max()!, under = spot.y - load.at(0).thick
+                #expect(top > under + 0.01 && top < spot.y, "the post ends \(top - under) m over the lower side of the beam")
+            }
+            #expect(built.middle(2, 0).y > (left.y + right.y) / 2 - 0.001)
+        }
+    }
+
+    /// **Bark on bark.** Every log of the roof lies on the beam, and its lower end is on the ground.
+    @Test(arguments: 0..<5) func everyLogOfTheRoofLiesOnTheBeamAndOnTheGround(ground: Int) throws {
+        for seed in 0..<4 {
+            let built = try built(UInt64(20 + ground * 10 + seed), on: Self.grounds[ground])
+            #expect(built.roof.count >= 4)
+            for n in built.parts.indices.dropFirst(3) {
+                let off = built.off(n, 2)
+                #expect(off > -0.03 && off < 0.06, "\(off) m from the beam")
+                #expect(built.low(n) > -0.08 && built.low(n) < 0.04, "its foot is \(built.low(n)) m over the ground")
+            }
+        }
+    }
+
+    /// Side by side, and not through one another. Logs are not straight, so a little of that there is.
+    @Test(arguments: 0..<5) func noneOfThemGoesThroughAnother(ground: Int) throws {
+        for seed in 0..<4 {
+            let built = try built(UInt64(20 + ground * 10 + seed), on: Self.grounds[ground])
+            for n in built.parts.indices.dropFirst(4) { #expect(built.off(n, n - 1) > -0.11 && built.off(n, n - 1) < 0.08, "\(built.off(n, n - 1)) m from the next one") }
+            for n in built.parts.indices.dropFirst(3) { for post in 0..<2 { #expect(built.off(n, post) > -0.03, "\(built.off(n, post)) m from a post") } }
+        }
+    }
+
+    /// Which of its ends is up is up to whoever carried it: that one was behind them.
+    @Test func theEndThatIsUpStaysUp() throws {
+        let built = try built(3)
+        for n in built.parts.indices where n != 2 {
+            let lie = built.parts[n].lie
+            // From the thicker end to the thinner one.
+            #expect((lie.columns.0.y > 0) == built.parts[n].isThinUp)
+        }
+        let along = simd_make_float3(built.carpentry.frame.inverse * built.parts[2].lie.columns.0)
+        #expect((along.x > 0) == built.parts[2].isThinUp)
+        #expect(Set(built.parts.map(\.isThinUp)).count == 2, "they are all the same way round")
+    }
+
+    /// And none of them has become bigger or smaller, or its own mirror image.
+    @Test func theyAreAsBigAsTheyWere() throws {
+        for it in try built(5).parts {
+            let own = simd_float3x3(simd_make_float3(it.lie.columns.0), simd_make_float3(it.lie.columns.1), simd_make_float3(it.lie.columns.2))
+            #expect(abs(simd_length(own.columns.0) - it.log.size) < 1e-3 && abs(simd_length(own.columns.1) - it.log.size) < 1e-3 && abs(own.determinant - pow(it.log.size, 3)) < 0.02)
+        }
+    }
+}
