@@ -12,9 +12,9 @@ struct HaulingTests {
     private static let name = LogName(tree: 7, n: 0), middle = SIMD2(32.0, 32.0)
 
     /// Somebody so far from the middle of a log, which lies along +x with them at `round` from there, looking at it.
-    private func yard(_ who: Person.Who? = .woman, _ away: Double = 2.4, round: Double = 0, looking: Double? = nil, size: Double = 1.97, among obstacles: Obstacles = .none) throws -> Yard {
+    private func yard(_ who: Person.Who? = .woman, _ away: Double = 2.4, round: Double = 0, looking: Double? = nil, size: Double = 1.97, among obstacles: Obstacles = .none, on terrain: Terrain = Ground.flat()) throws -> Yard {
         let place = Self.middle - SIMD2(sin(round), cos(round)) * away
-        return try Yard(who, x: place.x, z: place.y, facing: looking ?? round, [try Yard.log(size, at: Self.middle.x, Self.middle.y, yaw: .pi / 2)], among: obstacles)
+        return try Yard(who, x: place.x, z: place.y, facing: looking ?? round, [try Yard.log(size, at: Self.middle.x, Self.middle.y, yaw: .pi / 2, on: terrain)], among: obstacles, on: terrain)
     }
     private func ask(_ yard: Yard) throws { yard.player.see(to: .lifting(try #require(yard.logs[Self.name]), from: try yard.stand(at: Self.name))) }
     /// How far somebody is from the wood of the log, or in it.
@@ -84,6 +84,21 @@ struct HaulingTests {
 
     // MARK: - With it
 
+    /// **Nobody walks off in the middle of lifting it.** Whoever is pushed to go from when they have their hands on it gets up with it
+    /// first, and goes then.
+    @Test(arguments: Person.Who.allCases) func theyGetUpWithItFirst(_ who: Person.Who) throws {
+        let yard = try yard(who)
+        try ask(yard)
+        yard.go(6) { yard.player.carried != nil }
+        let from = yard.place, facing = yard.player.facing
+        yard.heading = .pi
+        yard.go(1.1, input: SIMD2(0, 1))
+        #expect(yard.player.carried == Self.name && yard.player.person?.isBusy == true, "they are done with getting up")
+        #expect(simd_distance(yard.place, from) < 0.02 && abs(yard.player.facing - facing) < 0.02, "they are \(simd_distance(yard.place, from)) m on")
+        yard.go(3, input: SIMD2(0, 1))
+        #expect(yard.player.shouldered != nil && simd_distance(yard.place, from) > 1, "they are only \(simd_distance(yard.place, from)) m on")
+    }
+
     /// **Half as fast as without, and nobody runs**, however far the stick is pushed. They get going slowly, and turn slowly.
     @Test(arguments: Person.Who.allCases) func theyWalkAndDoNotRun(_ who: Person.Who) throws {
         func measure(_ yard: Yard) -> (speed: Double, start: Double, turned: Double) {
@@ -114,10 +129,10 @@ struct HaulingTests {
     @Test(arguments: Person.Who.allCases, [0.0, 0.10, 0.2, 0.3, 0.45]) func itsEndStaysOutOfATrunk(_ who: Person.Who, aside: Double) throws {
         let yard = try yard(who)
         try yard.lift(Self.name)
-        // Away from where it lay, and past a trunk that the end of it would go through.
+        // Away from where it lay, and past a trunk that the end of it would go through: it is on their left.
         yard.heading = .pi
         yard.go(3, input: SIMD2(0, 1))
-        let trunk = Obstacle(x: yard.place.x + 0.1 + aside, z: yard.place.y - 2.5, radius: 0.16), from = yard.place
+        let trunk = Obstacle(x: yard.place.x - 0.1 - aside, z: yard.place.y - 2.5, radius: 0.16), from = yard.place
         yard.obstacles.add(trunk)
         var nearest = Double.infinity, before = yard.place, most = 0.0
         yard.go(6, input: SIMD2(0, 1)) {
@@ -134,6 +149,25 @@ struct HaulingTests {
         #expect(nearest > 0.02, "the end of it is \(nearest) m from the bark")
         #expect(most < 4, "they are thrown aside with \(most) m/s")
         #expect(from.y - yard.place.y > 4, "they have got \(from.y - yard.place.y) m on")
+    }
+
+    /// **It pushes nobody off a cliff, and nobody into the next trunk.** Where there is no room to go round one they stand still.
+    @Test(arguments: Person.Who.allCases, [true, false]) func itPushesNobodyOffACliff(_ who: Person.Who, isACliff: Bool) throws {
+        let ground = Ground.drawn { x, _ in isACliff && x > 33 ? 30 : 50 }, yard = try yard(who, on: ground)
+        try yard.lift(Self.name)
+        yard.heading = .pi
+        yard.go(3, input: SIMD2(0, 1))
+        // One on their left that keeps them off it, and what there is on their right.
+        let place = yard.place
+        yard.obstacles.add(Obstacle(x: place.x - 0.35, z: place.y - 2, radius: 0.16))
+        if !isACliff { yard.obstacles.add(Obstacle(x: place.x + 0.55, z: place.y - 1.2, radius: 0.16)) }
+        var wrong: [SIMD2<Double>] = []
+        yard.go(6, input: SIMD2(0, 1)) {
+            let (x, z) = (yard.place.x, yard.place.y)
+            if !LocomotionRules.canStand(atX: x, z: z, on: ground) || !yard.obstacles.isClear(x: x, z: z, radius: Obstacles.body - 0.01) { wrong.append(yard.place) }
+            return false
+        }
+        #expect(wrong.isEmpty, "\(wrong.count) times, first at \(String(describing: wrong.first)), from \(place) on")
     }
 
     // MARK: - Off with it

@@ -71,6 +71,18 @@ struct BurningLogTests {
         }
     }
 
+    /// **Whoever takes a fire apart has it gone in a moment**, and even then what is left of it slides in and is not there at once.
+    @Test func takenApartItSlidesIn() throws {
+        var half = Half(long: 0.82, thick: 0.13, on: Self.stone, high: Self.stone.y + 0.13), before = half
+        half.burn(to: 0.7)
+        for n in 0..<120 {
+            half.go(Float(1 / Self.rate))
+            #expect((half.slid - before.slid) * Float(Self.rate) < 0.5, "\(half.slid - before.slid) m in picture \(n)")
+            before = half
+        }
+        #expect(half.slid > 0.2, "it has slid in by \(half.slid) m")
+    }
+
     /// The picture of it is made on the graphics chip, and that knows what this does.
     @Test func thePictureOfItIsAsThinAsItIs() throws {
         let spots = stride(from: Float(0), through: 1, by: 0.05).flatMap { far in stride(from: Float(0), through: 1, by: 0.05).map { SIMD2(far, $0) } }
@@ -215,12 +227,16 @@ struct BurningLogTests {
         #expect(end > 0.03 && hypot(middle.x - 20, middle.z - 20) < 0.22, "\(end) m of it are beyond the stone, and it lies \(hypot(middle.x - 20, middle.z - 20)) m off the middle")
     }
 
-    /// As long as it is in one piece it stays in one, whatever burns away under it.
+    /// As long as it is in one piece it stays in one, whatever burns away under it, and comes down with that: its thinner end too.
     @Test func itStaysInOnePieceUntilItIsThrough() throws {
         let hearth = try Hearthside(left: 300)
         try hearth.add(2.45, along: 2)
         hearth.go(60, step: 0.25)
         let log = try hearth.add(1.55), upper = Array(hearth.halves.suffix(2))
+        /// How far its thinner end is up.
+        func rise() -> Float { simd_normalize(simd_make_float3(upper[1].simdWorldTransform.columns.0)).y }
+        hearth.go(0.25, step: 0.25)
+        let up = rise()
         var lowest = Float.infinity, widest: Float = 0
         for _ in 0..<160 {
             hearth.go(0.5, step: 0.25)
@@ -230,6 +246,7 @@ struct BurningLogTests {
         }
         #expect(widest < 0.012, "there are \(widest) m between its halves")
         #expect(lowest < log.lie.columns.3.y - 0.05, "it has not come down at all")
+        #expect(up > 0.1 && rise() < up * 0.7, "its thinner end was up by \(up), and is by \(rise())")
     }
 
     /// **The next one lies across it**, on top of it, and not inside it: however they are thrown.

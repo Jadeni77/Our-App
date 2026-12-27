@@ -92,18 +92,36 @@ extension Yard {
     struct Look {
         /// Down the middle of the log, from end to end, and how far the bark is from there.
         let line: [(at: SIMD3<Float>, thick: Float)]
-        /// The middle of the right palm and of the left one.
-        let palms: [SIMD3<Float>]
+        /// The middle of the right palm and of the left one, and the tips of the fingers of each, the thumb first.
+        let palms: [SIMD3<Float>], tips: [[SIMD3<Float>]]
         let joints: Figure.Joints
-        fileprivate let figure: Figure
+        fileprivate let figure: Figure, log: Logs.Log, lie: simd_float4x4
 
         /// The middle of the log, and which way it goes from its thicker end.
         var middle: SIMD3<Float> { (line.first!.at + line.last!.at) / 2 }
         var along: SIMD3<Float> { simd_normalize(line.last!.at - line.first!.at) }
 
         func joint(_ name: String) -> SIMD3<Float> { joints.places[figure.bone(name)!] }
+        /// How far their head is over to their right, in radians.
+        var tilt: Float {
+            let up = joints.turns[figure.bone("Head")!].act(SIMD3(1, 0, 0))
+            return atan2(-up.x, up.y)
+        }
 
-        /// How far that is off the bark: less than nothing is in it.
+        /// How far that is off the bark as it is to be seen: less than nothing is in it.
+        func bark(_ spot: SIMD3<Float>) -> Float {
+            let own = simd_make_float3(lie.inverse * SIMD4(spot, 1)), along = SIMD3<Float>(1, 0, 0), at = SIMD2(own.y, own.z)
+            let outline = log.wood.wood.outlines(by: Timber.Plane(at: along * own.x, up: along)).max { $0.count < $1.count } ?? []
+            var least = Float.infinity, isIn = false
+            for (a, b) in zip(outline, outline.dropFirst() + outline.prefix(1)) {
+                let p = SIMD2(a.y, a.z), q = SIMD2(b.y, b.z), way = q - p, t = min(max(simd_dot(at - p, way) / max(simd_length_squared(way), 1e-12), 0), 1)
+                least = min(least, simd_distance(at, p + way * t))
+                if (p.y > at.y) != (q.y > at.y), at.x < p.x + (q.x - p.x) * (at.y - p.y) / (q.y - p.y) { isIn.toggle() }
+            }
+            return (isIn ? -least : least) * log.size
+        }
+
+        /// How far that is off something round that is as thick as the log is there: less than nothing is in it.
         func off(_ spot: SIMD3<Float>) -> Float {
             zip(line, line.dropFirst()).map { a, b in
                 let way = b.at - a.at, t = min(max(simd_dot(spot - a.at, way) / simd_length_squared(way), 0), 1)
@@ -135,10 +153,12 @@ extension Yard {
             joints.turns.append(above.turn * node.simdOrientation)
         }
         let line = log.load.line.map { (at: simd_make_float3(lie * SIMD4($0.at, 1)), thick: $0.thick * log.size) }
-        let palms = ["R Hand", "L Hand"].map { name in
+        func spot(_ name: String, _ within: SIMD3<Float>) -> SIMD3<Float> {
             let bone = person.figure.bone(name)!
-            return joints.places[bone] + joints.turns[bone].act(SIMD3(0.095, 0.035, 0))
+            return joints.places[bone] + joints.turns[bone].act(within)
         }
-        return Look(line: line, palms: palms, joints: joints, figure: person.figure)
+        let palms = ["R", "L"].map { spot("\($0) Hand", SIMD3(0.095, 0.035, 0)) }
+        let tips = ["R", "L"].map { side in (0...4).map { spot("\(side) Finger\($0)2", SIMD3(0.025, 0, 0)) } }
+        return Look(line: line, palms: palms, tips: tips, joints: joints, figure: person.figure, log: log, lie: lie)
     }
 }

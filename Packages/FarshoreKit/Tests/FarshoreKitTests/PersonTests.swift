@@ -136,6 +136,20 @@ struct PersonTests {
         }
     }
 
+    /// **Nobody springs up with a log.** It takes them a third longer to get up with one than with a stick.
+    @Test(arguments: Person.Who.allCases) func itTakesLongerToGetUpWithALog(who: Person.Who) throws {
+        /// Seconds from when they are a tenth of the way up until it is nine of them.
+        func seconds(_ act: Person.Act) throws -> Double {
+            let person = try #require(Person(who, in: .module)), tall = try #require(try heights(person, over: 1).last)
+            person.perform(act)
+            let seen = try heights(person, over: 4), low = try #require(seen.min()), lowest = try #require(seen.firstIndex(of: low))
+            let up = seen[lowest...].filter { $0 > low + (tall - low) * 0.1 && $0 < low + (tall - low) * 0.9 }
+            return Double(up.count) * Self.frame
+        }
+        let log = try seconds(.lift), stick = try seconds(.stick)
+        #expect(log > stick * 1.2 && log < stick * 1.6, "\(log) s, and \(stick) s with a stick")
+    }
+
     /// **What they once broke off does not come back.** A second later they kneel the way they did the
     /// first time. Whoever had pressed twice and was off at once started from how they had been held
     /// then, however long ago that was.

@@ -99,6 +99,29 @@ struct LogsTests {
         #expect(logs.lying.map(\.name) == [Self.other] && isOpen(yard, 32.1, 32.15))
     }
 
+    /// **It does not stop in the air where they let go of it**: it goes on down as fast as it was in their hands.
+    @Test func itGoesOnAsFastAsItWas() throws {
+        let yard = try rid(.ground(Self.there)), node = try #require(yard.node)
+        var ways = [node.simdPosition]
+        yard.go(2) {
+            ways.append(node.simdPosition)
+            return yard.player.carried == nil
+        }
+        let speeds = zip(ways, ways.dropFirst()).map { ($1 - $0) / Float(Yard.frame) }
+        try #require(speeds.count > 10)
+        let before = speeds[speeds.count - 2], after = speeds[speeds.count - 1]
+        #expect(before.y < -0.8 && abs(after.y - before.y) < 0.4, "\(before) m/s, and then \(after)")
+    }
+
+    /// **The side of it is up that was up before**: it does not roll over on its way down.
+    @Test(arguments: Yard.sizes) func itDoesNotRollOver(_ size: Double) throws {
+        let log = try Yard.log(size, at: 32, 32, yaw: 0.4), side = Fall.place(of: log.lie).roll
+        for yaw in stride(from: 0.0, to: 2 * .pi, by: 0.7) {
+            let off = Fall.place(of: log.moved(to: FelledTree.Log(x: 40, z: 37, yaw: yaw), on: Ground.flat()).lie).roll - side
+            #expect(abs(atan2(sin(off), cos(off))) < 0.1, "it is rolled over by \(off) with \(yaw)")
+        }
+    }
+
     /// If nobody has said where, it is where they took it from.
     @Test func withNowhereToGoItIsWhereItWas() throws {
         let yard = try rid(nil), lay = try #require(yard.logs[Self.name]).lie

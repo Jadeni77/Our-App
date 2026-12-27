@@ -217,12 +217,36 @@ struct Timber {
         /// Down the middle of it, for whoever takes hold of it: it is bent, and thinner toward one end.
         /// - Parameter size: how many times as big as this it is.
         func load(_ size: Float) -> Carrying.Load {
-            let along = SIMD3<Float>(1, 0, 0)
-            let line = (0...12).compactMap { n -> (at: SIMD3<Float>, thick: Float)? in
-                let cut = Plane(at: along * ((Float(n) / 12 - 0.5) * long * 0.94), up: along)
-                return wood.outlines(by: cut).map { Timber.middle(of: $0, from: along) }.max { $0.thick < $1.thick }
+            let along = SIMD3<Float>(1, 0, 0), whole = long * 0.94
+            /// All round it, and its middle, so much of the way from the one end to the other.
+            func cut(_ part: Float) -> (outline: [SIMD3<Float>], middle: (at: SIMD3<Float>, thick: Float))? {
+                wood.outlines(by: Plane(at: along * ((part - 0.5) * whole), up: along)).map { ($0, Timber.middle(of: $0, from: along)) }.max { $0.1.thick < $1.1.thick }
             }
-            return Carrying.Load(line: line, size: size)
+            let line = (0...12).compactMap { cut(Float($0) / 12)?.middle }, round = Carrying.Load(line: line, bark: [], size: 1, half: long / 2)
+            // As close together as it takes for a hand: there may be the stump of a branch between two of the others.
+            let count = max(Int(whole * size / 0.04), 1)
+            let bark = (0...count).compactMap { n -> [Float]? in
+                let part = Float(n) / Float(count)
+                return cut(part).map { Self.round($0.outline, round.at((part - 0.5) * whole)) }
+            }
+            return Carrying.Load(line: line, bark: bark, size: size, half: long * size / 2)
+        }
+
+        /// How far an outline is from there, all the way round from +y toward +z.
+        private static func round(_ outline: [SIMD3<Float>], _ middle: (at: SIMD3<Float>, thick: Float)) -> [Float] {
+            let corners = outline.map { SIMD2($0.y - middle.at.y, $0.z - middle.at.z) }, next = corners.dropFirst() + corners.prefix(1), sides = 32
+            return (0..<sides).map { n in
+                let turn = Float(n) / Float(sides) * 2 * .pi, way = SIMD2(cos(turn), sin(turn))
+                func side(_ p: SIMD2<Float>) -> Float { way.x * p.y - way.y * p.x }
+                // Where a line that way goes through it, as far out as it does.
+                let far = zip(corners, next).compactMap { a, b -> Float? in
+                    let (from, to) = (side(a), side(b))
+                    guard (from < 0) != (to < 0) else { return nil }
+                    let at = simd_dot(a + (b - a) * (from / (from - to)), way)
+                    return at > 0 ? at : nil
+                }
+                return far.max() ?? middle.thick
+            }
         }
     }
 

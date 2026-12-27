@@ -48,6 +48,17 @@ struct DropTests {
         }
     }
 
+    /// **It turns all the way down**, and not at once when it is there.
+    @Test(arguments: [SIMD3<Float>?.none, SIMD3(0.5, -1.3, 1.4)]) func itTurnsAsItFalls(_ speed: SIMD3<Float>?) {
+        let drop = speed.map { Drop(from: lie(high), to: lie(low, turn), at: $0) } ?? Drop(from: lie(high), to: lie(low, turn))
+        /// How far round it is, from how it was at first.
+        func round(_ t: Double) -> Float { acos(min(simd_dot(simd_normalize(simd_make_float3(drop.at(t).columns.0)), SIMD3(1, 0, 0)), 1)) }
+        let all = round(drop.long), half = round(drop.long / 2) / all, ways = stride(from: 0.0, through: drop.over, by: 1.0 / 60).map(round)
+        #expect(all > 0.5 && half > 0.25 && half < 0.9, "\(half) of it half way down")
+        let most = zip(ways, ways.dropFirst()).map { abs($1 - $0) }.max()!
+        #expect(most < all * 0.25, "\(most) of \(all) in one picture")
+    }
+
     /// Something that is thrown up comes down later. Something that lies there already does not jump.
     @Test func whateverTheyDoItComesDown() {
         #expect(Drop(from: lie(high), to: lie(low), at: SIMD3(0, 1, 0)).long > Drop(from: lie(high), to: lie(low), at: .zero).long + 0.08)

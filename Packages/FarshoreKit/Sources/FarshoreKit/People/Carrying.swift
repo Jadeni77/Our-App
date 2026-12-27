@@ -12,17 +12,34 @@ struct Carrying {
     struct Load {
         /// Down the middle of it, from its thicker end to its thinner one, and how far the bark is from there.
         let line: [(at: SIMD3<Float>, thick: Float)]
+        /// That is if it were round, and no trunk is. This is how far it really is from there, all the way round from +y toward +z, at more
+        /// places than those: evenly from the first to the last of them.
+        let bark: [[Float]]
         /// How many times as big as there it is.
         let size: Float
+        /// From its middle to either of its ends, in metres.
+        let half: Float
 
         /// How far it is from the middle to its end, toward the thinner one (1) or the thicker one (-1).
         func long(_ side: Float) -> Float { (line.map { $0.at.x * side }.max() ?? 0) * size }
 
-        /// What there is of it so many metres from the middle, toward the thinner end.
+        /// Between which two of so many places that is, so many metres from the middle toward the thinner end, and how much of the way.
+        private func between(_ far: Float, _ count: Int) -> (i: Int, t: Float)? {
+            guard let first = line.first, let last = line.last, line.count > 1, count > 1 else { return nil }
+            let along = min(max((far / size - first.at.x) / (last.at.x - first.at.x), 0), 1) * Float(count - 1), i = min(Int(along), count - 2)
+            return (i, along - Float(i))
+        }
+        /// What there is of it there.
         func at(_ far: Float) -> (at: SIMD3<Float>, thick: Float) {
-            guard let first = line.first, let last = line.last, line.count > 1 else { return (.zero, 0) }
-            let along = min(max((far / size - first.at.x) / (last.at.x - first.at.x), 0), 1) * Float(line.count - 1), i = min(Int(along), line.count - 2), t = along - Float(i)
+            guard let (i, t) = between(far, line.count) else { return (.zero, 0) }
             return (simd_mix(line[i].at, line[i + 1].at, SIMD3(repeating: t)), simd_mix(line[i].thick, line[i + 1].thick, t) * size)
+        }
+        /// How far the bark is from the middle there, to that side of it: +y and +z.
+        func bark(_ far: Float, toward side: SIMD2<Float>) -> Float {
+            guard let (i, t) = between(far, bark.count) else { return 0 }
+            let turn = atan2(side.y, side.x) / (2 * .pi), sides = bark[i].count
+            let round = (turn < 0 ? turn + 1 : turn) * Float(sides), n = min(Int(round), sides - 1), next = (n + 1) % sides
+            return simd_mix(simd_mix(bark[i][n], bark[i][next], round - Float(n)), simd_mix(bark[i + 1][n], bark[i + 1][next], round - Float(n)), t) * size
         }
         var thick: Float { at(0).thick }
 
@@ -166,7 +183,8 @@ struct Carrying {
     /// How far in front of their shoulder the middle of it is.
     private static let ahead: Float = 0.03
     /// Where the end of it is that they have in front of them once it is on their shoulder: how far to their left, and how far ahead.
-    var front: SIMD2<Float> { SIMD2(0.09 + load.thick, Self.ahead + (load.line.map { abs($0.at.x) }.max() ?? 0) * load.size) }
+    /// They keep it a little off whatever there is.
+    var front: SIMD2<Float> { SIMD2(0.09 + load.thick, Self.ahead + load.half + 0.05) }
 
     /// - Parameters:
     ///   - shoulders: the middle between them.
@@ -194,6 +212,13 @@ struct Carrying {
         return simd_float4x4(SIMD4(own.columns.0, 0), SIMD4(own.columns.1, 0), SIMD4(own.columns.2, 0), SIMD4(at, 1))
     }
 
+    /// How far that is off its bark: less than nothing is in it.
+    func off(_ spot: SIMD3<Float>, on place: Place) -> Float {
+        let own = (place.turn * within).inverse.act(spot - place.at) + load.at(0).at * load.size, middle = load.at(own.x).at * load.size
+        let side = SIMD2(own.y - middle.y, own.z - middle.z)
+        return simd_length(side) - load.bark(own.x, toward: side)
+    }
+
     // MARK: - The hands on it
 
     /// Where each of them has it.
@@ -212,8 +237,8 @@ struct Carrying {
     /// The spot on the bark that this is, which way is out there, and which way the fingers go on round it.
     func spot(_ grip: Grip, on place: Place) -> (at: SIMD3<Float>, out: SIMD3<Float>, fingers: SIMD3<Float>) {
         // Its thinner end may be at either hand.
-        let there = load.at(isThinRight ? -grip.far : grip.far), lie = lie(place)
-        let out = place.turn.act(SIMD3(0, sin(grip.round), cos(grip.round))), fingers = place.turn.act(SIMD3(0, cos(grip.round), -sin(grip.round)))
-        return (simd_make_float3(lie * SIMD4(there.at, 1)) + out * there.thick, out, fingers)
+        let far = isThinRight ? -grip.far : grip.far, way = SIMD3(0, sin(grip.round), cos(grip.round)), side = within.inverse.act(way)
+        let out = place.turn.act(way), fingers = place.turn.act(SIMD3(0, cos(grip.round), -sin(grip.round)))
+        return (simd_make_float3(lie(place) * SIMD4(load.at(far).at, 1)) + out * load.bark(far, toward: SIMD2(side.y, side.z)), out, fingers)
     }
 }
