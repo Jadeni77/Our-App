@@ -51,6 +51,13 @@ struct LessonRulesTests {
         #expect(card(thirsty, false, [.water]) == nil)
     }
 
+    /// With a log on their shoulder and no room for a shelter there is nothing to say about one.
+    @Test func whereNothingCanBeMadeThereIsNoCard() {
+        for offer in [Offer.nothing, Offer(tap: .putDown), Offer(tap: .cutDown(3), hold: .buildFire)] {
+            #expect(LessonRules.card(needs: .rested, isFireLow: false, offer: offer, learned: []) == nil)
+        }
+    }
+
     /// The first time that they have what it takes. That can wait, and the rest of it cannot.
     @Test(arguments: [(Offer(tap: .makeAxe), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsTheLastOfTheCards(_ offer: Offer, _ lesson: Lesson) {
         func card(_ needs: SurvivalState = .rested, isFireLow: Bool = false, learned: Set<Lesson> = []) -> Lesson? {

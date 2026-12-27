@@ -79,7 +79,7 @@ final class Marks: SCNNode {
         case .feed(let id, isOut: true), .burn(let id, isOut: true): about = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.overAshes) }
         case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
-        // And of a shelter there is more to be seen than a light: see `Shelters`.
+        // And of a shelter there is more to be seen than a light: see `Outlines`.
         case .feed, .buildFire, .putOut, .makeAxe, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, nil: break
         }
         if let about {

@@ -571,6 +571,30 @@ struct GameTests {
         #expect(await eventually { asked.all == [.build] })
     }
 
+    /// Whatever they do with a log, it is what was on the button. With one on their shoulder they can put it
+    /// down or begin a shelter with it, and only one of the two is for whoever holds the button.
+    @Test func whatIsOnTheButtonIsWhatTheIslandIsAskedFor() async {
+        let id = UUID(), log = LogName(tree: 3, n: 1)
+        let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id))]
+        for (tap, asks) in taps {
+            for hold in [nil, ContextualAction.buildShelter] {
+                let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
+                game.lean(on: offer)
+                #expect(asked.all.isEmpty == (hold != nil), "\(tap)")
+                game.lift()
+                #expect(asked.all == [asks] && game.reply == nil, "\(tap)")
+            }
+        }
+        for (hold, asks) in [(ContextualAction.buildShelter, IslandEngine.Request.buildShelter), (.takeLog(id), .takeLog(id))] {
+            for tap in [nil, ContextualAction.putDown] {
+                let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer)
+                game.lean(on: offer)
+                #expect(asked.all.isEmpty, "\(hold)")
+                #expect(await eventually { asked.all == [asks] }, "\(hold)")
+            }
+        }
+    }
+
     /// Each of them once, and nothing else that the island has to say.
     @Test func aBlowIsFeltAndSoIsAnythingHeavyThatLands() {
         func felt(_ before: (Int, Int), _ now: (Int, Int)) -> [Haptics.Tap] {

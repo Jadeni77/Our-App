@@ -201,7 +201,6 @@ struct Raising {
             if isLeft { return shoulder.toward(Grip(far: far, round: -25 * degree, elbow: SIMD3(0.8, -0.6, -0.2)), up) }
             return Grip(far: simd_mix(-0.34, far - 0.07, up), round: 205 * degree, elbow: SIMD3(-0.8, -0.6, -0.2), sense: -1)
         case .roof:
-            // It slides through them.
             // It slides through them, on this side of the beam. That is where nothing else is beside it.
             let way = place.turn.act(SIMD3(1, 0, 0)), far = min((place.at.z - (isLeft ? 0.40 : 0.36)) / max(-way.z, 0.3), last), slid = Self.part(0.1, Self.touches + 0.2, now)
             if isLeft { return shoulder.toward(Grip(far: far, round: 5 * degree, elbow: SIMD3(1, -0.15, 0)), slid) }
