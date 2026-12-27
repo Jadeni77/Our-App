@@ -139,12 +139,7 @@ struct HaulingTests {
         yard.obstacles.add(trunk)
         var nearest = Double.infinity, before = yard.place, most = 0.0
         yard.go(6, input: SIMD2(0, 1)) {
-            if let node = yard.logs.childNodes.first, let log = yard.logs[Self.name] {
-                for end in [-0.5, 0.5] as [Float] {
-                    let at = node.simdTransform * SIMD4(end * log.wood.long, 0, 0, 1)
-                    if at.z < Float(yard.place.y) { nearest = min(nearest, hypot(Double(at.x) - trunk.x, Double(at.z) - trunk.z) - trunk.radius) }
-                }
-            }
+            if let end = end(yard) { nearest = min(nearest, simd_distance(end, SIMD2(trunk.x, trunk.z)) - trunk.radius) }
             most = max(most, simd_distance(yard.place, before) / Yard.frame)
             before = yard.place
             return false
@@ -152,6 +147,36 @@ struct HaulingTests {
         #expect(nearest > 0.02, "the end of it is \(nearest) m from the bark")
         #expect(most < 4, "they are thrown aside with \(most) m/s")
         #expect(from.y - yard.place.y > 4, "they have got \(from.y - yard.place.y) m on")
+    }
+
+    /// Where the end of it is that is in front of somebody who looks to where z is less.
+    private func end(_ yard: Yard) -> SIMD2<Double>? {
+        guard let node = yard.logs.childNodes.first, let log = yard.logs[Self.name] else { return nil }
+        let ends = [-0.5, 0.5].map { (side: Float) -> SIMD2<Double> in
+            let at = node.simdTransform * SIMD4(side * log.wood.long, 0, 0, 1)
+            return SIMD2(Double(at.x), Double(at.z))
+        }
+        return ends.first { $0.y < yard.place.y }
+    }
+
+    /// Whoever lifts one right next to a tree has the end of it in the trunk all at once. **It takes them back a step, and does not
+    /// throw them.**
+    @Test(arguments: Person.Who.allCases) func itsEndTakesThemBackAStep(_ who: Person.Who) throws {
+        let yard = try yard(who)
+        try yard.lift(Self.name)
+        yard.heading = .pi
+        yard.go(3, input: SIMD2(0, 1))
+        yard.go(1)
+        let there = try #require(end(yard)), trunk = Obstacle(x: there.x, z: there.y - 0.02, radius: 0.16), from = yard.place
+        yard.obstacles.add(trunk)
+        var before = yard.place, most = 0.0
+        yard.go(1) {
+            most = max(most, simd_distance(yard.place, before) / Yard.frame)
+            before = yard.place
+            return false
+        }
+        #expect(simd_distance(yard.place, from) > 0.15 && most < 4, "they go back \(simd_distance(yard.place, from)) m, with \(most) m/s")
+        #expect(simd_distance(try #require(end(yard)), SIMD2(trunk.x, trunk.z)) > trunk.radius + 0.02, "it is in the trunk")
     }
 
     /// **It pushes nobody off a cliff, and nobody into the next trunk.** Where there is no room to go round one they stand still.
