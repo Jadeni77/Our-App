@@ -194,7 +194,7 @@ final class Woodcutting {
     private func site(of joint: Shelters.Joint, in shelter: UUID?, at place: Shelter.Place, for player: PlayerNode, _ obstacles: Obstacles) -> Errand.Site {
         let it = Shelter(id: UUID(), place: place, logs: []), stand = Shelter.stand(for: joint.part), here = SIMD2(player.worldX, player.worldZ), before = it.spot(stand.x, Self.before)
         // From a step farther off, if there is room, and then straight up to it: with a log on their shoulder they do not turn round beside what is there already.
-        let isRoom = obstacles.isClear(x: before.x, z: before.y, radius: Obstacles.body) && LocomotionRules.canStand(atX: before.x, z: before.y, on: terrain)
+        let isRoom = player.shouldered != nil && obstacles.isClear(x: before.x, z: before.y, radius: Obstacles.body) && LocomotionRules.canStand(atX: before.x, z: before.y, on: terrain)
         let goal = it.spot(stand.x, stand.y), way = isRoom ? it.way(from: here, to: before) + [goal] : it.way(from: here, to: goal)
         return Errand.Site(shelter: shelter, place: place, way: way, ahead: it.spot(stand.x, 0))
     }
@@ -257,7 +257,7 @@ final class Woodcutting {
             case .stands(let log, let node, let built): shelters.add(log, node, built)
             }
         }
-        shelters.step(player, eye: eye, among: &obstacles)
+        shelters.step(player, dt, eye: eye, among: &obstacles)
         return events
     }
 

@@ -146,6 +146,21 @@ struct RaisingTests {
         #expect(plot.sight.y < -0.98, "they look \(plot.sight)")
     }
 
+    /// **What they have just put there they can take out again**, from right where they are.
+    @Test(arguments: Raising.Kind.allCases) func whatTheyHaveJustPutThereComesOutAgain(_ kind: Raising.Kind) throws {
+        let plot = try plot(.woman, kind), name = try #require(plot.player.carried), before = plot.shelters.logs.count
+        plot.go(6) { plot.player.carried == nil && !plot.player.isHauling }
+        try #require(plot.shelters.logs.count == before + 1)
+        plot.woodcutting.take(from: plot.id, by: plot.player, among: plot.obstacles)
+        var nearest = plot.own.y
+        plot.go(4) {
+            nearest = min(nearest, plot.own.y)
+            return plot.player.carried != nil
+        }
+        #expect(plot.player.carried == name && plot.shelters.logs.count == before, "they are at \(plot.own)")
+        #expect(nearest > 0.35, "they went into it, as far as \(nearest)")
+    }
+
     /// Whoever walks off on the way there has it still. And who was to take one out has not touched it.
     @Test func whoWalksOffKeepsIt() throws {
         let plot = try Plot(built: 5)

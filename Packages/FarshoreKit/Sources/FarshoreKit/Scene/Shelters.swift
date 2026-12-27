@@ -16,6 +16,16 @@ final class Shelters: SCNNode {
 
         /// The beam of it, once there is one: the roof lies on that.
         var beam: (load: Carrying.Load, lie: simd_float4x4)? { logs.count > 2 ? (logs[2].log.load, logs[2].log.lie) : nil }
+
+        /// How much of the roof the ground under it knows of, in metres along the beam, and how far behind that its logs are on the ground.
+        var known = 0.0, deep = 0.0
+        var isRoofed: Double { shelter.roofed.map { $0.upperBound - $0.lowerBound } ?? 0 }
+        var floor: Floor? {
+            guard known > 0.01, let start = shelter.roofed?.upperBound else { return nil }
+            func at(_ x: Double, _ z: Double) -> SIMD2<Float> { let spot = shelter.spot(x, z); return SIMD2(Float(spot.x), Float(spot.y)) }
+            let far = deep + 0.05, front = 0.10, middle = at(start - known / 2, (front - far) / 2)
+            return Floor(middle: middle, side: at(start, (front - far) / 2) - middle, deep: Float(far + front) / 2)
+        }
     }
 
     /// How a log goes into one of them as the next one.
@@ -57,6 +67,10 @@ final class Shelters: SCNNode {
     var all: [Shelter] { standing.map(\.shelter) + awaited.map { Shelter(id: $0.id, place: $0.place, logs: []) } }
     /// What they are made of, each of them where it is.
     var logs: [Logs.Log] { standing.flatMap { $0.logs.map(\.log) } }
+    /// The ground under their roofs.
+    var floors: [Floor] { standing.compactMap(\.floor) }
+    /// How fast it changes, in metres of a roof a second. Nobody sees a whole patch of grass be gone from one picture to the next.
+    private static let rate = 0.5
 
     // MARK: - What was built before
 
@@ -70,6 +84,7 @@ final class Shelters: SCNNode {
         for built in awaited where built.logs.allSatisfy({ found[$0.name] != nil }) {
             var it = Standing(id: built.id, carpentry: Carpentry(built.place, on: terrain), shelter: Shelter(id: built.id, place: built.place, logs: []))
             for one in built.logs { if let log = found.removeValue(forKey: one.name) { pieces += put(log, SCNNode(geometry: log.shape), isThinUp: one.isThinUp, into: &it) } }
+            it.known = it.isRoofed
             standing.append(it)
         }
         awaited.removeAll { built in standing.contains { $0.id == built.id } }
@@ -135,6 +150,11 @@ final class Shelters: SCNNode {
         addChildNode(node)
         it.shelter.logs.append(log.length)
         it.logs.append((log, node, part, isThinUp))
+        if case .roof = part {
+            let ends = [-log.load.half, log.load.half].map { simd_make_float3(log.lie * SIMD4(log.load.at($0).at, 1)) }, foot = ends[0].y < ends[1].y ? ends[0] : ends[1]
+            let many = Double(it.logs.count - 3), far = -it.shelter.own(SIMD2(Double(foot.x), Double(foot.z))).y
+            it.deep += (far - it.deep) / many
+        }
         return it.carpentry.pieces(of: part, log.load, lying: log.lie)
     }
 
@@ -161,7 +181,8 @@ final class Shelters: SCNNode {
 
     // MARK: - One picture
 
-    func step(_ player: PlayerNode, eye: SIMD3<Float>, among obstacles: inout Obstacles) {
+    func step(_ player: PlayerNode, _ dt: Double, eye: SIMD3<Float>, among obstacles: inout Obstacles) {
+        for i in standing.indices { standing[i].known += min(max(standing[i].isRoofed - standing[i].known, -Self.rate * dt), Self.rate * dt) }
         coming.removeAll { _, piece in
             guard hypot(player.worldX - piece.x, player.worldZ - piece.z) > piece.radius + Obstacles.body else { return false }
             obstacles.add(piece)

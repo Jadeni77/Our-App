@@ -54,6 +54,9 @@ final class Heard {
     func hear(_ news: IslandReport) { reports.append(news) }
 }
 
+/// There is no such place on the island.
+struct Nowhere: Error {}
+
 /// What a suite can do that drives a whole island, frame by frame.
 @MainActor protocol DrivesAnIsland {}
 
@@ -108,6 +111,30 @@ extension DrivesAnIsland {
         let things = IslandThings.load(terrain.definition, from: .module)
         let food = ForageField.points(in: terrain, clearOf: Obstacles(things.map(\.obstacle)))
         return food + ForageField.loose(among: things, besides: food).map(\.point)
+    }
+
+    /// Dry, level and open, with nothing to be had and nothing in the way for five metres round it.
+    func clearing(on terrain: Terrain, _ things: [IslandThing], _ points: [ForagePoint]) throws -> SIMD2<Double> {
+        let solid = Obstacles(things.map(\.obstacle)), middle = terrain.landing
+        for away in stride(from: 12.0, to: 58, by: 1.5) {
+            for turn in stride(from: 0.0, to: 6.28, by: 0.15) {
+                let spot = SIMD2(middle.x + cos(turn) * away, middle.z + sin(turn) * away)
+                let heights = [SIMD2(0.0, 0), SIMD2(4, 0), SIMD2(-4, 0), SIMD2(0, 4), SIMD2(0, -4)].map { terrain.height(atX: spot.x + $0.x, z: spot.y + $0.y) }
+                guard heights.min()! > terrain.definition.seaLevel + 0.4, heights.max()! - heights.min()! < 1.2, solid.isClear(x: spot.x, z: spot.y, radius: 5),
+                      !points.contains(where: { hypot($0.x - spot.x, $0.z - spot.y) < 5 }) else { continue }
+                return spot
+            }
+        }
+        throw Nowhere()
+    }
+
+    /// A stick that is not far from home, with nothing else to be had near it and room round it.
+    func aStick(on terrain: Terrain, _ points: [ForagePoint]) throws -> ForagePoint {
+        let solid = Obstacles(IslandThings.load(terrain.definition, from: .module).map(\.obstacle))
+        return try #require(points.first { point in
+            point.supply == .wood && solid.isClear(x: point.x, z: point.z, radius: 2.4) && hypot(point.x - terrain.landing.x, point.z - terrain.landing.z) < 45
+                && !points.contains { $0 != point && hypot($0.x - point.x, $0.z - point.z) < ProximityRules.reachDistance + 1.4 }
+        })
     }
 
     /// The telling is deliberately `async` — the render callback cannot afford

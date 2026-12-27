@@ -815,7 +815,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             woodcutting.settle(among: &obstacles)
             placementNodes.settle()
         }
+        // No tree comes down on what is theirs. A shelter is too big to be one spot.
         let theirs = fires.map { SIMD2($0.x, $0.z) } + (driver.belongings.dropped.map { [SIMD2($0.x, $0.z)] } ?? [])
+            + shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) } }
         let events = woodcutting.step(player, looking: look.heading, dt: dt, eye: camera.simdWorldPosition, sky: atmosphere.state, sparing: theirs, rather: yields, among: &obstacles) { tree in
             written("a tree that was cut down") { try $0.fell(tree, worldID: $1, now: now) }
         }
@@ -843,13 +845,22 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 placementNodes.burn(log, on: fire)
             }
         }
-        if woodcutting.nodes.logs.lying != covering {
-            covering = woodcutting.nodes.logs.lying
-            driver.covered = Set(forage.filter { point in covering.contains { $0.covers(point) } }.map(\.id))
-        }
+        uncover()
     }
-    /// The logs that lay there when it was last worked out what is under them.
-    private var covering: [LyingLog] = []
+
+    /// Works out what nobody gets at any more, whenever there is a log or a shelter somewhere else.
+    private func uncover() {
+        let lying = woodcutting?.nodes.logs.lying ?? [], shelters = shelters, sites = shelters.map(\.place)
+        guard lying != covering.logs || sites != covering.sites else { return }
+        covering = (lying, sites)
+        func found(_ isIt: (ForagePoint) -> Bool) -> Set<Int> { Set(forage.filter(isIt).map(\.id)) }
+        cleared = found { point in shelters.contains { $0.covers(point) } }
+        driver.covered = cleared.union(found { point in lying.contains { $0.covers(point) } })
+    }
+    /// The logs that lay there and where the shelters were when that was last worked out.
+    private var covering: (logs: [LyingLog], sites: [Shelter.Place]) = ([], [])
+    /// What has made way for a shelter, by `ForagePoint.id`: it is not to be seen as long as that stands. What lies under a log is.
+    private var cleared: Set<Int> = []
     private(set) var strokes = 0, falls = 0, thuds = 0
 
     /// What a tree sounds of on its way down. That its leaves are there and that it is in pieces is heard with
@@ -1174,7 +1185,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // this very frame on, and is not gone for one.
         let seen = seen
         raise(seen)
-        forageNodes.reconcile(pickedAt: driver.pickedAt, under: seen.map(\.fire), now: now, unreached: Set(unreached.compactMap(\.thing)))
+        forageNodes.reconcile(pickedAt: driver.pickedAt, under: seen.map(\.fire), besides: cleared, now: now, unreached: Set(unreached.compactMap(\.thing)))
 
         var hour = cinema.hour ?? clock.timeOfDay(at: now)
         #if DEBUG
@@ -1215,7 +1226,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
         placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
-        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare)
+        let floors = woodcutting?.nodes.shelters.floors ?? []
+        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare, shelters: shelters, floors: floors)
+        atmosphere.lay(floors, seenFrom: eye)
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }

@@ -52,7 +52,7 @@ final class Outlines: SCNNode {
             guard shown[of]!.seen < 0.01 else { continue }
             shown.removeValue(forKey: of)?.node.removeFromParentNode()
         }
-        glass.setValue(SCNVector4(0.972, 0.945, 0.898, 0.35 + 0.65 * min(light, 1)), forKey: "outlineLight")
+        glass.setValue(SCNVector4(0.972, 0.945, 0.898, 0.27 + 0.73 * min(light, 1)), forKey: "outlineLight")
     }
 
     private func fade(_ of: Of, to clear: Double, _ dt: Double) {

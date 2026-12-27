@@ -110,11 +110,13 @@ public final class ForageNodes: SCNNode {
     /// silently refused to appear for it, which on an island with no meters
     /// is simply unexplainable.
     ///
-    /// - Parameter unreached: what has been picked and is seen there all the same, because
-    ///   nobody's hands have got to it yet.
-    public func reconcile(pickedAt: [Int: Date], under fires: [FirePosition], now: Date, unreached: Set<Int> = []) {
+    /// - Parameters:
+    ///   - cleared: what else is not there at the moment.
+    ///   - unreached: what has been picked and is seen there all the same, because
+    ///     nobody's hands have got to it yet.
+    public func reconcile(pickedAt: [Int: Date], under fires: [FirePosition], besides cleared: Set<Int> = [], now: Date, unreached: Set<Int> = []) {
         for point in points {
-            let isThere = ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) || unreached.contains(point.id)
+            let isThere = !cleared.contains(point.id) && ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) || unreached.contains(point.id)
             guard let node = nodesByID[point.id], node.isHidden == isThere else { continue }
             node.isHidden = !isThere
         }

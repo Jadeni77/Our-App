@@ -342,13 +342,15 @@ extension Shaders {
     /// meadow: x metres between plants, y how far they reach, z how tall, w where
     /// they start. meadowIsle: x extent, y height scale, z sea level. meadowBare: up
     /// to four places nothing grows in, where (x, y) and how far round (z): water,
-    /// and fires. plantReach says something else here than it does for a tree: where
-    /// the player is standing (x, y), and how far over the ground the camera is (z).
+    /// and fires. meadowFloors: what else nothing grows on, see `Floor`. plantReach says
+    /// something else here than it does for a tree: where the player is standing (x, y), and
+    /// how far over the ground the camera is (z).
     private static let meadowArguments = """
     \(plantArguments)
     float4 meadow;
     float4 meadowIsle;
     float4x4 meadowBare;
+    float4x4 meadowFloors;
     texture2d<float> meadowGround;
     texture2d<float> meadowCover;
     texture2d<float> meadowNoise;
@@ -358,6 +360,7 @@ extension Shaders {
     \(dice)
     \(wind)
     \(Shaders.heights)
+    \(Shaders.floors)
     constexpr sampler fsEdge(filter::linear, address::clamp_to_edge);
     constexpr sampler fsOver(filter::linear, address::repeat);
     struct FsSpot { float y; float3 up; float sand; float wood; float thick; float broad; float lush; };
@@ -383,9 +386,9 @@ extension Shaders {
         s.lush = broad.g;
         return s;
     }
-    /// 0 for whatever stands in one of the bare places or within `clear` metres of it.
-    static float fsRoom(float2 spot, float clear, float4x4 bare) {
-        float room = 1.0;
+    /// 0 for whatever stands in one of the bare places, or on a floor, or within `clear` metres of it.
+    static float fsRoom(float2 spot, float clear, float4x4 bare, float4x4 floors) {
+        float room = step(clear, fsOffFloors(spot, floors));
         for (int i = 0; i < 4; i++) { room *= step(bare[i].z + clear, distance(spot, bare[i].xy)); }
         return room;
     }
@@ -428,7 +431,7 @@ extension Shaders {
     float fsAway = distance(fsSpot, plantEye.xz);
     // Under it and not at it: where nothing grows there is nothing, even for a nought.
     float fsHere = float(fsRoll(fsCell + 41.9) < fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
-        * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare);
+        * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare, meadowFloors);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
     float fsMost = meadow.z * 1.64 * (1.0 + 0.85 * fsS.sand);
     float fsTall = fsMost * (0.375 + 0.625 * fsB.z) * (0.45 + 0.55 * fsS.lush) * (0.35 + 0.65 * fsRim);
@@ -490,7 +493,7 @@ extension Shaders {
     float fsPick = fsDrift > 0.5 ? (fsH.w > 0.35 ? 6.0 : 4.0) : 5.0;
     float fsWanted = max(smoothstep(0.58, 0.74, fsDrift), smoothstep(0.36, 0.24, fsDrift) * 0.6) * fsS.thick * (1.0 - fsS.sand);
     float fsAway = distance(fsSpot, plantEye.xz);
-    float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare);
+    float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare, meadowFloors);
     float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0);
     fsTall = fsLow(fsTall, meadow.z * 1.28 * 1.35, float3(fsSpot.x, fsS.y, fsSpot.y), plantEye.xyz, plantReach.z);
     float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;

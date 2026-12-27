@@ -57,6 +57,15 @@ struct GreeneryTests {
                 covered { away.contains(simd_dot($0, way)) }
             }
 
+            /// And so far off the edge of a floor that has its middle there. Less than nothing is on it.
+            func covered(_ away: Range<Float>, off floor: Floor, of aside: SIMD2<Float> = .zero) -> Double {
+                let wide = simd_length(floor.side), along = floor.side / wide, out = SIMD2(-along.y, along.x)
+                return covered {
+                    let over = SIMD2(abs(simd_dot($0 - aside, along)) - wide, abs(simd_dot($0 - aside, out)) - floor.deep)
+                    return away.contains(over.max() < 0 ? over.max() : simd_length(simd_max(over, .zero)))
+                }
+            }
+
             private func covered(where isMeant: (SIMD2<Float>) -> Bool) -> Double {
                 var (all, some) = (0, 0)
                 for (i, isThere) in isThere.enumerated() {
@@ -122,7 +131,7 @@ struct GreeneryTests {
             }
         }
 
-        func look(_ view: View = .above, at spot: SIMD2<Float>, fires: [SIMD2<Float>] = []) throws -> Seen {
+        func look(_ view: View = .above, at spot: SIMD2<Float>, fires: [SIMD2<Float>] = [], shelters: [Shelter] = [], floors: [Floor] = []) throws -> Seen {
             let ground = SIMD3(spot.x, Float(terrain.height(atX: Double(spot.x), z: Double(spot.y))), spot.y)
             // Leaves part for the camera, and between it and whoever is playing: so it
             // is a good way off, and they are somewhere else.
@@ -135,7 +144,7 @@ struct GreeneryTests {
             atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
             props.apply(eye: eye.simdPosition, player: player, seconds: 0, sky: atmosphere.state)
             greenery.apply(eye: eye.simdPosition, player: player, fires: fires.map { FirePosition(id: UUID(), x: Double($0.x), z: Double($0.y)) },
-                           bare: fires.map { SIMD3($0.x, $0.y, FireKit.bare(1)) })
+                           bare: fires.map { SIMD3($0.x, $0.y, FireKit.bare(1)) }, shelters: shelters, floors: floors)
             atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
             let with = try photograph()
             greenery.root.isHidden = true
@@ -318,6 +327,47 @@ struct GreeneryTests {
         #expect(after.covered(0..<0.4) < 0.002, "\(after.covered(0..<0.4))")
         let tree = SIMD2<Float>(1.4, -1.5)
         #expect(after.covered(0..<0.3, of: tree) > 0.02 && after.covered(0..<0.3, of: tree) == before.covered(0..<0.3, of: tree), "a tree is not")
+    }
+
+    /// Nothing grows on the floor of a shelter, whichever way that is turned. Beside it, all of it.
+    @Test(arguments: Growing.allCases) func nothingGrowsUnderARoof(_ kind: Growing) throws {
+        let field = try Field()
+        field.only(kind.shape)
+        let before = try field.look(at: Self.meadow)
+        for turn in [Float(0.5), 1.9] {
+            let floor = Floor(middle: Self.meadow, side: SIMD2(cos(turn), -sin(turn)) * 0.95, deep: 0.6), after = try field.look(at: Self.meadow, floors: [floor])
+            #expect(before.covered(-1 ..< -0.15, off: floor) > 0.05, "or there is nothing to clear")
+            #expect(after.covered(-1 ..< -0.15, off: floor) < 0.01, "\(after.covered(-1 ..< -0.15, off: floor)) of it, turned by \(turn)")
+            let (was, still) = (before.covered(0.9..<1.3, off: floor), after.covered(0.9..<1.3, off: floor))
+            #expect(was > 0.02 && abs(still - was) < was * 0.02, "\(still) of \(was) beside it, turned by \(turn)")
+        }
+    }
+
+    /// If there are more of them than anybody can build, those that they are near are the ones that they can see into.
+    @Test func nothingGrowsUnderAnyOfTheRoofs() throws {
+        let field = try Field(), aside: [SIMD2<Float>] = [SIMD2(-1.3, -1), SIMD2(1.2, 0.2), SIMD2(-0.9, 1.4)], elsewhere = [SIMD2<Float>(0, 9), SIMD2(12, 0), SIMD2(-30, 4)]
+        field.only(Shaders.bladeShape)
+        let floors = (elsewhere + aside).map { Floor(middle: Self.meadow + $0, side: SIMD2(0.5, 0.3), deep: 0.5) }
+        let before = try field.look(at: Self.meadow), after = try field.look(at: Self.meadow, floors: floors)
+        for spot in aside {
+            #expect(before.covered(-1 ..< -0.15, off: floors[0], of: spot) > 0.01, "\(spot)")
+            #expect(after.covered(-1 ..< -0.15, off: floors[0], of: spot) < 0.005, "\(spot): \(after.covered(-1 ..< -0.15, off: floors[0], of: spot))")
+        }
+    }
+
+    /// Whatever can be walked through makes way for a shelter as it does for a fire, and is there again when that is gone.
+    @Test(arguments: [IslandThing.Kind.fern, .shrub, .shell, .rock]) func aShelterIsBuiltOnClearGround(_ kind: IslandThing.Kind) throws {
+        let scale = kind == .rock ? 0.3 : 1, edge = Shelter.half + 0.4 * scale, off = -Shelter.half - 0.95
+        let things = [edge, off].map { IslandThing(kind: kind, x: 32 + $0, z: 31.4, turn: 0.4, scale: scale, variant: 0) }, beach = try Field(things, high: 0.5)
+        let shelter = Shelter(id: UUID(), place: Shelter.Place(x: 32, z: 32, yaw: 0), logs: [])
+        func covered(_ shelters: [Shelter]) throws -> [Double] {
+            let seen = try beach.look(at: SIMD2(32, 32), shelters: shelters)
+            return [Float(edge), Float(off)].map { seen.covered(0..<0.45, of: SIMD2($0, -0.6)) }
+        }
+        let before = try covered([]), built = try covered([shelter]), gone = try covered([])
+        #expect(before[0] > 0.002 && before[1] > 0.002, "\(before): or there is nothing to clear")
+        #expect(built[0] == 0 && built[1] == before[1], "\(built), \(before) before")
+        #expect(gone == before, "\(gone), \(before) before")
     }
 
     // MARK: - Trees that are cut down

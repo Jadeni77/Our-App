@@ -64,6 +64,12 @@ public struct Shelter: Equatable, Sendable {
         guard logs.count > 3 else { return logs.count > 2 ? logs[2].long / 2 : 0 }
         return logs.dropFirst(4).reduce(logs[2].long / 2 - Self.margin - logs[3].thick) { $0 - Self.gap - 2 * $1.thick }
     }
+    /// Which part of the beam has a roof on it. With nothing on it yet that is none of it, and without a beam there is nothing to have one.
+    var roofed: ClosedRange<Double>? {
+        guard logs.count > 2 else { return nil }
+        let start = logs[2].long / 2 - Self.margin + (logs.count > 3 ? logs[3].thick : 0)
+        return (logs.count > 3 ? edge : start)...start
+    }
     /// Whether nothing is missing any more.
     public var isDone: Bool { logs.count > 3 && edge + logs[2].long / 2 < Self.least }
 
@@ -138,6 +144,14 @@ public struct Shelter: Equatable, Sendable {
         return self.spot(min(max(own.x, -Self.half), Self.half), min(max(own.y, -Self.deep), 0))
     }
 
+    // MARK: - What makes way for it
+
+    /// Whether a plant would be standing in it. Whatever can be walked through makes way, as for a fire.
+    func covers(_ plant: IslandThing) -> Bool { isNear(plant.x, plant.z, within: plant.spread) }
+    /// And whether that would be lying in it. A branch is about a metre long.
+    func covers(_ point: ForagePoint) -> Bool { point.makesWay && isNear(point.x, point.z, within: point.supply == .wood ? 0.5 : 0.15) }
+    private func isNear(_ x: Double, _ z: Double, within far: Double) -> Bool { simd_distance(nearest(to: SIMD2(x, z)), SIMD2(x, z)) < far }
+
     // MARK: - Building it
 
     /// How far in front of the beam whoever builds stands.
@@ -154,33 +168,47 @@ public struct Shelter: Equatable, Sendable {
         }
     }
 
+    /// How near to it anybody walks past it, and how far off they turn a corner of it. As near as that they can stand as well, and a little nearer.
+    private static let near = 0.32, round = 0.42
+
     /// The way to a spot in front of it from anywhere around it, one corner after the other: nobody walks through it.
     func way(from start: SIMD2<Double>, to goal: SIMD2<Double>) -> [SIMD2<Double>] {
-        let from = own(start), to = own(goal), room = 0.42
-        let wide = Self.half + room, back = -Self.deep - room, before = max(to.y, 0.1)
-        /// Whether a straight line goes through it, as big as it is for somebody who is not a line themselves.
-        func isBlocked(_ a: SIMD2<Double>, _ b: SIMD2<Double>) -> Bool {
-            let low = SIMD2(-wide, back) + 0.05, high = SIMD2(wide, before) - 0.05
-            var (first, last) = (0.0, 1.0)
-            for i in 0..<2 {
-                let step = b[i] - a[i]
-                guard abs(step) > 1e-9 else {
-                    if a[i] <= low[i] || a[i] >= high[i] { return false }
-                    continue
-                }
-                let (one, two) = ((low[i] - a[i]) / step, (high[i] - a[i]) / step)
-                (first, last) = (max(first, min(one, two)), min(last, max(one, two)))
-            }
-            return first < last
+        let from = own(start), to = own(goal), wide = Self.half + Self.round
+        // Round the one end of it or round the other, and from behind it round two corners.
+        var ways: [[SIMD2<Double>]] = [[to]]
+        for side in [wide, -wide] {
+            let before = SIMD2(side, max(to.y, Self.round)), behind = SIMD2(side, -Self.deep - Self.round)
+            ways += [[before, to], [behind, before, to]]
         }
-        guard isBlocked(from, to) else { return [goal] }
         func long(_ way: [SIMD2<Double>]) -> Double { zip([from] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
-        // Round the one end of it or round the other, whichever is shorter.
-        let ways = [wide, -wide].map { side -> [SIMD2<Double>] in
-            let corner = SIMD2(side, before)
-            return isBlocked(from, corner) ? [SIMD2(side, min(from.y, back)), corner, to] : [corner, to]
+        let open = ways.filter { way in zip([from] + way, way).allSatisfy { !Self.isInTheWay(from: $0, to: $1) } }
+        return (open.min { long($0) < long($1) } ?? [to]).dropLast().map { spot($0.x, $0.y) } + [goal]
+    }
+
+    /// Whether somebody who walks straight from there to there would have to go through it. Both are in its own space.
+    private static func isInTheWay(from start: SIMD2<Double>, to end: SIMD2<Double>) -> Bool {
+        var low = SIMD2(-half, -deep) - near, high = SIMD2(half, 0) + near
+        // Whoever stands right at it, or in it as long as it has no roof, comes out on the side that they are nearest to.
+        let edges = [start.x - low.x, high.x - start.x, start.y - low.y, high.y - start.y]
+        if let nearest = edges.min(), nearest > 0 {
+            switch edges.firstIndex(of: nearest) {
+            case 0: low.x = start.x
+            case 1: high.x = start.x
+            case 2: low.y = start.y
+            default: high.y = start.y
+            }
         }
-        return ways.min { long($0) < long($1) }!.dropLast().map { spot($0.x, $0.y) } + [goal]
+        var (first, last) = (0.0, 1.0)
+        for i in 0..<2 {
+            let step = end[i] - start[i]
+            guard abs(step) > 1e-9 else {
+                if start[i] <= low[i] || start[i] >= high[i] { return false }
+                continue
+            }
+            let (one, two) = ((low[i] - start[i]) / step, (high[i] - start[i]) / step)
+            (first, last) = (max(first, min(one, two)), min(last, max(one, two)))
+        }
+        return last - first > 1e-9
     }
 }
 

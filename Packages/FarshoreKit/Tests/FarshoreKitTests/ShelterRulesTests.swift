@@ -70,6 +70,22 @@ struct ShelterRulesTests {
         }
     }
 
+    /// The roof begins at one end of the beam, and ends at the last of its logs.
+    @Test func thereIsMoreRoofWithEveryLogOfIt() throws {
+        let all = built(of: Self.sizes)
+        var shelter = shelter(), start = 0.0
+        for (part, log) in zip(all.parts, all.shelter.logs) {
+            #expect(shelter.logs.count > 2 || shelter.roofed == nil)
+            shelter.logs.append(log)
+            guard shelter.logs.count > 2 else { continue }
+            let roofed = try #require(shelter.roofed)
+            guard case .roof(let at) = part else { #expect(roofed.lowerBound == roofed.upperBound, "there is only a beam"); continue }
+            if shelter.logs.count == 4 { start = at + log.thick }
+            #expect(abs(roofed.lowerBound - (at - log.thick)) < 1e-9 && abs(roofed.upperBound - start) < 1e-9, "\(roofed), the last one is at \(at)")
+        }
+        #expect(start > 0.5)
+    }
+
     /// What the guide says about it.
     @Test func itTakesEightToTenLogs() {
         var counts: Set<Int> = []
@@ -148,6 +164,18 @@ struct ShelterRulesTests {
         #expect(simd_distance(shelter.nearest(to: SIMD2(5, 0)), SIMD2(5, 5 - Shelter.deep)) < 1e-9)
         #expect(simd_distance(shelter.nearest(to: SIMD2(5.2, 4.8)), SIMD2(5.2, 4.8)) < 1e-9)
         #expect(simd_distance(shelter.nearest(to: SIMD2(9, 5)), SIMD2(5 + Shelter.half, 5)) < 1e-9)
+    }
+
+    /// Whatever can be walked through makes way for it if some of it would be in there, and so does what only lies about. A spring does not.
+    @Test func whatGrowsThereMakesWay() {
+        let shelter = shelter(x: 5, z: 5, yaw: 0.8)
+        func fern(_ x: Double, _ z: Double, _ scale: Double = 1) -> IslandThing { let at = shelter.spot(x, z); return IslandThing(kind: .fern, x: at.x, z: at.y, turn: 0, scale: scale, variant: 0) }
+        for (x, z) in [(0, -0.6), (1.4, -0.6), (-1.4, -0.2), (0.4, -1.7), (0, 0.4)] { #expect(shelter.covers(fern(x, z)), "\(x), \(z)") }
+        for (x, z) in [(1.7, -0.6), (-1.7, -0.2), (0.4, -2), (0, 0.7)] { #expect(!shelter.covers(fern(x, z)) && shelter.covers(fern(x, z, 1.6)), "\(x), \(z)") }
+        func point(_ kind: ForagePoint.Kind, _ x: Double, _ z: Double) -> ForagePoint { let at = shelter.spot(x, z); return ForagePoint(id: 1, x: at.x, z: at.y, kind: kind) }
+        #expect(shelter.covers(point(.loose(.wood), 0.2, -0.9)) && shelter.covers(point(.loose(.stone), 0.2, -0.9)))
+        #expect(shelter.covers(point(.loose(.wood), 1.3, -0.5)) && !shelter.covers(point(.loose(.stone), 1.3, -0.5)), "a branch is longer than a stone")
+        #expect(!shelter.covers(point(.loose(.wood), 1.6, -0.5)) && !shelter.covers(point(.spring, 0.2, -0.9)) && !shelter.covers(point(.berries, 0.2, -0.9)))
     }
 
     // MARK: - Where one can stand
@@ -288,9 +316,22 @@ struct ShelterRulesTests {
         }
     }
 
-    /// In front of it there is nothing to go round.
+    /// In front of it there is nothing to go round. Neither is there for whoever stands right at it, because they have just put a log there.
     @Test func fromTheFrontTheyWalkRightUpToIt() {
-        let shelter = shelter(x: 12, z: -7, yaw: 2.2), goal = shelter.spot(0.4, Shelter.front)
-        for x in [-2.0, -0.5, 0, 1.4] { #expect(shelter.way(from: shelter.spot(x, 2.5), to: goal) == [goal]) }
+        let shelter = shelter(x: 12, z: -7, yaw: 2.2)
+        for goal in [shelter.spot(0.4, Shelter.front), shelter.spot(-0.6, 1.15)] {
+            for x in [-2.0, -0.5, 0, 1.4] { for z in [2.5, 1.2, 0.41] { #expect(shelter.way(from: shelter.spot(x, z), to: goal) == [goal], "from \(x), \(z)") } }
+        }
+    }
+
+    /// Whoever stands beside it, as close as they can, goes round that one corner. And whoever stands between its posts, where there is no roof
+    /// yet, just comes out of it.
+    @Test func fromCloseByItIsNoLongWay() {
+        let shelter = shelter(x: 12, z: -7, yaw: 2.2), goal = shelter.spot(0.4, 1.15)
+        for (x, z, corners) in [(1.29, -0.5, 1), (-1.29, -1, 1), (0.2, -1.56, 2), (0.1, -0.3, 0)] {
+            let start = shelter.spot(x, z), way = shelter.way(from: start, to: goal), long = zip([start] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+            #expect(way.count == corners + 1 && way.last == goal, "\(way.map(shelter.own)) from \(x), \(z)")
+            #expect(long < [1.6, 4.1, 5.6][corners], "\(long) m from \(x), \(z)")
+        }
     }
 }
