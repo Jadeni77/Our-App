@@ -49,7 +49,7 @@ struct Site {
     }
     /// It is that hour of a day that has only begun, and they are where they were before.
     @MainActor func turn(to hour: Double) throws {
-        engine.wake(now: Date().addingTimeInterval(-hour * SessionClock.dayLength))
+        engine.wake(now: engine.wallClock().addingTimeInterval(-hour * SessionClock.dayLength))
         try stand(at: 0, 1.9)
     }
     /// They are there, in its own space, and look at it.
@@ -108,9 +108,9 @@ extension DrivesAnIsland {
             let site = try site(built: built, lying: lying, fire: fire, with: stock, sound: sound, heard: heard)
             guard site.shelters.all.first?.isDone == true else { continue }
             Site.whole = built
-            try site.turn(to: hour)
             site.isle.keepTime()
             site.isle.frame()
+            try site.turn(to: hour)
             return site
         }
         throw Nowhere()

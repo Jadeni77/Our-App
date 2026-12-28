@@ -482,7 +482,8 @@ final class Person {
         for lid in figure.lids { off[lid.point] = lid.off }
         let morpher = SCNMorpher()
         morpher.calculationMode = .additive
-        morpher.targets = [SCNGeometry(sources: [.points(off)], elements: elements)]
+        // Never without the normals: SceneKit makes some up then, and whoever blinks is black from head to foot.
+        morpher.targets = [SCNGeometry(sources: [.points(off), .normals(figure.turns(after: off))], elements: elements)]
         return morpher
     }
 

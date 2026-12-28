@@ -19,11 +19,11 @@ struct SleepingTests {
     }
     private func at(_ person: Person, _ bone: String) throws -> SIMD3<Float> { person.bones[try #require(person.figure.bone(bone))].simdWorldPosition }
 
-    /// Every so-manieth point of their skin, where it is in the world.
-    private func skin(_ person: Person, every n: Int = 9) -> [SIMD3<Float>] {
+    /// Every so-manieth point of their skin, or those, where they are in the world.
+    private func skin(_ person: Person, _ points: [Int]? = nil) -> [SIMD3<Float>] {
         let figure = person.figure, moves = zip(person.bones, figure.unposed).map { $0.simdWorldTransform * $1 }
         var all: [SIMD3<Float>] = []
-        for i in stride(from: 0, to: figure.points.count, by: n) {
+        for i in points ?? Array(stride(from: 0, to: figure.points.count, by: 9)) {
             let point = SIMD4(figure.points[i], 1)
             var at = SIMD4<Float>.zero
             for k in 0..<4 { at += moves[Int(figure.holds[i][k])] * point * figure.weights[i][k] }
@@ -48,8 +48,8 @@ struct SleepingTests {
         #expect(person.isAsleep)
         let skin = skin(person), low = skin.map(\.y).min()!, high = skin.map(\.y).max()!, long = skin.map(\.x).max()! - skin.map(\.x).min()!
         #expect((-0.06...0.03).contains(low) && high < 0.55 && (1.2...1.75).contains(long), "\(low) to \(high), \(long) long")
-        let mouth = try #require(person.mouth), head = try at(person, "Bip01 Head"), hips = try at(person, "Bip01 Pelvis")
-        #expect(head.x < hips.x - 0.4 && mouth.z > head.z + 0.03, "their head is at \(head), and their mouth at \(mouth)")
+        let eyes = self.skin(person, person.figure.lids.map(\.point)), eye = eyes.reduce(.zero, +) / Float(eyes.count), head = try at(person, "Head"), hips = try at(person, "Pelvis")
+        #expect(head.x < hips.x - 0.4 && eye.z > head.z + 0.05 && abs(eye.y - head.y) < 0.05, "their head is at \(head), and their eyes at \(eye)")
         for knee in ["L Calf", "R Calf"] { #expect(try at(person, knee).z > hips.z + 0.1) }
     }
 
@@ -58,13 +58,13 @@ struct SleepingTests {
         let person = try #require(Person(who, in: .module))
         person.lieDown()
         live(person, for: Self.frame)
-        let chest = try #require(person.figure.bone("Spine1") ?? person.figure.bone("Spine")), before = person.bones.map(\.simdWorldPosition)
+        let shoulder = try #require(person.figure.bone("L UpperArm")), before = person.bones.map(\.simdWorldPosition)
         var last = before, jump: Float = 0, rises: [Float] = [], far: Float = 0
         live(person, for: 11) {
             let now = person.bones.map(\.simdWorldPosition)
             jump = max(jump, zip(last, now).map { simd_distance($0, $1) }.max()!)
             far = max(far, zip(before, now).map { simd_distance($0, $1) }.max()!)
-            rises.append(now[chest].y)
+            rises.append(now[shoulder].y)
             last = now
         }
         #expect(jump < 0.004, "\(jump) m from one picture to the next")
@@ -108,34 +108,34 @@ struct SleepingTests {
     @Test(arguments: Person.Who.allCases) func onTheirWayToBedTheyStayDown(who: Person.Who) throws {
         let person = try #require(Person(who, in: .module))
         live(person, for: 0.5)
-        let standing = try at(person, "Bip01 Pelvis").y
+        let standing = try at(person, "Pelvis").y
         person.perform(.bed)
         live(person, for: 1.4)
-        let down = try at(person, "Bip01 Pelvis").y
+        let down = try at(person, "Pelvis").y
         #expect(down < standing - 0.35)
         live(person, for: 6)
-        #expect(try abs(at(person, "Bip01 Pelvis").y - down) < 0.05 && person.isBusy)
+        #expect(try abs(at(person, "Pelvis").y - down) < 0.05 && person.isBusy)
         person.leave()
         live(person, for: 2)
-        #expect(try at(person, "Bip01 Pelvis").y > standing - 0.05)
+        #expect(try at(person, "Pelvis").y > standing - 0.05)
     }
 
     /// **They are down on one knee when it gets light, and then they get up.** At no time is anything of them somewhere else at once.
     @Test(arguments: Person.Who.allCases) func theyGetUp(who: Person.Who) throws {
         let person = try #require(Person(who, in: .module))
         live(person, for: 0.5)
-        let standing = try at(person, "Bip01 Pelvis").y
+        let standing = try at(person, "Pelvis").y
         person.lieDown()
         live(person, for: 3)
         person.wakeUp()
         #expect(!person.isAsleep)
         live(person, for: Self.frame)
-        var heights = [try at(person, "Bip01 Pelvis").y], last = person.bones.map(\.simdWorldPosition), jump: Float = 0
+        var heights = [try at(person, "Pelvis").y], last = person.bones.map(\.simdWorldPosition), jump: Float = 0
         #expect(heights[0] < standing - 0.35, "\(heights[0])")
         live(person, for: 3) {
             let now = person.bones.map(\.simdWorldPosition)
             jump = max(jump, zip(last, now).map { simd_distance($0, $1) }.max()!)
-            heights.append(now[person.figure.bone("Bip01 Pelvis")!].y)
+            heights.append(now[person.figure.bone("Pelvis")!].y)
             last = now
         }
         #expect(jump < 0.06, "\(jump) m from one picture to the next")
@@ -143,7 +143,10 @@ struct SleepingTests {
         // They are down for a moment, so that whoever opens their eyes sees them there, and up soon after.
         let up = try #require(heights.firstIndex { $0 > standing - 0.05 })
         #expect((0.8...2.6).contains(Double(up) * Self.frame), "\(Double(up) * Self.frame) s")
-        #expect(zip(heights, heights.dropFirst()).allSatisfy { $1 > $0 - 0.004 }, "and do not go down again")
+        // Whoever gets up from there leans forward first, and that is a bit lower.
+        var top: Float = 0, deepest: Float = 0
+        for height in heights { (top, deepest) = (max(top, height), max(deepest, top - height)) }
+        #expect(deepest < 0.06, "they go down again, by \(deepest) m")
     }
 
     // MARK: - In a shelter
@@ -207,7 +210,7 @@ struct SleepingTests {
             offGround.append(point.y - Float(terrain.surface(atX: Double(point.x), z: Double(point.z))))
         }
         let own = plot.bare.own(SIMD2(Double(where_.x), Double(where_.z)))
-        #expect(inWood > -0.03, "\(inWood) m, at \(own), \(where_.y - Float(terrain.height(atX: plot.place.x, z: plot.place.z))) m up")
+        #expect(inWood > 0.015, "\(inWood) m, at \(own), \(where_.y - Float(terrain.height(atX: plot.place.x, z: plot.place.z))) m up")
         #expect(offGround.min()! > -0.08, "\(offGround.min()!) m in the ground")
         #expect(offGround.filter { $0 < 0.05 }.count * 7 > offGround.count, "only \(offGround.filter { $0 < 0.05 }.count) of \(offGround.count) touch it")
     }

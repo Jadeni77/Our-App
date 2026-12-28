@@ -228,6 +228,20 @@ def joints(path):
 
 def own(wr): return [wr[n] if parent[i] < 0 else wr[names[parent[i]]].T @ wr[n] for i, n in enumerate(names)]
 
+def hinged(wr, s):
+    """A knee is a hinge, and in the recording it is not quite one. Here it is bent about the one way
+    that it does bend, so far that the foot is as far from the hip as it was, and the thigh is
+    turned until the foot is where it was."""
+    thigh, calf, foot = (f"Bip01 {s} {b}" for b in ("Thigh", "Calf", "Foot")); a, b = offset[index[calf]], offset[index[foot]]
+    to = wr[thigh] @ a + wr[calf] @ b; reach = np.linalg.norm(to)
+    def bent(angle): c, n = math.cos(angle), math.sin(angle); return a + np.array([c * b[0] - n * b[1], n * b[0] + c * b[1], b[2]])
+    near, far = -math.pi, 0.0
+    for _ in range(60):
+        mid = (near + far) / 2
+        if np.linalg.norm(bent(mid)) < reach: near = mid
+        else: far = mid
+    c, n = math.cos(far), math.sin(far); wr[thigh] = onto(wr[thigh] @ bent(far), to) @ wr[thigh]; wr[calf] = wr[thigh] @ np.array([[c, -n, 0], [n, c, 0], [0, 0, 1]])
+
 def lent(file):
     """Somebody else's movement on this body. Each bone turns as far from how it is when they stand
     straight as the joint did. An arm that hangs lower here than there is first lifted to where it was.
@@ -266,19 +280,6 @@ def borrowed(file, span, nth):
         from mathutils import Matrix
         return np.array(Matrix.Rotation(-a, 3, (d[2], 0, -d[0])))
     long = sum(np.linalg.norm(places[there[a], 0] - places[there[b], 0]) for a, b in (("LeftUpLeg", "LeftLeg"), ("LeftLeg", "LeftFoot")))
-    def hinged(wr, s):
-        """A knee is a hinge, and in the recording it is not quite one. Here it is bent about the one way
-        that it does bend, so far that the foot is as far from the hip as it was, and the thigh is
-        turned until the foot is where it was."""
-        thigh, calf, foot = (f"Bip01 {s} {b}" for b in ("Thigh", "Calf", "Foot")); a, b = offset[index[calf]], offset[index[foot]]
-        to = wr[thigh] @ a + wr[calf] @ b; reach = np.linalg.norm(to)
-        def bent(angle): c, n = math.cos(angle), math.sin(angle); return a + np.array([c * b[0] - n * b[1], n * b[0] + c * b[1], b[2]])
-        near, far = -math.pi, 0.0
-        for _ in range(60):
-            mid = (near + far) / 2
-            if np.linalg.norm(bent(mid)) < reach: near = mid
-            else: far = mid
-        c, n = math.cos(far), math.sin(far); wr[thigh] = onto(wr[thigh] @ bent(far), to) @ wr[thigh]; wr[calf] = wr[thigh] @ np.array([[c, -n, 0], [n, c, 0], [0, 0, 1]])
     lo, hi = span; quats, hips = [], []
     for f in range(lo, hi + 1, nth):
         wr = pose(f, {s: flat(side, f) for side, s in (("Left", "L"), ("Right", "R"))})
@@ -319,7 +320,9 @@ def asleep(file, frame, fingers):
     def low(wr, part): return heights(own(wr), np.zeros(3), parts[part]).min()
     def high(wr, part): return heights(own(wr), np.zeros(3), parts[part]).max()
 
-    _, _, pose = lent(file); wr = pose(frame); p = at(wr); along = onto((p[joint("Pelvis")] - p[joint("Neck")]) * [1, 0, 1], X); wr = {n: along @ r for n, r in wr.items()}
+    _, _, pose = lent(file); wr = pose(frame)
+    for s in "LR": hinged(wr, s)
+    p = at(wr); along = onto((p[joint("Pelvis")] - p[joint("Neck")]) * [1, 0, 1], X); wr = {n: along @ r for n, r in wr.items()}
     # As far over as it takes for the chest and the hips to be equally low. Half of that is in the waist.
     def tipped(t): return turned({n: about(Z, t / 2) @ r for n, r in wr.items()}, "Spine", about(Z, t / 2))
     down, up = -25.0, 25.0
@@ -433,7 +436,9 @@ much = [ease(k / count / 0.38) * (1 - ease((k / count - 0.40) / 0.48)) for k in 
 write("sleep", [[between(a, b, t) for a, b in zip(out, full)] for t in much], np.array([place] * count), every, True, 0.0)
 print(f"  sleep: {count} frames, {breath} s, {max(heights(q, place, held('L UpperArm')).max() for q in (out, full)) :.2f} m high", flush=True)
 
-# How far each point of the lids goes when the eyes close, as they were modelled.
+# How far each point of the lids goes when the eyes close, as they were modelled. As they were recorded they do not quite
+# meet: a hair of one of her eyes can still be seen.
+shut = shut * 1.07
 far = np.vstack([pulled @ shut, np.zeros((len(co) - len(pulled), 3))])[V]; lids = np.where(np.linalg.norm(far, axis=1) > 1e-5)[0]; at_lids = len(blob) + -len(blob) % 4; blob += b"\0" * (at_lids - len(blob))
 blob += b"".join(int(v).to_bytes(4, "little") + far[v].astype("<f4").tobytes() for v in lids)
 print(f"  eyes: {len(lids)} points, upper lids {np.round(shut[0] * 1000, 1)} mm, lower {np.round(shut[1] * 1000, 1)} mm")

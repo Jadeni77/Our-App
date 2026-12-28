@@ -805,7 +805,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     // MARK: - Sleeping
 
     /// Where they lie in one, in its own space: as far back as the roof lets them.
-    static let bed = SIMD2(0.03, -0.22)
+    static let bed = SIMD2(0.04, -0.37)
 
     /// Whether a fire warms somebody who lies in there.
     private func isByAFire(in shelter: Shelter) -> Bool {
@@ -864,7 +864,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let along = [0, 0.4, -0.4].first { let boot = shelter.spot($0, Shelter.front + 0.5); return obstacles.isClear(x: boot.x, z: boot.y, radius: 0.2) } ?? 0
         player.wakeUp(at: shelter.spot(along, Shelter.front), facing: shelter.place.yaw, on: terrain)
         beside.show(nil, on: terrain)
-        vantage.face(night.view.heading, looking: inbox.heading)
+        var way = night.view.heading
+        #if DEBUG
+        if let turn = Stage.current?["dawn"] { way = shelter.place.yaw + .pi + turn * .pi / 180 }
+        #endif
+        vantage.face(way, looking: inbox.heading)
         isCut = true
     }
 

@@ -118,6 +118,31 @@ struct Figure {
 
     func bone(_ name: String) -> Int? { Self.bone(name, in: bones) }
 
+    /// How much another way every point faces once the skin has gone that far, and that is as much as the triangles around it have turned.
+    func turns(after off: [SIMD3<Float>]) -> [SIMD3<Float>] {
+        // By where they are: along a seam of the picture on the skin there are two points in one place.
+        var sums: [SIMD3<Float>: (before: SIMD3<Float>, after: SIMD3<Float>)] = [:]
+        func three(_ first: Int) -> [Int] { [Int(indices[first]), Int(indices[first + 1]), Int(indices[first + 2])] }
+        for first in stride(from: 0, to: indices.count, by: 3) {
+            let corners = three(first)
+            if corners.contains(where: { off[$0] != .zero }) { for corner in corners { sums[points[corner]] = (.zero, .zero) } }
+        }
+        for first in stride(from: 0, to: indices.count, by: 3) {
+            let corners = three(first), was = corners.map { points[$0] }
+            guard was.contains(where: { sums[$0] != nil }) else { continue }
+            let now = zip(was, corners).map { $0 + off[$1] }
+            let before = simd_cross(was[1] - was[0], was[2] - was[0]), after = simd_cross(now[1] - now[0], now[2] - now[0])
+            for place in was {
+                sums[place]?.before += before
+                sums[place]?.after += after
+            }
+        }
+        return zip(points, normals).map { point, normal in
+            guard let sum = sums[point], simd_length(sum.before) > 0, simd_length(sum.after) > 0 else { return .zero }
+            return simd_quatf(from: simd_normalize(sum.before), to: simd_normalize(sum.after)).act(normal) - normal
+        }
+    }
+
     private static func bone(_ name: String, in bones: [Bone]) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name } }
 
     typealias Joints = (turns: [simd_quatf], places: [SIMD3<Float>])
