@@ -290,8 +290,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// `isDressed: false` leaves out everything that is only there to be looked
     /// at — ground, woods, people — and all of the rules in. It is how a test
     /// can drive thirty of these in the time one takes to load.
+    ///
+    /// - Parameter day: which one it is, for the animals: see `SessionClock.number`.
     init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, isDressed: Bool = true,
-         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, sound: Loudspeaker? = nil,
+         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, day: Int = 0, sound: Loudspeaker? = nil,
          report: @escaping @MainActor (IslandReport) -> Void = { _ in }) {
         self.report = report
         let kept = store.flatMap { store in worldID.map { (store: store, worldID: $0) } }
@@ -354,8 +356,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
         (heap, beside) = (Heap(props.map { PackKit($0, in: .module) }), Heap(props.map { PackKit($0, in: .module) }))
         obstacles.fires = Self.stones(of: fires)
-        fauna = Fauna(on: terrain, cover: cover, among: obstacles, hour: cinema.hour ?? 0, isDressed: isDressed, in: .module)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), hasAxe: Self.hasAxe(kept))
+        fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), day: day, hour: cinema.hour ?? 0, isDressed: isDressed, in: .module)
         outlook = terrain.definition.outlook
         inbox = OSAllocatedUnfairLock(initialState: Inbox(framing: framing))
 
@@ -458,15 +460,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         woodcutting?.settle(among: &obstacles)
         isDown = false
         clock = SessionClock(startedAt: now)
-        settleAnimals(now)
     }
 
-    /// Where they are at this hour, and none of them has seen anybody yet.
+    /// Where they are at this hour, and none of them has seen anybody yet. That is for when nobody can see them go there.
     private func settleAnimals(_ now: Date) {
-        fauna.settle(day: Int(now.timeIntervalSinceReferenceDate / SessionClock.dayLength), hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
+        fauna.settle(day: SessionClock.number(of: now), hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
     }
     /// Where somebody lives, as far as an animal can tell.
-    private var camps: [SIMD2<Double>] { driver.hearths.filter { !$0.isOut }.map { SIMD2($0.fire.x, $0.fire.z) } + shelters.map { SIMD2($0.place.x, $0.place.z) } }
+    private var camps: [SIMD2<Double>] { Self.camps(driver, woodcutting) }
+    private static func camps(_ driver: SurvivalDriver, _ woodcutting: Woodcutting?) -> [SIMD2<Double>] {
+        let shelters = woodcutting?.nodes.shelters.all ?? []
+        return driver.hearths.filter { !$0.isOut }.map { SIMD2($0.fire.x, $0.fire.z) } + shelters.map { SIMD2($0.place.x, $0.place.z) }
+    }
 
     /// You went out. You woke at your shelter, or at the fire, at dawn.
     ///
@@ -490,6 +495,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     func wake(now: Date, heading: Double = 0) {
         findHome()
         beginDay(now: now)
+        settleAnimals(now)
         settleIn(heading: heading)
         // In a shelter it is a morning like any other: they have been asleep in there. If something in front of it lets nobody out, they are beside it already.
         if case .shelter(let shelter) = home {
@@ -1191,9 +1197,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 driver.rekindle()
                 driver.takeBack()
                 settleFires()
-                settleAnimals(now)
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
+            // Where they are on the title is where the day begins for them, so on the way from there into the game there is nothing to put right.
+            if wasPlaying { settleAnimals(now) }
         }
         cinema.advance(by: dt)
         guard cinema.isPlaying, !wasPlaying else { return }
@@ -1438,7 +1445,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if wasAsleep, !isAsleep { settleAnimals(lastSeen ?? wallClock()) }
         wasAsleep = isAsleep
         if !isAsleep {
-            let somebody = isThere ? Wildlife.Somebody(place: SIMD2(player.worldX, player.worldZ), speed: simd_length(player.velocity)) : nil
+            let somebody = isThere ? Wildlife.Somebody(place: SIMD2(player.worldX, player.worldZ), speed: player.pace) : nil
             fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps)
         }
         fauna.show(seconds: dt, eye: camera.simdWorldPosition, isSeen: !isAsleep)

@@ -20,6 +20,7 @@ struct DeerRulesTests {
         #expect(reach(1, .looks(1)) > reach(1))
         // From right behind it least of all, but only as long as it has no reason to look round.
         #expect(reach(1, .grazes(1), side: .pi) < reach(1, .grazes(1)) * 0.8)
+        #expect(reach(1, .walks(.zero), side: .pi) < reach(1, .walks(.zero)) * 0.8 && reach(1, .walks(.zero)) < reach(1))
         #expect(reach(1, .looks(1), side: .pi) == reach(1, .looks(1)))
         #expect(reach(1, isDark: true) < reach(1))
     }

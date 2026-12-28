@@ -12,14 +12,16 @@ final class Fauna {
     /// What there has been to hear of them since the last picture, and where.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
 
-    init(on terrain: Terrain, cover: GroundCover?, among obstacles: Obstacles, hour: Double, isDressed: Bool, in bundle: Bundle) {
-        ground = DeerGround(terrain: terrain, cover: cover, obstacles: obstacles)
-        life = Wildlife(terrain.definition.herds, day: 0, hour: hour, on: ground)
+    /// - Parameters:
+    ///   - camps: where somebody lives.
+    ///   - day: any number that is another one on another day.
+    init(on terrain: Terrain, cover: GroundCover?, among obstacles: Obstacles, camps: [SIMD2<Double>], day: Int, hour: Double, isDressed: Bool, in bundle: Bundle) {
+        ground = DeerGround(terrain: terrain, cover: cover, obstacles: obstacles, camps: camps)
+        life = Wildlife(terrain.definition.herds, day: day, hour: hour, on: ground)
         nodes = isDressed ? WildlifeNodes(life.deer, in: bundle) : nil
     }
 
     /// They are where they are at that hour, and nothing has frightened them yet.
-    /// - Parameter day: any number that is another one on another day.
     func settle(day: Int, hour: Double, among obstacles: Obstacles, camps: [SIMD2<Double>]) {
         (ground.obstacles, ground.camps) = (obstacles, camps)
         life.settle(day: day, hour: hour, on: ground)

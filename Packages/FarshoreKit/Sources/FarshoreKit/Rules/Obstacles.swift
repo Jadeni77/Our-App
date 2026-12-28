@@ -70,9 +70,9 @@ public struct Obstacles: Sendable {
         return blocking(at, body, above) == nil ? at : start
     }
 
-    /// Whether there is room for something this wide, that goes over whatever is not that high.
-    public func isClear(x: Double, z: Double, radius: Double, above: Double = 0) -> Bool {
-        blocking(SIMD2(x, z), radius, above) == nil
+    /// Whether there is room for something this wide.
+    public func isClear(x: Double, z: Double, radius: Double) -> Bool {
+        blocking(SIMD2(x, z), radius) == nil
     }
 
     /// All that nobody looks over who has their eyes that high, as far as that from there.

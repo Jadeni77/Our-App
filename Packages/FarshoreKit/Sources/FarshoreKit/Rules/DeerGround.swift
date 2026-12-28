@@ -7,40 +7,89 @@ struct DeerGround {
     /// `nil` where nobody has painted any, and then all of it is grass.
     let cover: GroundCover?
     var obstacles: Obstacles
-    /// Where somebody lives: a fire that burns, or a shelter. They run past those, but they do not go there of themselves.
+    /// Where somebody lives: a fire that burns, or a shelter.
     var camps: [SIMD2<Double>] = []
 
     /// How much room a deer takes up, from the middle. It is longer than that, and goes round things all of its length.
     static let body = 0.32
-    /// In flight it goes over whatever is not higher than that.
-    static let leap = 0.7
-    /// Metres of water that it goes through, and the steepest ground, in metres up for every one along.
-    private static let wading = 0.15, steepest = 0.8
+    /// The steepest ground that it stands about on, in metres up for every one along. Running for its life it goes wherever whoever is after it can go.
+    static let level = 0.8, steepest = LocomotionRules.steepest
+    /// Metres of water that it goes through, and metres that it gets over with one step, whatever is in between.
+    private static let wading = 0.15, stride = 0.7
+    /// Metres that they keep away from where somebody lives as they go about, and as they stay somewhere: from there they do not mind what goes on at a camp.
+    static let shy = 36.0, afar = 56.0
 
     func isDry(_ at: SIMD2<Double>) -> Bool { terrain.height(atX: at.x, z: at.y) > terrain.definition.seaLevel + 0.4 }
 
-    func canStand(_ at: SIMD2<Double>) -> Bool {
-        terrain.height(atX: at.x, z: at.y) > terrain.definition.seaLevel - Self.wading && terrain.steepness(atX: at.x, z: at.y, within: 0.6) < Self.steepest
-    }
+    func canStand(_ at: SIMD2<Double>, steepest: Double = level) -> Bool { depth(at) <= 0 && steepness(at) < steepest }
 
-    func isClear(_ at: SIMD2<Double>, _ radius: Double, above: Double = 0) -> Bool { obstacles.isClear(x: at.x, z: at.y, radius: radius, above: above) }
+    /// Metres of water there, beyond those that it goes through.
+    private func depth(_ at: SIMD2<Double>) -> Double { terrain.definition.seaLevel - Self.wading - terrain.height(atX: at.x, z: at.y) }
+    private func steepness(_ at: SIMD2<Double>) -> Double { terrain.steepness(atX: at.x, z: at.y, within: 0.6) }
 
-    /// Metres that they keep away from where somebody lives.
-    static let shy = 12.0
-    /// - Parameter round: how much more room there has to be about it.
-    func isWild(_ at: SIMD2<Double>, round: Double = 0) -> Bool { camps.allSatisfy { simd_distance($0, at) > Self.shy + round } }
+    func isClear(_ at: SIMD2<Double>, _ radius: Double) -> Bool { obstacles.isClear(x: at.x, z: at.y, radius: radius) }
+
+    /// Whether there is nothing where its head is, up or down.
+    func hasHeadroom(_ at: SIMD2<Double>, _ heading: Double) -> Bool { isClear(at + SIMD2(sin(heading), cos(heading)) * 0.7, 0.28) }
+
+    func isWild(_ at: SIMD2<Double>, for far: Double = shy) -> Bool { camps.allSatisfy { simd_distance($0, at) > far } }
 
     func isGrass(_ at: SIMD2<Double>) -> Bool { cover.map { $0.kind(atX: at.x, z: at.y, on: terrain) == .grass } ?? true }
 
-    /// How far it can go that way before something is in its way, up to so far.
-    func room(from at: SIMD2<Double>, along heading: Double, upTo far: Double, above: Double = 0) -> Double {
-        let way = SIMD2(sin(heading), cos(heading)), step = 0.7
-        var gone = step
-        while gone <= far {
-            let there = at + way * gone
-            guard canStand(there), isClear(there, Self.body + 0.12, above: above) else { return gone - step }
-            gone += step
+    // MARK: - From here to there
+
+    /// Something else that is in its way just now, and as far as that round it: another one of them, or somebody.
+    struct Bar {
+        let at: SIMD2<Double>, reach: Double
+
+        /// How far it is that way to the edge of it. One that is in there already gets out, and no farther in.
+        func room(from start: SIMD2<Double>, along way: SIMD2<Double>) -> Double {
+            let to = at - start, ahead = simd_dot(to, way), beside = simd_length_squared(to) - ahead * ahead
+            guard ahead > 0, beside < reach * reach else { return .infinity }
+            return max(ahead - (reach * reach - beside).squareRoot(), 0)
         }
-        return far
+    }
+
+    /// How far it can go that way before something is in its way, up to so far.
+    func room(from at: SIMD2<Double>, along heading: Double, upTo far: Double, steepest: Double = level, past bars: [Bar] = []) -> Double {
+        rooms(from: at, along: heading, upTo: far, steepest: steepest, past: bars).all
+    }
+
+    /// The same, and how far of that it is on ground that is no trouble to it.
+    func rooms(from at: SIMD2<Double>, along heading: Double, upTo far: Double, steepest: Double, past bars: [Bar]) -> (all: Double, level: Double) {
+        let way = SIMD2(sin(heading), cos(heading)), far = bars.reduce(far) { min($0, $1.room(from: at, along: way)) }
+        var gone = Self.stride, level: Double?
+        while gone <= far {
+            let there = at + way * gone, steep = steepness(there)
+            if steep >= Self.level, level == nil { level = gone - Self.stride }
+            guard steep < steepest, depth(there) <= 0, isClear(there, Self.body + 0.12) else { return (gone - Self.stride, level ?? gone - Self.stride) }
+            gone += Self.stride
+        }
+        return (far, level ?? far)
+    }
+
+    /// Where a step really ends: beside whatever is in the way, or along the edge of where it can go.
+    /// - Parameter ahead: which way it is looking. It does not go sideways: rather than that it stays where it is, and wheels round.
+    func step(from was: SIMD2<Double>, by move: SIMD2<Double>, facing ahead: SIMD2<Double>, steepest: Double) -> SIMD2<Double> {
+        let deep = max(depth(was), 0), steep = max(steepness(was), steepest)
+        for (way, _) in LocomotionRules.ways(round: move) {
+            let end = obstacles.step(from: was, to: was + way, body: Self.body), gone = end - was, far = simd_length(gone)
+            guard far > 0, simd_dot(gone / far, ahead) > 0.71 else { continue }
+            // A strip that is narrower than its stride it steps over: `room` does not see one either. And out of a bad place it gets wherever it is better.
+            let isOver = [Self.stride / 2, Self.stride].contains { canStand(end + gone / far * $0, steepest: steepest) }
+            if isOver || depth(end) <= deep && steepness(end) <= steep { return end }
+        }
+        return was
+    }
+
+    /// Which way leads to the nearest spot where it can stand about, for one that has got to where it is too steep for that.
+    func wayOut(from at: SIMD2<Double>) -> Double? {
+        for far in Swift.stride(from: Self.stride, through: 14, by: Self.stride) {
+            for n in 0..<24 {
+                let heading = Double(n) * .pi / 12, there = at + SIMD2(sin(heading), cos(heading)) * far
+                if canStand(there), room(from: at, along: heading, upTo: far, steepest: Self.steepest) == far { return heading }
+            }
+        }
+        return nil
     }
 }

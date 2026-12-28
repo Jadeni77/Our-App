@@ -354,7 +354,6 @@ struct DeerBodyTests {
         #expect(times.count > 3)
         for time in times {
             let (before, then) = ((highs[time - 2] - low) / (high - low), (highs[time] - low) / (high - low))
-            print("HOOF \(speed) \(time) \(before) \(then) of \(low) to \(high)")
             #expect(then < 0.12 && before > 0.2, "\(before) of the way up, and then \(then)")
         }
     }

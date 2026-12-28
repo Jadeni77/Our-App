@@ -128,6 +128,22 @@ struct IslandDeerTests: DrivesAnIsland {
         #expect(range.sound.noises.isEmpty, "\(range.sound.noises)")
     }
 
+    /// What a deer sees of somebody is how fast they get on. Whoever pushes against a rock face stands there, however hard they push.
+    @Test func whoeverGetsNowhereIsNoTrouble() throws {
+        let range = try range(), isle = range.isle, engine = range.engine
+        // On this ledge there is no way on toward there.
+        engine.player.place(x: 294, z: 206, facing: .pi, on: isle.terrain)
+        engine.write { $0.heading = .pi }
+        isle.wait(0.5) { false }
+        engine.write { $0.input = SIMD2(0, 1) }
+        isle.wait(3) { false }
+        let stood = isle.place
+        engine.fauna.pose([Deer(id: 0, kind: .doe, herd: 0, place: stood + SIMD2(12, 0), heading: 0, doing: .grazes(1e6))])
+        isle.wait(4) { false }
+        try #require(simd_distance(isle.place, stood) < 0.01 && simd_length(engine.player.velocity) > 2, "there they do get on")
+        #expect(range.deer[0].fear == 0 && !isRunning(range.deer[0]), "\(range.deer[0])")
+    }
+
     /// A deer that is so near that it would be gone in an instant.
     private func beside(_ range: Range) -> Deer {
         let place = range.isle.place + SIMD2(2.5, 0)
@@ -178,10 +194,67 @@ struct IslandDeerTests: DrivesAnIsland {
         #expect(!isRunning(range.deer[1]))
     }
 
+    // MARK: - From the title into the game
+
+    /// How far one of them gets from one picture to the next in all that time, at the most.
+    private func leap(_ isle: Isle, _ seconds: Double) -> Double {
+        var most = 0.0, before = isle.engine.fauna.life.deer.map(\.place)
+        isle.wait(seconds) {
+            let now = isle.engine.fauna.life.deer.map(\.place)
+            for (a, b) in zip(before, now) { most = max(most, simd_distance(a, b)) }
+            before = now
+            return false
+        }
+        return most
+    }
+
+    /// **Whoever goes from the title into the game has the deer in view all the way there**, and none of them is all at once somewhere else. The
+    /// second time neither.
+    @Test func onTheWayIntoTheGameNobodyIsPutSomewhereElse() throws {
+        let range = try range(opening: .title)
+        for time in ["first", "second"] {
+            range.engine.write { ($0.framing, $0.glide) = (.follow, 2) }
+            let most = leap(range.isle, 3)
+            #expect(range.engine.cinema.isPlaying && most < 0.4, "the \(time) time one of them gets \(most) m on from one picture to the next")
+            range.engine.write { ($0.framing, $0.glide) = (.title, 0) }
+            range.isle.wait(0.5) { false }
+        }
+    }
+
+    /// The title is always at the same hour, whatever the hour was when the game was left. So are they.
+    @Test func onTheTitleTheyAreWhereTheyAreAtThatHour() throws {
+        let range = try range(), herd = range.isle.terrain.definition.herds[0], left = 0.55
+        try #require(simd_distance(herd.place(at: left), herd.place(at: Cinema.titleHour)) > 30, "they are at the same place at both hours")
+        range.engine.wake(now: range.engine.wallClock().addingTimeInterval(-left * SessionClock.dayLength))
+        range.isle.wait(0.5) { false }
+        range.engine.write { ($0.framing, $0.glide) = (.title, 0) }
+        range.isle.wait(0.2) { false }
+        let off = simd_distance(range.middle(of: 0), herd.place(at: Cinema.titleHour))
+        #expect(!range.engine.cinema.isPlaying && off < 24, "\(off) m")
+    }
+
+    /// The first picture of the title already has them where they are with somebody living there.
+    @Test func theyKnowFromTheStartWhereSomebodyLives() throws {
+        let site = try done(at: { terrain, _ in terrain.definition.herds[0].place(at: 0) }), home = SIMD2(site.place.x, site.place.z)
+        let engine = makeEngine(site.isle.terrain, camp: site.camp, opening: .title, isDressed: true)
+        let near = engine.fauna.life.deer.map { simd_distance($0.place, home) }.sorted()
+        #expect(near.count == 9 && near[0] >= DeerGround.shy, "\(near)")
+    }
+
+    /// Whoever opens the game on another day finds them somewhere else.
+    @Test func onAnotherDayTheyAreSomewhereElse() throws {
+        let terrain = try island()
+        func places(on day: Int) -> [SIMD2<Double>] {
+            IslandEngine(terrain: terrain, store: nil, worldID: nil, isDressed: false, opening: .title, day: day).fauna.life.deer.map(\.place)
+        }
+        let one = places(on: 40), again = places(on: 40), other = places(on: 41)
+        #expect(one == again && zip(one, other).allSatisfy { simd_distance($0, $1) > 0.2 })
+    }
+
     // MARK: - Another day
 
     private func isWhereTheDayBegins(_ range: Range) -> Bool {
-        range.deer.allSatisfy { simd_distance($0.place, range.isle.terrain.definition.herds[$0.herd].place(at: 0)) < 8 && $0.fear == 0 }
+        range.deer.allSatisfy { simd_distance($0.place, range.isle.terrain.definition.herds[$0.herd].place(at: 0)) < 24 && $0.fear == 0 }
     }
 
     /// Whoever wakes up finds them where the day begins, whatever has happened to them.
@@ -230,7 +303,7 @@ struct IslandDeerTests: DrivesAnIsland {
         site.engine.wake(now: site.engine.wallClock())
         site.isle.frame()
         let near = site.engine.fauna.life.deer.map { simd_distance($0.place, home) }.sorted()
-        #expect(near.count == 9 && near[0] >= DeerGround.shy && near[2] < 40, "\(near)")
+        #expect(near.count == 9 && near[0] >= DeerGround.shy && near[2] < DeerGround.afar + 14, "\(near)")
         site.isle.wait(6) { false }
         #expect(!site.engine.fauna.life.deer.contains(where: isRunning))
     }

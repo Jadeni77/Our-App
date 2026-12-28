@@ -7,13 +7,13 @@ import Foundation
 enum DeerRules {
     /// Metres. How far off a deer notices somebody who goes that fast.
     ///
-    /// - Parameter side: which way they are from where it is looking, in radians. Behind it, it does not see them.
+    /// - Parameter side: which way they are from where it is going or eats, in radians. Right behind it, it does not see so much of them.
     static func reach(speed: Double, doing: Deer.Doing, side: Double, isDark: Bool, nerves: Double) -> Double {
         let share = min(max(speed / LocomotionRules.walkSpeed, 0), 1), known = 5 + 35 * pow(share, 1.3)
         let attention: Double
         switch doing {
         case .grazes: attention = abs(side) > 2.4 ? 0.5 : 0.7
-        case .walks: attention = 0.85
+        case .walks: attention = abs(side) > 2.4 ? 0.65 : 0.85
         case .minds, .flees: attention = 1
         case .looks: attention = 1.15
         }

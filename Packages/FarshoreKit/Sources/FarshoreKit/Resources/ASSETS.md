@@ -49,7 +49,7 @@ What was recorded may go into anything that is sold, and may not be sold as it i
 
 | File | Made from | Licence |
 |---|---|---|
-| `deer-buck.body`, `deer-doe.body`, `deer.jpg`, `deer-n.jpg` | the body: "Little Buck 2.0" by TheCaitasaurus, at `https://sketchfab.com/3d-models/little-buck-20-339b8902625e4f458882aeb764ecfb0c`; the head: "Mounted Deer by Leonard Dunalp" by Andre Bond Sr., at `https://sketchfab.com/3d-models/mounted-deer-by-leonard-dunalp-cc7dfa9255384129814b563f27b9722d` | CC BY 4.0 |
+| `deer-buck.body`, `deer-doe.body`, `deer.jpg`, `deer-n.jpg` | the body, and its share of the relief: "Little Buck 2.0" by TheCaitasaurus, at `https://sketchfab.com/3d-models/little-buck-20-339b8902625e4f458882aeb764ecfb0c`; the head, the antlers, the hair and the colours of the face: "Mounted Deer by Leonard Dunalp" by Andre Bond Sr., at `https://sketchfab.com/3d-models/mounted-deer-by-leonard-dunalp-cc7dfa9255384129814b563f27b9722d` | CC BY 4.0 |
 | how they walk, trot and run, in the same two bodies | Eadweard Muybridge — *Animal Locomotion*, 1887: the goat that walks, the fallow deer that trots and the Virginia deer that gallops, as the Wellcome Collection has them | public domain |
 | `Deer-LICENSE.txt` | written here | what the two works ask to have said |
 

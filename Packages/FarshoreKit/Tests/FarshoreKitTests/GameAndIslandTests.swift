@@ -133,6 +133,16 @@ struct GameAndIslandTests {
         #expect(try #require(sound.ears.first).sea.away < 60)
     }
 
+    /// The deer are not at the same places every time that the game is opened, but where they are on that day.
+    @Test func theDeerAreWhereTheyAreToday() async throws {
+        let game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))), before = SessionClock.number(of: Date())
+        await game.load()
+        let engine = try #require(game.engine), places = engine.fauna.life.deer.map(\.place), after = SessionClock.number(of: Date())
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
+        let today = Set([before, after]).map { IslandEngine(terrain: terrain, store: nil, worldID: nil, opening: .title, day: $0).fauna.life.deer.map(\.place) }
+        #expect(places.count == 9 && today.contains(places))
+    }
+
     // MARK: - Thumbs
 
     @Test func aThumbWalksThem() async throws {

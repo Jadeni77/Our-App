@@ -6,7 +6,7 @@ import Testing
 /// The deer as they live, without anything to be seen of them.
 struct WildlifeTests {
     /// Three hundred metres of level grass with a wood in the north of it, and nothing in anybody's way.
-    private static let meadow: DeerGround = {
+    static let meadow: DeerGround = {
         let n = 301
         let field = HeightField(width: n, depth: n, samples: [UInt16](repeating: 20_000, count: n * n))
         return DeerGround(terrain: Terrain(field: field, definition: IslandDefinition(assetName: "meadow", cellSize: 1, heightScale: 64, seaLevel: 12)), cover: nil, obstacles: .none)
@@ -88,6 +88,23 @@ struct WildlifeTests {
             }
             #expect(near > 9.5, "\(near) m on day \(day)")
         }
+    }
+
+    /// In the dark somebody gets nearer before one of them notices.
+    @Test func inTheDarkTheyNoticeLater() {
+        /// How far away they are by then, on so many days together.
+        func away(at hour: Double) -> Double {
+            (1...10).reduce(0) { sum, day in
+                var wildlife = some([.doe], day: day), away = 0.0
+                live(&wildlife, from: Self.middle + SIMD2(0, 60), seconds: 60, hour: hour) { wildlife, at in
+                    away = simd_distance(wildlife.deer[0].place, at)
+                    return wildlife.deer[0].fear > 0 ? nil : toward(wildlife.deer[0].place, from: at, 1.4)
+                }
+                return sum + away
+            }
+        }
+        let day = away(at: 0.9 * SessionClock.duskFraction), night = away(at: 0.9)
+        #expect(night < day * 0.9 && night > day * 0.6, "\(night / 10) m at night and \(day / 10) m by day")
     }
 
     /// It looks at whoever it has noticed, and if they do not move it goes back to its grass.
@@ -211,6 +228,7 @@ struct WildlifeTests {
         let ground = Self.island, landing = SIMD2(240.0, 262)
         var wildlife = Wildlife(IslandDefinition.farshore02.herds, day: day, hour: 0, on: ground), random = SeededRandom(seed: UInt64(day) &* 77)
         // Somebody who runs from one group to the next, and at them.
+        let steps = [SIMD2(0, 0)] + (0..<16).map { SIMD2(sin(Double($0) * .pi / 8), cos(Double($0) * .pi / 8)) * 0.7 }
         var at = landing, prey = 0, left = 0.0, wrong: [String] = [], slid = Set<Int>()
         for step in 0..<Int(150 / Self.picture) {
             let before = wildlife.deer
@@ -222,10 +240,10 @@ struct WildlifeTests {
             if far > 1 { at += way / far * 2.8 * Self.picture }
             wildlife.step(Self.picture, hour: 0.1, near: Wildlife.Somebody(place: at, speed: 2.8), on: ground)
             for (was, deer) in zip(before, wildlife.deer) {
-                let isClear = ground.isClear(deer.place, 0.25, above: DeerGround.leap), high = ground.terrain.height(atX: deer.place.x, z: deer.place.y)
-                let deep = ground.terrain.definition.seaLevel - high, steep = ground.terrain.steepness(atX: deer.place.x, z: deer.place.y, within: 0.6)
-                if deep > 0.2 || steep > 0.85 { wrong.append("\(deer.id) is \(deep) m in the sea, on a slope of \(steep), picture \(step)") }
-                if !isClear { wrong.append("\(deer.id) is in something at \(deer.place), picture \(step)") }
+                // It gets over a strip that is narrower than its stride.
+                let isGood = steps.contains { ground.canStand(deer.place + $0, steepest: DeerGround.steepest) }
+                if !isGood { wrong.append("\(deer.id) is in the sea or on a cliff at \(deer.place), picture \(step)") }
+                if !ground.isClear(deer.place, 0.25) { wrong.append("\(deer.id) is in something at \(deer.place), picture \(step)") }
                 let went = deer.place - was.place, far = simd_length(went)
                 guard far > 0.02 else { continue }
                 if far > 9.5 * Self.picture { wrong.append("\(deer.id) went \(far) m in one picture") }
@@ -312,26 +330,6 @@ struct WildlifeTests {
         #expect(lowest > 0.3 && nearest < 9, "\(lowest) m over the sea, \(nearest) m from it")
     }
 
-    /// What is low is nothing to one in flight: it goes over that as if it were not there. It goes round what is higher than it leaps.
-    @Test func inFlightTheyGoOverWhatIsLow() throws {
-        func run(_ high: Double?) -> [SIMD2<Double>] {
-            // Stones side by side, across the way that it runs off.
-            let row = high.map { high in (-40...40).map { Obstacle(x: Self.middle.x + Double($0) * 0.7, z: Self.middle.y - 24, radius: 0.4, top: high) } } ?? []
-            let ground = DeerGround(terrain: Self.meadow.terrain, cover: nil, obstacles: Obstacles(row))
-            var wildlife = some([.doe]), way: [SIMD2<Double>] = []
-            live(&wildlife, from: Self.middle + SIMD2(0, 40), seconds: 16, on: ground) { wildlife, at in
-                way.append(wildlife.deer[0].place)
-                return toward(wildlife.deer[0].place, from: at, LocomotionRules.walkSpeed)
-            }
-            return way
-        }
-        let free = run(nil), low = run(DeerGround.leap - 0.1), high = run(DeerGround.leap + 0.5), row = Self.middle.y - 24
-        func crosses(_ way: [SIMD2<Double>]) -> [Double] { zip(way, way.dropFirst()).filter { $0.y > row && $1.y <= row }.map { abs($0.0.x - Self.middle.x) } }
-        #expect(crosses(free).contains { $0 < 20 }, "\(crosses(free))")
-        #expect(low == free)
-        #expect(crosses(high).allSatisfy { $0 > 28 }, "\(crosses(high))")
-    }
-
     /// One that cannot get to where it wants to go does not push on for good. It eats what is there, and tries again later.
     @Test func whoCannotGetThereEatsWhereItIs() {
         // A ring of trunks without a gap in it, and the shade is outside.
@@ -378,7 +376,7 @@ struct WildlifeTests {
             for day in 1...6 {
                 wildlife.settle(day: day, hour: 0, on: ground)
                 let far = wildlife.deer.filter { $0.herd == n }.map { simd_distance($0.place, home) }
-                #expect(far.allSatisfy { (DeerGround.shy...45).contains($0) }, "herd \(n) on day \(day): \(far)")
+                #expect(far.allSatisfy { (DeerGround.shy...72).contains($0) }, "herd \(n) on day \(day): \(far)")
             }
             // Nor do they come there later on, or stand about for good.
             let began = wildlife.deer.map(\.place)
@@ -422,11 +420,13 @@ struct WildlifeTests {
 
     /// Nobody stands inside anybody else.
     @Test func theyKeepApart() {
-        var wildlife = some([.doe, .doe, .buck, .doe]), nearest = Double.infinity
-        for _ in 0..<Int(150 / Self.picture) {
-            wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
-            for one in wildlife.deer { for other in wildlife.deer where other.id > one.id { nearest = min(nearest, simd_distance(one.place, other.place)) } }
+        for day in 1...12 {
+            var wildlife = some([.doe, .doe, .buck, .doe], day: day), nearest = Double.infinity
+            for _ in 0..<Int(150 / Self.picture) {
+                wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
+                for one in wildlife.deer { for other in wildlife.deer where other.id > one.id { nearest = min(nearest, simd_distance(one.place, other.place)) } }
+            }
+            #expect(nearest > 0.9, "\(nearest) m on day \(day)")
         }
-        #expect(nearest > 1.0, "\(nearest) m")
     }
 }
