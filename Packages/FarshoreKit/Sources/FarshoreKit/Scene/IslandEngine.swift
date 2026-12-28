@@ -738,7 +738,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             player.getRid(.down)
         case .burns(let id):
             guard let log = woodcutting.nodes.logs[name], let way = player.thinWay, let lie = placementNodes.lie(of: log, on: id, along: way),
-                  driver.burnLog(on: id, keep: { written("a log on a fire") { try $0.burn(name, worldID: $1, now: now) } }) else { return player.keepLog() }
+                  driver.burnLog(on: id, keep: { written("a log on a fire", name, now) { try $0.burn(name, worldID: $1, now: now) } }) else { return player.keepLog() }
             woodcutting.send(.fire(id, lie))
             player.getRid(.onFire)
         case .builds(let site): build(name, in: site, now)
@@ -789,7 +789,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let woodcutting, let joint = woodcutting.joint(for: player, in: site.shelter, at: site.place) else { return player.keepLog() }
         let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp)
         var id = site.shelter
-        let isKept = written("a log of a shelter") { store, world in
+        let isKept = written("a log of a shelter", name, now) { store, world in
             if let id { try store.build(log, into: id, worldID: world, now: now) } else { id = try store.begin(site.place, with: log, worldID: world, now: now) }
         }
         guard isKept, let id else { return player.keepLog() }
@@ -798,8 +798,22 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// If it cannot be written down it lies there all the same, for as long as anybody is here to see it.
     private func putDown(_ name: LogName, at place: FelledTree.Log, _ now: Date) {
-        written("where a log is") { try $0.move(name, to: place, worldID: $1, now: now) }
+        if !written("where a log is", name, now, { try $0.move(name, to: place, worldID: $1, now: now) }) {
+            if let i = unwritten.firstIndex(where: { $0.name == name }) { unwritten[i].place = place } else { unwritten.append((name, place)) }
+        }
         woodcutting?.send(.ground(place))
+    }
+    /// Where logs lie that could not be written down so far. The one that came out of a shelter first is the first of them: in the store it is on top of
+    /// the others.
+    private var unwritten: [(name: LogName, place: FelledTree.Log)] = []
+
+    /// Writes down what has become of a log, and before that whatever could not be written down of the others: in the store one of them may be
+    /// part of a shelter still, and the next one that goes into that would be something else tomorrow.
+    private func written(_ what: String, _ name: LogName, _ now: Date, _ write: (WorldStore, UUID) throws -> Void) -> Bool {
+        unwritten.removeAll { other in written("where a log is") { try $0.move(other.name, to: other.place, worldID: $1, now: now) } }
+        guard written(what, write) else { return false }
+        unwritten.removeAll { $0.name == name }
+        return true
     }
 
     /// Going down, they let go of what they have on their shoulder. It comes down beside them.

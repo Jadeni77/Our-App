@@ -211,6 +211,62 @@ struct IslandShelterTests: DrivesAnIsland {
         #expect(try site.written().map(\.logs.count) == [3] && site.logs[site.names[3]]?.place == place && site.counts == [3])
     }
 
+    /// **What could not be written down is tried again before the next thing is.** A log that they had out of it, and that is in there still as far as the
+    /// store knows, would be part of it again tomorrow, and none of the others the same.
+    @Test func whatCouldNotBeWrittenDownIsTriedAgain() throws {
+        let site = try site(built: 3, lying: 2), engine = site.engine, store = site.camp.store, world = site.camp.worldID, id = try #require(site.shelters.all.first).id
+        try site.take()
+        // Far from the next one.
+        try site.walk(to: 3.4, 1.2)
+        // As long as there is another one on top of it the store does not let go of it.
+        try store.build(BuiltShelter.Log(name: site.names[4], isThinUp: true), into: id, worldID: world, now: Date())
+        engine.ask(.putDown)
+        try #require(site.isle.wait(8) { !engine.player.isHauling } != nil)
+        // And one more, which cannot be out of it before that one is.
+        try site.walk(to: 0, 1.9)
+        try site.take()
+        try site.walk(to: -3.4, 1.2)
+        engine.ask(.putDown)
+        try #require(site.isle.wait(8) { !engine.player.isHauling } != nil)
+        let there = try [1, 2].map { try #require(site.logs[site.names[$0]]).place }
+        #expect(try site.written().map(\.logs.count) == [4] && site.counts == [1], "it has been written down")
+        try store.move(site.names[4], to: .init(x: 20, z: 20, yaw: 0), worldID: world, now: Date())
+
+        try site.lift(3)
+        try site.walk(to: 0, 1.9)
+        engine.ask(.placeLog(id))
+        try #require(site.isle.wait(10) { !engine.player.isHauling } != nil)
+        #expect(site.counts == [2])
+        #expect(try site.written().first?.logs.map(\.name) == [0, 3].map { site.names[$0] })
+        #expect(try [1, 2].map { try site.lies(site.names[$0]) } == there)
+    }
+
+    /// One that could not be written down where it lay, and is on a fire since, lies nowhere any more. It does not keep the others from being written down.
+    @Test func whatHasBurntSinceIsNotTriedAgain() throws {
+        let site = try site(built: 3, lying: 2, fire: SIMD2(3.6, 1.4)), engine = site.engine, store = site.camp.store, world = site.camp.worldID
+        let id = try #require(site.shelters.all.first).id, fire = try #require(engine.fires.last)
+        engine.driver.step(playerX: fire.x, playerZ: fire.z, playerHeight: 100, dt: FireRules.full - 200, isNight: false, now: Date())
+        try site.take()
+        try site.walk(to: -3.4, 1.2)
+        try store.build(BuiltShelter.Log(name: site.names[4], isThinUp: true), into: id, worldID: world, now: Date())
+        engine.ask(.putDown)
+        try #require(site.isle.wait(8) { !engine.player.isHauling } != nil)
+        #expect(try site.lies(site.names[2]) == nil, "it has been written down")
+        try store.move(site.names[4], to: .init(x: 20, z: 20, yaw: 0), worldID: world, now: Date())
+
+        try site.lift(2)
+        try site.walk(to: 2.4, 1.6)
+        engine.ask(.burn(fire.id))
+        try #require(site.isle.wait(8) { !engine.player.isHauling } != nil)
+        #expect(site.logs[site.names[2]] == nil, "it is not on the fire")
+        try site.lift(3)
+        try site.walk(to: 0, 3)
+        engine.ask(.putDown)
+        try #require(site.isle.wait(8) { !engine.player.isHauling } != nil)
+        let there = try #require(site.logs[site.names[3]]).place
+        #expect(try site.lies(site.names[3]) == there && site.lies(site.names[2]) == nil && site.written().map(\.logs.count) == [2])
+    }
+
     /// **On a cold night a roof is firewood.**
     @Test func aLogOfTheRoofBurns() async throws {
         let heard = Heard(), site = try site(built: 5, lying: 0, fire: SIMD2(3.6, 1.4), heard: heard), engine = site.engine, fire = try #require(engine.fires.last)
