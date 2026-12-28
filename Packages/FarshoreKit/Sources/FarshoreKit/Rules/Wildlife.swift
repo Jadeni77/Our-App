@@ -26,8 +26,8 @@ struct Wildlife: Sendable {
         var alarm: Double?
         /// How near it has got to where it is going, how long ago that was, and which way round a camp it goes there.
         var nearest = Double.infinity, stuck = 0.0, side: Double?
-        /// Seconds since there was anybody after it, as it runs, and until it has got past what it has just run against.
-        var alone = 0.0, pushed = 0.0
+        /// Seconds since there was anybody after it, as it runs.
+        var alone = 0.0
         /// Where it has run, every few metres. It goes home the way it has come: straight on there may be a cliff.
         var trail: [SIMD2<Double>] = [], isHomeward = false
         /// Which ways there was no getting on, for as long as it is where it found out.
@@ -244,7 +244,7 @@ struct Wildlife: Sendable {
         var second: SIMD2<Double>?
         for _ in 0..<24 {
             let way = random.nextDouble() * 2 * .pi, there = middle + SIMD2(sin(way), cos(way)) * far * (0.25 + 0.75 * random.nextDouble().squareRoot())
-            guard ground.isDry(there), ground.canStand(there), ground.isClear(there, 0.6), ground.isWild(there) else { continue }
+            guard ground.isDry(there), ground.canStand(there), ground.isClear(there, 0.6) else { continue }
             // As it gets there its head is where it goes.
             if let one, case let way = there - deer[one].place, !ground.hasHeadroom(there, atan2(way.x, way.y)) { continue }
             let isTaken = deer.contains { other in
@@ -262,26 +262,23 @@ struct Wildlife: Sendable {
     // MARK: - Which way it gets there
 
     /// It chooses the best way, as it does a few times a second.
-    private mutating func choose(_ i: Int, _ somebody: Somebody?, _ ground: DeerGround) {
-        let me = deer[i]
+    private mutating func choose(_ i: Int, _ ground: DeerGround) {
+        let me = deer[i], bars = bars(i, ground)
         if case .walks(let goal) = me.doing {
             let way = DeerWays.toward(back(i) ?? goal, from: me.place, round: ground.camps, minds[i].side)
             minds[i].side = way.side
-            minds[i].way = DeerWays.walking(me, toward: way.heading, way.far, past: bars(i, nil, ground), not: minds[i].vain, steepest: steepest(i, ground), on: ground)
-                ?? ground.wayOut(from: me.place) ?? way.heading
+            minds[i].way = DeerWays.walking(me, toward: way.heading, way.far, past: bars, not: minds[i].vain, steepest: steepest(i, ground), on: ground)
+                ?? ground.wayOut(from: me.place, past: bars) ?? way.heading
         } else {
             let danger = me.minds ?? me.place - SIMD2(sin(me.heading), cos(me.heading))
             // Where they mean to go, and not where they are looking as they set off.
             let others = deer.indices.filter { $0 != i && deer[$0].herd == me.herd && isRunning($0) && simd_distance(deer[$0].place, me.place) < 30 }
                 .map { (place: deer[$0].place, way: minds[$0].way) }
             // Done with running, it goes to where it can stand about.
-            let rest = pace(i, ground) < DeerRules.canter && !ground.canStand(me.place) ? ground.wayOut(from: me.place) : nil
-            let way = rest ?? DeerWays.running(me, meaning: minds[i].way, from: danger, with: others, past: bars(i, somebody, ground), not: minds[i].vain, on: ground)
-            // In a corner, and they are upon it: out of there, and be it right past them.
-            let isCaught = simd_distance(danger, me.place) < 5 && way.map { ground.room(from: me.place, along: $0, upTo: 2, steepest: DeerGround.steepest) < 2 } ?? true
-            minds[i].way = (isCaught ? DeerWays.out(me, past: bars(i, nil, ground), not: minds[i].vain, on: ground) : nil) ?? way ?? minds[i].way
+            let rest = pace(i, ground) < DeerRules.canter && !ground.canStand(me.place) ? ground.wayOut(from: me.place, past: bars) : nil
+            let way = rest ?? DeerWays.running(me, meaning: minds[i].way, from: danger, with: others, past: bars, not: minds[i].vain, on: ground)
             // None at all: then all of them once more.
-            if way == nil { minds[i].vain = [] }
+            if let way { minds[i].way = way } else { minds[i].vain = [] }
         }
     }
 
@@ -294,13 +291,10 @@ struct Wildlife: Sendable {
         return DeerGround.steepest
     }
 
-    /// What else there is in its way: others that are not on the run with it, whoever is after it, and where somebody lives.
-    private func bars(_ i: Int, _ somebody: Somebody?, _ ground: DeerGround) -> [DeerGround.Bar] {
-        let runs = isRunning(i)
-        var bars = deer.indices.filter { $0 != i && !(runs && isRunning($0)) && simd_distance(deer[$0].place, deer[i].place) < 16 }.map { DeerGround.Bar(at: deer[$0].place, reach: 1.2) }
-        bars += ground.camps.map { DeerGround.Bar(at: $0, reach: runs ? 3 : DeerGround.shy) }
-        if runs, let somebody { bars.append(DeerGround.Bar(at: somebody.place, reach: Self.touch)) }
-        return bars
+    /// What else there is in its way: others that are not on the run with it, and where somebody lives.
+    private func bars(_ i: Int, _ ground: DeerGround) -> [DeerGround.Bar] {
+        let runs = isRunning(i), others = deer.indices.filter { $0 != i && !(runs && isRunning($0)) && simd_distance(deer[$0].place, deer[i].place) < 16 }.map { DeerGround.Bar(at: deer[$0].place, reach: 1.2) }
+        return others + ground.camps.map { DeerGround.Bar(at: $0, reach: runs ? 3 : DeerGround.shy) }
     }
 
     // MARK: - And how it goes
@@ -315,15 +309,14 @@ struct Wildlife: Sendable {
             wanted = pace(i, ground)
         }
         guard wanted > 0 || deer[i].speed > 0 else { return }
-        minds[i].pushed -= seconds
         if wanted > 0 || runs {
             minds[i].again -= seconds
             if minds[i].again <= 0 {
-                choose(i, somebody, ground)
+                choose(i, ground)
                 minds[i].again = runs ? 0.16 : 0.3
             }
             // Round to where it wants to go. As long as that is somewhere else altogether it hardly gets on.
-            let off = Self.apart(minds[i].way, deer[i].heading), quick = runs ? DeerRules.turning(minds[i].pushed > 0 ? 0 : deer[i].speed) : DeerRules.strolling
+            let off = Self.apart(minds[i].way, deer[i].heading), quick = runs ? DeerRules.turning(deer[i].speed) : DeerRules.strolling
             deer[i].heading += min(max(off, -quick * seconds), quick * seconds)
             wanted *= max(cos(min(abs(off), .pi / 2)), runs ? 0.35 : 0.1)
             // There is no galloping into a wall.
@@ -341,7 +334,7 @@ struct Wildlife: Sendable {
         let went = next - was, far = simd_length(went), meant = simd_length(move)
         if far > meant * 0.3 { minds[i].vain = [] } else if abs(Self.apart(minds[i].way, deer[i].heading)) < 0.2 { minds[i].vain.append(deer[i].heading) }
         guard far < meant * 0.98 else { return }
-        (minds[i].again, minds[i].pushed) = (0, 0.15)
+        minds[i].again = 0
         deer[i].speed = min(deer[i].speed, max(far / seconds, 0.5))
     }
 

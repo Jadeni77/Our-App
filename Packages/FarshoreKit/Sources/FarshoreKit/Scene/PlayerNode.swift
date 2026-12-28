@@ -63,7 +63,7 @@ public final class PlayerNode: SCNNode {
     public func place(x: Double, z: Double, facing: Double? = nil, on terrain: Terrain) {
         worldX = x
         worldZ = z
-        (velocity, pace) = (.zero, 0)
+        velocity = .zero
         aside = 0
         (errands, noises, log, seat, bed) = ([], [], nil, nil, nil)
         person?.getUp()

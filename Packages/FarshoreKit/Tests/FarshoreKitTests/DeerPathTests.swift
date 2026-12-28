@@ -79,34 +79,156 @@ struct DeerPathTests {
         #expect(left.isEmpty, "\(left.count) still run from nobody: \(left.prefix(3))")
     }
 
-    /// One in a blind alley, with somebody in the mouth of it: it comes out past them, and not through them.
-    @Test func whoIsCorneredBreaksOut() throws {
-        // Ten metres wide and thirty deep, and open towards the south.
-        let level = Ground.flat(), middle = 32.0
-        var fence: [Obstacle] = []
-        for n in 0...60 {
-            let z = 12 + Double(n) * 0.5
-            fence += [Obstacle(x: middle - 5, z: z, radius: 0.4), Obstacle(x: middle + 5, z: z, radius: 0.4)]
+    /// A row of posts with no way through between them.
+    private static func fence(from: SIMD2<Double>, to: SIMD2<Double>) -> [Obstacle] {
+        let posts = Int(simd_distance(from, to) / 0.5)
+        return (0...posts).map { n in
+            let at = from + (to - from) * Double(n) / Double(posts)
+            return Obstacle(x: at.x, z: at.y, radius: 0.4)
         }
-        for n in 0...20 { fence.append(Obstacle(x: middle - 5 + Double(n) * 0.5, z: 12, radius: 0.4)) }
-        let ground = DeerGround(terrain: level, cover: nil, obstacles: Obstacles(fence)), herd = Herd([.doe], open: [SIMD2(middle, 18)], shade: [SIMD2(middle, 18)])
+    }
+    /// Ten metres wide and thirty deep, and open towards the south.
+    private static let alley = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: Obstacles(
+        fence(from: SIMD2(27, 12), to: SIMD2(27, 42)) + fence(from: SIMD2(37, 12), to: SIMD2(37, 42)) + fence(from: SIMD2(27, 12), to: SIMD2(37, 12))))
+    private func one(at place: SIMD2<Double>) -> [Herd] { [Herd([.doe], open: [place], shade: [place])] }
+
+    /// One in a blind alley, with somebody in the mouth of it: it comes out past them, and not through them.
+    @Test func whoIsCorneredBreaksOut() {
         for day in 1...6 {
-            var wildlife = Wildlife([herd], day: day, hour: 0, on: ground), nearest = Double.infinity, isOut = false
-            chase(&wildlife, 0, from: SIMD2(middle, 46), seconds: 25, hour: 0, on: ground) { _, after, at in
+            var wildlife = Wildlife(one(at: SIMD2(32, 18)), day: day, hour: 0, on: Self.alley), nearest = Double.infinity, isOut = false
+            chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 25, hour: 0, on: Self.alley) { _, after, at in
                 nearest = min(nearest, simd_distance(after[0].place, at))
                 isOut = isOut || after[0].place.y > 43
             }
-            #expect(isOut && nearest > 0.75, "on day \(day) it is \(isOut ? "out" : "in there"), and came as near as \(nearest) m")
+            #expect(isOut && nearest > 1.2, "on day \(day) it is \(isOut ? "out" : "in there"), and came as near as \(nearest) m")
         }
     }
 
-    /// They run side by side, and not through one another.
+    /// It slows down before a wall. And if it has run against something all the same it gets up speed again from there.
+    @Test func nobodyGallopsIntoAWall() {
+        var stops = 0, most = 0.0
+        for day in 1...12 {
+            var wildlife = Wildlife(one(at: SIMD2(32, 18)), day: day, hour: 0, on: Self.alley), paces: [Double] = [], since = 0
+            chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 25, hour: 0, on: Self.alley) { before, after, _ in
+                paces = paces.suffix(3) + [simd_distance(before[0].place, after[0].place) / Self.picture]
+                since += 1
+                guard paces.count == 4 else { return }
+                // Within a tenth of a second.
+                most = max(most, paces[3] - paces[0])
+                if paces[0] - paces[3] > 2.5, since > 10 { (stops, since) = (stops + 1, 0) }
+            }
+        }
+        #expect(stops < 12, "\(stops) times it stops dead")
+        #expect(most < 1.5, "it is \(most) m/s faster a tenth of a second later")
+    }
+
+    /// With somebody below them they get away along a hillside, and not straight up it.
+    @Test func theyRunAlongAHillsideRatherThanUpIt() {
+        var steep = 0.0, all = 0.0
+        for day in 1...8 {
+            var wildlife = Wildlife(one(at: SIMD2(32, 45)), day: day, hour: 0, on: Self.hillside)
+            chase(&wildlife, 0, from: SIMD2(32, 62), seconds: 5, hour: 0, on: Self.hillside) { before, after, _ in
+                guard flees(after[0]) else { return }
+                let far = simd_distance(before[0].place, after[0].place)
+                all += far
+                if !Self.hillside.canStand(after[0].place) { steep += far }
+            }
+        }
+        #expect(all > 200 && steep < all * 0.6, "\(steep) m of \(all)")
+    }
+
+    /// Running for its life it goes where it would not stand about: out of a pit with sides as steep as a roof.
+    @Test func inFlightItGetsOutOfAPit() {
+        let middle = SIMD2(32.0, 32), ground = DeerGround(terrain: Ground.drawn { x, z in 40 + min(max(simd_distance(SIMD2(x, z), middle) - 9, 0), 12) }, cover: nil, obstacles: .none)
+        for day in 1...6 {
+            var wildlife = Wildlife(one(at: middle), day: day, hour: 0, on: ground)
+            chase(&wildlife, 0, from: middle + SIMD2(0, 8), seconds: 10, hour: 0, on: ground) { _, _, _ in }
+            let far = simd_distance(wildlife.deer[0].place, middle)
+            #expect(far > 20, "on day \(day) it is \(far) m from the middle")
+        }
+    }
+
+    /// A step in the ground that is narrower than its stride does not hold it up.
+    @Test func aStepInTheGroundIsNoWall() {
+        let ground = DeerGround(terrain: Ground.drawn { _, z in z < 31.5 ? 51.5 : 50 }, cover: nil, obstacles: .none)
+        var longest = 0.0, over = 0
+        for day in 1...12 {
+            var wildlife = Wildlife(one(at: SIMD2(32, 40)), day: day, hour: 0, on: ground), still = 0.0
+            chase(&wildlife, 0, from: SIMD2(32, 56), seconds: 5, hour: 0, on: ground) { before, after, _ in
+                still = flees(after[0]) && simd_distance(before[0].place, after[0].place) < 0.3 * Self.picture ? still + Self.picture : 0
+                longest = max(longest, still)
+            }
+            if wildlife.deer[0].place.y < 31 { over += 1 }
+        }
+        #expect(longest < 0.3 && over > 2, "it stands there for \(longest) s, and \(over) get over")
+    }
+
+    /// It runs in a bow round whatever there is, and does not change its mind at every step.
+    @Test func inFlightTheyDoNotDither() {
+        var round = 0.0, far = 0.0
+        for herd in Self.herds.indices {
+            for start in Self.sides(of: herd) {
+                var wildlife = Wildlife(Self.herds, day: 1, hour: 0.05, on: Self.island)
+                chase(&wildlife, herd, from: start, seconds: 45) { before, after, _ in
+                    for (was, deer) in zip(before, after) where flees(deer) {
+                        round += turned(deer, since: was)
+                        far += simd_distance(was.place, deer.place)
+                    }
+                }
+            }
+        }
+        #expect(round < far * 0.09, "\(round) radians in \(far) m")
+    }
+
+    /// Where it cannot get away it runs on for as long as somebody is after it, out of breath or not.
+    @Test func inAPenItKeepsRunning() {
+        let middle = SIMD2(32.0, 32), herd = Herd([.doe], open: [middle], shade: [middle])
+        let fence = (0..<180).map { n -> Obstacle in
+            let way = Double(n) * .pi / 90
+            return Obstacle(x: middle.x + sin(way) * 15, z: middle.y + cos(way) * 15, radius: 0.4)
+        }
+        let ground = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: Obstacles(fence))
+        for day in 1...4 {
+            var wildlife = Wildlife([herd], day: day, hour: 0, on: ground), stops = 0
+            chase(&wildlife, 0, from: middle + SIMD2(0, 10), seconds: 40, hour: 0, on: ground) { before, after, _ in
+                if flees(before[0]), !flees(after[0]) { stops += 1 }
+            }
+            #expect(flees(wildlife.deer[0]) && stops == 0, "on day \(day) it stopped \(stops) times")
+        }
+    }
+
+    /// As steep as a roof in the north, and level from there on.
+    private static let hillside = DeerGround(terrain: Ground.drawn { _, z in 30 + max(40 - z, 0) * 0.95 }, cover: nil, obstacles: .none)
+
+    /// Out of breath on a hillside it goes on to where it can stand about, and past the one that stands there already.
+    @Test func whoComesToRestOnAHillsideGoesOnToLevelGround() {
+        for (beside, heading) in [(0.0, 0.0), (0.1, 0.0), (0.4, 0.0), (3.0, 0.0), (3.0, Double.pi)] {
+            var wildlife = Wildlife([], day: 1, hour: 0, on: Self.hillside), longest = 0.0, still = 0.0, long = 0.0
+            wildlife.put([Deer(id: 0, kind: .doe, herd: 0, place: SIMD2(32, 40.4), heading: 0, doing: .minds(60)),
+                          Deer(id: 1, kind: .doe, herd: 1, place: SIMD2(32 + beside, 38.4), heading: heading, speed: DeerRules.trot, doing: .flees(20))])
+            while flees(wildlife.deer[1]), long < 20 {
+                let was = wildlife.deer[1].place
+                wildlife.step(Self.picture, hour: 0, near: nil, on: Self.hillside)
+                still = simd_distance(was, wildlife.deer[1].place) < 0.3 * Self.picture ? still + Self.picture : 0
+                (longest, long) = (max(longest, still), long + Self.picture)
+            }
+            #expect(longest < 0.7 && long < 4, "\(beside) m beside the other one, looking \(heading), it is still for \(longest) s, and stops after \(long) s")
+            let end = wildlife.deer[1].place, steep = Self.hillside.terrain.steepness(atX: end.x, z: end.y, within: 0.6)
+            #expect(steep < 0.85, "\(beside) m beside the other one, looking \(heading), it stops at \(end)")
+        }
+    }
+
+    /// They run side by side, and not through one another. And as they make way for each other they do not slide sideways.
     @Test(arguments: 0..<4) func inFlightTheyKeepApart(herd: Int) {
-        var nearest = Double.infinity, inside = 0.0
+        var nearest = Double.infinity, inside = 0.0, aside = 0.0
         for start in Self.sides(of: herd) {
             for day in 1...2 {
                 var wildlife = Wildlife(Self.herds, day: day, hour: 0.05, on: Self.island)
-                chase(&wildlife, herd, from: start, seconds: 30) { _, after, _ in
+                chase(&wildlife, herd, from: start, seconds: 30) { before, after, _ in
+                    for (was, deer) in zip(before, after) {
+                        let way = deer.place - was.place, ahead = SIMD2(sin(deer.heading), cos(deer.heading)), forth = simd_dot(way, ahead)
+                        aside += max(simd_length(way - ahead * forth) - 0.55 * abs(forth) - 0.0005, 0)
+                    }
                     for one in after { for other in after where other.id > one.id {
                         let far = simd_distance(one.place, other.place)
                         nearest = min(nearest, far)
@@ -116,6 +238,7 @@ struct DeerPathTests {
             }
         }
         #expect(nearest > 0.45 && inside < 0.5, "\(nearest) m, and \(inside) s nearer than that")
+        #expect(aside < 0.4, "\(aside) m sideways")
     }
 
     /// However it is pushed about, a body turns as quickly as a body does: at 30 pictures a second and at 60.
@@ -255,6 +378,66 @@ struct DeerPathTests {
                 }
             }
             #expect(nearest > DeerGround.shy - 1 && flights == 0, "with one between \(from) and \(to): \(nearest) m, and \(flights) flights")
+        }
+    }
+
+    /// If there is a wall on one side of somebody's camp they find the way round the other side of it.
+    @Test(arguments: [-1.0, 1]) func ifThereIsNoWayRoundOnOneSideTheyTryTheOther(side: Double) {
+        let home = SIMD2(150.0, 90), camp = SIMD2(150.0, 160)
+        var ground = WildlifeTests.meadow
+        ground.camps = [camp]
+        ground.obstacles = Obstacles(Self.fence(from: camp + SIMD2(side * 5, 0), to: camp + SIMD2(side * 120, 0)))
+        for day in 1...4 {
+            // Its shortest way would be past that side.
+            var wildlife = Wildlife([Herd([.doe], open: [home], shade: [SIMD2(150 + side * 3, 232)])], day: day, hour: 0.4, on: ground), long = 0.0, nearest = Double.infinity
+            while simd_distance(wildlife.deer[0].place, home) > 16, long < 900 {
+                wildlife.step(0.05, hour: 0, near: nil, on: ground)
+                (long, nearest) = (long + 0.05, min(nearest, simd_distance(wildlife.deer[0].place, camp)))
+            }
+            #expect(long < 400 && nearest > DeerGround.shy - 1, "on day \(day) it is there after \(long) s, and comes as near as \(nearest) m")
+        }
+    }
+
+    /// Whoever is after them, they do not run through a camp either.
+    @Test func inFlightTheyKeepOffACamp() {
+        let place = SIMD2(150.0, 150), camp = SIMD2(150.0, 128)
+        var nearest = Double.infinity
+        for day in 1...12 {
+            // Somebody has only just begun to live there.
+            var ground = WildlifeTests.meadow, wildlife = Wildlife(one(at: place), day: day, hour: 0, on: ground)
+            ground.camps = [camp]
+            chase(&wildlife, 0, from: place + SIMD2(0, 16), seconds: 20, hour: 0, on: ground) { _, after, _ in nearest = min(nearest, simd_distance(after[0].place, camp)) }
+        }
+        #expect(nearest > 3 && nearest < 12, "\(nearest) m")
+    }
+
+    // MARK: - Room for their heads
+
+    /// Wherever the day begins for them, there is no trunk where their heads go down.
+    @Test func theDayBeginsWithRoomForTheirHeads() {
+        var without: [String] = []
+        for day in 0..<40 {
+            for hour in [0.0, 0.3, 0.6] {
+                for deer in Wildlife(Self.herds, day: day, hour: hour, on: Self.island).deer where !Self.island.hasHeadroom(deer.place, deer.heading) { without.append("\(deer.id) on day \(day) at \(hour)") }
+            }
+        }
+        #expect(without.isEmpty, "\(without.count): \(without.prefix(3))")
+    }
+
+    /// One that has stopped right in front of a trunk takes a few steps before it eats.
+    @Test func whoHasNoRoomForItsHeadGoesOnFirst() {
+        let place = SIMD2(32.0, 32)
+        for heading in stride(from: 0.0, to: 6, by: 0.8) {
+            let trunk = place + SIMD2(sin(heading), cos(heading)) * 0.9, ground = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: Obstacles([Obstacle(x: trunk.x, z: trunk.y, radius: 0.25)]))
+            var wildlife = Wildlife(one(at: place), day: 1, hour: 0, on: ground), long = 0.0, isEating = false
+            wildlife.put([Deer(id: 0, kind: .doe, herd: 0, place: place, heading: heading, doing: .looks(3))])
+            while !isEating, long < 60 {
+                wildlife.step(Self.picture, hour: 0, near: nil, on: ground)
+                long += Self.picture
+                if case .grazes = wildlife.deer[0].doing { isEating = true }
+            }
+            let end = wildlife.deer[0], hasRoom = ground.hasHeadroom(end.place, end.heading)
+            #expect(isEating && hasRoom, "looking \(heading) it eats at \(end.place), looking \(end.heading)")
         }
     }
 

@@ -18,7 +18,7 @@ enum DeerWays {
     /// - Returns: `nil` if there is no way at all.
     static func running(_ me: Deer, meaning way: Double, from danger: SIMD2<Double>, with others: [(place: SIMD2<Double>, way: Double)],
                         past bars: [DeerGround.Bar], not vain: [Double], on ground: DeerGround) -> Double? {
-        let off = me.place - danger, far = simd_length(off), away = atan2(off.x, off.y), berth = min(far, 8)
+        let off = me.place - danger, away = atan2(off.x, off.y)
         let theirs = others.reduce(SIMD2<Double>.zero) { $0 + SIMD2(sin($1.way), cos($1.way)) }, along = atan2(theirs.x, theirs.y)
         let together = simd_length(theirs) > 0.1 ? 0.6 : 0
         return best(from: me.heading, or: way, not: vain) { heading in
@@ -28,20 +28,13 @@ enum DeerWays {
             var worth = 1.3 * cos(heading - away) + together * cos(heading - along) + 0.4 * cos(heading - me.heading) + 0.3 * cos(heading - way)
             // Four metres and then a wall is as good as caught. And it runs along a hillside rather than up it.
             worth += (0.9 * room + 0.9 * level) / sight.running - 2.5 * max(1 - room / 4, 0)
-            // Past whoever is after it if there is nothing else for it, and then as far from them as it can.
-            let ahead = SIMD2(sin(heading), cos(heading)), miss = simd_length(off + ahead * min(max(-simd_dot(off, ahead), 0), room))
-            worth -= 2.2 * max(1 - miss / berth, 0)
+            let ahead = SIMD2(sin(heading), cos(heading))
             for other in others {
                 let to = other.place - me.place, near = simd_length(to)
                 if near < 2.5, near > 0 { worth -= simd_dot(to / near, ahead) * (1 - near / 2.5) }
             }
             return worth
         }
-    }
-
-    /// Which way there is the most room, whoever is there.
-    static func out(_ me: Deer, past bars: [DeerGround.Bar], not vain: [Double], on ground: DeerGround) -> Double? {
-        best(from: me.heading, or: nil, not: vain) { ground.room(from: me.place, along: $0, upTo: sight.running, steepest: DeerGround.steepest, past: bars) }
     }
 
     /// Which way one walks that wants to go that way, and has so far to go.

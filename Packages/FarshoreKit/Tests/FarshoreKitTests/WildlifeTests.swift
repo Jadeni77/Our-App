@@ -90,6 +90,14 @@ struct WildlifeTests {
         }
     }
 
+    /// However still somebody stands, and be it right behind it: so near nobody gets who is on their feet.
+    @Test func nobodyStandsRightBehindOne() {
+        var wildlife = some([.doe])
+        let deer = wildlife.deer[0], behind = deer.place - SIMD2(sin(deer.heading), cos(deer.heading)) * 3
+        live(&wildlife, from: behind, seconds: 0.5) { _, _ in .zero }
+        #expect(flees(wildlife.deer[0]), "\(wildlife.deer[0].doing)")
+    }
+
     /// In the dark somebody gets nearer before one of them notices.
     @Test func inTheDarkTheyNoticeLater() {
         /// How far away they are by then, on so many days together.
@@ -225,7 +233,11 @@ struct WildlifeTests {
 
     /// **Wherever they are, a deer can be there**: never in a tree or a rock, in the sea or on a cliff. And their feet go where they look.
     @Test(arguments: 1...4) func theyAreNeverWhereNoDeerCanBe(day: Int) {
-        let ground = Self.island, landing = SIMD2(240.0, 262)
+        let ground = Self.island, landing = SIMD2(240.0, 262), terrain = ground.terrain
+        /// By the ground itself, and not by what they make of it.
+        func isGround(_ at: SIMD2<Double>) -> Bool {
+            terrain.height(atX: at.x, z: at.y) > terrain.definition.seaLevel - 0.2 && terrain.steepness(atX: at.x, z: at.y, within: 0.6) < LocomotionRules.steepest
+        }
         var wildlife = Wildlife(IslandDefinition.farshore02.herds, day: day, hour: 0, on: ground), random = SeededRandom(seed: UInt64(day) &* 77)
         // Somebody who runs from one group to the next, and at them.
         let steps = [SIMD2(0, 0)] + (0..<16).map { SIMD2(sin(Double($0) * .pi / 8), cos(Double($0) * .pi / 8)) * 0.7 }
@@ -241,7 +253,7 @@ struct WildlifeTests {
             wildlife.step(Self.picture, hour: 0.1, near: Wildlife.Somebody(place: at, speed: 2.8), on: ground)
             for (was, deer) in zip(before, wildlife.deer) {
                 // It gets over a strip that is narrower than its stride.
-                let isGood = steps.contains { ground.canStand(deer.place + $0, steepest: DeerGround.steepest) }
+                let isGood = steps.contains { isGround(deer.place + $0) }
                 if !isGood { wrong.append("\(deer.id) is in the sea or on a cliff at \(deer.place), picture \(step)") }
                 if !ground.isClear(deer.place, 0.25) { wrong.append("\(deer.id) is in something at \(deer.place), picture \(step)") }
                 let went = deer.place - was.place, far = simd_length(went)

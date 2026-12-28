@@ -71,23 +71,21 @@ struct DeerGround {
     /// Where a step really ends: beside whatever is in the way, or along the edge of where it can go.
     /// - Parameter ahead: which way it is looking. It does not go sideways: rather than that it stays where it is, and wheels round.
     func step(from was: SIMD2<Double>, by move: SIMD2<Double>, facing ahead: SIMD2<Double>, steepest: Double) -> SIMD2<Double> {
-        let deep = max(depth(was), 0), steep = max(steepness(was), steepest)
         for (way, _) in LocomotionRules.ways(round: move) {
             let end = obstacles.step(from: was, to: was + way, body: Self.body), gone = end - was, far = simd_length(gone)
             guard far > 0, simd_dot(gone / far, ahead) > 0.71 else { continue }
-            // A strip that is narrower than its stride it steps over: `room` does not see one either. And out of a bad place it gets wherever it is better.
-            let isOver = [Self.stride / 2, Self.stride].contains { canStand(end + gone / far * $0, steepest: steepest) }
-            if isOver || depth(end) <= deep && steepness(end) <= steep { return end }
+            // A strip that is narrower than its stride it steps over: `room` does not see one either.
+            if [0, Self.stride / 2, Self.stride].contains(where: { canStand(end + gone / far * $0, steepest: steepest) }) { return end }
         }
         return was
     }
 
     /// Which way leads to the nearest spot where it can stand about, for one that has got to where it is too steep for that.
-    func wayOut(from at: SIMD2<Double>) -> Double? {
+    func wayOut(from at: SIMD2<Double>, past bars: [Bar]) -> Double? {
         for far in Swift.stride(from: Self.stride, through: 14, by: Self.stride) {
             for n in 0..<24 {
                 let heading = Double(n) * .pi / 12, there = at + SIMD2(sin(heading), cos(heading)) * far
-                if canStand(there), room(from: at, along: heading, upTo: far, steepest: Self.steepest) == far { return heading }
+                if canStand(there), room(from: at, along: heading, upTo: far, steepest: Self.steepest, past: bars) == far { return heading }
             }
         }
         return nil
