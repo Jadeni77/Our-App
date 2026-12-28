@@ -90,6 +90,15 @@ struct ObstaclesTests {
         #expect(!Obstacles([tree.obstacle]).isClear(x: 1, z: 1, radius: 0.5))
     }
 
+    /// What is higher than somebody's eyes, and not too far away. A wide one that is in the way in several squares is still one.
+    @Test func whatNobodyLooksOver() {
+        let wide = Obstacle(x: 10, z: 10, radius: 3.4), stone = Obstacle(x: 12, z: 6, radius: 0.5, top: 1), rock = Obstacle(x: 6, z: 12, radius: 0.5, top: 2), far = Obstacle(x: 40, z: 10, radius: 0.5)
+        let all = Obstacles([wide, stone, rock, far])
+        func seen(_ eyes: Double, _ within: Double) -> Set<Double> { Set(all.higher(than: eyes, within: within, of: SIMD2(10, 10)).map(\.x)) }
+        #expect(all.higher(than: 1.2, within: 20, of: SIMD2(10, 10)).count == 2)
+        #expect(seen(1.2, 20) == [10, 6] && seen(0.5, 20) == [10, 12, 6] && seen(1.2, 50) == [10, 6, 40])
+    }
+
     /// The camera sees over a stone, and is never inside one; trunks it is told
     /// nothing about, because they thin out in front of it instead.
     @Test func theCameraIsKeptOutOfStonesAndNotOfTrees() {

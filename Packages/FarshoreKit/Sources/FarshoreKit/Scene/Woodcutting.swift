@@ -31,37 +31,49 @@ final class Woodcutting {
         nodes = TimberNodes(timber, props, among: greenery, on: terrain)
     }
 
-    /// What was cut down on another day, and what was built of that. As much of it as can be seen from their camp is there at once,
-    /// and the rest as soon as it has been worked out.
-    func lay(_ felled: [FelledTree], _ built: [BuiltShelter] = [], near camp: SIMD2<Double>, among obstacles: inout Obstacles) {
+    /// What was cut down on another day, and what was built of that. The shelters are there at once, and so is as much of the rest as can be
+    /// seen from their home. The others are there as soon as they have been worked out.
+    /// - Parameter home: where that is. It can be one of the shelters, and nobody knows whether one is done before it stands there.
+    func lay(_ felled: [FelledTree], _ built: [BuiltShelter] = [], near home: ([Shelter]) -> SIMD2<Double>, among obstacles: inout Obstacles) {
         let known = Dictionary(uniqueKeysWithValues: trees.map { ($0.name, $0) })
         let all = felled.compactMap { felled in known[felled.tree].map { (tree: $0, felled: felled) } }, gone = Set(all.map { $0.tree.name })
         trees.removeAll { gone.contains($0.name) }
         nodes.clear(all.map { $0.tree })
+        let parts = Set(built.flatMap(\.logs).map(\.name)), used = Set(parts.map(\.tree))
+        shelters.expect(built)
+        lay(all.filter { used.contains($0.tree.name) }, besides: parts, &obstacles)
+        let camp = home(shelters.all), others = all.filter { !used.contains($0.tree.name) }
         func isNear(_ x: Double, _ z: Double) -> Bool { hypot(x - camp.x, z - camp.y) < Self.near }
-        let parts = Set(built.flatMap(\.logs).map(\.name)), close = Set(built.filter { isNear($0.place.x, $0.place.z) }.flatMap(\.logs).map(\.name.tree))
         // Its stump may be far away, and one of its logs beside their fire: they have carried it there.
         func isSeen(_ one: (tree: Tree, felled: FelledTree)) -> Bool {
-            isNear(one.tree.thing.x, one.tree.thing.z) || close.contains(one.tree.name) || one.felled.logs.contains { $0.map { isNear($0.x, $0.z) } == true }
+            isNear(one.tree.thing.x, one.tree.thing.z) || one.felled.logs.contains { $0.map { isNear($0.x, $0.z) } == true }
         }
-        shelters.expect(built)
-        let near = all.filter(isSeen), far = all.filter { !isSeen($0) }
-        var ready = [TimberNodes.Remains?](repeating: nil, count: near.count)
-        ready.withUnsafeMutableBufferPointer { ready in
-            nonisolated(unsafe) let ready = ready
-            let nodes = nodes
-            DispatchQueue.concurrentPerform(iterations: near.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: near[i].tree, near[i].felled, besides: parts) } }
-        }
-        for remains in ready.compactMap({ $0 }) {
-            lay(remains, &obstacles)
-            for piece in remains.logs.flatMap(\.pieces) { obstacles.add(piece) }
-        }
+        lay(others.filter(isSeen), besides: parts, &obstacles)
+        let far = others.filter { !isSeen($0) }
         guard !far.isEmpty else { return }
         yard.async { [self] in
             for each in far {
                 let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled, besides: parts) }
                 found.withLockUnchecked { $0.append(remains) }
             }
+        }
+    }
+    /// The same for whoever knows where that is.
+    func lay(_ felled: [FelledTree], _ built: [BuiltShelter] = [], near camp: SIMD2<Double>, among obstacles: inout Obstacles) {
+        lay(felled, built, near: { _ in camp }, among: &obstacles)
+    }
+
+    /// All of those now, worked out side by side.
+    private func lay(_ felled: [(tree: Tree, felled: FelledTree)], besides parts: Set<LogName>, _ obstacles: inout Obstacles) {
+        var ready = [TimberNodes.Remains?](repeating: nil, count: felled.count)
+        ready.withUnsafeMutableBufferPointer { ready in
+            nonisolated(unsafe) let ready = ready
+            let nodes = nodes
+            DispatchQueue.concurrentPerform(iterations: felled.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: felled[i].tree, felled[i].felled, besides: parts) } }
+        }
+        for remains in ready.compactMap({ $0 }) {
+            lay(remains, &obstacles)
+            for piece in remains.logs.flatMap(\.pieces) { obstacles.add(piece) }
         }
     }
     /// Metres. From farther off there is nothing to be seen of a stump or a log, and the camera is not far from them.

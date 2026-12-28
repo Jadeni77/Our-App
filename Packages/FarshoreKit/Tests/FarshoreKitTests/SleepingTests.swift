@@ -121,17 +121,20 @@ struct SleepingTests {
     }
 
     /// **They are down on one knee when it gets light, and then they get up.** At no time is anything of them somewhere else at once.
-    @Test(arguments: Person.Who.allCases) func theyGetUp(who: Person.Who) throws {
+    /// Not before whoever looks at them has their eyes open.
+    @Test(arguments: Person.Who.allCases, [0, 1.5]) func theyGetUp(who: Person.Who, after seconds: Double) throws {
         let person = try #require(Person(who, in: .module))
         live(person, for: 0.5)
         let standing = try at(person, "Pelvis").y
         person.lieDown()
         live(person, for: 3)
-        person.wakeUp()
+        person.wakeUp(after: seconds)
         #expect(!person.isAsleep)
         live(person, for: Self.frame)
         var heights = [try at(person, "Pelvis").y], last = person.bones.map(\.simdWorldPosition), jump: Float = 0
         #expect(heights[0] < standing - 0.35, "\(heights[0])")
+        live(person, for: seconds)
+        #expect(try abs(at(person, "Pelvis").y - heights[0]) < 0.03 && person.isBusy)
         live(person, for: 3) {
             let now = person.bones.map(\.simdWorldPosition)
             jump = max(jump, zip(last, now).map { simd_distance($0, $1) }.max()!)

@@ -429,7 +429,7 @@ struct GameAndIslandTests {
     @Test func theTitleLooksTheRightWayFromAMovedCamp() async throws {
         let landing = IslandDefinition.farshore02.landing!, other = SIMD2(330.0, 368.0)
         let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
-        let best = Outlook.best(from: (x: other.x, z: other.y), on: terrain)
+        let best = Outlook.best(from: .landing(other), on: terrain)
         let both = try Both(fires: [landing, other])
         #expect(apart(both.engine.outlook, best) > 0.3, "or it is the same way from both")
         await both.play()

@@ -341,9 +341,17 @@ public final class WorldStore {
         }
         let logs = Self.inOrder(try self.logs(worldID).filter { $0.placementKind == .built })
         return shelters.map { shelter in
-            BuiltShelter(id: shelter.id, place: Shelter.Place(x: shelter.x, z: shelter.z, yaw: shelter.yaw),
-                         logs: logs.filter { $0.spot == shelter.spot }.compactMap { row in names[row.id].map { BuiltShelter.Log(name: $0, isThinUp: row.yaw == 0) } })
+            let its = logs.filter { $0.spot == shelter.spot }
+            return BuiltShelter(id: shelter.id, place: Shelter.Place(x: shelter.x, z: shelter.z, yaw: shelter.yaw),
+                                logs: its.compactMap { row in names[row.id].map { BuiltShelter.Log(name: $0, isThinUp: row.yaw == 0) } },
+                                used: max(shelter.updatedAt, its.last?.updatedAt ?? .distantPast))
         }.filter { !$0.logs.isEmpty }
+    }
+
+    /// They have slept in that one, and are at home there from now on: see `Home`.
+    public func sleep(in shelter: UUID, worldID: UUID, now: Date) throws {
+        for row in try standing(shelter) { row.updatedAt = max(row.updatedAt, now) }
+        try commit()
     }
 
     // MARK: - An axe

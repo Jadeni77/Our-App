@@ -108,10 +108,10 @@ public final class PlayerNode: SCNNode {
         person.node.simdPosition = SIMD3(0, bed.high, 0)
     }
 
-    /// There, on one knee, and about to get up.
-    func wakeUp(at spot: SIMD2<Double>, facing: Double, on terrain: Terrain) {
+    /// There, on one knee, and about to get up, so many seconds from now.
+    func wakeUp(at spot: SIMD2<Double>, facing: Double, on terrain: Terrain, after seconds: Double) {
         place(x: spot.x, z: spot.y, facing: facing, on: terrain)
-        person?.wakeUp()
+        person?.wakeUp(after: seconds)
     }
 
     /// How far ahead of their feet somebody's hands are, down on one knee.

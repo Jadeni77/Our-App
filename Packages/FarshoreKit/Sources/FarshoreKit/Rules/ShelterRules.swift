@@ -224,6 +224,8 @@ public struct BuiltShelter: Equatable, Sendable {
     public let id: UUID, place: Shelter.Place
     /// In the order in which they were put there.
     public let logs: [Log]
+    /// When somebody built at it or slept in it last.
+    public let used: Date
 
     /// One of them, and which way round it is: whether its thinner end is up, or, for the beam, on the left of whoever looks out.
     public struct Log: Equatable, Sendable {
@@ -232,7 +234,7 @@ public struct BuiltShelter: Equatable, Sendable {
         public init(name: LogName, isThinUp: Bool) { (self.name, self.isThinUp) = (name, isThinUp) }
     }
 
-    public init(id: UUID, place: Shelter.Place, logs: [Log]) { (self.id, self.place, self.logs) = (id, place, logs) }
+    public init(id: UUID, place: Shelter.Place, logs: [Log], used: Date = .distantPast) { (self.id, self.place, self.logs, self.used) = (id, place, logs, used) }
 }
 
 /// Where a shelter can stand, and how many of them there are.

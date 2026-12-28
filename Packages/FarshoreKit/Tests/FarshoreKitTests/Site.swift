@@ -35,7 +35,8 @@ struct Site {
         for (spot, near) in [(bare.spot(x, z), 0.15), (bare.spot(x, 0), z - 0.2)] {
             try #require(isle.wait(20) {
                 let way = spot - isle.place
-                engine.write { ($0.heading, $0.input) = (atan2(way.x, way.y), SIMD2(0, 1)) }
+                look(atan2(way.x, way.y))
+                engine.write { $0.input = SIMD2(0, 1) }
                 return simd_length(way) < near
             } != nil, "they never get there")
             engine.write { $0.input = .zero }
@@ -56,8 +57,13 @@ struct Site {
     @MainActor func stand(at x: Double, _ z: Double) throws {
         let at = bare.spot(x, z), way = bare.spot(0, 0) - at, facing = atan2(way.x, way.y)
         engine.player.place(x: at.x, z: at.y, facing: facing, on: isle.terrain)
-        engine.write { $0.heading = facing }
+        look(facing)
         for _ in 0..<20 { isle.frame() }
+    }
+    /// The view goes that way from now on, wherever it has turned by itself.
+    @MainActor func look(_ way: Double) {
+        let finger = way - engine.vantage.turned
+        engine.write { $0.heading = finger }
     }
     /// How many logs it takes until one of those that stand at the edge of that meadow is done. It is found out once.
     @MainActor static var whole = 8

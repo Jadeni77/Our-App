@@ -345,7 +345,8 @@ struct IslandSleepTests: DrivesAnIsland {
         engine.ask(.sleep(try id(site)))
         try #require(isle.wait(12) { engine.player.isAtBed != nil } != nil)
         if seconds > 0 { isle.wait(seconds) { false } }
-        engine.write { ($0.heading, $0.input) = (out, SIMD2(0, 1)) }
+        site.look(out)
+        engine.write { $0.input = SIMD2(0, 1) }
         #expect(isle.wait(3) { engine.player.isAsleep } == nil)
         #expect(engine.night == nil && engine.player.errands.isEmpty && abs(lens.exposureOffset - usual) < 0.5 && day(site) == 0)
         #expect(site.bare.own(isle.place).y > 2)
@@ -359,7 +360,8 @@ struct IslandSleepTests: DrivesAnIsland {
         engine.write { ($0.framing, $0.glide) = (.title, 0) }
         isle.wait(0.5) { false }
         #expect(!engine.player.isAsleep && engine.night == nil && engine.beside.lying == nil && lens.exposureOffset > -3)
-        #expect(isBeside(isle.terrain.landing.x, isle.terrain.landing.z, engine.player))
+        let shelter = try #require(site.shelters.all.first), off = simd_distance(shelter.nearest(to: isle.place), isle.place)
+        #expect(off > 0.3 && off < 3 && engine.player.person?.isBusy == false, "\(off) m from it")
         engine.write { ($0.framing, $0.glide) = (.follow, 0) }
         isle.wait(0.5) { false }
         await landed()
