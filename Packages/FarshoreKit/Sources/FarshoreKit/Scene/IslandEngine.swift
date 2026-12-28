@@ -212,6 +212,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private(set) var night: Night?
     /// What grows on the island and is lower than a tree: it can be in the way of whoever looks at something.
     private let plants: [IslandThing]
+    /// The trees that nobody cuts down.
+    private let bent: [IslandThing]
 
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
@@ -332,6 +334,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         loose.removeAll { away($0.point.x, $0.point.z) < bare }
         #endif
         plants = growing.filter { [.bush, .shrub, .fern].contains($0.kind) }
+        bent = growing.filter { $0.kind == .windbent }
         greenery = props.map { Greenery(things: growing, springs: springs, terrain: terrain, props: $0, in: .module) }
         if let props, let greenery { woodcutting = Woodcutting(trees, props, among: greenery, on: terrain) } else { woodcutting = nil }
         // What was cut down before. What there is to be had on the island was worked out as if every tree still
@@ -485,7 +488,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     private func findHome() { home = Home.among(shelters, used: used, fires: fires, on: terrain) }
     /// Which way the title looks from there, and somebody who has just come.
-    private func lookOut() -> Double { Outlook.best(from: home, on: terrain, among: obstacles, plants: plants) }
+    private func lookOut() -> Double {
+        Outlook.best(from: home, on: terrain, among: obstacles, plants: plants + bent + (woodcutting?.trees.map(\.thing) ?? []))
+    }
 
     /// The fires that the store says are live, oldest first — or `nil` when
     /// there is no store or it cannot be read, which callers must not mistake
@@ -865,6 +870,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// In the dark. What they carried lies beside them. If it cannot be written down that this is their home now, it is that until they leave.
     private func lieDown(in shelter: Shelter, _ now: Date) {
+        let now = Home.next(after: used, now: now)
         used[shelter.id] = now
         written("where they sleep") { try $0.sleep(in: shelter.id, worldID: $1, now: now) }
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
@@ -890,7 +896,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// They stand there with it. If it cannot be written down they keep it.
     private func build(_ name: LogName, in site: Errand.Site, _ now: Date) {
         guard let woodcutting, let joint = woodcutting.joint(for: player, in: site.shelter, at: site.place) else { return player.keepLog() }
-        let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp)
+        let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp), now = Home.next(after: used, now: now)
         var id = site.shelter
         let isKept = noted("a log of a shelter", now) { store, world in
             if let id { try store.build(log, into: id, worldID: world, now: now) } else { id = try store.begin(site.place, with: log, worldID: world, now: now) }
@@ -1319,8 +1325,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: obstacles)
         frame(inbox, dt)
 
+        let wasDown = isDown
         if cinema.isPlaying { survive(inbox, spent, now) }
         cut(dt, now)
+        // They are told where they will wake up. A log that they have let go of may have made a shelter of it only now.
+        if isDown, !wasDown { findHome() }
         attend(inbox)
         carry()
 
@@ -1413,7 +1422,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             loseLog(now)
             player.fall()
             night = nil
-            findHome()
         }
         // What was tapped just before that comes too late: a mouthful of water would have them back.
         guard !driver.state.isDead else { return }

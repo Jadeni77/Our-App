@@ -332,8 +332,10 @@ public final class WorldStore {
 
     /// All of them, oldest first, and which logs of those trees they are made of. One that another phone has taken the last log out of is none.
     public func shelters(among trees: some Sequence<Int>, worldID: UUID) throws -> [BuiltShelter] {
-        let shelters = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.shelter]))
+        let rows = try livePlacements(worldID: worldID, of: [.shelter]), shelters = Self.collapsingDuplicates(rows)
         guard !shelters.isEmpty else { return [] }
+        // Whichever copy of it they slept in: it is one shelter.
+        let slept = Dictionary(rows.map { ($0.id, $0.updatedAt) }, uniquingKeysWith: max)
         var names: [UUID: LogName] = [:]
         for tree in trees {
             let id = FarshorePlacement.treeID(tree, worldID: worldID)
@@ -344,7 +346,7 @@ public final class WorldStore {
             let its = logs.filter { $0.spot == shelter.spot }
             return BuiltShelter(id: shelter.id, place: Shelter.Place(x: shelter.x, z: shelter.z, yaw: shelter.yaw),
                                 logs: its.compactMap { row in names[row.id].map { BuiltShelter.Log(name: $0, isThinUp: row.yaw == 0) } },
-                                used: max(shelter.updatedAt, its.last?.updatedAt ?? .distantPast))
+                                used: max(slept[shelter.id] ?? shelter.updatedAt, its.last?.updatedAt ?? .distantPast))
         }.filter { !$0.logs.isEmpty }
     }
 

@@ -112,9 +112,9 @@ extension DrivesAnIsland {
     }
     func again(_ site: Site) throws -> Isle { try Isle(makeEngine(site.isle.terrain, camp: site.camp, isDressed: true), site.isle.terrain, site.isle.forage) }
     /// The same with one that is done, of as many logs as that takes. It is evening, with nothing else to be done but to sleep in it.
-    func done(lying: Int = 0, lies: (Int) -> SIMD3<Double> = { SIMD3(0, 3 + 0.8 * Double($0), .pi / 2) }, fire: SIMD2<Double>? = nil, hour: Double = SessionClock.duskFraction + 0.001, with stock: Stock = .none, hasAxe: Bool = true, sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Site {
+    func done(lying: Int = 0, lies: (Int) -> SIMD3<Double> = { SIMD3(0, 3 + 0.8 * Double($0), .pi / 2) }, fire: SIMD2<Double>? = nil, at spot: ((Terrain, [ForagePoint]) throws -> SIMD2<Double>)? = nil, hour: Double = SessionClock.duskFraction + 0.001, with stock: Stock = .none, hasAxe: Bool = true, sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Site {
         for built in Site.whole..<12 {
-            let site = try site(built: built, lying: lying, lies: lies, fire: fire, with: stock, hasAxe: hasAxe, sound: sound, heard: heard)
+            let site = try site(built: built, lying: lying, lies: lies, fire: fire, at: spot, with: stock, hasAxe: hasAxe, sound: sound, heard: heard)
             guard site.shelters.all.first?.isDone == true else { continue }
             Site.whole = built
             site.isle.keepTime()

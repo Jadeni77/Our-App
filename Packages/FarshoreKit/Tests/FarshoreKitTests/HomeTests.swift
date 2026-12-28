@@ -45,6 +45,17 @@ struct HomeTests {
         #expect(Home.among([three[0], begun], used: [three[0].id: Self.then, begun.id: Self.then + 9], fires: [], on: Self.flat) == .shelter(three[0]))
     }
 
+    /// Whoever is at one of them now is there after they were at any other, whatever the clock says.
+    @Test func whatIsLastIsLast() {
+        let used = [UUID(): Self.then, UUID(): Self.then - 50]
+        #expect(Home.next(after: used, now: Self.then + 60) == Self.then + 60)
+        for back in [0.0, 1, 40, 90_000] {
+            let next = Home.next(after: used, now: Self.then - back)
+            #expect(next > Self.then && next < Self.then + 1, "\(next)")
+        }
+        #expect(Home.next(after: [:], now: Self.then) == Self.then)
+    }
+
     /// **Nobody is at home where there is no way off,** neither at a shelter nor at a fire: whoever woke up there would be shut in for good.
     @Test func nobodyIsAtHomeOnALedge() {
         let ledge = Ground.drawn { x, z in abs(x - 32) < 4 && abs(z - 32) < 4 ? 70 : 40 }

@@ -85,6 +85,19 @@ struct ShelterStoreTests {
         #expect(throws: WorldStoreError.self) { try store.sleep(in: UUID(), worldID: world, now: Self.now) }
     }
 
+    /// Two copies of a shelter, off two phones, are one shelter, and whoever slept in either of them was there.
+    @Test func whoWasAtEitherCopyWasThere() throws {
+        let (store, container, world) = try withLogs(), id = try store.begin(Self.place, with: Self.log(0), worldID: world, now: Self.now)
+        for (since, until) in [(-5.0, 30.0), (5, 60)] {
+            let context = ModelContext(container), copy = FarshorePlacement(id: id, worldID: world, kind: .shelter, x: Self.place.x, z: Self.place.z, yaw: Self.place.yaw, createdAt: Self.now + since)
+            copy.updatedAt = Self.now + until
+            context.insert(copy)
+            try context.save()
+            let all = try WorldStore(context: ModelContext(container)).shelters(among: 0..<1_000, worldID: world)
+            #expect(all.map(\.id) == [id] && all.map(\.used) == [Self.now + until])
+        }
+    }
+
     /// **It comes apart the way it went together, and its wood is there again,** where it was put down or on a fire. With its last log it is gone for good.
     @Test func takenApartItIsLogsAgain() throws {
         let (store, container, world) = try withLogs(), id = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now)

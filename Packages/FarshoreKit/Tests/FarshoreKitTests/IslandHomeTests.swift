@@ -22,10 +22,11 @@ struct IslandHomeTests: DrivesAnIsland {
     }
     private func isAtTheLanding(_ isle: Isle) -> Bool { isBeside(isle.terrain.landing.x, isle.terrain.landing.z, isle.engine.player) }
 
-    /// They stand near it, on their feet and in nothing, and can go anywhere from there.
+    /// They are near it and in nothing, and can go anywhere from there.
     private func isAtIt(_ site: Site, _ isle: Isle) throws {
         let shelter = try #require(isle.engine.woodcutting?.nodes.shelters.all.first { $0.place == site.place }), off = simd_distance(shelter.nearest(to: isle.place), isle.place)
         #expect(off > 0.3 && off < 3, "\(off) m from it, at \(shelter.own(isle.place))")
+        #expect(isle.engine.obstacles.isClear(x: isle.place.x, z: isle.place.y, radius: Obstacles.body - 0.02), "there is no room for them there")
         #expect(LocomotionRules.leadsAnywhere(fromX: isle.place.x, z: isle.place.y, on: isle.terrain, among: isle.engine.obstacles, trying: 0.25), "they are shut in")
     }
     /// The camera is so far out of its open side, and looks at it.
@@ -41,12 +42,26 @@ struct IslandHomeTests: DrivesAnIsland {
         let site = try done(), engine = makeEngine(site.isle.terrain, camp: site.camp, opening: .title, isDressed: true), isle = try Isle(engine, site.isle.terrain, site.isle.forage)
         #expect(try home(engine) == id(site))
         try isAtIt(site, isle)
+        #expect(engine.player.person?.isBusy == false, "they are not on their feet")
         isShown(site, engine)
         // And from there it goes on to where they are.
         engine.write { ($0.framing, $0.glide) = (.follow, 0) }
         isle.wait(0.5) { false }
         try isAtIt(site, isle)
         #expect(engine.cinema.isPlaying && engine.clock.timeOfDay(at: Date()) < 0.01)
+    }
+
+    /// **And past whatever grows there.** At each of these places it looks another way because of the slim trees, of the bent ones, or of what is lower than a tree.
+    @Test(arguments: [(SIMD2(262.06, 201.39), [IslandThing.Kind.tall]), (SIMD2(280.88, 276.88), [.windbent]), (SIMD2(265.11, 257.57), [.bush, .shrub])])
+    func theTitleKnowsWhatGrowsThere(at place: SIMD2<Double>, kinds: [IslandThing.Kind]) throws {
+        let site = try done(at: { _, _ in place }), terrain = site.isle.terrain, engine = makeEngine(terrain, camp: site.camp, opening: .title, isDressed: true), cut = Set(site.names.map(\.tree))
+        let things = IslandThings.load(terrain.definition, from: .module), trees = FellingRules.trees(among: things, besides: site.isle.forage).filter { !cut.contains($0.name) }.map(\.thing)
+        func best(without kinds: [IslandThing.Kind]) -> Double {
+            Outlook.best(from: engine.home, on: terrain, among: engine.obstacles, plants: (things.filter { $0.kind != .tall } + trees).filter { !kinds.contains($0.kind) })
+        }
+        let whole = best(without: []), blind = best(without: kinds)
+        try #require(abs(remainder(whole - blind, 2 * .pi)) > 0.3, "they make no difference there")
+        #expect(engine.outlook == whole, "it looks \(engine.outlook), not \(whole), and without them that is \(blind)")
     }
 
     /// One that has no roof yet is no home, neither then nor when they pass out.
@@ -85,6 +100,34 @@ struct IslandHomeTests: DrivesAnIsland {
         #expect(site.bare.own(isle.place).y > 2)
         await landed()
         #expect(!heard.last.isAsleep && heard.last.wokenBy == nil)
+    }
+
+    /// The last log of it can be on its way into it as they go down, or on their shoulder where there is no room to put it down. It is in there from that
+    /// moment on, and that is where they wake up. So that is what they are told.
+    @Test(arguments: [true, false]) func aLogThatIsStillOnItsWayCounts(isBuilding: Bool) async throws {
+        let heard = Heard(), site = try done(at: { terrain, _ in try shore(terrain, -4) }, heard: heard), engine = site.engine, isle = site.isle, whole = try id(site)
+        try site.take()
+        if isBuilding {
+            engine.ask(.placeLog(whole))
+            try #require(isle.wait(12) { site.logs.isSent } != nil, "they never get there with it")
+        } else {
+            // Up to their hips in the sea.
+            let sea = try shore(isle.terrain, 2.5)
+            try #require(isle.wait(20) {
+                let way = sea - isle.place
+                site.look(atan2(way.x, way.y))
+                engine.write { $0.input = SIMD2(0, 1) }
+                return simd_length(way) < 0.3
+            } != nil, "they never get into the sea")
+        }
+        #expect(site.shelters.all.first?.isDone == false && engine.player.carried != nil)
+        site.passOut()
+        await landed()
+        #expect(site.shelters.all.first?.isDone == true && heard.last.isHomeAShelter, "they are told that it is by the fire")
+        engine.ask(.wake)
+        isle.frame()
+        #expect(home(engine) == whole)
+        try isAtIt(site, isle)
     }
 
     /// What lies in front of it: nothing that is near it, a log so close that there is no room for them, or three of them all round where they would come out.
@@ -130,6 +173,7 @@ struct IslandHomeTests: DrivesAnIsland {
         isShown(site, site.engine)
         comeBack(site)
         try isAtIt(site, isle)
+        #expect(site.engine.player.person?.isBusy == false, "they are not on their feet")
     }
 
     /// And it is the one that they built at last, for whoever stays on the island as well.
@@ -146,6 +190,30 @@ struct IslandHomeTests: DrivesAnIsland {
         #expect(home(site.engine) == one)
         let next = try again(site).engine
         #expect(home(next) == one)
+    }
+
+    /// **The clock of the phone has no say in that.** It was an hour ahead when they were at one of them, or somebody has set it back since: where they are now is
+    /// where they were last all the same, for as long as they stay and for whoever opens the island next.
+    @Test func theClockHasNoSayInThat() throws {
+        let first = try done(), one = try id(first), two = try another(first), isle = try again(first), site = Site(isle: isle, camp: first.camp, place: first.place, names: first.names)
+        let other = Site(isle: isle, camp: first.camp, place: try #require(site.shelters.all.first { $0.id == two }).place, names: first.names)
+        site.engine.wallClock = { [unowned isle] in isle.today - 3_600 }
+        try site.turn(to: 0.1)
+        site.engine.ask(.takeLog(one))
+        try #require(isle.wait(10) { site.engine.player.shouldered != nil } != nil, "it is not on their shoulder")
+        site.engine.ask(.placeLog(one))
+        try #require(isle.wait(12) { !site.engine.player.isHauling } != nil, "it is not in there again")
+        leave(site)
+        #expect(home(site.engine) == one)
+        #expect(home(try again(site).engine) == one)
+
+        comeBack(site)
+        try other.turn(to: SessionClock.duskFraction + 0.001)
+        site.engine.ask(.sleep(two))
+        try #require(isle.wait(12) { site.engine.player.isAsleep } != nil, "they are not asleep")
+        #expect(home(try again(site).engine) == two)
+        leave(site)
+        #expect(home(site.engine) == two)
     }
 
     /// Without its last log it is not done any more, and their fire is home again. With that log back in it, so is this, and whoever passes out then is told
@@ -188,6 +256,16 @@ struct IslandHomeTests: DrivesAnIsland {
     }
 
     // MARK: -
+
+    /// So far out from the edge of the water, near the landing.
+    private func shore(_ terrain: Terrain, _ out: Double) throws -> SIMD2<Double> {
+        let way = SIMD2(sin(terrain.definition.outlook + 0.3), cos(terrain.definition.outlook + 0.3)), from = SIMD2(terrain.landing.x, terrain.landing.z)
+        let edge = stride(from: 5.0, through: 60, by: 0.25).first { (away: Double) -> Bool in
+            let at = from + way * away
+            return terrain.height(atX: at.x, z: at.y) < terrain.definition.seaLevel
+        }
+        return from + way * (try #require(edge) + out)
+    }
 
     /// Another one that is done, some way off, out of trees that nobody has cut down yet. It was built after the first.
     private func another(_ site: Site) throws -> UUID {

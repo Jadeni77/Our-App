@@ -33,4 +33,7 @@ enum Home: Equatable {
         if let first = PlacementRules.homeFire(among: fires.filter { leadsAnywhere(SIMD2($0.x, $0.z)) }) { return .fire(first) }
         return .landing(SIMD2(terrain.landing.x, terrain.landing.z))
     }
+
+    /// The date for whoever is at one of the shelters now. It is later than any other there is, even if somebody has set the clock back since then.
+    static func next(after used: [UUID: Date], now: Date) -> Date { used.values.max().map { max(now, $0 + 0.001) } ?? now }
 }

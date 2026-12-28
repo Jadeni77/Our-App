@@ -64,17 +64,18 @@ enum Outlook {
     ///
     /// - Parameters:
     ///   - obstacles: all that is solid.
-    ///   - plants: whatever is in the way of an eye and of nobody's feet.
+    ///   - plants: whatever has leaves.
     static func best(from home: Home, on terrain: Terrain, among obstacles: Obstacles = .none, plants: [IslandThing] = []) -> Double {
         let spot = home.spot, landing = terrain.landing
         guard case .shelter(let shelter) = home else {
             guard hypot(spot.x - landing.x, spot.y - landing.z) > 30 else { return terrain.definition.outlook }
             return best(of: 32) { openness($0, from: spot, on: terrain) } ?? terrain.definition.outlook
         }
-        let tall = obstacles.higher(than: Staging.title.eye.z, within: 52, of: spot), low = plants.filter { simd_distance(SIMD2($0.x, $0.z), spot) < 9 }
+        let around = Surroundings(of: shelter, on: terrain, among: obstacles, plants)
         return best(of: 64) { heading in
-            let open = openness(heading, from: spot, on: terrain), into = cos(heading - shelter.place.yaw - .pi)
-            return open + into - hidden(heading, at: spot, on: terrain, behind: tall, low)
+            let into = cos(heading - shelter.place.yaw - .pi)
+            // From the side it is a roof of their own, and from behind a heap of logs.
+            return openness(heading, from: spot, on: terrain) + (into < 0 ? 3 : 1) * into - around.hidden(heading)
         } ?? terrain.definition.outlook
     }
 
@@ -100,32 +101,81 @@ enum Outlook {
         }
         return water / 30 - steepest * 4 + 0.35 * cos(heading - terrain.definition.outlook)
     }
+}
+
+/// What there is round a shelter, for whoever looks at it the way the title does.
+private struct Surroundings {
+    private let shelter: Shelter, terrain: Terrain, obstacles: Obstacles, spot: SIMD2<Double>, foot: Double
+    /// All near it that is solid and none of its own logs, and the leaves there, and what nobody looks over, as far off as it hides the sky.
+    private let solid: [Round], leaves: [Round], tall: [Obstacle]
+    /// Something that hides what is behind it, and from how high over the sea to how high.
+    private typealias Round = (spot: SIMD2<Double>, wide: Double, from: Double, to: Double)
+
+    init(of shelter: Shelter, on terrain: Terrain, among obstacles: Obstacles, _ plants: [IslandThing]) {
+        (self.shelter, self.terrain, self.obstacles) = (shelter, terrain, obstacles)
+        let spot = SIMD2(shelter.place.x, shelter.place.z)
+        (self.spot, foot) = (spot, terrain.height(atX: spot.x, z: spot.y))
+        func round(_ x: Double, _ z: Double, _ wide: Double, _ from: Double, _ to: Double) -> Round {
+            let ground = terrain.height(atX: x, z: z)
+            return (SIMD2(x, z), wide, ground + from, ground + to)
+        }
+        solid = obstacles.higher(than: 0.5, within: 9, of: spot).map { round($0.x, $0.z, $0.radius, 0, $0.top) }.filter { simd_distance(shelter.nearest(to: $0.spot), $0.spot) > 0.2 }
+        leaves = plants.filter { simd_distance(SIMD2($0.x, $0.z), spot) < 12 }.compactMap { plant in plant.leaves.map { round(plant.x, plant.z, $0.wide, $0.from, $0.to) } }
+        tall = obstacles.higher(than: Staging.title.eye.z, within: 52, of: spot)
+    }
 
     /// How much is in the way of the title, seen that way: what stands before the shelter and whoever stands next to it, or what the camera would be in.
     /// And a forest behind them hides the sky.
-    private static func hidden(_ heading: Double, at spot: SIMD2<Double>, on terrain: Terrain, behind tall: [Obstacle], _ low: [IslandThing]) -> Double {
-        let staging = Staging.title, ahead = SIMD2(sin(heading), cos(heading)), right = SIMD2(-ahead.y, ahead.x), eye = spot + ahead * staging.eye.x + right * staging.eye.y
+    func hidden(_ heading: Double) -> Double {
+        let ahead = SIMD2(sin(heading), cos(heading)), right = SIMD2(-ahead.y, ahead.x), staging = Staging.title
+        let high = staging.shot(of: SIMD3(spot.x, foot, spot.y), looking: heading, drifting: 0).clear(of: terrain).eye, eye = SIMD2(high.x, high.z)
         /// How far on something is from there, and how far to the side of the middle for each metre of that. They are both to the right of it.
-        func seen(_ x: Double, _ z: Double) -> (far: Double, aside: Double) {
-            let way = SIMD2(x, z) - eye, far = simd_dot(way, ahead)
+        func seen(_ thing: SIMD2<Double>) -> (far: Double, aside: Double) {
+            let way = thing - eye, far = simd_dot(way, ahead)
             return (far, simd_dot(way, right) / max(far, 0.01))
         }
-        let both = 0.05...0.52, near = -staging.eye.x + 0.6
-        func isBeforeThem(_ far: Double, _ aside: Double, _ wide: Double) -> Bool { far > 0 && far < near && both.overlaps((aside - wide / far)...(aside + wide / far)) }
+        let both = 0.05...0.52, home = -staging.eye.x + 0.6
+        func isBeforeThem(_ far: Double, _ aside: Double, _ wide: Double) -> Bool { far > 0 && far < home && both.overlaps((aside - wide / far)...(aside + wide / far)) }
+        let near = solid + leaves
         var much = 0.0
         for thing in tall {
-            let (far, aside) = seen(thing.x, thing.z), off = simd_distance(SIMD2(thing.x, thing.z), eye) - thing.radius
-            // Whatever is as near to the camera as that fades, and there would be half a trunk in the picture.
-            if off < 0.6 { much += 3 } else if off < 1.8, far > 0 { much += 0.8 }
+            let (far, aside) = seen(SIMD2(thing.x, thing.z))
             guard far > 0, abs(aside) < 0.8 else { continue }
-            much += far > near ? 0.08 * max(1 - far / 45, 0) : isBeforeThem(far, aside, thing.radius) ? 1.5 : 0.4
+            much += far > home ? 0.08 * max(1 - far / 45, 0) : isBeforeThem(far, aside, thing.radius) ? 1.5 : 0.4
         }
-        for plant in low {
-            let (far, aside) = seen(plant.x, plant.z)
-            if isBeforeThem(far, aside, plant.spread) { much += 0.6 }
+        // The camera would be in something. A trunk that is a little farther off fades, and there would be half of one in the picture.
+        for thing in near where high.y > thing.from - 0.3 && high.y < thing.to + 0.9 && simd_distance(thing.spot, eye) < thing.wide + 0.6 { much += 3 }
+        for thing in solid where high.y < thing.to + 0.9 {
+            let off = simd_distance(thing.spot, eye) - thing.wide
+            if off > 0.6, off < 1.8, simd_dot(thing.spot - eye, ahead) > 0 { much += 0.8 }
         }
+        // Whoever stands there from head to foot, and the posts and the end of the roof: that can be behind them as well.
+        let stand = LocomotionRules.spot(beside: spot, looking: heading), there = terrain.height(atX: stand.x, z: stand.y), them = Round(stand, 0.3, there, there + 1.75)
+        for up in [0.25, 0.9, 1.6] where isHidden(SIMD3(stand.x, there + up, stand.y), from: high, by: near) { much += 1 }
+        for part in Self.parts {
+            let at = shelter.spot(part.x, part.z)
+            if isHidden(SIMD3(at.x, foot + part.y, at.y), from: high, by: near + [them]) { much += 1 }
+        }
+        // Without room for them there they are somewhere else, and that may be right in front of it.
+        if !LocomotionRules.hasRoom(at: stand, beside: spot, on: terrain, among: obstacles) { much += 2 }
         // Whoever stands farther down than the shelter does is only half in the picture, and from farther up the camera looks over both.
-        let foot = terrain.height(atX: spot.x, z: spot.y), stand = spot - ahead * 1.8 + right * 0.4, there = terrain.height(atX: stand.x, z: stand.y)
         return much + 2 * max(foot - there - 0.25, 0) + 1.5 * max(terrain.surface(atX: eye.x, z: eye.y) - foot - 0.9, 0)
+    }
+    private static let parts: [SIMD3<Double>] = [SIMD3(0.6, 0.3, 0), SIMD3(0.6, 1, 0), SIMD3(-0.6, 0.3, 0), SIMD3(-0.6, 1, 0), SIMD3(0.8, 0.3, -1), SIMD3(-0.8, 0.3, -1)]
+
+    /// Whether the ground is in between, or one of those.
+    private func isHidden(_ point: SIMD3<Double>, from eye: SIMD3<Double>, by things: [Round]) -> Bool {
+        let way = point - eye, across = SIMD2(way.x, way.z), long = simd_length_squared(across)
+        for part in stride(from: 0.1, to: 1, by: 0.1) {
+            let at = eye + way * part
+            if terrain.height(atX: at.x, z: at.z) > at.y { return true }
+        }
+        return things.contains { thing in
+            // Leaves that reach in front of it count as well, where what they grow on stands beside it.
+            let part = min(simd_dot(thing.spot - SIMD2(eye.x, eye.z), across) / long, 1)
+            guard part > 0 else { return false }
+            let at = eye + way * part
+            return simd_distance(SIMD2(at.x, at.z), thing.spot) < thing.wide && at.y > thing.from && at.y < thing.to
+        }
     }
 }
