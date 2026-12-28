@@ -178,6 +178,44 @@ struct ShelterStoreTests {
         #expect(try store.livePlacements(worldID: world, of: [.shelter, .built]).isEmpty)
     }
 
+    /// **Two phones cut down the same tree, and one of them has put a log of it into a shelter** before it hears of the other. That log is where somebody
+    /// put it last, whoever cut the tree down first, and it is there for all who ask: it does not lie about as well.
+    @Test(arguments: [-500.0, 0, 5, 500]) func aLogIsWhereItWasPutLast(_ later: Double) throws {
+        let (store, container, world) = try withLogs(), name = Self.names[4], id = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now + 10)
+        let context = ModelContext(container), tree = FarshorePlacement.treeID(name.tree, worldID: world)
+        context.insert(FarshorePlacement(id: tree, worldID: world, kind: .felled, x: 40, z: 31, yaw: 1, createdAt: Self.now + later))
+        for n in 0..<3 { context.insert(FarshorePlacement(id: FarshorePlacement.logID(n, of: tree), worldID: world, kind: .log, x: 48, z: 50 + Double(n), yaw: 0, createdAt: Self.now + later)) }
+        try context.save()
+
+        let next = WorldStore(context: ModelContext(container)), others = try lying(next, world)
+        #expect(try next.shelters(among: 0..<1_000, worldID: world) == [BuiltShelter(id: id, place: Self.place, logs: [Self.log(4)])])
+        #expect(others[name] == nil && others.count == Self.names.count - 1)
+        // Those that nobody has touched belong to the tree that was there first.
+        if later != 0 { #expect(others[Self.names[2]]?.x == (later < 0 ? 48 : Self.trees[1].logs[0]?.x)) }
+        // It holds another one, and comes out again after that.
+        try next.build(Self.log(0), into: id, worldID: world, now: Self.now + 20)
+        #expect(throws: WorldStoreError.self) { try next.move(name, to: .init(x: 1, z: 2, yaw: 0), worldID: world, now: Self.now + 30) }
+        try next.burn(Self.names[0], worldID: world, now: Self.now + 40)
+        try next.move(name, to: .init(x: 1, z: 2, yaw: 0), worldID: world, now: Self.now + 50)
+        #expect(try next.shelters(among: 0..<1_000, worldID: world).isEmpty)
+        #expect(try lying(next, world)[name] == .init(x: 1, z: 2, yaw: 0))
+        #expect(try next.livePlacements(worldID: world, of: [.shelter]).isEmpty, "there is one without a log")
+    }
+
+    /// The other phone has had it out of there since. What is left is no shelter: nobody could see it, and it would be one of three.
+    @Test func aShelterWithoutALogIsNone() throws {
+        let (store, container, world) = try withLogs(), other = Shelter.Place(x: 90, z: 80, yaw: 0)
+        _ = try store.begin(Self.place, with: Self.log(4), worldID: world, now: Self.now + 10)
+        let still = try store.begin(other, with: Self.log(1), worldID: world, now: Self.now + 12)
+        let context = ModelContext(container), row = FarshorePlacement(id: FarshorePlacement.logID(Self.names[4].n, of: FarshorePlacement.treeID(Self.names[4].tree, worldID: world)), worldID: world, kind: .log, x: 5, z: 6, yaw: 0, createdAt: Self.now)
+        row.updatedAt = Self.now + 60
+        context.insert(row)
+        try context.save()
+        let next = WorldStore(context: ModelContext(container))
+        #expect(try next.shelters(among: 0..<1_000, worldID: world).map(\.id) == [still])
+        #expect(try lying(next, world)[Self.names[4]] == .init(x: 5, z: 6, yaw: 0))
+    }
+
     /// The words are in stores on phones, and so they stay what they are. A build before this one keeps them and shows nothing.
     @Test func whatItIsCalledInTheStoreStaysThat() throws {
         let (store, _, world) = try withLogs()

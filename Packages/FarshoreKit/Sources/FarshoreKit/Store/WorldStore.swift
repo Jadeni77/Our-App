@@ -122,13 +122,14 @@ public final class WorldStore {
     /// it was handed, so the oldest-first guarantee of `livePlacements` — the
     /// thing that makes `PlacementRules.homeFire` mean "your own camp" —
     /// still holds for the result.
-    static func collapsingDuplicates(_ rows: [FarshorePlacement]) -> [FarshorePlacement] {
-        var oldest: [UUID: FarshorePlacement] = [:]
+    static func collapsingDuplicates(_ rows: [FarshorePlacement]) -> [FarshorePlacement] { once(rows) { $0.isOlder(than: $1) } }
+    private static func once(_ rows: [FarshorePlacement], counts: (FarshorePlacement, FarshorePlacement) -> Bool) -> [FarshorePlacement] {
+        var kept: [UUID: FarshorePlacement] = [:]
         for row in rows {
-            if let held = oldest[row.id], !row.isOlder(than: held) { continue }
-            oldest[row.id] = row
+            if let held = kept[row.id], !counts(row, held) { continue }
+            kept[row.id] = row
         }
-        return rows.filter { oldest[$0.id] === $0 }
+        return rows.filter { kept[$0.id] === $0 }
     }
 
     /// What there is of everything: gathered, less used (F5).
@@ -224,11 +225,11 @@ public final class WorldStore {
     /// A log in a shelter is not there any more. One whose shelter is gone, and only another phone can have
     /// taken that apart without it, lies where that was.
     public func felled(among trees: some Sequence<Int>, worldID: UUID) throws -> [FelledTree] {
-        let all = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.felled, .log, .built, .shelter]))
-        let shelters = Set(all.filter { $0.placementKind == .shelter }.map(\.spot))
-        let rows = all.filter { $0.placementKind != .shelter && ($0.placementKind != .built || !shelters.contains($0.spot)) }
+        let rows = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.felled]))
         guard !rows.isEmpty else { return [] }
-        let known = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+        let shelters = Set(try livePlacements(worldID: worldID, of: [.shelter]).map(\.spot))
+        let logs = try self.logs(worldID).filter { $0.placementKind == .log || !shelters.contains($0.spot) }
+        let known = Dictionary(uniqueKeysWithValues: (rows + logs).map { ($0.id, $0) })
         return trees.compactMap { tree in
             let id = FarshorePlacement.treeID(tree, worldID: worldID)
             guard let row = known[id] else { return nil }
@@ -258,6 +259,13 @@ public final class WorldStore {
         try commit()
     }
 
+    /// Every log there is, once, whether it lies about or is part of a shelter.
+    ///
+    /// **It is where somebody put it last.** Nothing else on the island goes from one place to another. So with two copies of a log, off two
+    /// phones that cut down the same tree, it is not the older one that counts, but the one that has been moved since.
+    private func logs(_ worldID: UUID) throws -> [FarshorePlacement] { Self.latest(try livePlacements(worldID: worldID, of: [.log, .built])) }
+    private static func latest(_ rows: [FarshorePlacement]) -> [FarshorePlacement] { once(rows) { $0.isLater(than: $1) } }
+
     private static func id(of log: LogName, worldID: UUID) -> UUID { FarshorePlacement.logID(log.n, of: FarshorePlacement.treeID(log.tree, worldID: worldID)) }
 
     /// Every copy that is live of the one placement with that id. There is at least one.
@@ -271,7 +279,7 @@ public final class WorldStore {
     /// the others comes out of there, or what they are in it would be something else. And the shelter that is no more without it.
     private func free(_ log: LogName, _ worldID: UUID) throws -> (rows: [FarshorePlacement], emptied: [FarshorePlacement]) {
         let id = Self.id(of: log, worldID: worldID), rows = try standing(id).filter { $0.placementKind == .log || $0.placementKind == .built }
-        guard let row = Self.collapsingDuplicates(rows).first else { throw WorldStoreError.placementNotFound(id) }
+        guard let row = Self.latest(rows).first else { throw WorldStoreError.placementNotFound(id) }
         let shelter = row.placementKind == .built ? try livePlacements(worldID: worldID, of: [.shelter]).filter { $0.spot == row.spot } : []
         guard !shelter.isEmpty else { return (rows, []) }
         let logs = try built(into: row.spot, worldID)
@@ -281,7 +289,7 @@ public final class WorldStore {
 
     /// The logs in the shelter there, in the order in which they went into it.
     private func built(into spot: SIMD2<Double>, _ worldID: UUID) throws -> [FarshorePlacement] {
-        Self.inOrder(Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.built])).filter { $0.spot == spot })
+        Self.inOrder(try logs(worldID).filter { $0.placementKind == .built && $0.spot == spot })
     }
     private static func inOrder(_ logs: [FarshorePlacement]) -> [FarshorePlacement] { logs.sorted { ($0.updatedAt, $0.id.uuidString) < ($1.updatedAt, $1.id.uuidString) } }
 
@@ -322,20 +330,20 @@ public final class WorldStore {
         for row in rows { (row.kind, row.x, row.z, row.yaw, row.updatedAt) = (PlacementKind.built.rawValue, shelter.x, shelter.z, log.isThinUp ? 0 : .pi, now) }
     }
 
-    /// All of them, oldest first, and which logs of those trees they are made of.
+    /// All of them, oldest first, and which logs of those trees they are made of. One that another phone has taken the last log out of is none.
     public func shelters(among trees: some Sequence<Int>, worldID: UUID) throws -> [BuiltShelter] {
-        let rows = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.shelter, .built])), shelters = rows.filter { $0.placementKind == .shelter }
+        let shelters = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.shelter]))
         guard !shelters.isEmpty else { return [] }
         var names: [UUID: LogName] = [:]
         for tree in trees {
             let id = FarshorePlacement.treeID(tree, worldID: worldID)
             for n in 0..<FelledTree.mostLogs { names[FarshorePlacement.logID(n, of: id)] = LogName(tree: tree, n: n) }
         }
-        let logs = Self.inOrder(rows.filter { $0.placementKind == .built })
+        let logs = Self.inOrder(try self.logs(worldID).filter { $0.placementKind == .built })
         return shelters.map { shelter in
             BuiltShelter(id: shelter.id, place: Shelter.Place(x: shelter.x, z: shelter.z, yaw: shelter.yaw),
                          logs: logs.filter { $0.spot == shelter.spot }.compactMap { row in names[row.id].map { BuiltShelter.Log(name: $0, isThinUp: row.yaw == 0) } })
-        }
+        }.filter { !$0.logs.isEmpty }
     }
 
     // MARK: - An axe
@@ -442,5 +450,12 @@ private extension FarshorePlacement {
     func isOlder(than other: FarshorePlacement) -> Bool {
         (createdAt, updatedAt, x, z, yaw, kind)
             < (other.createdAt, other.updatedAt, other.x, other.z, other.yaw, other.kind)
+    }
+
+    /// The same for logs: see `WorldStore.logs`. Of two that nobody has moved the older one counts, as with the trees that they are of.
+    func isLater(than other: FarshorePlacement) -> Bool {
+        let isMoved = updatedAt != createdAt
+        guard isMoved == (other.updatedAt != other.createdAt) else { return isMoved }
+        return isMoved && updatedAt != other.updatedAt ? updatedAt > other.updatedAt : isOlder(than: other)
     }
 }
