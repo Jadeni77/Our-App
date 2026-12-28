@@ -15,8 +15,35 @@ struct BedsideTests {
     /// It is open to one side, and it is from there that one sees who is in it. Not from right in front: a roof seen from there is a line.
     @Test(arguments: stride(from: 0, to: 6.2, by: 0.7).map { $0 }) func itIsSeenFromItsOpenSide(yaw: Double) {
         let shelter = shelter(yaw), ground = Ground.flat(), eye = eye(Bedside(of: shelter, on: ground, among: .none), shelter, on: ground)
-        #expect((3.5...5.5).contains(simd_length(eye.at)) && (15...50).contains(abs(eye.turn)), "\(eye)")
+        #expect((3.2...4.5).contains(simd_length(eye.at)) && (30...60).contains(abs(eye.turn)), "\(eye)")
         #expect((0.6...1.4).contains(eye.high))
+    }
+
+    /// **One sees their face.** From one side of it a post is right before that, and so it is from the other side that one looks if nothing speaks against it.
+    @MainActor @Test(arguments: Person.Who.allCases, [0.0, 1]) func theirFaceCanBeSeen(who: Person.Who, creep: Double) throws {
+        let person = try #require(Person(who, in: .module)), head = try #require(person.figure.bone("Head")), ground = Ground.flat(), shelter = Shelter(id: UUID(), place: .init(x: 0, z: 0, yaw: 0), logs: [])
+        person.lieDown()
+        person.live(travelled: 0, seconds: 1 / 60, gaze: 0) { _ in 0 }
+        let there = person.bones[head].simdWorldPosition, face = IslandEngine.bed + SIMD2(Double(there.x), Double(there.z))
+        let shot = Bedside(of: shelter, on: ground, among: .none).shot(creep: creep, over: ground), way = simd_normalize(SIMD2(shot.eye.x, shot.eye.z) - face)
+        for post in [-Shelter.apart / 2, Shelter.apart / 2] {
+            let to = SIMD2(post, 0) - face, off = abs(to.x * way.y - to.y * way.x)
+            #expect(off > 0.17, "their face is at \(face), and the straight line to it \(off) m from the middle of a post")
+        }
+    }
+
+    /// Whoever gets up walks on past it: that is what is ahead of the camera then, and it is still on the side from where one has looked at them.
+    @Test(arguments: [0.0, 1.3, 4.4], [false, true]) func inTheMorningItIsNotInTheirWay(yaw: Double, isOther: Bool) {
+        let shelter = shelter(yaw), ground = Ground.flat(), trunks = [32.0, 45, 58].map { turn -> Obstacle in
+            let at = shelter.spot(sin(turn * .pi / 180) * 2, cos(turn * .pi / 180) * 2)
+            return Obstacle(x: at.x, z: at.y, radius: 0.4)
+        }
+        let view = Bedside(of: shelter, on: ground, among: isOther ? Obstacles(trunks) : .none)
+        func own(_ heading: Double) -> SIMD2<Double> { shelter.own(shelter.spot(0, 0) + SIMD2(sin(heading), cos(heading))) }
+        let night = own(view.heading), morning = own(view.morning)
+        #expect((night.x > 0) == isOther, "one looks \(night)")
+        #expect(abs(morning.y) < 0.01 && morning.x * night.x > 0, "one looks \(morning), after \(night)")
+        #expect(abs(view.morning) <= .pi && abs(view.heading) <= .pi)
     }
 
     /// Whoever is in it is in the middle of the picture, from their head to their feet, and so is all of the shelter.
@@ -46,25 +73,26 @@ struct BedsideTests {
                 return simd_length(off - way * part) - thing.radius
             }.min()!
         }
-        let trunk = obstacle(32 * side, 2.5, 0.25)
+        let trunk = obstacle(45 * side, 2.5, 0.25)
         let seen = Bedside(of: shelter, on: ground, among: Obstacles([trunk]))
-        #expect(near(trunk, seen) > 0.1 && eye(seen, shelter, on: ground).turn * side < 0)
+        #expect(near(trunk, seen) > 0.1)
         // A fire right in front, and a trunk to one side.
         let fire = obstacle(0, 1.75, FireKit.radius), both = Bedside(of: shelter, on: ground, among: Obstacles([trunk, fire]))
         #expect(near(trunk, both) > 0 && near(fire, both) > -0.45, "\(near(trunk, both)), \(near(fire, both))")
     }
 
     /// What grows there hides them as well, though nobody would run into it.
-    @Test(arguments: [-1.0, 1]) func noBushStandsInBetween(side: Double) {
-        let shelter = shelter(), ground = Ground.flat(), at = shelter.spot(sin(0.56 * side) * 3, cos(0.56 * side) * 3)
-        let bush = IslandThing(kind: .bush, x: at.x, z: at.y, turn: 0, scale: 1, variant: 0)
-        #expect(eye(Bedside(of: shelter, on: ground, among: .none, plants: [bush]), shelter, on: ground).turn * side < 0)
+    @Test func noBushStandsInBetween() {
+        let shelter = shelter(), ground = Ground.flat(), without = eye(Bedside(of: shelter, on: ground, among: .none), shelter, on: ground).at, at = shelter.spot(without.x * 0.7, without.y * 0.7)
+        let bush = IslandThing(kind: .bush, x: at.x, z: at.y, turn: 0, scale: 1, variant: 0), eye = eye(Bedside(of: shelter, on: ground, among: .none, plants: [bush]), shelter, on: ground).at
+        let way = SIMD2(0, 0.45) - eye, off = shelter.own(at) - eye, part = min(max(simd_dot(off, way) / simd_length_squared(way), 0), 1)
+        #expect(simd_length(off - way * part) > bush.spread, "it is seen from \(eye)")
     }
 
-    /// The land behind it hides the stars. So it is seen from where there is less of that.
+    /// The land behind it hides the stars. So where a wall of it rises on that side it is seen from the other one.
     @Test(arguments: [-1.0, 1]) func itIsSeenAgainstTheSky(side: Double) {
         // It rises to one side, a good way off.
-        let ground = Ground.drawn { x, _ in 40 + max((x - 32) * side - 10, 0) * 0.9 }, shelter = shelter(0)
+        let ground = Ground.drawn { x, _ in 40 + max((x - 32) * side - 10, 0) * 2.5 }, shelter = shelter(0)
         let view = Bedside(of: shelter, on: ground, among: .none)
         #expect(sin(view.heading) * side < 0, "looks to \(view.heading)")
     }

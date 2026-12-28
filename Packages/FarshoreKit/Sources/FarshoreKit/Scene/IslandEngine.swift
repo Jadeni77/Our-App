@@ -864,11 +864,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let along = [0, 0.4, -0.4].first { let boot = shelter.spot($0, Shelter.front + 0.5); return obstacles.isClear(x: boot.x, z: boot.y, radius: 0.2) } ?? 0
         player.wakeUp(at: shelter.spot(along, Shelter.front), facing: shelter.place.yaw, on: terrain)
         beside.show(nil, on: terrain)
-        var way = night.view.heading
-        #if DEBUG
-        if let turn = Stage.current?["dawn"] { way = shelter.place.yaw + .pi + turn * .pi / 180 }
-        #endif
-        vantage.face(way, looking: inbox.heading)
+        vantage.face(night.view.morning, looking: inbox.heading)
         isCut = true
     }
 

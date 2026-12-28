@@ -48,11 +48,12 @@ struct IslandSleepTests: DrivesAnIsland {
         let nights = heard.reports.filter(\.isAsleep), hours = nights.map { Double($0.day) + $0.hour }
         #expect(!heard.last.isAsleep && heard.last.wokenBy == nil && heard.last.day == 1)
         #expect(hours.count > 60 && zip(hours, hours.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.006 }, "nothing of the night is left out")
-        // They go on from there like anybody.
-        let there = isle.place, out = site.place.yaw
-        engine.write { ($0.heading, $0.input) = (out, SIMD2(0, 1)) }
+        // They go on from there like anybody, and what is ahead of the camera is not the shelter.
+        let there = isle.place
+        engine.write { $0.input = SIMD2(0, 1) }
         isle.wait(1.5) { false }
-        #expect(simd_distance(isle.place, there) > 1.5 && site.bare.own(isle.place).y > 1.5)
+        let own = site.bare.own(isle.place)
+        #expect(simd_distance(isle.place, there) > 2.5 && abs(own.x) > 2.5 && own.y > 0.2, "they are at \(own)")
     }
 
     /// **Nobody sees them be somewhere else at once, and the view does not jump.** Whenever either of that happens there is nothing to be seen.
@@ -79,7 +80,7 @@ struct IslandSleepTests: DrivesAnIsland {
         try fallAsleep(site)
         site.isle.wait(2) { false }
         let eye = engine.camera.simdWorldPosition, front = engine.camera.simdWorldFront, own = site.bare.own(SIMD2(Double(eye.x), Double(eye.z)))
-        #expect(own.y > 2 && (3.5...5.5).contains(simd_length(own)), "seen from \(own)")
+        #expect(own.x > 1.5 && own.y > 1.5 && (3.0...4.5).contains(simd_length(own)), "seen from \(own)")
         #expect(eye.y > Float(site.isle.terrain.height(atX: Double(eye.x), z: Double(eye.z))) + 0.25)
         let hips = try #require(engine.player.person).bones[0].simdWorldPosition
         #expect(simd_dot(simd_normalize(hips - eye), front) > cos(12 * .pi / 180), "they are not in the middle of it")

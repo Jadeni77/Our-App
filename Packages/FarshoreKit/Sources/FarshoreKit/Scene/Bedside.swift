@@ -8,13 +8,15 @@ import simd
 struct Bedside: Equatable {
     /// Which way somebody looks who looks at it from there.
     let heading: Double
+    /// And who sees them get up in front of it: from the same side, and from so far round that they walk past it and not into it.
+    let morning: Double
     /// The middle between its posts, on the ground.
     private let middle: SIMD3<Double>
 
     /// How far off it is, how high, and how much of it can be seen at a time, in degrees.
-    private static let away = 4.7, high = 0.85, fov = 40.0
+    private static let away = 3.9, high = 0.85, fov = 40.0
     /// Radians from straight ahead of it. Not from right in front, if it can be had: a roof seen from there is a line.
-    private static let turns = [32.0, 45, 20, 58, 70].flatMap { [$0, -$0] }.map { $0 * Double.pi / 180 }, best = 32 * Double.pi / 180
+    private static let turns = [45.0, 32, 58, 20, 70].flatMap { [$0, -$0] }.map { $0 * Double.pi / 180 }, best = 45 * Double.pi / 180
     /// How much room there has to be round a straight line from there to them.
     private static let room = 0.22
 
@@ -30,15 +32,18 @@ struct Bedside: Equatable {
             let much = Self.hidden(from: turn, of: shelter, on: terrain, among: obstacles, plants: near)
             if much < least { (least, turned) = (much, turn) }
         }
-        let way = place.yaw + .pi + turned
-        heading = atan2(sin(way), cos(way))
+        /// So far round it, to the left of whoever looks out.
+        func heading(_ turn: Double) -> Double { remainder(place.yaw + .pi + turn, 2 * .pi) }
+        self.heading = heading(turned)
+        morning = heading(turned < 0 ? -.pi / 2 : .pi / 2)
     }
 
     /// How much there is to be said against looking at it from there: whatever is in the way, and the land that hides the sky behind it.
     private static func hidden(from turn: Double, of shelter: Shelter, on terrain: Terrain, among obstacles: Obstacles, plants: [IslandThing]) -> Double {
         let ground = terrain.height(atX: shelter.place.x, z: shelter.place.z), eye = shelter.spot(sin(turn) * away, cos(turn) * away)
         let floor = terrain.surface(atX: eye.x, z: eye.y), top = max(ground, floor) + high
-        var much = abs(abs(turn) - best)
+        // From the other side one of the posts is before their face.
+        var much = abs(abs(turn) - best) + (turn < 0 ? 0.8 : 0)
         // Up a slope it would look at the roof, and out at sea nobody stands.
         much += max(floor - ground, 0) * 2
         if floor <= terrain.definition.seaLevel { much += 0.5 }
@@ -58,14 +63,14 @@ struct Bedside: Equatable {
             let at = eye + ahead * far
             steepest = max(steepest, (terrain.height(atX: at.x, z: at.y) - top) / far)
         }
-        return much + steepest * 4
+        return much + steepest * 2
     }
 
     /// How they are seen from there while they sleep.
     /// - Parameter creep: how much of the last bit toward them it has come, 0 to 1.
     func shot(creep: Double, over terrain: Terrain) -> Shot {
-        let back = SIMD3(-sin(heading), 0, -cos(heading)), far = Self.away - 0.45 * creep
+        let back = SIMD3(-sin(heading), 0, -cos(heading)), far = Self.away - 0.4 * creep
         let eye = middle + back * far + SIMD3(0, Self.high, 0)
-        return Shot(eye: eye, aim: middle + SIMD3(0, 1.02, 0), fov: Self.fov).clear(of: terrain)
+        return Shot(eye: eye, aim: middle + SIMD3(0, 0.8, 0), fov: Self.fov).clear(of: terrain)
     }
 }
