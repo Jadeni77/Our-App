@@ -59,6 +59,13 @@ struct OutlookTests {
         #expect(View(shelter, among: [Obstacle(x: at.x, z: at.y, radius: 0.3, top: 0.8)]).heading == clear.heading)
     }
 
+    /// A thick trunk hides them also when its middle is beside them.
+    @Test(arguments: [1.2, 1.4, 1.6, 1.8]) func aTrunkIsAsWideAsItIs(aside: Double) {
+        let shelter = shelter(0), clear = View(shelter), ahead = SIMD2(sin(clear.heading), cos(clear.heading)), at = clear.eye + ahead * 3.6 + SIMD2(-ahead.y, ahead.x) * aside
+        let view = View(shelter, among: [Obstacle(x: at.x, z: at.y, radius: 0.6)])
+        #expect(view.off(at) > 0.7 && view.into > 0.5, "\(view.off(at)) m from its middle, \(view.into)")
+    }
+
     /// The camera is in no tree, and has none so near before it that it would fade.
     @Test(arguments: [SIMD2(0, 0), SIMD2(0.8, -1.3)]) func theCameraIsInNoTree(from it: SIMD2<Double>) {
         let shelter = shelter(1), clear = View(shelter), ahead = SIMD2(sin(clear.heading), cos(clear.heading)), at = clear.eye + ahead * it.x + SIMD2(-ahead.y, ahead.x) * it.y

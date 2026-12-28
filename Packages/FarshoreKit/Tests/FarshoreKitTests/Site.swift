@@ -91,8 +91,10 @@ extension DrivesAnIsland {
         var names: [LogName] = []
         for tree in trees.sorted(by: { $0.thing.scale < $1.thing.scale }).prefix((built + lying + 1) / 2) {
             let logs = (0..<2).map { n -> FelledTree.Log in
-                let next = names.count + n - built, there = lies(next), at = bare.spot(there.x, there.y)
-                return (0..<lying).contains(next) ? .init(x: at.x, z: at.y, yaw: place.yaw + there.z) : .init(x: tree.thing.x, z: tree.thing.z + 2.4 + Double(n), yaw: .pi / 2)
+                let next = names.count + n - built
+                guard (0..<lying).contains(next) else { return .init(x: tree.thing.x, z: tree.thing.z + 2.4 + Double(n), yaw: .pi / 2) }
+                let there = lies(next), at = bare.spot(there.x, there.y)
+                return .init(x: at.x, z: at.y, yaw: place.yaw + there.z)
             }
             try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: logs), worldID: camp.worldID, now: Date(timeIntervalSinceNow: -60))
             names += (0..<2).map { LogName(tree: tree.name, n: $0) }

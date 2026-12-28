@@ -87,10 +87,21 @@ struct IslandHomeTests: DrivesAnIsland {
         #expect(!heard.last.isAsleep && heard.last.wokenBy == nil)
     }
 
-    /// Wherever one looked before that, they come out in front of it. If a log lies so near to it that there is no room for them there, they wake up beside it, as
-    /// at a fire, and never with no way out.
-    @Test(arguments: [true, false], [0.6, 2.2, 3.7, 5.3]) func whoWakesUpAtItCanGoOnFromThere(isShut: Bool, heading: Double) throws {
-        let site = try done(lying: 1, lies: { _ in SIMD3(0, isShut ? 0.78 : 3, .pi / 2) }), engine = site.engine, isle = site.isle
+    /// What lies in front of it: nothing that is near it, a log so close that there is no room for them, or three of them all round where they would come out.
+    enum InFront: CaseIterable {
+        case nothing, log, fence
+        var logs: [SIMD3<Double>] {
+            switch self {
+            case .nothing: return [SIMD3(0, 3, .pi / 2)]
+            case .log: return [SIMD3(0, 0.78, .pi / 2)]
+            case .fence: return [SIMD3(0, 1.05, .pi / 2), SIMD3(-1.25, 0.6, 0), SIMD3(1.25, 0.6, 0)]
+            }
+        }
+    }
+
+    /// Wherever one looked before that, they come out in front of it. If they cannot, they wake up beside it, as at a fire, and never with no way out.
+    @Test(arguments: InFront.allCases, [0.6, 2.2, 3.7, 5.3]) func whoWakesUpAtItCanGoOnFromThere(lies: InFront, heading: Double) throws {
+        let logs = lies.logs, site = try done(lying: logs.count, lies: { logs[$0] }), engine = site.engine, isle = site.isle
         site.passOut()
         engine.write { $0.heading = heading }
         engine.ask(.wake)
@@ -99,7 +110,7 @@ struct IslandHomeTests: DrivesAnIsland {
         let place = isle.place, own = site.bare.own(place)
         #expect(engine.obstacles.isClear(x: place.x, z: place.y, radius: Obstacles.body - 0.02), "there is no room for them at \(own)")
         try isAtIt(site, isle)
-        #expect((simd_distance(own, SIMD2(0, Shelter.front)) < 0.5) != isShut, "they are at \(own)")
+        #expect((simd_distance(own, SIMD2(0, Shelter.front)) < 0.5) == (lies == .nothing), "they are at \(own)")
     }
 
     /// **Of two, it is the one that they slept in last,** from when they come back to the title, and for whoever opens the island next.
@@ -121,9 +132,26 @@ struct IslandHomeTests: DrivesAnIsland {
         try isAtIt(site, isle)
     }
 
-    /// Out of the last log it is not done any more, and their fire is home again. With that log back in it, so is this.
-    @Test func itIsHomeForAsLongAsItIsDone() throws {
-        let site = try done(), engine = site.engine, whole = try id(site)
+    /// And it is the one that they built at last, for whoever stays on the island as well.
+    @Test func itIsWhereTheyBuiltLast() throws {
+        let first = try done(), one = try id(first), two = try another(first), isle = try again(first), site = Site(isle: isle, camp: first.camp, place: first.place, names: first.names)
+        #expect(home(site.engine) == two)
+        isle.keepTime()
+        try site.turn(to: 0.1)
+        site.engine.ask(.takeLog(one))
+        try #require(isle.wait(10) { site.engine.player.shouldered != nil } != nil, "it is not on their shoulder")
+        site.engine.ask(.placeLog(one))
+        try #require(isle.wait(12) { !site.engine.player.isHauling } != nil, "it is not in there again")
+        leave(site)
+        #expect(home(site.engine) == one)
+        let next = try again(site).engine
+        #expect(home(next) == one)
+    }
+
+    /// Without its last log it is not done any more, and their fire is home again. With that log back in it, so is this, and whoever passes out then is told
+    /// where they will wake up.
+    @Test func itIsHomeForAsLongAsItIsDone() async throws {
+        let heard = Heard(), site = try done(heard: heard), engine = site.engine, whole = try id(site)
         try site.stand(at: 0, 1.9)
         try site.take()
         try site.walk(to: 0, 3)
@@ -139,8 +167,11 @@ struct IslandHomeTests: DrivesAnIsland {
         try site.walk(to: 0, 1.9)
         engine.ask(.placeLog(whole))
         try #require(site.isle.wait(12) { !engine.player.isHauling } != nil)
-        leave(site)
-        #expect(home(engine) == whole)
+        site.passOut()
+        await landed()
+        #expect(home(engine) == whole && heard.last.isHomeAShelter)
+        engine.ask(.wake)
+        site.isle.frame()
         try isAtIt(site, site.isle)
     }
 

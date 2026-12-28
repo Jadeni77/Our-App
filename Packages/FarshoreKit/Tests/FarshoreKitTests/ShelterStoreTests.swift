@@ -77,7 +77,7 @@ struct ShelterStoreTests {
         try store.build(Self.log(2), into: one, worldID: world, now: Self.now + 20)
         #expect(try used() == [one: Self.now + 20, two: Self.now + 5])
         try store.sleep(in: two, worldID: world, now: Self.now + 60)
-        try store.sleep(in: one, worldID: world, now: Self.now - 900)
+        for id in [one, two] { try store.sleep(in: id, worldID: world, now: Self.now - 900) }
         #expect(try used() == [one: Self.now + 20, two: Self.now + 60])
         // It is the same shelter as before, and what is in it can come out again.
         #expect(try built(store, world) == [BuiltShelter(id: one, place: Self.place, logs: [Self.log(0), Self.log(2)]), BuiltShelter(id: two, place: Shelter.Place(x: 100, z: 90, yaw: 0), logs: [Self.log(1)])])
