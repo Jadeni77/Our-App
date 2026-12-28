@@ -91,17 +91,24 @@ public enum LocomotionRules {
     /// going round it from behind and then round it again farther out, that is dry, about level with it, not on a cliff, and has
     /// nothing standing on it. And it has to lead somewhere: they may have put logs down all the way round their fire.
     static func beside(_ camp: SIMD2<Double>, looking heading: Double, on terrain: Terrain, among obstacles: Obstacles) -> SIMD2<Double>? {
-        let level = terrain.height(atX: camp.x, z: camp.y)
         for far in [1.9, 2.5, 3.2, 4, 5, 6.2, 7.6, 9.2] {
             for around in [0.25, -0.25, 0.8, -0.8, 1.4, -1.4, 2.1, -2.1, 2.9] {
-                let spot = camp - SIMD2(sin(heading + around), cos(heading + around)) * far, height = terrain.height(atX: spot.x, z: spot.y)
-                guard height > terrain.definition.seaLevel + 0.2, abs(height - level) < 0.47 * far, canStand(atX: spot.x, z: spot.y, on: terrain),
-                      obstacles.isClear(x: spot.x, z: spot.y, radius: Obstacles.body),
-                      leadsAnywhere(fromX: spot.x, z: spot.y, on: terrain, among: obstacles, trying: 0.5) else { continue }
+                let spot = spot(beside: camp, looking: heading, far: far, around: around)
+                guard hasRoom(at: spot, beside: camp, on: terrain, among: obstacles), leadsAnywhere(fromX: spot.x, z: spot.y, on: terrain, among: obstacles, trying: 0.5) else { continue }
                 return spot
             }
         }
         return nil
+    }
+    /// One of those spots. The first of them is where they are as a rule: a step before it, and a little to the right for whoever looks at both of them.
+    static func spot(beside camp: SIMD2<Double>, looking heading: Double, far: Double = 1.9, around: Double = 0.25) -> SIMD2<Double> {
+        camp - SIMD2(sin(heading + around), cos(heading + around)) * far
+    }
+    /// Whether somebody can stand there, wherever it leads.
+    static func hasRoom(at spot: SIMD2<Double>, beside camp: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Bool {
+        let height = terrain.height(atX: spot.x, z: spot.y), level = terrain.height(atX: camp.x, z: camp.y), far = hypot(spot.x - camp.x, spot.y - camp.y)
+        return height > terrain.definition.seaLevel + 0.2 && abs(height - level) < 0.47 * far && canStand(atX: spot.x, z: spot.y, on: terrain)
+            && obstacles.isClear(x: spot.x, z: spot.y, radius: Obstacles.body)
     }
 
     /// Which ways are left to somebody when the way they want to go is barred: ever further to

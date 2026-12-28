@@ -91,7 +91,7 @@ struct StagingTests {
         // Sea to the east, and a hill going up everywhere else. Far enough from
         // the landing to have to work it out.
         let beach = Ground.drawn(seaLevel: 20) { x, z in x > 14 ? 10 : 22 + z * 0.5 + max(6 - x, 0) }
-        let heading = Outlook.best(from: (x: 4, z: 3), on: beach)
+        let heading = Outlook.best(from: .landing(SIMD2(4, 3)), on: beach)
         // East is +x. Left to itself it would look north, into the hill.
         #expect(sin(heading) > 0.5, "it looks \(heading)")
     }
@@ -99,7 +99,7 @@ struct StagingTests {
     /// At the landing it is the way the bay was drawn to be seen.
     @Test func theLandingLooksTheWayItWasDrawnTo() throws {
         let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
-        #expect(Outlook.best(from: terrain.landing, on: terrain) == terrain.definition.outlook)
+        #expect(Outlook.best(from: .landing(SIMD2(terrain.landing.x, terrain.landing.z)), on: terrain) == terrain.definition.outlook)
     }
 
     /// The camera is never underground, wherever the camp is.

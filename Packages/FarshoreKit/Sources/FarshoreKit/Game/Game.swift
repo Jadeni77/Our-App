@@ -294,7 +294,7 @@ final class Game {
     }
 
     /// Back to the title. The session is over, the way it is when the app is
-    /// closed: the next one begins at the fire, at dawn.
+    /// closed: the next one begins at home, at dawn.
     ///
     /// By way of the dark, because it is another hour there and maybe another
     /// place, and there is no way to walk from one to the other.

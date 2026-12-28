@@ -35,7 +35,8 @@ struct Site {
         for (spot, near) in [(bare.spot(x, z), 0.15), (bare.spot(x, 0), z - 0.2)] {
             try #require(isle.wait(20) {
                 let way = spot - isle.place
-                engine.write { ($0.heading, $0.input) = (atan2(way.x, way.y), SIMD2(0, 1)) }
+                look(atan2(way.x, way.y))
+                engine.write { $0.input = SIMD2(0, 1) }
                 return simd_length(way) < near
             } != nil, "they never get there")
             engine.write { $0.input = .zero }
@@ -56,8 +57,13 @@ struct Site {
     @MainActor func stand(at x: Double, _ z: Double) throws {
         let at = bare.spot(x, z), way = bare.spot(0, 0) - at, facing = atan2(way.x, way.y)
         engine.player.place(x: at.x, z: at.y, facing: facing, on: isle.terrain)
-        engine.write { $0.heading = facing }
+        look(facing)
         for _ in 0..<20 { isle.frame() }
+    }
+    /// The view goes that way from now on, wherever it has turned by itself.
+    @MainActor func look(_ way: Double) {
+        let finger = way - engine.vantage.turned
+        engine.write { $0.heading = finger }
     }
     /// How many logs it takes until one of those that stand at the edge of that meadow is done. It is found out once.
     @MainActor static var whole = 8
@@ -85,8 +91,10 @@ extension DrivesAnIsland {
         var names: [LogName] = []
         for tree in trees.sorted(by: { $0.thing.scale < $1.thing.scale }).prefix((built + lying + 1) / 2) {
             let logs = (0..<2).map { n -> FelledTree.Log in
-                let next = names.count + n - built, there = lies(next), at = bare.spot(there.x, there.y)
-                return (0..<lying).contains(next) ? .init(x: at.x, z: at.y, yaw: place.yaw + there.z) : .init(x: tree.thing.x, z: tree.thing.z + 2.4 + Double(n), yaw: .pi / 2)
+                let next = names.count + n - built
+                guard (0..<lying).contains(next) else { return .init(x: tree.thing.x, z: tree.thing.z + 2.4 + Double(n), yaw: .pi / 2) }
+                let there = lies(next), at = bare.spot(there.x, there.y)
+                return .init(x: at.x, z: at.y, yaw: place.yaw + there.z)
             }
             try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: logs), worldID: camp.worldID, now: Date(timeIntervalSinceNow: -60))
             names += (0..<2).map { LogName(tree: tree.name, n: $0) }
@@ -104,9 +112,9 @@ extension DrivesAnIsland {
     }
     func again(_ site: Site) throws -> Isle { try Isle(makeEngine(site.isle.terrain, camp: site.camp, isDressed: true), site.isle.terrain, site.isle.forage) }
     /// The same with one that is done, of as many logs as that takes. It is evening, with nothing else to be done but to sleep in it.
-    func done(lying: Int = 0, lies: (Int) -> SIMD3<Double> = { SIMD3(0, 3 + 0.8 * Double($0), .pi / 2) }, fire: SIMD2<Double>? = nil, hour: Double = SessionClock.duskFraction + 0.001, with stock: Stock = .none, hasAxe: Bool = true, sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Site {
+    func done(lying: Int = 0, lies: (Int) -> SIMD3<Double> = { SIMD3(0, 3 + 0.8 * Double($0), .pi / 2) }, fire: SIMD2<Double>? = nil, at spot: ((Terrain, [ForagePoint]) throws -> SIMD2<Double>)? = nil, hour: Double = SessionClock.duskFraction + 0.001, with stock: Stock = .none, hasAxe: Bool = true, sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Site {
         for built in Site.whole..<12 {
-            let site = try site(built: built, lying: lying, lies: lies, fire: fire, with: stock, hasAxe: hasAxe, sound: sound, heard: heard)
+            let site = try site(built: built, lying: lying, lies: lies, fire: fire, at: spot, with: stock, hasAxe: hasAxe, sound: sound, heard: heard)
             guard site.shelters.all.first?.isDone == true else { continue }
             Site.whole = built
             site.isle.keepTime()

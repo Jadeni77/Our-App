@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Going out, and coming round at the fire.
+/// Going out, and coming round at home.
 ///
 /// The beat matters more than the words. A death screen that appears the instant
 /// a need hits zero reads as a failure dialog — the game telling you off. Eyes
@@ -28,7 +28,7 @@ struct BlackoutView: View {
             if isSpeaking {
                 VStack(spacing: 18) {
                     Text("farshore.death.title", bundle: .module).lettering(34, .light, relativeTo: .largeTitle).tracking(6)
-                    Text("farshore.death.body", bundle: .module).lettering(17, .medium, relativeTo: .body).tracking(1)
+                    Text(named: Self.body(game.island)).lettering(17, .medium, relativeTo: .body).tracking(1)
                         .foregroundStyle(Theme.bone.opacity(0.8))
                     // Only to somebody who had something to lose, and it is not lost.
                     if game.island.hasDropped {
@@ -54,6 +54,9 @@ struct BlackoutView: View {
         .accessibilityAddTraits([.isModal, .isButton])
         .task { await goOut() }
     }
+
+    /// Where they are about to wake up.
+    nonisolated static func body(_ island: IslandReport) -> String { island.isHomeAShelter ? "farshore.death.body.shelter" : "farshore.death.body" }
 
     private func goOut() async {
         // Down, up again halfway, and then down for good.

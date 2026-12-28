@@ -31,6 +31,17 @@ public struct IslandThing: Equatable, Sendable {
     /// How far from its centre its leaves reach, if it is something low that grows.
     var spread: Double { 0.55 * scale }
 
+    /// How far from its centre its leaves hide what is behind them, and from how high over the ground to how high. A fern hides nothing but that.
+    var leaves: (wide: Double, from: Double, to: Double)? {
+        switch kind {
+        case .tall: return (1.7 * scale, 2.1 * scale, 4.7 * scale)
+        case .windbent: return (2.1 * scale, 1.5 * scale, 3.4 * scale)
+        case .bush: return (0.95 * scale, 0, 2.3 * scale)
+        case .shrub: return (0.6 * scale, 0, 1.4 * scale)
+        case .fern, .rock, .driftwood, .log, .shell, .stone: return nil
+        }
+    }
+
     /// What it is good for, if it can be picked up.
     public var supply: Supply? {
         switch kind {

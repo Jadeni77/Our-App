@@ -198,13 +198,16 @@ public struct Shelter: Equatable, Sendable {
         return abs(own.x) < Self.half + far && own.y > -Self.deep - far && own.y < Self.before + far
     }
 
+    /// Where they get up in front of it, the best spot first.
+    var fronts: [SIMD2<Double>] { [0, 0.4, -0.4].map { spot($0, Self.front) } }
+
     /// Where somebody gets up in front of it who has slept in it, and which way they look then: in the middle and out of it, or as near to that
     /// as there is room for them and for their boots. They can get there from where they knelt down in the evening, and if there is no room
     /// anywhere else they get up right there.
     ///
     /// - Parameter isClear: whether there is nothing within so many metres of a spot.
     func rising(from knelt: SIMD2<Double>, where isClear: (SIMD2<Double>, Double) -> Bool) -> (at: SIMD2<Double>, facing: Double) {
-        let spots = [0, 0.4, -0.4].map { spot($0, Self.front) }.filter { Self.shut(from: knelt, to: $0) { isClear($0, Obstacles.body - 0.02) } == 0 } + [knelt]
+        let spots = fronts.filter { Self.shut(from: knelt, to: $0) { isClear($0, Obstacles.body - 0.02) } == 0 } + [knelt]
         for turn in [0, 45.0, -45, 90, -90] {
             let facing = place.yaw + turn * .pi / 180, boot = SIMD2(sin(facing), cos(facing)) * 0.5
             if let at = spots.first(where: { isClear($0 + boot, 0.2) }) { return (at, facing) }
@@ -224,6 +227,8 @@ public struct BuiltShelter: Equatable, Sendable {
     public let id: UUID, place: Shelter.Place
     /// In the order in which they were put there.
     public let logs: [Log]
+    /// When somebody built at it or slept in it last.
+    public let used: Date
 
     /// One of them, and which way round it is: whether its thinner end is up, or, for the beam, on the left of whoever looks out.
     public struct Log: Equatable, Sendable {
@@ -232,7 +237,7 @@ public struct BuiltShelter: Equatable, Sendable {
         public init(name: LogName, isThinUp: Bool) { (self.name, self.isThinUp) = (name, isThinUp) }
     }
 
-    public init(id: UUID, place: Shelter.Place, logs: [Log]) { (self.id, self.place, self.logs) = (id, place, logs) }
+    public init(id: UUID, place: Shelter.Place, logs: [Log], used: Date = .distantPast) { (self.id, self.place, self.logs, self.used) = (id, place, logs, used) }
 }
 
 /// Where a shelter can stand, and how many of them there are.

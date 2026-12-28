@@ -33,6 +33,8 @@ struct IslandReport: Equatable, Sendable {
     var isAsleep = false, wokenBy: Need?
     /// Whether it is getting dark before their eyes, or not light again yet. Nothing is to be read then.
     var isDim = false
+    /// Whether they wake up at a shelter when they pass out, and not at a fire.
+    var isHomeAShelter = false
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
@@ -184,7 +186,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// finger says.
     private var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
     /// And what it does of itself.
-    private var vantage = Vantage(), jolt = Jolt()
+    private(set) var vantage = Vantage()
+    private var jolt = Jolt()
     /// What the clouds and the waves run on. Only ever goes up.
     private var weather = 0.0
 
@@ -209,6 +212,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private(set) var night: Night?
     /// What grows on the island and is lower than a tree: it can be in the way of whoever looks at something.
     private let plants: [IslandThing]
+    /// The trees that nobody cuts down.
+    private let bent: [IslandThing]
 
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
@@ -234,8 +239,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// in the same breath, so warmth can never follow a different set of fires
     /// than the button does.
     private(set) var fires: [FirePosition]
-    /// Where you wake: `home(among:on:)`, asked again whenever the fires change.
-    private var home: (x: Double, z: Double)
+    /// Where they are at home. It is found out again before anybody is put there: see `findHome`.
+    private(set) var home: Home
+    /// When each of the shelters was built at or slept in last.
+    private var used: [UUID: Date]
 
     /// The longest a single frame is allowed to charge for. Named because two
     /// separate decisions read it — how far the player moves and how much of a
@@ -309,7 +316,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // cold beside one it does.
         let fires = Self.openingFires(terrain: terrain, kept: kept)
         self.fires = fires
-        home = Self.home(among: fires, on: terrain)
         let ground = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
         atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
         props = isDressed ? Props(terrain: terrain, in: .module) : nil
@@ -328,11 +334,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         loose.removeAll { away($0.point.x, $0.point.z) < bare }
         #endif
         plants = growing.filter { [.bush, .shrub, .fern].contains($0.kind) }
+        bent = growing.filter { $0.kind == .windbent }
         greenery = props.map { Greenery(things: growing, springs: springs, terrain: terrain, props: $0, in: .module) }
         if let props, let greenery { woodcutting = Woodcutting(trees, props, among: greenery, on: terrain) } else { woodcutting = nil }
         // What was cut down before. What there is to be had on the island was worked out as if every tree still
         // stood: a berry bush does not go somewhere else because of one.
-        woodcutting?.lay(Self.felled(kept, among: trees), Self.built(kept, among: trees), near: SIMD2(home.x, home.z), among: &obstacles)
+        let built = Self.built(kept, among: trees), used = Dictionary(built.map { ($0.id, $0.used) }, uniquingKeysWith: max)
+        var home = Home.among([], used: used, fires: fires, on: terrain)
+        woodcutting?.lay(Self.felled(kept, among: trees), built, near: { shelters in
+            home = Home.among(shelters, used: used, fires: fires, on: terrain)
+            return home.spot
+        }, among: &obstacles)
+        (self.home, self.used) = (home, used)
         let kit = props.map(FireKit.init)
         placementNodes = PlacementNodes(on: terrain, kit: kit)
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
@@ -371,9 +384,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
         raise(seen)
 
-        // You start the session at your own camp: the oldest fire still burning,
-        // which is the one at the landing unless you moved it.
-        outlook = Outlook.best(from: home, on: terrain)
+        outlook = lookOut()
         inbox.withLock { [outlook] in $0.heading = outlook }
         settleIn(heading: outlook)
         // Before there is a frame, because the shaders are made ready before
@@ -413,11 +424,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private let wanted = OSAllocatedUnfairLock<Person.Who?>(initialState: nil)
     private let wardrobe = DispatchQueue(label: "farshore.wardrobe", qos: .userInitiated)
 
-    /// Puts the player down beside their fire, facing the way the camera
-    /// does, so that the first thing they see is the fire and what lies
+    /// Puts the player down beside their fire or their shelter, facing the way
+    /// the camera does, so that the first thing they see is that and what lies
     /// beyond it. Whatever is about to lie somewhere has to lie there by then.
     private func settleIn(heading: Double) {
-        let camp = SIMD2(home.x, home.z), spot = LocomotionRules.beside(camp, looking: heading, on: terrain, among: obstacles) ?? camp
+        let camp = home.spot, spot = LocomotionRules.beside(camp, looking: heading, on: terrain, among: obstacles) ?? camp
         player.place(x: spot.x, z: spot.y, facing: heading, on: terrain)
         look = (heading, FollowCamera.restingPitch)
         camera.follow(player, heading: heading, over: terrain, around: obstacles)
@@ -441,7 +452,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         clock = SessionClock(startedAt: now)
     }
 
-    /// You went out. You woke at the fire, at dawn.
+    /// You went out. You woke at your shelter, or at the fire, at dawn.
     ///
     /// **Death costs the session, not the island (F3), and the clock is where
     /// that cost is actually charged.** Filling the needs and putting the player
@@ -461,23 +472,24 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// the moment you wake reads as dawn — is exactly, not approximately,
     /// testable.
     func wake(now: Date, heading: Double = 0) {
+        findHome()
         beginDay(now: now)
         settleIn(heading: heading)
+        // In a shelter it is a morning like any other: they have been asleep in there. If something in front of it lets nobody out, they are beside it already.
+        if case .shelter(let shelter) = home {
+            let front = shelter.fronts.first {
+                obstacles.isClear(x: $0.x, z: $0.y, radius: Obstacles.body - 0.02) && LocomotionRules.leadsAnywhere(fromX: $0.x, z: $0.y, on: terrain, among: obstacles, trying: 0.25)
+            }
+            getUp(in: shelter, from: front ?? SIMD2(player.worldX, player.worldZ), seen: bedside(shelter).morning, told.heading, after: Self.coming)
+        }
     }
+    /// Seconds. That is how long it takes until there is something to be seen again of somebody who comes round: see `BlackoutView`.
+    private static let coming = 1.5
 
-    /// Where you wake, and where each session begins: at the oldest fire
-    /// still burning (`PlacementRules.homeFire`) — your own camp, which is
-    /// the spawn fire unless you deliberately moved it. The landing when no
-    /// fire is burning at all, which only happens when the store would not
-    /// save the spawn fire: a player has to be put somewhere.
-    ///
-    /// A fire on a ledge in the cliffs is not one of those. People could walk up
-    /// there once and there is no way off any more: whoever woke there would be
-    /// shut in for good.
-    private static func home(among fires: [FirePosition], on terrain: Terrain) -> (x: Double, z: Double) {
-        let camps = fires.filter { LocomotionRules.leadsAnywhere(fromX: $0.x, z: $0.z, on: terrain, trying: 0.5) }
-        guard let home = PlacementRules.homeFire(among: camps) else { return terrain.landing }
-        return (x: home.x, z: home.z)
+    private func findHome() { home = Home.among(shelters, used: used, fires: fires, on: terrain) }
+    /// Which way the title looks from there, and somebody who has just come.
+    private func lookOut() -> Double {
+        Outlook.best(from: home, on: terrain, among: obstacles, plants: plants + bent + (woodcutting?.trees.map(\.thing) ?? []))
     }
 
     /// The fires that the store says are live, oldest first — or `nil` when
@@ -617,7 +629,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func refresh() {
         guard let live = Self.read(kept) else { return }
         fires = live
-        home = Self.home(among: fires, on: terrain)
         obstacles.fires = Self.stones(of: fires)
         driver.setFires(fires)
     }
@@ -837,13 +848,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// - Returns: how many seconds of it have gone by since the last picture.
     private func sleep(_ inbox: Inbox, _ dt: Double, _ now: Date) -> Double {
         if night == nil, let bed = player.isAtBed, let shelter = shelters.first(where: { $0.id == bed.shelter }) {
-            night = Night(in: shelter, seen: Bedside(of: shelter, on: terrain, among: obstacles, plants: plants), from: SIMD2(player.worldX, player.worldZ), day: bedtime)
+            night = Night(in: shelter, seen: bedside(shelter), from: SIMD2(player.worldX, player.worldZ), day: bedtime)
         }
         guard var night else { return dt }
         if player.isAtBed == nil { night.leave() }
         switch night.step(dt) {
-        case .lies: lieDown(in: night.shelter)
-        case .stands: getUp(from: night, inbox)
+        case .lies: lieDown(in: night.shelter, now)
+        case .stands: getUp(in: night.shelter, from: night.knelt, seen: night.view.morning, inbox.heading)
         case nil: break
         }
         let left = (1 - clock.timeOfDay(at: now)) * SessionClock.dayLength, spent = dt * night.haste(left: left)
@@ -855,8 +866,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return spent
     }
 
-    /// In the dark. What they carried lies beside them.
-    private func lieDown(in shelter: Shelter) {
+    private func bedside(_ shelter: Shelter) -> Bedside { Bedside(of: shelter, on: terrain, among: obstacles, plants: plants) }
+
+    /// In the dark. What they carried lies beside them. If it cannot be written down that this is their home now, it is that until they leave.
+    private func lieDown(in shelter: Shelter, _ now: Date) {
+        let now = Home.next(after: used, now: now)
+        used[shelter.id] = now
+        written("where they sleep") { try $0.sleep(in: shelter.id, worldID: $1, now: now) }
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
         let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
@@ -865,23 +881,28 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// In the dark as well: in front of it, on one knee, and with their back to it.
-    private func getUp(from night: Night, _ inbox: Inbox) {
-        let (at, facing) = night.shelter.rising(from: night.knelt) { obstacles.isClear(x: $0.x, z: $0.y, radius: $1) }
-        player.wakeUp(at: at, facing: facing, on: terrain)
+    /// - Parameters:
+    ///   - knelt: from where they would have got into it.
+    ///   - heading: which way whoever looks at them looks, wherever the finger says.
+    ///   - seconds: how long they stay down before that.
+    private func getUp(in shelter: Shelter, from knelt: SIMD2<Double>, seen heading: Double, _ finger: Double, after seconds: Double = 0) {
+        let (at, facing) = shelter.rising(from: knelt) { obstacles.isClear(x: $0.x, z: $0.y, radius: $1) }
+        player.wakeUp(at: at, facing: facing, on: terrain, after: seconds)
         beside.show(nil, on: terrain)
-        vantage.face(night.view.morning, looking: inbox.heading)
+        vantage.face(heading, looking: finger)
         isCut = true
     }
 
     /// They stand there with it. If it cannot be written down they keep it.
     private func build(_ name: LogName, in site: Errand.Site, _ now: Date) {
         guard let woodcutting, let joint = woodcutting.joint(for: player, in: site.shelter, at: site.place) else { return player.keepLog() }
-        let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp)
+        let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp), now = Home.next(after: used, now: now)
         var id = site.shelter
         let isKept = noted("a log of a shelter", now) { store, world in
             if let id { try store.build(log, into: id, worldID: world, now: now) } else { id = try store.begin(site.place, with: log, worldID: world, now: now) }
         }
         guard isKept, let id else { return player.keepLog() }
+        used[id] = now
         woodcutting.put(joint, into: Logs.Built(shelter: id, place: site.place, isThinUp: joint.isThinUp), by: player)
     }
 
@@ -1143,10 +1164,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             // place, so there is no way of getting there but a cut.
             let isCut = wasPlaying || inbox.glide == 0
             if wasPlaying {
-                // They may have moved camp, and there is another way to look
-                // from there.
-                outlook = Outlook.best(from: home, on: terrain)
+                // They may be at home somewhere else by now, and there is
+                // another way to look from there.
                 woodcutting?.settle(among: &obstacles)
+                findHome()
+                outlook = lookOut()
                 settleIn(heading: outlook)
                 driver.rekindle()
                 driver.takeBack()
@@ -1210,7 +1232,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #if DEBUG
         staging = staging.restaged(by: Stage.current)
         #endif
-        return staging.shot(of: SIMD3(home.x, terrain.height(atX: home.x, z: home.z), home.z), looking: outlook, drifting: seconds)
+        let spot = home.spot
+        return staging.shot(of: SIMD3(spot.x, terrain.height(atX: spot.x, z: spot.y), spot.y), looking: outlook, drifting: seconds)
     }
 
     // MARK: - One frame
@@ -1302,8 +1325,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: obstacles)
         frame(inbox, dt)
 
+        let wasDown = isDown
         if cinema.isPlaying { survive(inbox, spent, now) }
         cut(dt, now)
+        // They are told where they will wake up. A log that they have let go of may have made a shelter of it only now.
+        if isDown, !wasDown { findHome() }
         attend(inbox)
         carry()
 
@@ -1342,6 +1368,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                           carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
                           hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds,
                           awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: (night?.dark ?? 0) > 0,
+                          isHomeAShelter: { if case .shelter = home { true } else { false } }(),
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,

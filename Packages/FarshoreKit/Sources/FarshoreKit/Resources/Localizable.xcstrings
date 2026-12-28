@@ -372,6 +372,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天亮時，你在營火旁醒來。" } }
       }
     },
+    "farshore.death.body.shelter" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You wake up at your shelter at dawn." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "天亮时，你在木棚旁醒来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "天亮時，你在木棚旁醒來。" } }
+      }
+    },
     "farshore.death.dropped" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "What you were carrying is where you fell." } },
@@ -899,9 +906,9 @@
     },
     "farshore.guide.out" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "If you pass out, you wake up at your oldest fire. You keep everything you built, and what you were carrying is where you fell." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "昏倒后会在最早生的那堆火旁醒来。建好的东西都会保留，身上带的东西会留在昏倒的地方。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "昏倒後會在最早生的那堆火旁醒來。建好的東西都會保留，身上帶的東西會留在昏倒的地方。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "If you pass out, you wake up at the finished shelter you used last, or at your oldest fire if you have none. You keep everything you built, and what you were carrying is where you fell." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "有搭好的木棚时，昏倒后会在最近用过的那个旁边醒来；没有时，会在最早生的那堆火旁醒来。建好的东西都会保留，身上带的东西会留在昏倒的地方。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "有搭好的木棚時，昏倒後會在最近用過的那個旁邊醒來；沒有時，會在最早生的那堆火旁醒來。建好的東西都會保留，身上帶的東西會留在昏倒的地方。" } }
       }
     },
     "farshore.hint.walk" : {

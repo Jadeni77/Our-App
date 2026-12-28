@@ -75,6 +75,12 @@ public struct Obstacles: Sendable {
         blocking(SIMD2(x, z), radius) == nil
     }
 
+    /// All that nobody looks over who has their eyes that high, as far as that from there.
+    func higher(than eyes: Double, within far: Double, of spot: SIMD2<Double>) -> [Obstacle] {
+        // One that reaches into several squares is in each of them, and here it counts once.
+        standing.flatMap { square, all in all.filter { $0.top > eyes && Self.cell($0.x, $0.z) == square && hypot($0.x - spot.x, $0.z - spot.y) < far } }
+    }
+
     /// Whether a camera `above` the ground here would be inside a stone.
     public func isInStone(x: Double, z: Double, above: Double, margin: Double) -> Bool {
         (standing[Self.cell(x, z)] ?? []).contains {

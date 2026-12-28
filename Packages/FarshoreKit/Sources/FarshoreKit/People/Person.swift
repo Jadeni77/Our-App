@@ -186,11 +186,11 @@ final class Person {
         isAsleep = figure.clips["sleep"] != nil
     }
 
-    /// Down on one knee, at once, and about to get up.
-    func wakeUp() {
+    /// Down on one knee, at once, and about to get up, so many seconds from now.
+    func wakeUp(after seconds: Double = 0) {
         getUp()
         guard let down = times(of: .wake)?.down else { return }
-        (act, actWeight) = ((.wake, down, down, false), 1)
+        (act, actWeight) = ((.wake, down - seconds, down, false), 1)
     }
 
     /// How much room their boots take up in front of where they stand, down on one knee.

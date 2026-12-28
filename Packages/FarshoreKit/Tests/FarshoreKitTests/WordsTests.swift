@@ -28,7 +28,13 @@ struct WordsTests {
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }
         let guide = [false, true].flatMap { GuideList.lines(isLeftHanded: $0) }.map { "farshore.guide." + $0.key }
-        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide
+        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide + [false, true].map(Self.wakingUp)
+    }
+    /// What somebody reads who has passed out.
+    private static func wakingUp(atAShelter isHome: Bool) -> String {
+        var island = IslandReport()
+        island.isHomeAShelter = isHome
+        return BlackoutView.body(island)
     }
 
     /// One of everything that can be on the button.
@@ -43,6 +49,13 @@ struct WordsTests {
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {
         let words = try words(language)
         for name in composed { #expect(words[name]?.isEmpty == false, "\(name) in \(language)") }
+    }
+
+    /// **Whoever passes out is told where they are going to wake up,** and that is not always at a fire.
+    @Test(arguments: [("en", "fire", "shelter"), ("zh-Hans", "火", "木棚"), ("zh-Hant", "火", "木棚")]) func theyAreToldWhereTheyWakeUp(_ language: String, fire: String, shelter: String) throws {
+        let words = try words(language), one = try #require(words[Self.wakingUp(atAShelter: false)]), other = try #require(words[Self.wakingUp(atAShelter: true)])
+        #expect(one.contains(fire) && !one.contains(shelter), "\(one)")
+        #expect(other.contains(shelter) && !other.contains(fire), "\(other)")
     }
 
     /// And every name that is written out in the code. It is read from the code itself, which
