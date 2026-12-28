@@ -137,6 +137,17 @@ struct OutlinesTests {
         #expect(there(outlines).isEmpty)
     }
 
+    /// At night they are as dim as all the rest, and still to be seen.
+    @Test func atNightTheyAreDim() throws {
+        let outlines = Outlines(), one = try outline(.new(0))
+        func bright(_ light: Float) throws -> Float {
+            outlines.show([one], light: light, 1)
+            return try #require(there(outlines).first?.geometry?.firstMaterial?.value(forKey: "outlineLight") as? NSValue).scnVector4Value.w
+        }
+        let day = try bright(1), dusk = try bright(0.4), night = try bright(0)
+        #expect(day == 1 && dusk < 0.7 && night < 0.35 && night > 0.15, "\(day), \(dusk), \(night)")
+    }
+
     /// It is made of something else than the log is, which stays as it was.
     @Test func theLogIsStillMadeOfWood() throws {
         let outlines = Outlines(), one = try outline(.new(0)), wood = try #require(one.log.shape.firstMaterial)
