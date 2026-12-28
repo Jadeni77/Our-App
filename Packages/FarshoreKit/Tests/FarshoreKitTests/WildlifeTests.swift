@@ -109,6 +109,20 @@ struct WildlifeTests {
         #expect(hasEaten)
     }
 
+    /// Once it has looked up it has a proper look, whether there is anything left to be seen or not.
+    @Test func itTakesItsTimeLooking() {
+        var wildlife = some([.doe]), pictures = 0
+        live(&wildlife, from: Self.middle + SIMD2(0, 35), seconds: 60) { wildlife, at in
+            looks(wildlife.deer[0]) ? nil : toward(wildlife.deer[0].place, from: at, 1.4)
+        }
+        #expect(looks(wildlife.deer[0]))
+        while looks(wildlife.deer[0]), pictures < 300 {
+            wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
+            pictures += 1
+        }
+        #expect((60...150).contains(pictures), "\(pictures) pictures")
+    }
+
     @Test func whoIsAsleepFrightensNobody() {
         var wildlife = some([.doe, .buck])
         for _ in 0..<600 { wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow) }
@@ -147,6 +161,19 @@ struct WildlifeTests {
         // They have not lost each other.
         let places = wildlife.deer.map(\.place), apart = places.flatMap { one in places.map { simd_distance(one, $0) } }.max() ?? 0
         #expect(apart < 35, "\(apart) m")
+    }
+
+    /// A fright stays with them. A minute later none of them is on its way back yet.
+    @Test func aFrightStaysWithThem() {
+        var wildlife = some([.doe, .doe])
+        let at = live(&wildlife, from: Self.middle + SIMD2(0, 60), seconds: 60) { wildlife, at in
+            wildlife.deer.contains(where: flees) ? nil : toward(Self.middle, from: at, 2.8)
+        }
+        live(&wildlife, from: at, seconds: 20) { _, _ in .zero }
+        let rest = wildlife.deer.map(\.place)
+        for _ in 0..<Int(40 / Self.picture) { wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow) }
+        let went = zip(rest, wildlife.deer).map { simd_distance($0, $1.place) }
+        #expect(went.allSatisfy { $0 < 12 }, "\(went) m")
     }
 
     /// Left alone they are back in a few minutes.

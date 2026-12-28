@@ -68,9 +68,7 @@ struct Wildlife: Sendable {
             notice(i, somebody, hour, seconds)
             if decide(i, seconds, hour, ground) { snorts.append(deer[i].place) }
         }
-        // A picture that took long is several short steps, or they would be through a tree in one of them.
-        let steps = max((seconds * 30).rounded(.up), 1)
-        for i in deer.indices { for _ in 0..<Int(steps) { go(i, seconds / steps, hour, ground) } }
+        for i in deer.indices { go(i, seconds, hour, ground) }
         return snorts
     }
 

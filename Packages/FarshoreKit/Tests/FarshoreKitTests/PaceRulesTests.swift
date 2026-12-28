@@ -70,6 +70,20 @@ struct PaceRulesTests {
         #expect(abs(apart) < 0.08, "\(apart)")
     }
 
+    /// Its first steps are short ones: the same bit of ground is more of a stride than it is later on.
+    @Test func itsFirstStepsAreShort() throws {
+        func part(of speed: Double) throws -> Double {
+            var legs = PaceRules.Legs()
+            gone(speed, 2, &legs)
+            let before = try #require(legs.mix.first)
+            legs.go(speed / 30, seconds: 1.0 / 30, strides)
+            let went = try #require(legs.mix.first).phase - before.phase
+            return (went - floor(went)) / (speed / 30)
+        }
+        let (slow, walking) = (try part(of: 0.25), try part(of: 1.08))
+        #expect(slow > walking * 1.5, "\(slow) and \(walking) strides a metre")
+    }
+
     @Test func whoStandsHasNoPace() {
         var legs = PaceRules.Legs()
         #expect(legs.moving == 0)

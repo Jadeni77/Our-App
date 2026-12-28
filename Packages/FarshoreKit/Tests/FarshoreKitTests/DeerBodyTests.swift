@@ -151,6 +151,47 @@ struct DeerBodyTests {
         #expect(rise() > 0.05, "\(rise())")
     }
 
+    /// Two of them who do the same do not do it as one.
+    @Test func eachBreathesInItsOwnTime() throws {
+        let deer = (0..<3).map { Deer(id: $0, kind: .doe, herd: 0, place: SIMD2(10, 20), heading: 0.7, doing: .minds(9)) }
+        let nodes = try #require(WildlifeNodes(deer, in: .module))
+        for _ in 0..<20 { nodes.show(deer, seconds: Self.picture, eye: SIMD3(16, 6, 20)) { _ in 5 } }
+        let backs = nodes.bodies.map { body in body.bones.map(\.simdWorldPosition) }
+        for (one, other) in [(0, 1), (1, 2), (0, 2)] {
+            let apart = zip(backs[one], backs[other]).map { simd_distance($0, $1) }.max() ?? 0
+            #expect(apart > 0.0005, "\(one) and \(other): \(apart) m")
+        }
+    }
+
+    /// SceneKit leaves out what it takes to be out of sight, and it goes by a box. So no part of one is ever outside its own.
+    @Test(arguments: Deer.Kind.allCases) func allOfItIsInItsBox(kind: Deer.Kind) throws {
+        let body = try body(kind), figure = body.model.figure, (low, high) = body.near.boundingBox
+        var outside: [String] = []
+        func look(_ what: String) {
+            let moves = zip(body.bones, figure.unposed).map { bone, unposed in body.near.simdConvertTransform(bone.simdWorldTransform, from: nil) * unposed }
+            // Every seventh point will do: there are thousands of them.
+            for i in stride(from: 0, to: figure.points.count, by: 7) {
+                var at = SIMD4<Float>.zero
+                let point = SIMD4(figure.points[i], 1)
+                for k in 0..<4 { at += moves[Int(figure.holds[i][k])] * point * figure.weights[i][k] }
+                let isInside = at.x > low.x && at.y > low.y && at.z > low.z && at.x < high.x && at.y < high.y && at.z < high.z
+                if !isInside { outside.append("\(what): \(at)") }
+            }
+        }
+        live(body, deer(.grazes(9)), 3)
+        look("grazing")
+        live(body, deer(.looks(1)), 2)
+        look("looking")
+        var gone = deer(.flees(1))
+        gone.speed = 8.3
+        for step in 0..<60 {
+            gone.place += SIMD2(sin(gone.heading), cos(gone.heading)) * gone.speed * Self.picture
+            live(body, gone)
+            if step % 4 == 0 { look("in flight") }
+        }
+        #expect(outside.isEmpty, "\(outside.count): \(outside.prefix(3))")
+    }
+
     /// Running it is heard once in every stride, and walking not at all.
     @Test func itIsHeardOnceInAStride() throws {
         func heard(_ speed: Double, _ doing: Deer.Doing) throws -> Int {
