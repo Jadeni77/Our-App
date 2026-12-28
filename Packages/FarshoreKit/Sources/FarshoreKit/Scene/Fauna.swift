@@ -9,6 +9,8 @@ final class Fauna {
     /// `nil` where there is nothing to be looked at.
     let nodes: WildlifeNodes?
     private var ground: DeerGround
+    /// What there has been to hear of them since the last picture, and where.
+    private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
 
     init(on terrain: Terrain, cover: GroundCover?, among obstacles: Obstacles, hour: Double, isDressed: Bool, in bundle: Bundle) {
         ground = DeerGround(terrain: terrain, cover: cover, obstacles: obstacles)
@@ -18,14 +20,14 @@ final class Fauna {
 
     /// They are where they are at that hour, and nothing has frightened them yet.
     /// - Parameter day: any number that is another one on another day.
-    func settle(day: Int, hour: Double, among obstacles: Obstacles) {
-        ground.obstacles = obstacles
+    func settle(day: Int, hour: Double, among obstacles: Obstacles, camps: [SIMD2<Double>]) {
+        (ground.obstacles, ground.camps) = (obstacles, camps)
         life.settle(day: day, hour: hour, on: ground)
     }
 
-    func step(_ seconds: Double, hour: Double, near somebody: Wildlife.Somebody?, among obstacles: Obstacles, fires: [SIMD2<Double>]) {
-        ground.obstacles = obstacles
-        life.step(seconds, hour: hour, near: somebody, on: ground, fires: fires)
+    func step(_ seconds: Double, hour: Double, near somebody: Wildlife.Somebody?, among obstacles: Obstacles, camps: [SIMD2<Double>]) {
+        (ground.obstacles, ground.camps) = (obstacles, camps)
+        noises = life.step(seconds, hour: hour, near: somebody, on: ground).map { (.snort, $0) }
     }
 
     #if DEBUG
@@ -39,7 +41,8 @@ final class Fauna {
     func show(seconds: Double, eye: SIMD3<Float>, isSeen: Bool) {
         guard let nodes else { return }
         nodes.root.isHidden = !isSeen
-        guard isSeen else { return }
-        nodes.show(life.deer, seconds: seconds, eye: eye) { [terrain = ground.terrain] in terrain.height(atX: $0.x, z: $0.y) }
+        // What there was to hear was in the last picture, and nothing has happened since.
+        guard isSeen else { return noises = [] }
+        noises += nodes.show(life.deer, seconds: seconds, eye: eye) { [terrain = ground.terrain] in terrain.height(atX: $0.x, z: $0.y) }.map { (.hooves, $0.place) }
     }
 }

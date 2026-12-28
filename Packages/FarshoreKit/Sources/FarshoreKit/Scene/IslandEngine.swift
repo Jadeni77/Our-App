@@ -463,8 +463,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Where they are at this hour, and none of them has seen anybody yet.
     private func settleAnimals(_ now: Date) {
-        fauna.settle(day: Int(now.timeIntervalSinceReferenceDate / SessionClock.dayLength), hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles)
+        fauna.settle(day: Int(now.timeIntervalSinceReferenceDate / SessionClock.dayLength), hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
     }
+    /// Where somebody lives, as far as an animal can tell.
+    private var camps: [SIMD2<Double>] { driver.hearths.filter { !$0.isOut }.map { SIMD2($0.fire.x, $0.fire.z) } + shelters.map { SIMD2($0.place.x, $0.place.z) } }
 
     /// You went out. You woke at your shelter, or at the fire, at dawn.
     ///
@@ -1364,7 +1366,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // With the picture standing still for whoever wants that, the stars go by, and the clouds do not race.
         weather += inbox.isStill ? dt : max(dt * cinema.haste, spent)
         light(hour, seen, seconds: time - began, dt: dt, spent: spent)
-        live(hour, seen, dt)
+        live(hour, dt)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
@@ -1410,14 +1412,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// The animals' share of a frame. Nobody sees any of them asleep, and that night goes by in a few seconds: they are somewhere else when it is
     /// over.
-    private func live(_ hour: Double, _ seen: [Hearth], _ dt: Double) {
+    private func live(_ hour: Double, _ dt: Double) {
         guard framesDrawn >= Self.framesUnseen else { return }
         let isAsleep = night?.isAsleep ?? false, isThere = cinema.isPlaying && !driver.state.isDead
         if wasAsleep, !isAsleep { settleAnimals(lastSeen ?? wallClock()) }
         wasAsleep = isAsleep
         if !isAsleep {
             let somebody = isThere ? Wildlife.Somebody(place: SIMD2(player.worldX, player.worldZ), speed: simd_length(player.velocity)) : nil
-            fauna.step(dt, hour: hour, near: somebody, among: obstacles, fires: seen.filter { !$0.isOut }.map { SIMD2($0.fire.x, $0.fire.z) })
+            fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps)
         }
         fauna.show(seconds: dt, eye: camera.simdWorldPosition, isSeen: !isAsleep)
     }
@@ -1430,6 +1432,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let place = SIMD2(player.worldX, player.worldZ), body = player.heard, heading = night.flatMap { $0.isAsleep ? $0.view.heading : nil } ?? look.heading
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
         for noise in Set(player.noises) { heard.by.play(noise) }
+        for noise in fauna.noises { heard.by.play(noise.what, from: heard.from.source(noise.at, at: place, looking: heading)) }
         heard.by.hear(heard.from.ear(at: place, looking: heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }

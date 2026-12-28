@@ -42,7 +42,8 @@ ENDLESS = {
 # name: how long each take is given, and then the takes. A take is one or more
 # pieces laid over each other: (recording, from, for how long, how many dB down,
 # how far in, what is cut off below and above, and how fast it is played. Half as
-# fast is an octave lower: a trunk breaks like a twig, only bigger).
+# fast is an octave lower: a trunk breaks like a twig, only bigger. And from when there are four tenths
+# of a second of nothing but what goes on behind it, if that is to be taken out).
 SHORT = {
     "step-sand": (0.50, [[("564893", t, 0.46)] for t in (5.757, 6.730, 9.814, 10.837, 13.003, 14.068, 18.549, 20.750)]),
     "step-grass": (0.50, [[("556042", t, 0.48)] for t in (1.065, 2.125, 4.235, 6.325, 8.545, 12.475, 15.665, 16.835)]),
@@ -98,6 +99,15 @@ SHORT = {
                      for t, again, at, speed in ((11.122, 11.392, 0.085, 0.80), (2.531, 13.648, 0.070, 0.86), (13.648, 2.531, 0.100, 0.76))]),
     # Cord pulled round a stick.
     "cord": (0.60, [[("437356", t, 0.42, 0, 0, 900), ("42775", creak, 0.24, 5, 0.12, 300, None, 1.35)] for t, creak in ((3.30, 23.340), (3.82, 23.620), (4.30, 26.960), (4.62, 29.420))]),
+    # A deer that has seen somebody blows the air out of its nose, so that all the others know. It did so
+    # fifteen times and more in a wood in New Jersey, at whoever had come to record a sand plant. That hums.
+    "snort": (0.80, [[("33770", t, 0.66, 0, 0, 350, None, 1, t - 0.45)] for t in (435.775, 414.555, 398.915, 425.135, 402.025, 392.285)]),
+    # One stride of it at full speed, from one forefoot to the other and then both of its hind feet: that is
+    # when they come down in `deer-*.body`. Each is a dull thud with a bit of a step in the grass on it, and
+    # those are cut already.
+    "hooves": (0.62, [[piece for n, (at, down) in enumerate(((0, 0), (0.055, 2), (0.248, 1), (0.281, 3)))
+                       for piece in (("21933", 139.800, 0.16, down, at, 70, 500, speed), ("step-grass", 0.5 * ((take + 3 * n) % 8) + 0.02, 0.15, down + 5, at, 180, 3200, 0.8))]
+                      for take, speed in ((0, 1.35), (1, 1.5), (4, 1.25), (6, 1.42))]),
     "light": (1.60, [[("475879", 0.0, 1.35), ("414767", 11.0, 1.40, 4, 0.15, 200)]]),
     "hiss": (3.40, [[("hot_stones", 0.42, 3.35, 0, 0, 200)]]),
     "gull": (4.60, [[("538016", 8.36, 4.40, 0, 0, 500, 6500)], [("538016", 14.42, 4.50, 0, 0, 500, 6500)]]),
@@ -157,6 +167,17 @@ def played(sound, speed):
     return np.interp(np.arange(0, len(sound) - 1, speed), np.arange(len(sound)), sound[:, 0])[:, None]
 
 
+def without(hum, sound):
+    """What is left of it when as much is taken away at every pitch as there is of that in the hum."""
+    n, hop = 1024, 256; window = np.hanning(n + 1)[:-1]
+    def cut(x): return np.array([np.fft.rfft(x[i:i + n, 0] * window) for i in range(0, len(x) - n + 1, hop)])
+    much = np.sqrt((np.abs(cut(hum)) ** 2).mean(axis=0)); parts = cut(np.pad(sound, ((n, n), (0, 0))))
+    parts *= np.clip(1 - 2.2 * much / np.maximum(np.abs(parts), 1e-9), 0.02, 1)
+    left = np.zeros((len(sound) + 2 * n, 1))
+    for i, part in enumerate(parts): left[i * hop:i * hop + n, 0] += np.fft.irfft(part, n) * window
+    return left[n:-n] / 1.5
+
+
 def fade(sound, into, out):
     n, m = int(into * RATE), int(out * RATE); sound = sound.copy()
     if n: sound[:n] *= np.sin(np.linspace(0, np.pi / 2, n))[:, None] ** 2
@@ -209,8 +230,10 @@ def main():
         for pieces in takes:
             take = np.zeros((room, 1))
             for piece in pieces:
-                key, start, seconds, down, at, low, high, speed = (*piece, *(0, 0, 60, None, 1)[len(piece) - 3:])
-                part = fade(read(source, key, start, seconds, 1, low, high), 0.004, min(seconds * 0.45, 0.6))
+                key, start, seconds, down, at, low, high, speed, quiet = (*piece, *(0, 0, 60, None, 1, None)[len(piece) - 3:])
+                part = read(source, key, start, seconds, 1, low, high)
+                if quiet is not None: part = without(read(source, key, quiet, 0.4, 1, low, high), part)
+                part = fade(part, 0.004, min(seconds * 0.45, 0.6))
                 if speed != 1: part = played(part, speed)
                 part = part / np.sqrt((heard(part) ** 2).mean()) * 10 ** (-down / 20)
                 i = int(at * RATE); part = part[:room - i]; take[i:i + len(part)] += part

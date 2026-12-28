@@ -135,6 +135,15 @@ struct SoundMixTests {
 
     // MARK: - Things that happen
 
+    /// The farther away it happens the less of it gets here, without an end to it, and it is heard where it is.
+    @Test func whatHappensFartherAwayIsSofter() {
+        let levels = stride(from: 0.0, through: 120, by: 2).map { SoundMix.reaching(from: .init(away: $0, side: 0.5)) }
+        #expect(levels.first?.loud == 1 && zip(levels, levels.dropFirst()).allSatisfy { $0.loud >= $1.loud })
+        let near = SoundMix.reaching(from: .init(away: 10)).loud, far = SoundMix.reaching(from: .init(away: 40)).loud
+        #expect(far < near / 2 && far > 0.05, "\(near) and \(far)")
+        #expect(SoundMix.reaching(from: .init(away: 20, side: 1)).pan > 0.3 && SoundMix.reaching(from: .init(away: 20, side: -1)).pan < -0.3)
+    }
+
     /// A mixer turns things down and never up, and asked to it says nothing.
     @Test func nothingHasToBeLouderThanItWasRecorded() {
         let luck = SoundMix.times(1.5)

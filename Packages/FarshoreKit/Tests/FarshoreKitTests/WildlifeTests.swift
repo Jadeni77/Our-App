@@ -257,6 +257,35 @@ struct WildlifeTests {
         }
     }
 
+    /// **Where somebody lives they do not come of themselves**, and nobody wakes up with one of them at the end of their bed. They are not far
+    /// from there all the same.
+    @Test func theyKeepAwayFromWhereSomebodyLives() {
+        let herds = IslandDefinition.farshore02.herds, picture = 0.1
+        for (n, herd) in herds.enumerated() {
+            let home = herd.place(at: 0)
+            var ground = Self.island, wildlife = Wildlife(herds, day: 1, hour: 0, on: ground)
+            ground.camps = [home]
+            for day in 1...6 {
+                wildlife.settle(day: day, hour: 0, on: ground)
+                let far = wildlife.deer.filter { $0.herd == n }.map { simd_distance($0.place, home) }
+                #expect(far.allSatisfy { (DeerGround.shy...45).contains($0) }, "herd \(n) on day \(day): \(far)")
+            }
+            // Nor do they come there later on, or stand about for good.
+            let began = wildlife.deer.map(\.place)
+            var nearest = Double.infinity
+            for step in 0..<Int(120 / picture) {
+                wildlife.step(picture, hour: 0, near: nil, on: ground)
+                guard step % 10 == 0 else { continue }
+                for deer in wildlife.deer where deer.herd == n {
+                    if case .walks(let goal) = deer.doing { nearest = min(nearest, simd_distance(goal, home)) } else { nearest = min(nearest, simd_distance(deer.place, home)) }
+                }
+            }
+            #expect(nearest >= DeerGround.shy - 0.6, "herd \(n) comes as near as \(nearest) m")
+            let went = zip(began, wildlife.deer).filter { $1.herd == n }.map { simd_distance($0, $1.place) }
+            #expect(went.contains { $0 > 1 } && went.allSatisfy { $0 < 30 }, "herd \(n) went \(went) m")
+        }
+    }
+
     @Test func theSameDayTwiceIsTheSame() {
         func places(_ day: Int) -> [SIMD2<Double>] {
             var wildlife = Wildlife(IslandDefinition.farshore02.herds, day: day, hour: 0, on: Self.island)

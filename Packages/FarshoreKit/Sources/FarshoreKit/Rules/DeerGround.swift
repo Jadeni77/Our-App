@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// The island as a deer knows it: where it can go, and where there is something to eat.
 struct DeerGround {
@@ -6,6 +7,8 @@ struct DeerGround {
     /// `nil` where nobody has painted any, and then all of it is grass.
     let cover: GroundCover?
     var obstacles: Obstacles
+    /// Where somebody lives: a fire that burns, or a shelter. They run past those, but they do not go there of themselves.
+    var camps: [SIMD2<Double>] = []
 
     /// How much room a deer takes up, from the middle. It is longer than that, and goes round things all of its length.
     static let body = 0.32
@@ -21,6 +24,11 @@ struct DeerGround {
     }
 
     func isClear(_ at: SIMD2<Double>, _ radius: Double, above: Double = 0) -> Bool { obstacles.isClear(x: at.x, z: at.y, radius: radius, above: above) }
+
+    /// Metres that they keep away from where somebody lives.
+    static let shy = 12.0
+    /// - Parameter round: how much more room there has to be about it.
+    func isWild(_ at: SIMD2<Double>, round: Double = 0) -> Bool { camps.allSatisfy { simd_distance($0, at) > Self.shy + round } }
 
     func isGrass(_ at: SIMD2<Double>) -> Bool { cover.map { $0.kind(atX: at.x, z: at.y, on: terrain) == .grass } ?? true }
 

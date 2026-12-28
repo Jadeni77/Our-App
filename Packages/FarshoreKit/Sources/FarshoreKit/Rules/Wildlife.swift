@@ -37,11 +37,12 @@ struct Wildlife: Sendable {
     mutating func settle(day: Int, hour: Double, on ground: DeerGround) {
         (deer, minds) = ([], [])
         for (n, herd) in herds.enumerated() {
+            let home = home(of: herd, at: hour, on: ground)
             for kind in herd.members {
                 var random = SeededRandom(seed: 0xDEE5 &+ UInt64(deer.count) &* 7_919 &+ UInt64(max(day, 0)) &* 104_729)
                 // The first few numbers of two seeds that are alike are alike as well.
                 for _ in 0..<8 { _ = random.next() }
-                let place = spot(near: herd.place(at: hour), within: 7, for: nil, on: ground, &random) ?? herd.place(at: hour), heading = random.nextDouble() * 2 * .pi
+                let place = spot(near: home, within: 7, for: nil, on: ground, &random) ?? home, heading = random.nextDouble() * 2 * .pi
                 deer.append(Deer(id: deer.count, kind: kind, herd: n, place: place, heading: heading, doing: .grazes(1 + random.nextDouble() * 8)))
                 minds.append(Mind(random: random, way: heading))
             }
@@ -58,16 +59,14 @@ struct Wildlife: Sendable {
 
     // MARK: - One moment
 
-    /// - Parameters:
-    ///   - somebody: `nil` if there is nobody whom they could notice.
-    ///   - fires: the ones that burn. They do not go near those of themselves.
+    /// - Parameter somebody: `nil` if there is nobody whom they could notice.
     /// - Returns: where one has just taken flight before any other of its group: that one snorts.
     @discardableResult
-    mutating func step(_ seconds: Double, hour: Double, near somebody: Somebody?, on ground: DeerGround, fires: [SIMD2<Double>] = []) -> [SIMD2<Double>] {
+    mutating func step(_ seconds: Double, hour: Double, near somebody: Somebody?, on ground: DeerGround) -> [SIMD2<Double>] {
         var snorts: [SIMD2<Double>] = []
         for i in deer.indices {
             notice(i, somebody, hour, seconds)
-            if decide(i, seconds, hour, somebody, ground, fires) { snorts.append(deer[i].place) }
+            if decide(i, seconds, hour, ground) { snorts.append(deer[i].place) }
         }
         // A picture that took long is several short steps, or they would be through a tree in one of them.
         let steps = max((seconds * 30).rounded(.up), 1)
@@ -104,7 +103,7 @@ struct Wildlife: Sendable {
     // MARK: - What it wants
 
     /// - Returns: whether it has just taken flight, and was the first one to.
-    private mutating func decide(_ i: Int, _ seconds: Double, _ hour: Double, _ somebody: Somebody?, _ ground: DeerGround, _ fires: [SIMD2<Double>]) -> Bool {
+    private mutating func decide(_ i: Int, _ seconds: Double, _ hour: Double, _ ground: DeerGround) -> Bool {
         if let alarm = minds[i].alarm {
             minds[i].alarm = alarm - seconds
             if alarm <= seconds { deer[i].fear = 1 }
@@ -114,16 +113,16 @@ struct Wildlife: Sendable {
         switch deer[i].doing {
         case .grazes(let left):
             if deer[i].fear >= DeerRules.looking { return look(i) }
-            if left > seconds { deer[i].doing = .grazes(left - seconds) } else { moveOn(i, hour, ground, fires, after: true) }
+            if left > seconds { deer[i].doing = .grazes(left - seconds) } else { moveOn(i, hour, ground, after: true) }
         case .minds(let left):
             if deer[i].fear >= DeerRules.looking { return look(i) }
-            if left > seconds { deer[i].doing = .minds(left - seconds) } else { moveOn(i, hour, ground, fires, after: false) }
+            if left > seconds { deer[i].doing = .minds(left - seconds) } else { moveOn(i, hour, ground, after: false) }
         case .walks(let goal):
             if deer[i].fear >= DeerRules.looking { return look(i) }
             let far = simd_distance(goal, deer[i].place)
             if far < minds[i].nearest - 0.1 { (minds[i].nearest, minds[i].stuck) = (far, 0) } else { minds[i].stuck += seconds }
             // There, or as near as it gets.
-            if far < 0.5 { graze(i) } else if minds[i].stuck > 4 { moveOn(i, hour, ground, fires, after: false) }
+            if far < 0.5 { graze(i) } else if minds[i].stuck > 4 { moveOn(i, hour, ground, after: false) }
         case .looks(let long):
             deer[i].doing = .looks(long + seconds)
             guard long > DeerRules.look, deer[i].fear < DeerRules.easy else { return false }
@@ -163,8 +162,8 @@ struct Wildlife: Sendable {
     }
 
     /// Done with that. It has a look round, goes on to the next bit of grass, or all the way to where its group is by now.
-    private mutating func moveOn(_ i: Int, _ hour: Double, _ ground: DeerGround, _ fires: [SIMD2<Double>], after grazing: Bool) {
-        let home = herds[deer[i].herd].place(at: hour), far = simd_distance(home, deer[i].place)
+    private mutating func moveOn(_ i: Int, _ hour: Double, _ ground: DeerGround, after grazing: Bool) {
+        let home = home(of: herds[deer[i].herd], at: hour, on: ground), far = simd_distance(home, deer[i].place)
         let isAway = far > 16
         if grazing, !isAway, minds[i].random.nextDouble() < 0.55 {
             deer[i].doing = .minds(1.6 + 2.6 * minds[i].random.nextDouble())
@@ -176,20 +175,33 @@ struct Wildlife: Sendable {
             return
         }
         var random = minds[i].random
-        let goal = isAway ? spot(near: home, within: 7, for: i, on: ground, fires: fires, &random)
-            : spot(near: deer[i].place + (home - deer[i].place) * min(far / 14, 1) * 0.6, within: 5, for: i, on: ground, fires: fires, &random)
+        let goal = isAway ? spot(near: home, within: 7, for: i, on: ground, &random)
+            : spot(near: deer[i].place + (home - deer[i].place) * min(far / 14, 1) * 0.6, within: 5, for: i, on: ground, &random)
         minds[i].random = random
         guard let goal else { return graze(i) }
         (minds[i].nearest, minds[i].stuck, minds[i].again) = (.infinity, 0, 0)
         deer[i].doing = .walks(goal)
     }
 
+    /// Where that group is at that hour. If somebody lives there by now it is the nearest place like it that is far enough from them.
+    private func home(of herd: Herd, at hour: Double, on ground: DeerGround) -> SIMD2<Double> {
+        let place = herd.place(at: hour), room = 8.0, isGrass = ground.isGrass(place)
+        guard !ground.isWild(place, round: room) else { return place }
+        for far in stride(from: 4.0, through: 44, by: 4) {
+            for n in 0..<16 {
+                let way = Double(n) * .pi / 8, there = place + SIMD2(sin(way), cos(way)) * far
+                if ground.isWild(there, round: room), ground.isDry(there), ground.canStand(there), ground.isGrass(there) || !isGrass, ground.isClear(there, 1) { return there }
+            }
+        }
+        return place
+    }
+
     /// Somewhere near there with room for a deer, something to eat if there is any, and nobody else.
-    private func spot(near middle: SIMD2<Double>, within far: Double, for one: Int?, on ground: DeerGround, fires: [SIMD2<Double>] = [], _ random: inout SeededRandom) -> SIMD2<Double>? {
+    private func spot(near middle: SIMD2<Double>, within far: Double, for one: Int?, on ground: DeerGround, _ random: inout SeededRandom) -> SIMD2<Double>? {
         var second: SIMD2<Double>?
         for _ in 0..<24 {
             let way = random.nextDouble() * 2 * .pi, there = middle + SIMD2(sin(way), cos(way)) * far * (0.25 + 0.75 * random.nextDouble().squareRoot())
-            guard ground.isDry(there), ground.canStand(there), ground.isClear(there, 0.6), fires.allSatisfy({ simd_distance($0, there) > 12 }) else { continue }
+            guard ground.isDry(there), ground.canStand(there), ground.isClear(there, 0.6), ground.isWild(there) else { continue }
             let isTaken = deer.contains { other in
                 guard other.id != one else { return false }
                 if case .walks(let goal) = other.doing, simd_distance(goal, there) < 2.6 { return true }
