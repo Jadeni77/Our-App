@@ -3,7 +3,7 @@ import simd
 
 /// A person or a deer: bones, skin, and every way they can move.
 ///
-/// Read from a `.body` file, which `Tools/farshore-assets/people.py` and `deer.py` write.
+/// Read from a `.body` file, which `Tools/farshore-assets/people.py` and `deer/make.py` write.
 /// The game drives the bones itself rather than handing clips to SceneKit's
 /// animation players, because the two things that make somebody look as if they
 /// are really there both need it: a stride exactly as long as the ground

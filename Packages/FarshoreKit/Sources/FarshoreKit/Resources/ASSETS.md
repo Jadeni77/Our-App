@@ -137,6 +137,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
 | `people.py` | `person-*` | Rocketbox FBX and TGA, `80_71.bvh` and `114_02.bvh`; `bpy` |
+| `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
 | `sound.py` | `sound-*` | the recordings; `ffmpeg` and macOS's `afconvert` |
