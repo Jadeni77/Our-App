@@ -45,23 +45,151 @@ struct DeerBodyTests {
         #expect(!body.node.isHidden && !body.near.isHidden)
     }
 
-    /// **Down to the grass and up again without a hoof that slides.** Whichever of them goes somewhere else is off the ground for it.
-    @Test func whileItsHeadGoesDownItsHoovesStayOrAreLifted() throws {
-        let body = try body(), up = deer(.minds(9)), down = deer(.grazes(9))
-        live(body, up, 2)
+    /// Whoever is put somewhere else stands there. It has not run all that way in one picture.
+    @Test func whoIsPutSomewhereElseStandsThere() throws {
+        let body = try body()
+        live(body, deer(.minds(9)), 2)
+        let stood = hoofs(body).map(\.y)
+        live(body, deer(.minds(9), at: SIMD2(40, 20)))
+        for (was, hoof) in zip(stood, hoofs(body)) {
+            #expect(abs(hoof.y - was) < 0.01, "\(hoof.y) and not \(was)")
+            #expect(simd_distance(SIMD2(hoof.x, hoof.z), SIMD2(40, 20)) < 1)
+        }
+    }
+
+    /// Nobody sees every step from far off. Near by none is left out.
+    @Test(arguments: [(6.0, 40), (60, 20), (120, 10)]) func fromFarOffFewerOfItsStepsAreWorkedOut(away: Double, times: Int) throws {
+        let body = try body(), leg = try #require(body.model.figure.bone("femurL"))
+        var walker = deer(.walks(.zero)), moved = 0
+        walker.speed = 1.08
+        live(body, walker, 1, from: away)
+        for _ in 0..<40 {
+            let was = body.bones[leg].simdOrientation
+            walker.place += SIMD2(sin(walker.heading), cos(walker.heading)) * walker.speed * Self.picture
+            live(body, walker, from: away)
+            if body.bones[leg].simdOrientation != was { moved += 1 }
+        }
+        #expect(abs(moved - times) <= 1, "\(moved) of 40")
+    }
+
+    /// How far its hooves go in so many pictures, all of them together, and how far one does from one picture to the next while it is on the ground.
+    private func steps(_ body: DeerBody, _ pictures: Int, _ deer: (Int) -> Deer) -> (went: Float, slid: Float) {
         var before = hoofs(body), slid: Float = 0, went: Float = 0
-        for step in 0..<240 {
-            live(body, step < 120 ? down : up)
+        for picture in 0..<pictures {
+            live(body, deer(picture))
             let now = hoofs(body)
             for (one, next) in zip(before, now) {
                 let far = simd_distance(SIMD2(one.x, one.z), SIMD2(next.x, next.z))
                 went += far
-                if min(one.y, next.y) < 5.034 { slid = max(slid, far) }
+                if max(one.y, next.y) < 5.036 { slid = max(slid, far) }
             }
             before = now
         }
+        return (went, slid)
+    }
+
+    /// **Down to the grass and up again without a hoof that slides.** Whichever of them goes somewhere else is off the ground for it.
+    @Test func whileItsHeadGoesDownItsHoovesStayOrAreLifted() throws {
+        let body = try body(), up = deer(.minds(9)), down = deer(.grazes(9))
+        live(body, up, 2)
+        let (went, slid) = steps(body, 240) { $0 < 120 ? down : up }
         #expect(went > 0.3, "it never took a step")
-        #expect(slid < 0.012, "\(slid) m in one picture")
+        #expect(slid < 0.004, "\(slid) m in one picture")
+    }
+
+    /// A deer that sets out for somewhere behind it: it turns, and hardly gets on as long as it does, and then it walks on.
+    private struct Turning {
+        var deer: Deer, left: Double
+        mutating func next() -> Deer {
+            let picture = DeerBodyTests.picture, turn = min(max(left, -DeerRules.strolling * picture), DeerRules.strolling * picture)
+            left -= turn
+            deer.heading += turn
+            deer.speed = min(deer.speed + DeerRules.ease.faster * picture, DeerRules.walk * max(cos(min(abs(left), .pi / 2)), 0.1))
+            deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * deer.speed * picture
+            return deer
+        }
+    }
+
+    /// **It takes steps to get round.** With a walk alone its hooves would go round on the ground like those of a toy.
+    @Test(arguments: [2.6, -2.6, 1.2]) func whileItTurnsItsHoovesStayOrAreLifted(far: Double) throws {
+        let body = try body()
+        var turning = Turning(deer: deer(.walks(.zero)), left: far)
+        live(body, deer(.minds(9)), 2)
+        let (went, slid) = steps(body, 120) { _ in turning.next() }
+        #expect(went > 1, "\(went) m")
+        #expect(slid < 0.004, "\(slid) m in one picture")
+    }
+
+    /// And they stay under it, turning and after that. It does not hop round either: there is always one of them on the ground, and mostly two.
+    @Test(arguments: [2.6, -2.6]) func whileItTurnsItsHoovesStayUnderIt(far: Double) throws {
+        let body = try body()
+        func own() -> [SIMD3<Float>] { hoofs(body).map { body.node.simdConvertPosition($0, from: nil) } }
+        func apart(_ one: SIMD3<Float>, _ other: SIMD3<Float>) -> Float { simd_distance(SIMD2(one.x, one.z), SIMD2(other.x, other.z)) }
+        var turning = Turning(deer: deer(.walks(.zero)), left: far), up = [0, 0, 0, 0, 0], most: Float = 0, aside = [Float](repeating: 0, count: 4)
+        live(body, deer(.minds(9)), 2)
+        let stood = own()
+        for picture in 0..<200 {
+            live(body, turning.next())
+            let now = own()
+            // As long as it gets nowhere.
+            if abs(turning.left) > 0.9 {
+                up[now.filter { $0.y > 0.045 }.count] += 1
+                most = max(most, zip(now, stood).map(apart).max() ?? 0)
+            }
+            if picture >= 140 { for i in 0..<4 { aside[i] += (now[i].x - stood[i].x) / 60 } }
+        }
+        #expect(up[4] == 0 && up[3] <= 2 && up[1] + up[2] > 20, "so many times so many at once: \(up)")
+        #expect(most < 0.15, "\(most) m from where it belongs")
+        #expect(aside.allSatisfy { abs($0) < 0.02 }, "straight on: \(aside)")
+    }
+
+    /// Off like a shot, it does not stay behind with a hoof that is still on the ground: no leg is that long.
+    @Test func noHoofIsLeftBehind() {
+        let stood = [SIMD3<Float>(0.08, 0.03, 0.3), SIMD3(-0.08, 0.03, 0.3), SIMD3(0.08, 0.03, -0.3), SIMD3(-0.08, 0.03, -0.3)]
+        var stance = Stance(stood)
+        stance.go(toward: stood, seconds: Self.picture)
+        stance.leave(SIMD2(0, 0.2), turning: 0)
+        stance.go(toward: stood, seconds: Self.picture)
+        #expect(zip(stance.spots, stood).allSatisfy { abs($1.z - $0.z - 0.2) < 1e-5 }, "\(stance.spots)")
+        stance.leave(SIMD2(0, 0.4), turning: 0)
+        stance.go(toward: stood, seconds: Self.picture)
+        #expect(zip(stance.spots, stood).allSatisfy { simd_distance($0, $1) < 0.3 }, "\(stance.spots)")
+    }
+
+    /// Straight on its steps go as far ahead of it and as far back as they were measured, however long it has been walking.
+    @Test(arguments: [(DeerRules.walk, PaceRules.Pace.walk), (DeerRules.trot, .trot)]) func itsStepsGoWhereTheWalkHasThem(speed: Double, pace: PaceRules.Pace) throws {
+        let body = try body(), clip = try #require(body.model.paces[pace])
+        var walker = deer(.walks(.zero)), low = [Float](repeating: 9, count: 4), high = [Float](repeating: -9, count: 4)
+        walker.speed = speed
+        for picture in 0..<450 {
+            walker.place += SIMD2(sin(walker.heading), cos(walker.heading)) * speed * Self.picture
+            live(body, walker)
+            guard picture > 300 else { continue }
+            for (i, hoof) in hoofs(body).enumerated() {
+                let ahead = body.node.simdConvertPosition(hoof, from: nil).z
+                (low[i], high[i]) = (min(low[i], ahead), max(high[i], ahead))
+            }
+        }
+        let strides = (0..<60).map { clip.pose(through: Double($0) / 60).ankles.map(\.z) }
+        for i in 0..<4 {
+            let measured = strides.map { $0[i] }, first = measured.max() ?? 0, last = measured.min() ?? 0
+            #expect(abs(high[i] - first) < 0.045 && abs(low[i] - last) < 0.045, "\(Self.feet[i]): \(low[i]) to \(high[i]), and not \(last) to \(first)")
+        }
+    }
+
+    /// Nor do they slide as it sets out, or as it comes to a stop.
+    @Test func settingOutAndStoppingItsHoovesStayOrAreLifted() throws {
+        let body = try body()
+        var walker = deer(.walks(.zero))
+        live(body, deer(.minds(9)), 2)
+        let (went, slid) = steps(body, 180) { picture in
+            walker.speed = picture < 90 ? min(walker.speed + DeerRules.ease.faster * Self.picture, DeerRules.walk) : max(walker.speed - DeerRules.ease.slower * Self.picture, 0)
+            walker.place += SIMD2(sin(walker.heading), cos(walker.heading)) * walker.speed * Self.picture
+            if walker.speed == 0 { walker.doing = .minds(9) }
+            return walker
+        }
+        #expect(went > 4)
+        #expect(slid < 0.004, "\(slid) m in one picture")
     }
 
     /// How far down its head is, in metres over the ground.
@@ -153,7 +281,8 @@ struct DeerBodyTests {
 
     /// Two of them who do the same do not do it as one.
     @Test func eachBreathesInItsOwnTime() throws {
-        let deer = (0..<3).map { Deer(id: $0, kind: .doe, herd: 0, place: SIMD2(10, 20), heading: 0.7, doing: .minds(9)) }
+        // Grazing: whoever minds looks round, and each of them another way.
+        let deer = (0..<3).map { Deer(id: $0, kind: .doe, herd: 0, place: SIMD2(10, 20), heading: 0.7, doing: .grazes(9)) }
         let nodes = try #require(WildlifeNodes(deer, in: .module))
         for _ in 0..<20 { nodes.show(deer, seconds: Self.picture, eye: SIMD3(16, 6, 20)) { _ in 5 } }
         let backs = nodes.bodies.map { body in body.bones.map(\.simdWorldPosition) }
@@ -165,7 +294,7 @@ struct DeerBodyTests {
 
     /// SceneKit leaves out what it takes to be out of sight, and it goes by a box. So no part of one is ever outside its own.
     @Test(arguments: Deer.Kind.allCases) func allOfItIsInItsBox(kind: Deer.Kind) throws {
-        let body = try body(kind), figure = body.model.figure, (low, high) = body.near.boundingBox
+        let body = try body(kind), figure = body.model.figure, box = body.near.boundingBox, low = SIMD3<Float>(box.min), high = SIMD3<Float>(box.max)
         var outside: [String] = []
         func look(_ what: String) {
             let moves = zip(body.bones, figure.unposed).map { bone, unposed in body.near.simdConvertTransform(bone.simdWorldTransform, from: nil) * unposed }
@@ -174,8 +303,8 @@ struct DeerBodyTests {
                 var at = SIMD4<Float>.zero
                 let point = SIMD4(figure.points[i], 1)
                 for k in 0..<4 { at += moves[Int(figure.holds[i][k])] * point * figure.weights[i][k] }
-                let isInside = at.x > low.x && at.y > low.y && at.z > low.z && at.x < high.x && at.y < high.y && at.z < high.z
-                if !isInside { outside.append("\(what): \(at)") }
+                let there = SIMD3(at.x, at.y, at.z)
+                if any(there .< low) || any(there .> high) { outside.append("\(what): \(there)") }
             }
         }
         live(body, deer(.grazes(9)), 3)
@@ -208,5 +337,25 @@ struct DeerBodyTests {
         // Five seconds at that speed are seven strides and a half.
         let strides = try heard(8.4, .flees(1))
         #expect((6...8).contains(strides), "\(strides)")
+    }
+
+    /// And that is when its left forehoof comes down, not at some other moment of the stride.
+    @Test(arguments: [3.6, 5.3, 8.4]) func itIsHeardAsItsHoofComesDown(speed: Double) throws {
+        let body = try body()
+        var deer = deer(.flees(1)), highs: [Float] = [], heard: [Int] = []
+        deer.speed = speed
+        for picture in 0..<150 {
+            deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * speed * Self.picture
+            if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) { heard.append(picture) }
+            highs.append(hoofs(body)[0].y - 5)
+        }
+        // Once it is under way.
+        let low = try #require(highs.dropFirst(60).min()), high = try #require(highs.dropFirst(60).max()), times = heard.filter { $0 > 60 }
+        #expect(times.count > 3)
+        for time in times {
+            let (before, then) = ((highs[time - 2] - low) / (high - low), (highs[time] - low) / (high - low))
+            print("HOOF \(speed) \(time) \(before) \(then) of \(low) to \(high)")
+            #expect(then < 0.12 && before > 0.2, "\(before) of the way up, and then \(then)")
+        }
     }
 }

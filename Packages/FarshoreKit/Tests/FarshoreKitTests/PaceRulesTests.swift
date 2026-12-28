@@ -57,12 +57,29 @@ struct PaceRulesTests {
         #expect(last == 1 && most < 0.2 && zip(parts, parts.dropFirst()).allSatisfy { $0 <= $1 }, "\(parts)")
     }
 
+    /// Round on the spot is a matter of many short steps: a whole stride takes it round by less than a quarter turn.
+    @Test func turningItTakesShortSteps() {
+        var legs = PaceRules.Legs(), taken = 0.0, last = 0.0
+        for _ in 0..<90 {
+            legs.go(0, turning: 1.5 / 30, seconds: 1.0 / 30, strides)
+            let phase = legs.mix.last?.phase ?? 0
+            taken += phase - last - floor(phase - last)
+            last = phase
+        }
+        let round = 4.5 / taken
+        #expect((0.6...1.2).contains(round), "\(round) in one stride")
+        #expect(legs.mix.last?.pace == .walk && legs.moving == 1 && legs.along < 0.05, "\(legs)")
+        // Straight on they are as long as they were measured.
+        for _ in 0..<60 { legs.go(1.08 / 30, seconds: 1.0 / 30, strides) }
+        #expect(legs.along > 0.95)
+    }
+
     /// The left forehoof lands when it did in the pace before, or it would have to be in two places while they mix.
-    @Test func itGoesOverWithTheSameHoofOnTheGround() throws {
+    @Test(arguments: [60, 67, 74, 81]) func itGoesOverWithTheSameHoofOnTheGround(walking: Int) throws {
         var paces = strides
         paces.landing = [.walk: 0.2, .trot: 0.7, .canter: 0.45, .flight: 0.1]
         var legs = PaceRules.Legs()
-        for _ in 0..<60 { legs.go(1.0 / 30, seconds: 1.0 / 30, paces) }
+        for _ in 0..<walking { legs.go(1.0 / 30, seconds: 1.0 / 30, paces) }
         for _ in 0..<15 where legs.mix.count < 2 { legs.go(3.6 / 30, seconds: 1.0 / 30, paces) }
         let walk = try #require(legs.mix.first { $0.pace == .walk }), trot = try #require(legs.mix.first { $0.pace == .trot })
         let walked = walk.phase - 0.2, trots = trot.phase - 0.7, apart = trots - walked - (trots - walked).rounded()

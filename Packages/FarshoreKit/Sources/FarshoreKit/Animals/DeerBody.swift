@@ -25,7 +25,7 @@ final class DeerBody {
     private var low: Float = 0
     private var last: (place: SIMD2<Double>, heading: Double)?
     /// What went by while it was too far away for every picture.
-    private var missed = (seconds: 0.0, metres: 0.0, pictures: 0)
+    private var missed = (seconds: 0.0, metres: 0.0, turned: 0.0, pictures: 0)
 
     /// Metres. The full skin up to there. Once it has the other one, it has to come a little nearer to get it back.
     static let full: Float = 26, again: Float = 23
@@ -53,20 +53,21 @@ final class DeerBody {
         let foot = ground(deer.place), at = SIMD3(Float(deer.place.x), Float(foot), Float(deer.place.y)), away = simd_distance(at, eye)
         node.simdTransform = simd_float4x4(simd_quatf(angle: Float(deer.heading), axis: SIMD3(0, 1, 0)))
         node.simdPosition = at
-        let went = last.map { simd_distance($0.place, deer.place) } ?? 0, turned = last.map { deer.heading - $0.heading } ?? 0
-        let isNew = last == nil
+        let isNew = last.map { simd_distance($0.place, deer.place) > 3 } ?? true
+        let before = isNew ? (place: deer.place, heading: deer.heading) : last ?? (deer.place, deer.heading)
         last = (deer.place, deer.heading)
         node.isHidden = away > Self.gone
         (near.isHidden, far.isHidden) = away < (near.isHidden ? Self.again : Self.full) ? (false, true) : (true, false)
-        // It has been put there.
-        if isNew || went > 3 { rest(deer) }
+        // It has been put there, and has not run all that way.
+        if isNew { rest(deer) }
         guard !node.isHidden else { return false }
-        // From far off nobody sees every one of its steps. Turning, it takes steps as well.
-        missed = (missed.seconds + seconds, missed.metres + went + abs(turned) * 0.35, missed.pictures + 1)
-        stance.turn(by: Float(turned))
+        let way = deer.place - before.place, turned = deer.heading - before.heading, (sine, cosine) = (sin(deer.heading), cos(deer.heading))
+        stance.leave(SIMD2(Float(way.x * cosine - way.y * sine), Float(way.x * sine + way.y * cosine)), turning: Float(turned))
+        // From far off nobody sees every one of its steps.
+        missed = (missed.seconds + seconds, missed.metres + simd_length(way), missed.turned + turned, missed.pictures + 1)
         guard missed.pictures >= (away < 45 ? 1 : away < 90 ? 2 : 4), missed.seconds > 0 else { return false }
-        defer { missed = (0, 0, 0) }
-        return move(deer, missed.seconds, missed.metres, foot, ground)
+        defer { missed = (0, 0, 0, 0) }
+        return move(deer, foot, ground)
     }
 
     /// Small, there, and with both skins, for a picture that nobody sees.
@@ -78,16 +79,16 @@ final class DeerBody {
 
     /// Whatever it is about, it has been at that for a while.
     private func rest(_ deer: Deer) {
-        (legs, low, gaze, missed) = (PaceRules.Legs(), 0, 0, (0, 0, 0))
+        (legs, low, gaze, missed) = (PaceRules.Legs(), 0, 0, (0, 0, 0, 0))
         if case .grazes = deer.doing { down = 1 } else { down = 0 }
         keen = 0
         stance.put((down == 1 ? model.graze : model.stand).pose(at: clock).ankles)
     }
 
-    private func move(_ deer: Deer, _ seconds: Double, _ metres: Double, _ foot: Double, _ ground: (SIMD2<Double>) -> Double) -> Bool {
+    private func move(_ deer: Deer, _ foot: Double, _ ground: (SIMD2<Double>) -> Double) -> Bool {
+        let seconds = missed.seconds, before = legs.mix.last
         clock += seconds
-        let before = legs.mix.last
-        legs.go(metres, seconds: seconds, model.strides)
+        legs.go(missed.metres, turning: missed.turned, seconds: seconds, model.strides)
 
         // Down it takes its time, and up it does not if something is the matter.
         var (isDown, isKeen, isAfraid) = (false, 0.0, deer.fear > 0.2)
@@ -104,21 +105,17 @@ final class DeerBody {
         let standing = model.stand.pose(at: clock).toward(model.alert.pose(at: clock), Float(keen)), eating = model.graze.pose(at: clock)
         let lower = simd_smoothstep(0, 1, Float(down))
         var pose = standing.toward(eating, lower)
-        // Its feet are where it has put them, and go where they belong one by one.
-        stance.stand(toward: down > 0.25 && isDown ? eating.ankles : standing.ankles, seconds: seconds)
-        pose.ankles = stance.spots
-        if legs.moving > 0 {
-            var going: Figure.Pose?, whole = 0.0
-            for one in legs.mix where one.part > 0 {
-                guard let next = model.paces[one.pace]?.pose(through: one.phase) else { continue }
-                whole += one.part
-                going = going?.toward(next, Float(one.part / whole)) ?? next
-            }
-            if let going {
-                pose = pose.toward(going, Float(legs.moving))
-                stance.put(pose.ankles)
-            }
+        if let going = stride() {
+            // Its legs swing as far as it gets on, and are lifted all the same.
+            let ankles = pose.ankles, ahead = simd_quatf(angle: Float(legs.ahead), axis: SIMD3(0, 1, 0))
+            pose = pose.toward(going, Float(legs.along))
+            for i in ankles.indices { pose.ankles[i].y = simd_mix(ankles[i].y, going.ankles[i].y, Float(legs.moving)) }
+            stance.go(toward: pose.ankles.map(ahead.act), seconds: seconds)
+        } else {
+            // Its feet are where it has put them, and go where they belong one by one.
+            stance.stand(toward: down > 0.25 && isDown ? eating.ankles : standing.ankles, seconds: seconds)
         }
+        pose.ankles = stance.spots
         look(&pose, deer, seconds, lower)
 
         let (sine, cosine) = (sin(deer.heading), cos(deer.heading))
@@ -127,6 +124,17 @@ final class DeerBody {
             return Float(ground(deer.place + SIMD2(x * cosine + z * sine, z * cosine - x * sine)) - foot)
         })
         return isRunning(deer) && hasLanded(before, legs.mix.last)
+    }
+
+    /// What its legs do under way: all of the paces that it is in just now. `nil` while it stands.
+    private func stride() -> Figure.Pose? {
+        var going: Figure.Pose?, whole = 0.0
+        for one in legs.mix where one.part > 0 {
+            guard let next = model.paces[one.pace]?.pose(through: one.phase) else { continue }
+            whole += one.part
+            going = going?.toward(next, Float(one.part / whole)) ?? next
+        }
+        return going
     }
 
     private func isRunning(_ deer: Deer) -> Bool { if case .flees = deer.doing { deer.speed > 3 } else { false } }

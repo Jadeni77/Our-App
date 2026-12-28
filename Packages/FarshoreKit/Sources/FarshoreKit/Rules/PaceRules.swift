@@ -29,6 +29,11 @@ enum PaceRules {
     private static let doubt = 0.25
     /// Seconds from one into the next.
     private static let over = 0.28
+    /// Turning by one radian it takes as many steps as for that many metres straight on. Its hooves are not far from its middle, so
+    /// while one of them stands on the ground it can only go round by so much.
+    private static let round = 1.15
+    /// Metres that it gets on by, from when a hoof comes down until it is under it.
+    private static let under = 0.34
 
     static func pace(at speed: Double, after last: Pace?) -> Pace {
         func fits(_ speed: Double) -> Pace { most.first { speed <= $0.speed }?.pace ?? .flight }
@@ -50,16 +55,24 @@ enum PaceRules {
         private(set) var mix: [Going] = []
         /// 0 is standing, 1 is under way.
         private(set) var moving = 0.0
-        /// Metres a second, as it is seen: a step more or less in one picture is not to be seen in the legs.
-        private(set) var speed = 0.0
+        /// How far its legs swing, 0…1: turning on the spot it lifts them and hardly puts them forward.
+        private(set) var along = 0.0
+        /// Radians that a hoof comes down ahead of where it belongs: the deer is right over it halfway through the time that it stands there.
+        private(set) var ahead = 0.0
+        /// Metres and radians a second, as they are seen: a step more or less in one picture is not to be seen in the legs.
+        private(set) var speed = 0.0, spin = 0.0
 
-        mutating func go(_ distance: Double, seconds: Double, _ strides: Strides) {
+        /// - Parameter turning: by how much it has gone round meanwhile.
+        mutating func go(_ distance: Double, turning: Double = 0, seconds: Double, _ strides: Strides) {
             guard seconds > 0 else { return }
-            speed += (distance / seconds - speed) * (1 - exp(-seconds * 14))
+            let soon = 1 - exp(-seconds * 14)
+            speed += (distance / seconds - speed) * soon
+            spin += (turning / seconds - spin) * soon
             if distance == 0, speed < 0.02 { speed = 0 }
-            let t = min(max(speed / 0.55, 0), 1)
+            if turning == 0, abs(spin) < 0.02 { spin = 0 }
+            let fast = hypot(speed, spin * PaceRules.round), t = min(fast / 0.8, 1)
             moving = t * t * (3 - 2 * t)
-            guard moving > 0 else { return mix = [] }
+            guard moving > 0 else { return (mix, along, ahead) = ([], 0, 0) }
 
             let now = PaceRules.pace(at: speed, after: mix.last?.pace)
             if let last = mix.last, last.pace != now {
@@ -69,8 +82,10 @@ enum PaceRules {
                 mix = [Going(pace: now, phase: 0, part: 1)]
             }
             // Only just moving, its steps are as short as it is slow.
-            let reach = max(moving, 0.4)
-            for i in mix.indices { mix[i].phase = GaitRules.advance(mix[i].phase, by: distance, stride: strides[mix[i].pace].stride * reach) }
+            let reach = max(moving, 0.4), steps = hypot(distance, turning * PaceRules.round)
+            for i in mix.indices { mix[i].phase = GaitRules.advance(mix[i].phase, by: steps, stride: strides[mix[i].pace].stride * reach) }
+            along = moving * speed / fast
+            ahead = PaceRules.under * reach * spin / fast
             guard mix.count > 1 else { return }
             // The latest takes over from all of the others.
             let part = min(mix[mix.count - 1].part + seconds / PaceRules.over, 1), others = mix.dropLast().map(\.part).reduce(0, +)

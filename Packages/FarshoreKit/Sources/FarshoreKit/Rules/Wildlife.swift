@@ -119,8 +119,8 @@ struct Wildlife: Sendable {
             if deer[i].fear >= DeerRules.looking { return look(i) }
             let far = simd_distance(goal, deer[i].place)
             if far < minds[i].nearest - 0.1 { (minds[i].nearest, minds[i].stuck) = (far, 0) } else { minds[i].stuck += seconds }
-            // There, or as near as it gets.
-            if far < 0.5 { graze(i) } else if minds[i].stuck > 4 { moveOn(i, hour, ground, after: false) }
+            // There, or as near as it gets: it eats what there is, and sets out again later.
+            if far < 0.5 || minds[i].stuck > 4 { graze(i) }
         case .looks(let long):
             deer[i].doing = .looks(long + seconds)
             guard long > DeerRules.look, deer[i].fear < DeerRules.easy else { return false }
@@ -199,7 +199,7 @@ struct Wildlife: Sendable {
         var second: SIMD2<Double>?
         for _ in 0..<24 {
             let way = random.nextDouble() * 2 * .pi, there = middle + SIMD2(sin(way), cos(way)) * far * (0.25 + 0.75 * random.nextDouble().squareRoot())
-            guard ground.isDry(there), ground.canStand(there), ground.isClear(there, 0.6), ground.isWild(there) else { continue }
+            guard ground.isDry(there), ground.canStand(there), ground.isClear(there, 0.6) else { continue }
             let isTaken = deer.contains { other in
                 guard other.id != one else { return false }
                 if case .walks(let goal) = other.doing, simd_distance(goal, there) < 2.6 { return true }
