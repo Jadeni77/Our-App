@@ -119,6 +119,10 @@ struct ActionButtonTests {
         ///   be held. It has to be for longer than a button takes to go.
         init(_ offer: Offer, pace: Double) throws {
             game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: pace)
+            (game.settings.who, game.settings.learned) = (.woman, Set(Lesson.allCases))
+            // There is a picture, they go to the island, and they are there.
+            show(offer)
+            game.begin()
             show(offer)
             window.rootViewController = UIHostingController(rootView: PlayView(game: game))
             window.isHidden = false
@@ -158,6 +162,18 @@ struct ActionButtonTests {
         #expect(await eventually { !glass.pads.contains { $0 === old } })
         #expect(await eventually { !glass.asked.isEmpty }, "it was let go of for them")
         #expect(glass.asked == [.build])
+    }
+
+    /// **One more thing to do with it is the same button.** Whoever comes to a stop with a log on their shoulder has a finger on it already.
+    @Test func whatCanBeHeldAsWellIsTheSameButton() async throws {
+        let glass = try Glass(Offer(tap: .putDown), pace: 0.1), pad = try #require(glass.pads.first)
+        glass.press(pad)
+        glass.show(Offer(tap: .putDown, hold: .buildShelter))
+        #expect(glass.pads.count == 1 && glass.pads.first === pad)
+        #expect(await eventually { !glass.asked.isEmpty })
+        #expect(glass.asked == [.buildShelter])
+        glass.show(Offer(tap: .putDown))
+        #expect(glass.pads.count == 1 && glass.pads.first === pad)
     }
 
     /// A button that goes while they lean on it lets go. What they had begun is not done after it

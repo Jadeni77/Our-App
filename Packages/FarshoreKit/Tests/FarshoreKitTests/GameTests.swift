@@ -580,7 +580,7 @@ struct GameTests {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
                 game.lean(on: offer)
-                #expect(asked.all.isEmpty == (hold != nil), "\(tap)")
+                #expect(asked.all.isEmpty == (hold != nil || tap.waits), "\(tap)")
                 game.lift()
                 #expect(asked.all == [asks] && game.reply == nil, "\(tap)")
             }
@@ -593,6 +593,57 @@ struct GameTests {
                 #expect(await eventually { asked.all == [asks] }, "\(hold)")
             }
         }
+    }
+
+    /// **As long as they walk with a log there is only a tap on the button**, and there is more on it as soon as they have stopped. Whoever has a finger
+    /// on it by then has not put the log down with that: it is held for a shelter, and only if it leaves again was it a tap.
+    @Test func whoPressesAMomentTooSoonMayStillHold() async {
+        let walking = Offer(tap: .putDown), stopped = Offer(tap: .putDown, hold: .buildShelter)
+        let (game, asked) = standing(at: walking)
+        game.lean(on: walking)
+        #expect(asked.all.isEmpty && !game.isHolding)
+        game.hear(news(offer: stopped))
+        #expect(await eventually { !asked.all.isEmpty })
+        #expect(asked.all == [.buildShelter])
+        game.lift()
+        #expect(asked.all == [.buildShelter] && game.reply == nil)
+
+        for offer in [walking, stopped] {
+            let (game, asked) = standing(at: walking, pace: 5000)
+            game.lean(on: walking)
+            game.hear(news(offer: offer))
+            #expect(asked.all.isEmpty)
+            game.lift()
+            #expect(asked.all == [.putDown] && game.reply == nil)
+        }
+        // By then there is another button, and that is not the one that they have pressed.
+        let (last, after) = standing(at: walking)
+        last.lean(on: walking)
+        last.hear(news(offer: Offer(tap: .burn(Self.fire, isOut: false), hold: .buildShelter)))
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(!last.isHolding && after.all.isEmpty)
+        last.lift()
+        #expect(after.all == [.putDown])
+    }
+
+    /// They walk off with a finger on it, and what it was held for is not there any more. The button has something else to say at once.
+    @Test func whatIsNotThereAnyMoreIsNotHeld() async {
+        for after in [Offer.nothing, Offer(tap: .putDown), Offer(hold: .takeLog(UUID()))] {
+            let (game, asked) = standing(at: Offer(hold: .buildFire), pace: 5000)
+            game.lean(on: Offer(hold: .buildFire))
+            #expect(game.isHolding)
+            game.hear(news(offer: after, carried: Self.plenty))
+            #expect(!game.isHolding, "\(after)")
+            game.lift()
+            #expect(asked.all.isEmpty && game.reply == nil)
+        }
+        // It could have been a tap still, and what that does is there.
+        let (game, asked) = standing(at: Self.atAFire, pace: 5000)
+        game.lean(on: Self.atAFire)
+        game.hear(news(offer: Offer(tap: Self.atAFire.tap), carried: Self.plenty))
+        #expect(asked.all.isEmpty)
+        game.lift()
+        #expect(asked.all == [.feed(Self.fire)])
     }
 
     /// Each of them once, and nothing else that the island has to say.

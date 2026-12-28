@@ -120,8 +120,9 @@ final class Game {
     @ObservationIgnored private var holdTask: Task<Void, Never>?
     @ObservationIgnored private var replyTask: Task<Void, Never>?
     @ObservationIgnored private var packTask: Task<Void, Never>?
-    /// What the finger on the button will have done if it leaves now.
+    /// What the finger on the button will have done if it leaves now, and if it stays.
     @ObservationIgnored private var tapped: ContextualAction?
+    @ObservationIgnored private var held: ContextualAction?
     /// Where presses go: to the island, once there is one.
     @ObservationIgnored var ask: (IslandEngine.Request) -> Void = { _ in }
     /// Whether the app is the one in front, and not behind a call.
@@ -236,6 +237,7 @@ final class Game {
         }
         // What it says is about what is on it.
         if news.offer != before.offer, !isRehearsing { reply = nil }
+        goOnHolding(for: news.offer)
         if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
         listenToHeart()
     }
@@ -424,24 +426,41 @@ final class Game {
     func lean(on offer: Offer) {
         letGoOfTheButton()
         reply = nil
-        guard let held = offer.hold else { offer.tap.map(press); return }
+        guard offer.hold != nil || offer.tap?.waits == true else { offer.tap.map(press); return }
         tapped = offer.tap
+        if let held = offer.hold { count(held) } else { haptics.play(.light) }
+    }
+
+    /// With the finger on it something else has come to be on the button. What is not there any more is not held for, and what can be held for only
+    /// now begins to count.
+    private func goOnHolding(for offer: Offer) {
+        if let held, offer.hold != held {
+            let tapped = tapped
+            letGoOfTheButton()
+            self.tapped = tapped
+        }
+        if held == nil, let tapped, offer.tap == tapped, let held = offer.hold { count(held) }
+    }
+
+    /// The finger has to stay for a moment for that.
+    private func count(_ held: ContextualAction) {
         if tapped == nil {
             guard !refuses(held) else { return }
             hold(true)
         }
         haptics.play(.light)
-        holdTask = Task { [weak self, pace] in
-            if offer.tap != nil {
+        self.held = held
+        holdTask = Task { [weak self, pace, tapped] in
+            if tapped != nil {
                 try? await Task.sleep(for: .seconds(Self.tapping * pace))
                 guard let self, !Task.isCancelled else { return }
-                tapped = nil
+                self.tapped = nil
                 haptics.play(.light)
                 hold(true)
             }
             try? await Task.sleep(for: .seconds(Self.holding * pace))
             guard let self, !Task.isCancelled else { return }
-            holdTask = nil
+            (holdTask, self.held) = (nil, nil)
             press(held)
             hold(false)
         }
@@ -460,10 +479,9 @@ final class Game {
     /// - Returns: whether there was anything.
     @discardableResult
     func letGoOfTheButton() -> Bool {
-        guard let unfinished = holdTask else { return false }
-        unfinished.cancel()
-        holdTask = nil
-        tapped = nil
+        guard holdTask != nil || tapped != nil else { return false }
+        holdTask?.cancel()
+        (holdTask, tapped, held) = (nil, nil, nil)
         hold(false)
         return true
     }

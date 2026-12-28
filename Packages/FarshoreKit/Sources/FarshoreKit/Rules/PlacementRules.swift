@@ -76,6 +76,15 @@ public enum ContextualAction: Hashable, Sendable {
         }
     }
 
+    /// Whether a tap may turn out to be the beginning of a hold. With a log on their shoulder there is something to hold for as soon as they
+    /// come to a stop, and by then there can be a finger on the button.
+    public var waits: Bool {
+        switch self {
+        case .putDown, .burn: return true
+        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog: return false
+        }
+    }
+
     /// What it uses up. The button shows it and the engine takes it, and both ask here.
     public var price: Stock {
         switch self {
@@ -198,7 +207,7 @@ public enum PlacementRules {
     /// was not there could not tell anybody what is missing. An axe is the exception: whoever
     /// has never had one is not waiting for it, and would be told about it wherever they stood.
     ///
-    /// **What takes them a while is only offered to whoever has stopped.** The button would
+    /// **What can be done almost anywhere is only offered to whoever has stopped.** The button would
     /// come and go with every tree that they walk past.
     ///
     /// **A shelter is taken apart by whoever looks at it.** Whoever has it at their back wants a fire in front of it.

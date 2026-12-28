@@ -32,7 +32,8 @@ struct PlayView: View {
                     ActionButton(game: game, offer: game.island.offer, isLeftHanded: isLeftHanded)
                         // A new thing to do is a new button: it comes in as one,
                         // and a press begun on the last one is not a press on it.
-                        .id(game.island.offer)
+                        // One more that can be held for is not: a finger may be there already.
+                        .id(game.island.offer.main)
                         .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
