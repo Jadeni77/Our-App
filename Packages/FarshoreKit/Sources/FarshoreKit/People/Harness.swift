@@ -132,7 +132,7 @@ final class Harness {
         }
         let geometry = mesh.geometry()
         geometry.materials = [paint]
-        return Person.skin(geometry, weights: weights, holds: holds, bones: bones, unposed: figure.unposed)
+        return Skin.node(geometry, Skin.Hold(weights, by: holds), bones: bones, unposed: figure.unposed)
     }
 }
 

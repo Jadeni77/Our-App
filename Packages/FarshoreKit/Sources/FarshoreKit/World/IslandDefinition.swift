@@ -22,15 +22,18 @@ public struct IslandDefinition: Sendable, Equatable {
     /// Which way you look when you first open your eyes there: a heading, as
     /// `LocomotionRules` has them.
     public let outlook: Double
+    /// The deer that live there, group by group.
+    public let herds: [Herd]
 
     public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double,
-                landing: SIMD2<Double>? = nil, outlook: Double = 0) {
+                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = []) {
         self.assetName = assetName
         self.cellSize = cellSize
         self.heightScale = heightScale
         self.seaLevel = seaLevel
         self.landing = landing
         self.outlook = outlook
+        self.herds = herds
     }
 
     /// A crescent bay that faces the sunset, a headland either side of it,
@@ -48,5 +51,15 @@ public struct IslandDefinition: Sendable, Equatable {
                                                     heightScale: 64.0,
                                                     seaLevel: 12.0,
                                                     landing: SIMD2(240, 262),
-                                                    outlook: -1.45)
+                                                    outlook: -1.45,
+                                                    herds: [
+                                                        // On the grass behind the beach, in sight of the landing.
+                                                        Herd([.doe, .doe, .doe], open: [SIMD2(252, 308), SIMD2(240, 338)], shade: [SIMD2(268, 338), SIMD2(272, 356)]),
+                                                        // The meadow inland.
+                                                        Herd([.buck, .doe, .doe], open: [SIMD2(294, 250), SIMD2(340, 258)], shade: [SIMD2(330, 236), SIMD2(310, 236)]),
+                                                        // The north end of the bay.
+                                                        Herd([.buck], open: [SIMD2(178, 170), SIMD2(160, 169)], shade: [SIMD2(172, 152)]),
+                                                        // The southern headland.
+                                                        Herd([.doe, .doe], open: [SIMD2(188, 430), SIMD2(166, 436)], shade: [SIMD2(172, 404)]),
+                                                    ])
 }

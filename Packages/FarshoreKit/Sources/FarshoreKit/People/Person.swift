@@ -450,22 +450,16 @@ final class Person {
     // MARK: - The body
 
     private static func build(_ figure: Figure, _ paints: [SCNMaterial]) -> (skins: [SCNNode], bones: [SCNNode], eyes: SCNMorpher?) {
-        let bones = figure.bones.map { bone in
-            let node = SCNNode()
-            node.name = bone.name
-            node.simdPosition = bone.offset
-            return node
-        }
-        for (i, bone) in figure.bones.enumerated() where bone.parent >= 0 { bones[bone.parent].addChildNode(bones[i]) }
-
+        let bones = Skin.bones(of: figure)
         let sources: [SCNGeometrySource] = [.points(figure.points), .normals(figure.normals), .uvs(figure.uvs)]
+        let hold = Skin.Hold(figure.weights, by: figure.holds)
         let skins = [false, true].map { isHair in
             let worn = zip(figure.parts, paints).filter { ($0.0.material == hair) == isHair }
             let geometry = SCNGeometry(sources: sources, elements: worn.map { part, _ in
                 SCNGeometryElement(indices: Array(figure.indices[part.first..<(part.first + part.count)]), primitiveType: .triangles)
             })
             geometry.materials = worn.map(\.1)
-            let skin = Self.skin(geometry, weights: figure.weights, holds: figure.holds, bones: bones, unposed: figure.unposed)
+            let skin = Skin.node(geometry, hold, bones: bones, unposed: figure.unposed)
             if !isHair { skin.morpher = lids(of: figure, geometry.elements) }
             // Hair stands up in strips, and each would draw a dark line across the next.
             // The head under it has a shadow already.
@@ -485,23 +479,6 @@ final class Person {
         // Never without the normals: SceneKit makes some up then, and whoever blinks is black from head to foot.
         morpher.targets = [SCNGeometry(sources: [.points(off), .normals(figure.turns(after: off))], elements: elements)]
         return morpher
-    }
-
-    /// Something that is held by bones, and moves as they do.
-    static func skin(_ geometry: SCNGeometry, weights: [SIMD4<Float>], holds: [SIMD4<UInt16>], bones: [SCNNode], unposed: [simd_float4x4]) -> SCNNode {
-        let parts = SCNGeometrySource(data: weights.withUnsafeBytes { Data($0) }, semantic: .boneWeights,
-                                      vectorCount: weights.count, usesFloatComponents: true, componentsPerVector: 4,
-                                      bytesPerComponent: 4, dataOffset: 0, dataStride: MemoryLayout<SIMD4<Float>>.stride)
-        let which = SCNGeometrySource(data: holds.withUnsafeBytes { Data($0) }, semantic: .boneIndices,
-                                      vectorCount: holds.count, usesFloatComponents: false, componentsPerVector: 4,
-                                      bytesPerComponent: 2, dataOffset: 0, dataStride: MemoryLayout<SIMD4<UInt16>>.stride)
-        let skin = SCNNode(geometry: geometry)
-        skin.skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: unposed.map { NSValue(scnMatrix4: SCNMatrix4($0)) },
-                                  boneWeights: parts, boneIndices: which)
-        skin.skinner?.skeleton = bones[0]
-        // Modelled with arms out; what they are doing now fits in the same box.
-        skin.boundingBox = (SCNVector3(-1.1, -0.6, -1.1), SCNVector3(1.1, 2.2, 1.1))
-        return skin
     }
 
     /// What the file of a figure calls that part of it.

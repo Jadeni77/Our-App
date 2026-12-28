@@ -1,0 +1,66 @@
+import Foundation
+
+/// What a deer notices, how much it minds, and how fast it is.
+///
+/// There is no button for being quiet, and nothing that says how well it is going. Both can be seen: how fast somebody
+/// goes is up to their thumb, and whether a deer has noticed is up to its head.
+enum DeerRules {
+    /// Metres. How far off a deer notices somebody who goes that fast.
+    ///
+    /// - Parameter side: which way they are from where it is looking, in radians. Behind it, it does not see them.
+    static func reach(speed: Double, doing: Deer.Doing, side: Double, isDark: Bool, nerves: Double) -> Double {
+        let share = min(max(speed / LocomotionRules.walkSpeed, 0), 1), known = 5 + 35 * pow(share, 1.3)
+        let attention: Double
+        switch doing {
+        case .grazes: attention = abs(side) > 2.4 ? 0.5 : 0.7
+        case .walks: attention = 0.85
+        case .minds, .flees: attention = 1
+        case .looks: attention = 1.15
+        }
+        return known * attention * (isDark ? 0.8 : 1) * (1 + 0.35 * nerves)
+    }
+
+    /// What has become of its fear after that long, with somebody that far away whom it would notice from `reach`.
+    static func fear(_ fear: Double, reach: Double, away: Double, seconds: Double) -> Double {
+        let near = reach / max(away, 0.5)
+        let change = near > 1 ? 0.25 + 1.3 * (near - 1) : -0.16 * (1 - near)
+        return min(max(fear + change * seconds, 0), 1)
+    }
+
+    /// With that much of it it looks up, and with that little it goes back to what it was at.
+    static let looking = 0.25, easy = 0.10
+    /// Seconds that it looks for at least.
+    static let look = 2.2
+    /// Metres. Nearer than that nobody gets who is on their feet.
+    static let tooNear = 4.0
+
+    // MARK: - How fast
+
+    static let walk = 1.08, trot = 3.4, canter = 4.8, flight = 8.3
+
+    /// How fast it runs from something that far away. Out of sight it does not run any more.
+    static func running(from away: Double) -> Double {
+        switch away {
+        case ..<42: return flight
+        case ..<58: return canter
+        case ..<72: return trot
+        default: return 0
+        }
+    }
+
+    /// Metres a second that it gets faster every second, and slower: at ease, and running for its life.
+    static let ease = (faster: 1.6, slower: 2.2), haste = (faster: 9.0, slower: 5.0)
+
+    /// Radians a second that it can turn at that speed. It wheels round on the spot, and at a gallop it takes some metres.
+    static func turning(_ speed: Double) -> Double { 5.0 / (1 + speed * 0.32) }
+    /// At ease nobody turns that quickly.
+    static let strolling = 1.7
+
+    /// What there is to be heard, how far, and how much of a fright it is.
+    enum Racket: Sendable {
+        /// An axe going into a tree, and a tree coming down.
+        case chopping, tree
+        var reach: Double { self == .chopping ? 60 : 45 }
+        var fright: Double { self == .chopping ? 0.55 : 1 }
+    }
+}
