@@ -381,6 +381,28 @@ struct RaisingTests {
         #expect(all.count > 3 && all.allSatisfy { !plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) }, "there is a hole in it")
     }
 
+    /// **Whoever had to stand nearer because something is in the way stands in what they have just put there.** It holds nobody until they have stepped
+    /// out of it, and from then on it does.
+    @Test(arguments: [0, 1], [0.12, -0.12]) func whoeverStandsInItIsNotHeldByIt(built: Int, aside: Double) throws {
+        let plot = try Plot(built: built)
+        try plot.lift(from: SIMD2(0.3, 2))
+        let log = try #require(plot.logs.carried), part = (plot.shelters.all.first ?? plot.bare).part(for: log.length), stand = Shelter.stand(for: part)
+        let at = plot.bare.spot(stand.x + aside, stand.y + 0.06)
+        plot.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.24 + hypot(aside, 0.06) - Obstacles.body, top: 0.3))
+        try plot.begin()
+        plot.go(6) { plot.player.carried == nil && !plot.player.isHauling }
+        let put = try #require(plot.shelters.logs.last), all = Carpentry(plot.place, on: plot.terrain).pieces(of: part, put.load, lying: put.lie)
+        let here = SIMD2(plot.player.worldX, plot.player.worldZ), from = plot.own
+        let room = all.map { hypot($0.x - here.x, $0.z - here.y) - $0.radius - Obstacles.body }.min() ?? 1
+        #expect(room < -0.05, "they stand \(room) m from it")
+        #expect(plot.obstacles.isClear(x: here.x, z: here.y, radius: Obstacles.body - 0.001), "it holds them, at \(from)")
+        plot.go(0.6)
+        #expect(simd_distance(plot.own, from) < 0.01, "it has moved them from \(from) to \(plot.own)")
+        plot.go(1.5, input: SIMD2(0, 1), heading: plot.place.yaw)
+        #expect(plot.own.y > from.y + 0.8, "they are still at \(plot.own)")
+        #expect(!all.isEmpty && all.allSatisfy { !plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) }, "there is a hole in it")
+    }
+
     /// **Nobody puts a log down in one**, not even whoever passes out in there. The rest of the roof goes there, and then nobody gets at it.
     @Test func noLogIsPutDownInIt() throws {
         let plot = try Plot(built: 4)

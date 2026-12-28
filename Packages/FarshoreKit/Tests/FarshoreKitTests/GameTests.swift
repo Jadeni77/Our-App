@@ -495,7 +495,7 @@ struct GameTests {
 
     // MARK: - The button
 
-    private static let fire = UUID()
+    private nonisolated static let fire = UUID()
     /// What there is to do at a fire that burns: a stick on it, or an end to it.
     private static let atAFire = Offer(tap: .feed(fire, isOut: false), hold: .putOut(fire, isOut: false))
     private static let plenty = Stock(wood: 8, stone: 8)
@@ -597,8 +597,9 @@ struct GameTests {
 
     /// **As long as they walk with a log there is only a tap on the button**, and there is more on it as soon as they have stopped. Whoever has a finger
     /// on it by then has not put the log down with that: it is held for a shelter, and only if it leaves again was it a tap.
-    @Test func whoPressesAMomentTooSoonMayStillHold() async {
-        let walking = Offer(tap: .putDown), stopped = Offer(tap: .putDown, hold: .buildShelter)
+    @Test(arguments: [(ContextualAction.putDown, IslandEngine.Request.putDown), (.burn(Self.fire, isOut: false), .burn(Self.fire))])
+    func whoPressesAMomentTooSoonMayStillHold(tap: ContextualAction, asks: IslandEngine.Request) async {
+        let walking = Offer(tap: tap), stopped = Offer(tap: tap, hold: .buildShelter)
         let (game, asked) = standing(at: walking)
         game.lean(on: walking)
         #expect(asked.all.isEmpty && !game.isHolding)
@@ -614,16 +615,16 @@ struct GameTests {
             game.hear(news(offer: offer))
             #expect(asked.all.isEmpty)
             game.lift()
-            #expect(asked.all == [.putDown] && game.reply == nil)
+            #expect(asked.all == [asks] && game.reply == nil)
         }
         // By then there is another button, and that is not the one that they have pressed.
         let (last, after) = standing(at: walking)
         last.lean(on: walking)
-        last.hear(news(offer: Offer(tap: .burn(Self.fire, isOut: false), hold: .buildShelter)))
+        last.hear(news(offer: Offer(tap: .placeLog(Self.fire), hold: .buildShelter)))
         try? await Task.sleep(for: .milliseconds(80))
         #expect(!last.isHolding && after.all.isEmpty)
         last.lift()
-        #expect(after.all == [.putDown])
+        #expect(after.all == [asks])
     }
 
     /// They walk off with a finger on it, and what it was held for is not there any more. The button has something else to say at once.
