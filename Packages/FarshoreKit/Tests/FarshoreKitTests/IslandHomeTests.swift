@@ -199,7 +199,8 @@ struct IslandHomeTests: DrivesAnIsland {
     private func build(out trees: [Tree], at place: Shelter.Place, in camp: Camp) throws -> UUID {
         var id: UUID?, n = 0
         for tree in trees.prefix(7) {
-            try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: (0..<2).map { .init(x: tree.thing.x, z: tree.thing.z + 2.4 + Double($0), yaw: .pi / 2) }), worldID: camp.worldID, now: Date())
+            let logs = (0..<2).map { (i: Int) -> FelledTree.Log in FelledTree.Log(x: tree.thing.x, z: tree.thing.z + 2.4 + Double(i), yaw: .pi / 2) }
+            try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: logs), worldID: camp.worldID, now: Date())
             for i in 0..<2 {
                 let log = BuiltShelter.Log(name: LogName(tree: tree.name, n: i), isThinUp: n % 2 == 0)
                 if let id { try camp.store.build(log, into: id, worldID: camp.worldID, now: Date()) } else { id = try camp.store.begin(place, with: log, worldID: camp.worldID, now: Date()) }
