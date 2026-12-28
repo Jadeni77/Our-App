@@ -64,6 +64,28 @@ struct CarpentryTests {
         }
     }
 
+    /// **An axe leans on a post without falling over or going into it:** on its stone, with the end of its handle on the bark, whatever tree the post is from
+    /// and however the ground goes.
+    @Test func anAxeLeansOnAPost() throws {
+        for (i, terrain) in Self.grounds.enumerated() {
+            for seed in 0..<3 {
+                let built = try built(UInt64(i * 3 + seed), on: terrain), load = built.parts[1].log.load, into = built.parts[1].lie.inverse, there = built.carpentry.axe(on: load, lying: built.parts[1].lie)
+                let corners = Axe.parts.flatMap(\.points).map { simd_make_float3(there * SIMD4($0, 1)) }
+                let over = corners.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
+                #expect(over.min()! > -0.02 && over.min()! < 0.004, "it is \(over.min()!) m over the ground")
+                /// How far it is off the bark there.
+                func off(_ corner: SIMD3<Float>) -> Float {
+                    let own = simd_make_float3(into * SIMD4(corner, 1)) * load.size, middle = load.at(own.x).at * load.size, side = SIMD2(own.y - middle.y, own.z - middle.z)
+                    return simd_length(side) - load.bark(own.x, toward: side)
+                }
+                let offs = zip(Axe.parts.flatMap(\.points), corners).map { (up: $0.y, off: off($1)) }, nearest = offs.min { $0.off < $1.off }!
+                #expect(nearest.off > -0.008 && nearest.off < 0.008 && nearest.up < 0.06, "it is \(nearest.off) m from the bark, \(nearest.up) m from the end")
+                let own: simd_float4x4 = built.carpentry.frame.inverse * there, foot = simd_make_float3(own.columns.3), along = simd_make_float3(own.columns.1) * Axe.long
+                #expect(along.y < -0.55 && along.z > 0.12 && along.z < 0.3 && foot.z > 0, "from \(foot), \(along)")
+            }
+        }
+    }
+
     /// The beam is level, lies on both of them, and is bent up and not down.
     @Test func theBeamLiesOnBothPosts() throws {
         for (i, terrain) in Self.grounds.enumerated() {

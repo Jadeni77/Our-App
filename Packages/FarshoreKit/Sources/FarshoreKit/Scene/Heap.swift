@@ -7,7 +7,7 @@ final class Heap: SCNNode {
     /// `nil` in an engine that nobody looks at.
     private let kit: PackKit?
     let loads: [Supply: SCNNode]
-    /// On the other side of the sticks from the sack.
+    /// Their axe, if it is not on their back either. Nobody lays that on the ground: it is where somebody else says.
     let axe: SCNNode
     private(set) var lying: Dropped?
     var outdoors: [SCNMaterial] { kit?.outdoors ?? [] }
@@ -30,12 +30,13 @@ final class Heap: SCNNode {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// - Parameter hasAxe: whether their axe lies there as well.
-    func show(_ dropped: Dropped?, hasAxe: Bool = false, on terrain: Terrain) {
-        guard dropped != lying || hasAxe == axe.isHidden else { return }
+    /// - Parameter there: where their axe is, if it is there as well.
+    func show(_ dropped: Dropped?, axe there: simd_float4x4? = nil, on terrain: Terrain) {
+        axe.isHidden = there == nil
+        if let there { axe.simdTransform = there }
+        guard dropped != lying else { return }
         lying = dropped
         isHidden = dropped == nil
-        axe.isHidden = !hasAxe
         guard let dropped else { return }
         let way = SIMD2(sin(Self.turned), cos(Self.turned))
         for (supply, load) in loads {
@@ -46,18 +47,7 @@ final class Heap: SCNNode {
             let aside = supply == .wood ? .zero : SIMD2(-way.y, way.x) * Self.beside + way * 0.12
             load.simdTransform = Self.laid(at: SIMD2(dropped.x, dropped.z) + aside, pointing: supply == .wood ? way : simd_normalize(way + SIMD2(-way.y, way.x) * 0.5), on: terrain)
         }
-        let aside = SIMD2(way.y, -way.x)
-        axe.simdTransform = Self.laid(at: SIMD2(dropped.x, dropped.z) + aside * 0.2, pointing: simd_normalize(way + aside * 0.2), on: terrain) * Self.flat
     }
-
-    /// An axe does not lie along the ground: it is on the end of its handle, and on whatever sticks out farthest where the stone is.
-    private static let flat: simd_float4x4 = {
-        let points = Axe.parts.flatMap(\.points), foot = points.filter { $0.y < 0.05 }.max { $0.z < $1.z } ?? .zero
-        func steep(_ point: SIMD3<Float>) -> Float { atan2(point.z - foot.z, point.y - foot.y) }
-        let head = points.filter { $0.y > Axe.long / 2 }.max { steep($0) < steep($1) } ?? .zero
-        let turned = simd_quatf(angle: -steep(head), axis: SIMD3(1, 0, 0))
-        return simd_float4x4(translation: SIMD3(0, -Axe.long / 2, -turned.act(head).z)) * simd_float4x4(turned)
-    }()
 
     /// On its flat side, with the slope, or on the sea.
     private static func laid(at spot: SIMD2<Double>, pointing way: SIMD2<Double>, on terrain: Terrain) -> simd_float4x4 {

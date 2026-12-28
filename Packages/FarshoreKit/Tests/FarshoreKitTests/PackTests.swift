@@ -285,29 +285,15 @@ struct HeapTests {
         }
     }
 
-    /// **And so does the axe**, next to the sticks and in none of them. It is on its stone and on the end of its handle, whichever way the ground goes.
-    @Test(arguments: [0.0, 0.4]) func theAxeLiesBesideThem(rising: Double) throws {
-        let heap = try heap(), terrain = Ground.drawn { x, _ in 50 + x * rising }
-        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 8, stone: 8)), on: terrain)
-        #expect(heap.axe.isHidden)
-        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 8, stone: 8)), hasAxe: true, on: terrain)
-        #expect(!heap.axe.isHidden && !heap.isHidden)
-        let at = try whole(heap.axe), over = at.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
-        #expect(over.min()! > -0.012 && over.min()! < 0.003 && over.max()! < 0.12, "\(over.min()!) to \(over.max()!) over it")
-        // Along it, from one end to the other.
-        let foot = simd_make_float3(heap.axe.simdWorldTransform * SIMD4(0, 0, 0, 1)), top = simd_make_float3(heap.axe.simdWorldTransform * SIMD4(0, Axe.long, 0, 1))
-        for (end, name) in [(foot, "handle"), (top, "stone")] {
-            let near = zip(at, over).filter { simd_distance($0.0, end) < 0.14 }.map(\.1)
-            #expect(near.min()! < 0.004, "its \(name) is \(near.min()!) m over the ground")
-        }
-        let middle = at.reduce(.zero, +) / Float(at.count)
-        #expect(simd_distance(SIMD2(middle.x, middle.z), SIMD2(20, 30)) < 0.4)
-        let others = try whole(heap.loads[.wood]) + whole(heap.loads[.stone])
-        var least = Float.infinity
-        for point in at { for other in others { least = min(least, simd_distance(point, other)) } }
-        #expect(least > 0.015, "it is \(least) m from the rest")
-        heap.show(nil, on: terrain)
-        #expect(heap.isHidden && heap.axe.isHidden)
+    /// Their axe is not part of it, unless somebody says where that is.
+    @Test func anAxeIsWhereItIsPut() throws {
+        let heap = try heap(), terrain = Ground.flat(), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
+        heap.show(dropped, on: terrain)
+        #expect(heap.axe.isHidden && !heap.isHidden)
+        heap.show(dropped, axe: there, on: terrain)
+        #expect(!heap.axe.isHidden && heap.axe.simdWorldTransform == there && heap.axe.geometry != nil)
+        heap.show(dropped, on: terrain)
+        #expect(heap.axe.isHidden && !heap.isHidden)
     }
 
     /// Whoever drowns leaves it on the sea, where it can be got at.

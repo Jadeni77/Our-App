@@ -256,14 +256,17 @@ struct IslandSleepTests: DrivesAnIsland {
 
     // MARK: - What they carry
 
-    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything, and their axe with it.
+    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything, and their axe leans on
+    /// the post next to their head.
     @Test func theirThingsLieBesideThem() throws {
         let things = Stock(wood: 3, stone: 2), site = try done(with: things), engine = site.engine
         try #require(site.isle.harness.shown == things && engine.beside.lying == nil)
         try fallAsleep(site)
         let there = try #require(engine.beside.lying), own = site.bare.own(SIMD2(there.x, there.z))
         #expect(there.stock == things && !engine.beside.isHidden && site.isle.harness.shown == .none)
+        let axe = engine.beside.axe.simdWorldTransform.columns.3, post = site.bare.own(SIMD2(Double(axe.x), Double(axe.z)))
         #expect(!engine.beside.axe.isHidden && site.isle.harness.axe.isHidden)
+        #expect(abs(post.x + 0.6) < 0.06 && post.y > 0.05 && post.y < 0.25, "the end of it is at \(post)")
         #expect(simd_distance(SIMD2(there.x, there.z), site.isle.place) < 1.8 && engine.obstacles.isClear(x: there.x, z: there.z, radius: 0.3), "at \(own)")
         try getUp(site)
         #expect(engine.beside.lying == nil && engine.beside.isHidden && site.isle.harness.shown == things && !site.isle.harness.axe.isHidden)

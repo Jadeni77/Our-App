@@ -88,6 +88,27 @@ struct Carpentry {
     /// As high as somebody's chest, or a little lower: see `PlayerNode.over`.
     private static let chest = 1.15
 
+    // MARK: - What leans on it
+
+    /// Where an axe is that somebody has leaned on a post, out in front of it: it stands on its stone, and the end of its handle is on the bark. In the
+    /// world, and so is how the post lies.
+    func axe(on post: Carrying.Load, lying lie: simd_float4x4) -> simd_float4x4 {
+        let post = Joined(load: post, lie: frame.inverse * lie), (sine, cosine) = (sin(Self.leaning), cos(Self.leaning))
+        // Head down and away from the post, and with its edge to the outer side.
+        let turned = simd_float3x3(SIMD3(-1, 0, 0), SIMD3(0, -cosine, sine), SIMD3(0, sine, cosine)), low = Self.axe.map { (turned * $0).y }.min() ?? 0
+        var there = SIMD3<Float>(post.at(0).x, 0, post.at(0).z)
+        // How high the end of the handle is comes from the ground under the stone, and where the stone is from how thick the post is as high as that.
+        for _ in 0..<3 {
+            there.y = Float(ground(Double(there.x), Double(there.z + Axe.long * sine))) - 0.01 - low
+            let steps = stride(from: -post.load.half, through: post.load.half, by: 0.01), far = steps.min { abs(post.at($0).y - there.y) < abs(post.at($1).y - there.y) } ?? 0
+            there.x = post.at(far).x
+            there.z = post.at(far).z + post.bark(far, toward: SIMD3(0, 0, 1)) + Axe.thick / 2 * cosine
+        }
+        return frame * simd_float4x4(SIMD4(turned.columns.0, 0), SIMD4(turned.columns.1, 0), SIMD4(turned.columns.2, 0), SIMD4(there, 1))
+    }
+    /// How far from upright it leans, and every corner of it.
+    private static let leaning: Float = 0.3, axe = Axe.parts.flatMap(\.points)
+
     /// The middle of it at its very end, or nearly there. The last of what is known of it is a little short of that.
     private func end(_ load: Carrying.Load, _ far: Float) -> SIMD3<Float> {
         let last = load.at(far).at * load.size
