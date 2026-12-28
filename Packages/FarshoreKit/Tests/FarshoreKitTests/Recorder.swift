@@ -26,6 +26,8 @@ final class Recorder: Loudspeaker {
     func put(_ cover: SoundMix.Cover) { tape.withLock { $0.covers.append(cover) } }
 
     var noises: [Noise] { tape.withLock { $0.noises } }
+    /// Only what whoever plays does. The animals are heard from somewhere, and when they are is up to them.
+    var own: [Noise] { tape.withLock { tape in zip(tape.noises, tape.sources).filter { $0.1 == nil }.map(\.0) } }
     /// Where that was heard from, each time.
     func sources(of noise: Noise) -> [SoundMix.Source?] { tape.withLock { tape in zip(tape.noises, tape.sources).filter { $0.0 == noise }.map(\.1) } }
     func times(of noise: Noise) -> [ContinuousClock.Instant] { tape.withLock { tape in zip(tape.noises, tape.times).filter { $0.0 == noise }.map(\.1) } }

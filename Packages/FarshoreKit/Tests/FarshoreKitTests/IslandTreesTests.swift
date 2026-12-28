@@ -176,7 +176,7 @@ struct IslandTreesTests: DrivesAnIsland {
         engine.ask(.cutDown(wood.tree.name))
         var strokes: [Int] = [], after: [Noise] = [], wasStanding = true
         wood.isle.wait(45) {
-            for noise in sound.noises {
+            for noise in sound.own {
                 if case .step = noise { continue }
                 if noise == .chop { strokes.append(engine.strokes) } else { after.append(noise) }
                 // It breaks in the picture of the last stroke.
