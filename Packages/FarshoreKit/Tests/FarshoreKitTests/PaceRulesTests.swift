@@ -25,8 +25,9 @@ struct PaceRulesTests {
         gone(speed, 2, &legs)
         let before = try #require(legs.mix.first), stride = strides[before.pace].stride
         legs.go(0.25, seconds: 0.25 / speed, strides)
-        let after = try #require(legs.mix.first), went = after.phase - before.phase
-        #expect(abs((went - floor(went)) - 0.25 / stride) < 1e-9)
+        let after = try #require(legs.mix.first), went: Double = after.phase - before.phase
+        let round: Double = went - floor(went), wanted: Double = 0.25 / stride
+        #expect(abs(round - wanted) < 1e-9)
     }
 
     /// Nobody can say where a deer's walk ends. So at a speed between two paces it stays in the one that it has.
@@ -51,7 +52,9 @@ struct PaceRulesTests {
             legs.go(3.6 / 30, seconds: 1.0 / 30, strides)
             // It takes a moment until it has got faster.
             parts.append(legs.mix.first { $0.pace == .trot }?.part ?? 0)
-            #expect(abs(legs.mix.map(\.part).reduce(0, +) - 1) < 1e-9)
+            var whole = 0.0
+            for one in legs.mix { whole += one.part }
+            #expect(abs(whole - 1) < 1e-9)
         }
         let last = try #require(parts.last), most = zip(parts, parts.dropFirst()).map { $1 - $0 }.max() ?? 1
         #expect(last == 1 && most < 0.2 && zip(parts, parts.dropFirst()).allSatisfy { $0 <= $1 }, "\(parts)")

@@ -28,7 +28,11 @@ struct HerdTests {
                 // Worked out before it is asked, or what is said of a wrong one is all of the island.
                 let (isDry, isLevel, isGrass) = (Self.island.isDry(at), Self.island.canStand(at), Self.island.isGrass(at))
                 #expect(isDry && isLevel, "herd \(n) at \(at)")
-                let wood = (0..<8).map { cover.wood(atX: at.x + 5 * sin(Double($0) * .pi / 4), z: at.y + 5 * cos(Double($0) * .pi / 4)) }.reduce(0, +) / 8
+                var wood = 0.0
+                for n in 0..<8 {
+                    let way = Double(n) * .pi / 4, x: Double = at.x + 5 * sin(way), z: Double = at.y + 5 * cos(way)
+                    wood += cover.wood(atX: x, z: z) / 8
+                }
                 #expect(isOpen ? wood < 0.35 : wood > 0.35, "herd \(n) at \(at): \(wood) of it is wood")
                 if isOpen { #expect(isGrass, "herd \(n) at \(at) has nothing to eat") }
                 let room = (0..<40).filter { n in
