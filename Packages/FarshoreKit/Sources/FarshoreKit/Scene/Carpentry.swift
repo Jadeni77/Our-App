@@ -62,20 +62,16 @@ struct Carpentry {
         }
     }
 
-    /// What a log that is that part of it is put on, in the world: the ground, or the middle of the beam below it.
-    func spot(under part: Shelter.Part, on beam: (load: Carrying.Load, lie: simd_float4x4)? = nil) -> SIMD3<Float> {
-        var spot: SIMD3<Float>
+    /// What a log that is that part of it is put on, in the world: the ground, or the middle of the beam below it, as if that were straight.
+    func spot(under part: Shelter.Part) -> SIMD3<Float> {
+        let spot: SIMD3<Float>
         switch part {
         case .post(let at): spot = SIMD3(Float(at), Float(ground(at, 0)), 0)
         case .beam: spot = SIMD3(0, Float(high), 0)
-        case .roof(let at):
-            spot = SIMD3(Float(at), Float(high), 0)
-            if let beam { spot = middle(of: Joined(load: beam.load, lie: frame.inverse * beam.lie), at: Float(at)) }
+        case .roof(let at): spot = SIMD3(Float(at), Float(high), 0)
         }
         return simd_make_float3(frame * SIMD4(spot, 1))
     }
-    /// Where the middle of the beam is there: so far to the left of the middle of it.
-    private func middle(of beam: Joined, at x: Float) -> SIMD3<Float> { beam.at(beam.lie.columns.0.x < 0 ? -x : x) }
 
     /// What there is of it to walk into, in round pieces. Nobody has to know of anything that is higher than their chest: what somebody carries
     /// on their shoulder goes over all of it.
@@ -121,19 +117,15 @@ struct Carpentry {
             // It is measured from the line between the middle of it at its lower end and the middle of it on the beam.
             let reach = simd_distance(foot, load.at(far).at * load.size), now = lie.map { Joined(load: load, lie: $0) }
             let low = now?.bark(-side * half, toward: down) ?? load.thick, over = now?.bark(far, toward: down) ?? load.thick
-            var middle = SIMD3(x, Float(high), 0), thick: Float = 0.135
-            if let beam {
-                let along: Float = beam.lie.columns.0.x < 0 ? -1 : 1
-                (middle, thick) = (beam.at(along * x), beam.bark(along * x, toward: -down))
-            }
-            let next = Shelter.lean(long: Double(2 * half), foot: Double(low), over: Double(over), beam: (Double(middle.y), Double(thick))) { ground(Double(x), $0 + Double(middle.z)) }
+            // As if the beam were straight, and as thick as most of them are. What is wrong with that is put right below.
+            let next = Shelter.lean(long: Double(2 * half), foot: Double(low), over: Double(over), beam: (high, 0.135)) { ground(Double(x), $0) }
             let (sine, cosine) = (Float(sin(next.angle)), Float(cos(next.angle)))
             down = SIMD3(0, -cosine, sine)
-            lie = lay(load, foot, SIMD3(x, Float(next.low), Float(next.foot) + middle.z), along: SIMD3(0, sine, cosine) * side, bent: SIMD3(0, 1, 0), from: min(-side * half, far), to: max(-side * half, far))
+            lie = lay(load, foot, SIMD3(x, Float(next.low), Float(next.foot)), along: SIMD3(0, sine, cosine) * side, bent: SIMD3(0, 1, 0), from: min(-side * half, far), to: max(-side * half, far))
             far += side * (Float(next.up) - reach)
         }
         guard let beam, var lie else { return lie ?? matrix_identity_float4x4 }
-        // It is not as round as that anywhere, and there may be the stump of a branch. So it is let down until its bark is on that of the beam.
+        // Neither is straight, or as round as that anywhere, and there may be the stump of a branch. So it is let down until its bark is on that of the beam.
         for _ in 0..<3 {
             let off = Self.gap(Joined(load: load, lie: lie), beam, near: far, down), low = simd_make_float3(lie * SIMD4(foot / load.size, 1))
             guard off.isFinite else { break }

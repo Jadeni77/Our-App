@@ -100,7 +100,7 @@ final class Shelters: SCNNode {
         guard shelter == nil || it.id == shelter, !it.shelter.isDone else { return nil }
         // Its front end goes down with a post, and on over the beam with a log of the roof. The beam they take across in front of them.
         let part = it.shelter.part(for: log.length), isThinUp = part == .beam ? isThinRight : !isThinRight
-        return Joint(part: part, isThinUp: isThinUp, lie: it.carpentry.lie(part, log.load, isThinUp: isThinUp, on: it.beam), on: it.carpentry.spot(under: part, on: it.beam))
+        return Joint(part: part, isThinUp: isThinUp, lie: it.carpentry.lie(part, log.load, isThinUp: isThinUp, on: it.beam), on: it.carpentry.spot(under: part))
     }
 
     /// The same for one that is not done, over and over: it is worked out once.
@@ -163,7 +163,7 @@ final class Shelters: SCNNode {
     /// The last one that went into it, and how it is there. None of the others can be had: they hold that one.
     func last(of shelter: UUID) -> (log: Logs.Log, joint: Joint, place: Shelter.Place)? {
         guard let it = standing.first(where: { $0.id == shelter }), let last = it.logs.last else { return nil }
-        return (last.log, Joint(part: last.part, isThinUp: last.isThinUp, lie: last.log.lie, on: it.carpentry.spot(under: last.part, on: it.beam)), it.shelter.place)
+        return (last.log, Joint(part: last.part, isThinUp: last.isThinUp, lie: last.log.lie, on: it.carpentry.spot(under: last.part)), it.shelter.place)
     }
 
     /// Somebody has that one now, if it is the last one of any of them. A shelter that it was all of is gone.
