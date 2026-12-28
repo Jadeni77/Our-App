@@ -66,6 +66,20 @@ struct OutlinesTests {
         #expect(plot.shelters.logs.count == built + 1 && seen(.nothing).isEmpty)
     }
 
+    /// It is worked out once, and again for another log and with one more in it.
+    @Test func everyLogHasAPlaceOfItsOwn() throws {
+        let plot = try Plot(built: 3, of: [1.55, 2.45]), logs = try [3, 4].map { try #require(plot.logs[plot.names[$0]]) }
+        func isItsOwn(_ log: Logs.Log) throws -> Bool {
+            let shelter = try #require(plot.shelters.all.first)
+            let next = try #require(plot.shelters.next(for: log, isThinRight: true, in: shelter)), joint = try #require(plot.shelters.joint(for: log, isThinRight: true, in: plot.id, at: plot.place))
+            return off(next.lie, joint.lie) < 1e-4
+        }
+        #expect(try isItsOwn(logs[0]))
+        #expect(try isItsOwn(logs[1]), "it is where the other one would go")
+        plot.shelters.add(logs[0], SCNNode(geometry: logs[0].shape), Logs.Built(shelter: plot.id, place: plot.place, isThinUp: true))
+        #expect(try plot.shelters.all.map(\.logs.count) == [4] && isItsOwn(logs[1]), "it is where the last one is")
+    }
+
     @Test func farAwayThereIsLessAndLessOfIt() throws {
         let plot = try Plot(built: 3, from: SIMD2(0, 2.2))
         try plot.lift()
