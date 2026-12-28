@@ -92,7 +92,10 @@ struct BedsideTests {
     /// The land behind it hides the stars. So where a wall of it rises on that side it is seen from the other one.
     @Test(arguments: [-1.0, 1]) func itIsSeenAgainstTheSky(side: Double) {
         // It rises to one side, a good way off.
-        let ground = Ground.drawn { x, _ in 40 + max((x - 32) * side - 10, 0) * 2.5 }, shelter = shelter(0)
+        let ground = Ground.drawn { x, _ in
+            let far = (x - 32) * side - 10
+            return 40 + max(far, 0) * 2.5
+        }, shelter = shelter(0)
         let view = Bedside(of: shelter, on: ground, among: .none)
         #expect(sin(view.heading) * side < 0, "looks to \(view.heading)")
     }
@@ -106,8 +109,10 @@ struct BedsideTests {
 
     /// Whatever the land is like, it is seen from above the ground. In a hollow there is no side from where that comes by itself.
     @Test func itIsNeverSeenFromInTheGround() {
-        let slopes = [(0.25, 0.0), (-0.25, 0), (0, 0.25), (0, -0.25), (0.18, 0.18)].map { across, along in Ground.drawn { x, z in 60 + across * x + along * z } }
-        for (n, ground) in (slopes + [Ground.drawn { x, z in 40 + 0.35 * hypot(x - 32, z - 32) }]).enumerated() {
+        let slopes: [SIMD2<Double>] = [SIMD2(0.25, 0), SIMD2(-0.25, 0), SIMD2(0, 0.25), SIMD2(0, -0.25), SIMD2(0.18, 0.18)]
+        var grounds = slopes.map { slope in Ground.drawn { x, z in 60 + slope.x * x + slope.y * z } }
+        grounds.append(Ground.drawn { x, z in 40 + 0.35 * hypot(x - 32, z - 32) })
+        for (n, ground) in grounds.enumerated() {
             for yaw in stride(from: 0.0, to: 6.2, by: 0.8) {
                 let shelter = shelter(yaw), seen = eye(Bedside(of: shelter, on: ground, among: .none), shelter, on: ground)
                 #expect(seen.high > 0.3, "\(seen.high) m, \(yaw) on ground \(n)")

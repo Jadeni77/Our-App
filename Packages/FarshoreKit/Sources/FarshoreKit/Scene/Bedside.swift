@@ -16,7 +16,8 @@ struct Bedside: Equatable {
     /// How far off it is, how high, and how much of it can be seen at a time, in degrees.
     private static let away = 3.9, high = 0.85, fov = 40.0
     /// Radians from straight ahead of it. Not from right in front, if it can be had: a roof seen from there is a line.
-    private static let turns = [45.0, 32, 58, 20, 70].flatMap { [$0, -$0] }.map { $0 * Double.pi / 180 }, best = 45 * Double.pi / 180
+    private static let best = 45 * Double.pi / 180
+    private static let turns: [Double] = [45, -45, 32, -32, 58, -58, 20, -20, 70, -70].map { (turn: Double) -> Double in turn * .pi / 180 }
     /// How much room there has to be round a straight line from there to them.
     private static let room = 0.22
 

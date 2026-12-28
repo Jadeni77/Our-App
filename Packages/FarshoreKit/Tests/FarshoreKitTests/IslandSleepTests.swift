@@ -51,7 +51,8 @@ struct IslandSleepTests: DrivesAnIsland {
         #expect(heard.reports[up].isDim && heard.reports[up...].contains { !$0.isDim } && !heard.last.isDim)
         #expect(nights.contains { !$0.isDim } && heard.reports[..<up].contains { !$0.isAsleep && $0.isDim }, "it gets dark before they sleep, and light while they do")
         #expect(!heard.last.isAsleep && heard.last.wokenBy == nil && heard.last.day == 1)
-        #expect(hours.count > 60 && zip(hours, hours.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.006 }, "nothing of the night is left out")
+        let steps = zip(hours, hours.dropFirst()).map { (one: Double, next: Double) -> Double in next - one }
+        #expect(hours.count > 60 && steps.allSatisfy { $0 >= 0 && $0 < 0.006 }, "nothing of the night is left out")
         // They go on from there like anybody, and what is ahead of the camera is not the shelter.
         let there = isle.place
         engine.write { $0.input = SIMD2(0, 1) }
@@ -197,7 +198,10 @@ struct IslandSleepTests: DrivesAnIsland {
         /// Seconds for which the log is there still, by what is to be seen of it, and how many there are in the wood under it.
         func rest() throws -> (log: Double, wood: Double) {
             let halves = node.childNodes { node, _ in node.geometry?.sources(for: .texcoord).count == 3 }, left = try #require(engine.seen.last).left
-            let gone = halves.map { Double(simd_length($0.simdWorldTransform.columns.2) / simd_length($0.simdWorldTransform.columns.0) - 1) * 50 }.max() ?? 1
+            let gone = halves.map { half -> Double in
+                let sides = half.simdWorldTransform.columns, stretched: Float = simd_length(sides.2) / simd_length(sides.0)
+                return Double(stretched - 1) * 50
+            }.max() ?? 1
             return ((1 - gone) * LogRules.seconds, left - (1 - gone) * LogRules.seconds)
         }
         try site.stand(at: 0, 1.9)
@@ -288,7 +292,7 @@ struct IslandSleepTests: DrivesAnIsland {
 
     /// There is one thing on the button of somebody who sleeps, and not from the first moment on: whoever tapped twice would be up again.
     @Test func theyCanGetUpInTheMiddleOfTheNight() async throws {
-        let heard = Heard(), site = try done(heard: heard), engine = site.engine, isle = site.isle
+        let heard = Heard(), site = try done(with: AxeRules.price, hasAxe: false, heard: heard), engine = site.engine, isle = site.isle
         try fallAsleep(site)
         await landed()
         #expect(heard.last.isAsleep && heard.last.offer == .nothing)
@@ -299,11 +303,12 @@ struct IslandSleepTests: DrivesAnIsland {
         await landed()
         #expect(heard.last.offer == Offer(tap: .getUp), "\(heard.last.offer)")
         let shelter = try id(site)
-        for request in [IslandEngine.Request.takeLog(shelter), .sleep(shelter), .build, .buildShelter] {
+        for request in [IslandEngine.Request.makeAxe, .takeLog(shelter), .sleep(shelter), .buildShelter] {
             engine.ask(request)
             isle.frame()
             #expect(engine.player.isAsleep && engine.player.errands.isEmpty, "\(request)")
         }
+        #expect(engine.driver.belongings == Belongings(owned: AxeRules.price), "\(engine.driver.belongings)")
         engine.ask(.getUp)
         #expect(try getUp(site, within: 2) < 1)
         await landed()

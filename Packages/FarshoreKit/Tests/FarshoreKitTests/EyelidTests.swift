@@ -20,7 +20,8 @@ struct EyelidTests {
             person = try #require(Person(who, in: .module))
             eye.camera = SCNCamera()
             IslandLook.configure(camera: eye.camera!)
-            eye.camera?.fieldOfView = CGFloat(atan(wide / 2 / away) * 360 / .pi)
+            let half: Float = atan(wide / 2 / away)
+            eye.camera?.fieldOfView = CGFloat(half * 360 / Float.pi)
             eye.camera?.bloomIntensity = 0
             renderer.scene = scene
             renderer.pointOfView = eye

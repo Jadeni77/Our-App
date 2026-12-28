@@ -55,8 +55,8 @@ struct NightTests {
         let seen = pictures(&night)
         #expect(seen.filter { !$0.isAsleep || $0.at > 6.1 }.allSatisfy { $0.haste == 1 }, "somebody who is awake, or about to be, lives as fast as anybody")
         #expect(seen.contains { $0.haste > 40 })
-        let hastes = seen.filter { $0.at < 6 }.map(\.haste)
-        #expect(zip(hastes, hastes.dropFirst()).allSatisfy { $1 > $0 - 1e-9 && $1 - $0 < 1.8 }, "it begins slowly: \(zip(hastes, hastes.dropFirst()).map { $1 - $0 })")
+        let hastes = seen.filter { $0.at < 6 }.map(\.haste), steps = zip(hastes, hastes.dropFirst()).map { (one: Double, next: Double) -> Double in next - one }
+        #expect(steps.allSatisfy { $0 > -1e-9 && $0 < 1.8 }, "it begins slowly: \(steps)")
         // They are seen lying there, a moment, before anything races.
         let first = try #require(seen.first { $0.isAsleep && $0.dark < 0.5 })
         #expect(first.haste < 25, "\(first.haste)")

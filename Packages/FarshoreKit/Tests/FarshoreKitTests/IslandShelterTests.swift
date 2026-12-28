@@ -337,7 +337,7 @@ struct IslandShelterTests: DrivesAnIsland {
         // Which way it goes with nothing there.
         let player = foot + SIMD2(0, -1), way = FellingRules.way(of: tree.thing, from: player, looking: 0, on: terrain, among: solid)
         // Where one of its posts is still missing: whatever stands there already is in the way of a tree in any case.
-        let middle = foot + SIMD2(sin(way), cos(way)) * 3.2 + SIMD2(cos(way), -sin(way)) * Shelter.apart / 2
+        let ahead = SIMD2(sin(way), cos(way)) * 3.2, aside = SIMD2(cos(way), -sin(way)) * (Shelter.apart / 2), middle = foot + ahead + aside
         try camp.store.place(kind: .campfire, x: home.x, z: home.z, worldID: camp.worldID, now: Date(timeIntervalSinceNow: -100))
         try camp.store.fell(FelledTree(tree: other.name, mark: SIMD2(other.thing.x, other.thing.z + 1), way: 0, logs: [.init(x: other.thing.x, z: other.thing.z + 2, yaw: 0)]), worldID: camp.worldID, now: Date())
         try camp.store.begin(Shelter.Place(x: middle.x, z: middle.y, yaw: way), with: BuiltShelter.Log(name: LogName(tree: other.name, n: 0), isThinUp: true), worldID: camp.worldID, now: Date())
