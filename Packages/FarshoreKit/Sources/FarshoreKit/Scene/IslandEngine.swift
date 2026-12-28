@@ -1272,6 +1272,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                              z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
                              facing: stage["facing"] ?? turned, on: terrain)
             }
+            if let many = stage["deer"] { herd(Int(many), stage) }
         }
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
@@ -1286,6 +1287,25 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
         if stage["hold"] != nil { inbox.isHolding = true }
     }
+    /// So many deer ahead of them, side by side and no two of them turned the same way.
+    private func herd(_ many: Int, _ stage: Stage) {
+        let way = stage["heading"] ?? player.facing, ahead = SIMD2(sin(way), cos(way)), right = SIMD2(-ahead.y, ahead.x)
+        let here = SIMD2(player.worldX, player.worldZ), away = stage["away"] ?? 8, middle = Double(many - 1) / 2
+        var deer = Array(fauna.life.deer.prefix(many))
+        for n in deer.indices {
+            deer[n].place = here + ahead * (away + 1.3 * Double(n % 2))
+            deer[n].place += right * ((Double(n) - middle) * 2.3)
+            deer[n].heading = way + [1.35, -0.6, 2.5][n % 3]
+            switch stage.word("does") {
+            case "look": (deer[n].doing, deer[n].minds) = (.looks(0), here)
+            case "walk": deer[n].doing = .walks(deer[n].place + ahead * 20)
+            case "run": (deer[n].doing, deer[n].minds) = (.flees(0), here)
+            default: deer[n].doing = .grazes(1e6)
+            }
+        }
+        fauna.pose(deer)
+    }
+
     /// A shelter in front of them that so many logs are in already, and one more beside them if it is for them. They are from the trees
     /// that are the farthest from there.
     private func raise(_ many: Int, _ stage: Stage) {

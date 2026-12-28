@@ -183,6 +183,20 @@ struct ProvenanceTests {
         #expect(recordists.count == list.matches(of: /Freesound \d+ —|`, by |(?:Radio Aporee|Internet Archive) `[\w-]+` —/).count)
     }
 
+    /// **CC BY asks for four things**: who made it, where it is, what its licence is, and that it was changed. All of that is in the game, and
+    /// the names are on the credits page besides.
+    @Test func whoeverAsksToBeNamedIs() throws {
+        let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
+        let works = list.matches(of: /"([^"]+)" by ([^,|`]+), at `(https:[^`]+)`/).map { (title: String($0.1), by: String($0.2), at: String($0.3)) }
+        #expect(works.count == 2 && list.matches(of: /\| CC BY/).count == 1, "\(works)")
+        let said = try #require(LicencesList.texts.map(\.file).compactMap(LicencesList.text).first { $0.contains("Attribution 4.0") })
+        for work in works {
+            #expect(said.contains("\"\(work.title)\" by \(work.by)") && said.contains(work.at), "\(work)")
+            #expect(CreditsList.animals.contains(work.by), "\(work.by)")
+        }
+        #expect(said.contains("https://creativecommons.org/licenses/by/4.0/") && said.contains("changed"))
+    }
+
     /// The strokes of an axe are theirs, and this is all that they ask for.
     @Test func carnegieMellonIsThanked() throws {
         let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)

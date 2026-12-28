@@ -140,14 +140,14 @@ struct GuideList: View {
     enum Mark: Equatable, Sendable {
         case symbol(String)
         /// The game's own, where there is no symbol for it.
-        case supplies, campfire, wood, axe, log, shelter
+        case supplies, campfire, wood, axe, log, shelter, deer
     }
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.log, "logs"), (.shelter, "shelter"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.log, "logs"), (.shelter, "shelter"),
          (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
@@ -181,6 +181,7 @@ struct GuideList: View {
         case .axe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 23).rotationEffect(.degrees(24))
         case .log: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).frame(width: 25).rotationEffect(.degrees(-16))
         case .shelter: LeanTo().frame(width: 23, height: 23)
+        case .deer: Buck().frame(width: 25, height: 25)
         }
     }
 }
@@ -195,7 +196,9 @@ struct CreditsList: View {
     /// order it is written down in `ASSETS.md`.
     nonisolated static let recordists = ["felix.blume", "floft", "squashy555", "Sclolex", "chrov_", "samarobryn", "Nox_Sound", "spenceomatic", "ryansitz",
                                          "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "martinpufin", "Peter Cusack", "alas23/sala",
-                                         "Nicholas A. Judy", "Matthes", "Canardo55", "daandraait", "natalie"]
+                                         "Nicholas A. Judy", "Matthes", "soma611", "Canardo55", "daandraait", "natalie"]
+    /// Whose animals they are, and whose pictures showed how those move.
+    nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Eadweard Muybridge"]
     /// What Carnegie Mellon asks everybody to say who uses its recordings, word for word.
     nonisolated static let strokes = "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 
@@ -203,6 +206,7 @@ struct CreditsList: View {
         VStack(alignment: .leading, spacing: 20) {
             credit("farshore.credits.nature", "Poly Haven", "polyhaven.com")
             credit("farshore.credits.people", "Microsoft Rocketbox", "github.com/microsoft/Microsoft-Rocketbox")
+            credit("farshore.credits.animals", Self.animals.joined(separator: ", "), "sketchfab.com, wellcomecollection.org")
             credit("farshore.credits.motion", "CMU Graphics Lab Motion Capture Database", Self.strokes)
             credit("farshore.credits.sound", Self.archives.joined(separator: ", "), Self.recordists.joined(separator: ", "))
             credit("farshore.credits.type", "Noto Serif SC", "fonts.google.com/noto")
@@ -223,9 +227,10 @@ struct CreditsList: View {
 
 /// MIT and the font's licence both ask for their own words to go wherever the
 /// work goes, so they are here in full — a page further in than anybody has to
-/// look.
+/// look. So is what has to be said of the deer.
 struct LicencesList: View {
-    static let texts = [(name: "Microsoft Rocketbox — MIT License", file: "Rocketbox-LICENSE"),
+    nonisolated static let texts = [(name: "Microsoft Rocketbox — MIT License", file: "Rocketbox-LICENSE"),
+                        (name: "Deer — Creative Commons Attribution 4.0", file: "Deer-LICENSE"),
                         (name: "Noto Serif SC — SIL Open Font License 1.1", file: "NotoSerif-LICENSE")]
 
     nonisolated static func text(_ file: String) -> String? {
