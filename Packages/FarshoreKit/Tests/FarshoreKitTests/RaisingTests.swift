@@ -163,6 +163,39 @@ struct RaisingTests {
         }
     }
 
+    /// **What they carry goes past what stands there, and not through it.** The log on their shoulder is as long as all of it is wide, and for whoever
+    /// turns round right in front of it that sweeps through a post.
+    @Test(arguments: [(4, [1.55, 1.97, 2.45]), (5, [2.2, 2.0, 1.5]), (6, [2.45, 1.55, 1.97])]) func whatTheyCarryGoesPastWhatIsThere(built: Int, sizes: [Double]) throws {
+        for spot in [SIMD2(-1.5, 2.0), SIMD2(-0.2, 1.2), SIMD2(1.4, 1.7), SIMD2(0.7, 1.0), SIMD2(1.8, 0.9), SIMD2(-1.8, 0.9)] {
+            let plot = try Plot(built: built, of: sizes)
+            try plot.lift(from: spot)
+            plot.build()
+            var deepest: Float = 0
+            plot.go(9) {
+                guard plot.player.getsRid == nil else { return true }
+                for piece in plot.look?.line ?? [] { deepest = max(deepest, piece.thick - plot.off(piece.at)) }
+                return false
+            }
+            try #require(plot.player.getsRid != nil, "from \(spot) they do not get there")
+            try #require(deepest < 0.06, "from \(spot) it goes \(deepest) m into it")
+        }
+    }
+
+    /// Without one they look where they go, and only for the last step at what they are going to do: nobody walks along a shelter sideways.
+    @Test(arguments: [SIMD2(-1.6, 1.2), SIMD2(1.7, 0.9), SIMD2(1.8, 0.5), SIMD2(-1.9, 0.5)]) func theyLookWhereTheyGo(from spot: SIMD2<Double>) throws {
+        let plot = try Plot(built: 5)
+        try plot.stand(at: spot)
+        plot.woodcutting.take(from: plot.id, by: plot.player, among: plot.obstacles)
+        var last = plot.own, sideways = 0.0
+        plot.go(8) {
+            let way = plot.own - last, far = simd_length(way)
+            last = plot.own
+            if far > 1e-6, simd_dot(way / far, plot.sight) < 0.7 { sideways += far }
+            return plot.player.carried != nil
+        }
+        #expect(plot.player.carried != nil && sideways < 0.22, "\(sideways) m")
+    }
+
     /// A fire may burn right in front of it, as near as the rules let somebody make one. They go round that, and past it.
     @Test(arguments: [ShelterRules.toAFire + 0.02, 2.0, 2.3]) func aFireInFrontOfItIsNotInTheirWay(far: Double) throws {
         for built in [1, 4] {

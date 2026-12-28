@@ -265,7 +265,7 @@ public final class PlayerNode: SCNNode {
     private func look(to errand: Errand, from place: SIMD2<Double>) -> SIMD2<Double> {
         let way = errand.spot - place
         if let site = errand.haul?.site {
-            let next = Self.next(of: site, for: errand, from: place)
+            let next = next(of: site, for: errand, from: place)
             return errand.isBegun || next.isAtIt ? way : next.way
         }
         // Beside a log they turn to it, and until then they look where they go.
@@ -350,10 +350,11 @@ public final class PlayerNode: SCNNode {
     }
 
     /// The way to the next spot on their way round a shelter, and whether they look at it by then. At the end of the way they do, and what is left
-    /// of it is a step to the side, or one back. That near they can do it as well, if there is something where they want to stand.
-    private static func next(of site: Errand.Site, for errand: Errand, from place: SIMD2<Double>) -> (way: SIMD2<Double>, isLast: Bool, isAtIt: Bool) {
+    /// of it is a step to the side, or one back. That near they can do it as well, if there is something where they want to stand. With a log on
+    /// their shoulder they do it from the last corner on: right in front of it that would sweep through what is there already.
+    private func next(of site: Errand.Site, for errand: Errand, from place: SIMD2<Double>) -> (way: SIMD2<Double>, isLast: Bool, isAtIt: Bool) {
         let last = site.way.count - 1, way = site.way[min(errand.passed, last)] - place, isLast = errand.passed >= last
-        return (way, isLast, isLast && (simd_length(way) < near || isBack(way, errand.spot - place)))
+        return (way, isLast, isLast && (log != nil || simd_length(way) < Self.near || Self.isBack(way, errand.spot - place)))
     }
     private static let near = 0.3
 
@@ -389,7 +390,7 @@ public final class PlayerNode: SCNNode {
         if let site = haul.site {
             let last = site.way.count - 1, pace = log == nil ? Self.pace : LogRules.pace
             while errands[0].passed < last, simd_distance(site.way[errands[0].passed], place) < 0.3 { (errands[0].passed, errands[0].nearest, errands[0].stuck) = (errands[0].passed + 1, .infinity, 0) }
-            let (way, isLast, isAtIt) = Self.next(of: site, for: errands[0], from: place), away = max(simd_length(way), 1e-6), look = simd_normalize(spot - place)
+            let (way, isLast, isAtIt) = next(of: site, for: errands[0], from: place), away = max(simd_length(way), 1e-6), look = simd_normalize(spot - place)
             let ahead = max(simd_dot(isAtIt ? look : way / away, sight), 0)
             guard !hasGot(to: isLast ? away - 0.05 : away, ahead) else {
                 // Not from anywhere: they would put it next to where it goes.
