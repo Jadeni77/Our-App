@@ -14,6 +14,8 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case fire
     /// That an axe can be made, and what it is good for.
     case axe
+    /// That logs can be a shelter.
+    case shelter
 
     init(_ need: Need) {
         switch need {
@@ -44,17 +46,18 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe: return false
+        case .water, .food, .warmth, .fire, .axe, .shelter: return false
         }
     }
 
     /// Which of the cards is due, if any. What the body needs comes before what a fire does, and
-    /// an axe is the last of it.
-    static func card(needs: SurvivalState, isFireLow: Bool, canMakeAxe: Bool, learned: Set<Lesson>) -> Lesson? {
+    /// what can be made is the last of it.
+    static func card(needs: SurvivalState, isFireLow: Bool, offer: Offer = .nothing, learned: Set<Lesson>) -> Lesson? {
         let taught = Set(Need.allCases.filter { learned.contains(Lesson($0)) })
         if let need = NeedSignalRules.needForFirstTimeCard(state: needs, taught: taught) { return Lesson(need) }
         if isFireLow, !learned.contains(.fire) { return .fire }
-        return canMakeAxe && !learned.contains(.axe) ? .axe : nil
+        if offer.tap == .makeAxe, !learned.contains(.axe) { return .axe }
+        return offer.hold == .buildShelter && !learned.contains(.shelter) ? .shelter : nil
     }
 
     /// What to show now, if anything. Somebody who does things out of order is

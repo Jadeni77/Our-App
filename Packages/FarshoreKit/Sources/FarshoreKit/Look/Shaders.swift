@@ -191,6 +191,23 @@ enum Shaders {
     _output.color.rgb = fsDistance(fsWithFire(fsSeen, fsLit, outdoorLook.x), fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
     """
 
+    /// A log that is not there yet: see `Outlines`. It is a little bigger than one that is, or the two would flicker.
+    static let outlineShape = """
+    #pragma body
+    _geometry.position.xyz += _geometry.normal * 0.0025;
+    """
+    static let outline = """
+    #pragma arguments
+    float4 outlineLight;
+    #pragma transparent
+    #pragma body
+    float fsFacing = abs(dot(normalize(_surface.normal), normalize(_surface.view)));
+    float fsEdge = pow(1.0 - fsFacing, 1.6);
+    float fsThere = mix(0.34, 0.97, saturate(fsEdge * 1.4));
+    float3 fsColor = mix(outlineLight.rgb * 0.42, outlineLight.rgb, saturate(fsEdge * 2.2)) * outlineLight.w;
+    _output.color = float4(fsColor * fsThere, fsThere);
+    """
+
     /// Tilts a surface by what a normal map says, for meshes that carry no
     /// tangents: which way the picture runs is read off the pixels themselves.
     ///
@@ -467,8 +484,10 @@ enum Shaders {
     texture2d<float> gHeights;
     float4 gShape;
     float4 gSun;
+    float4x4 gFloors;
     #pragma declaration
     \(heights)
+    \(floors)
     constexpr sampler gRepeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
     constexpr sampler gClamp(filter::linear, address::clamp_to_edge);
     struct FsLayer { float3 color; float3 normal; float rough; };
@@ -500,6 +519,15 @@ enum Shaders {
     float sand = smoothstep(\(GroundCover.sand.none), \(GroundCover.sand.all), above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
     float rock = smoothstep(\(GroundCover.rock.none), \(GroundCover.rock.all), steep + (mid.g - 0.5) * 0.16 + (cover.g - 0.5) * \(GroundCover.bare));
     float wood = smoothstep(\(GroundCover.wood.none), \(GroundCover.wood.all), cover.r + (mid.r - 0.5) * 0.55) * (1.0 - sand);
+    // On the floor of a shelter there are leaves whatever the ground is. They are as dry as it is there, and it is dark under the roof.
+    float dry = 0.0, dim = 0.0;
+    if (gFloors[3].w > 0.0) {
+        float off = fsOffFloors(p, gFloors) + (gNoise.sample(gRepeat, p * 0.53).r - 0.5) * 0.5;
+        dry = smoothstep(0.14, -0.06, off);
+        dim = smoothstep(0.05, -0.55, off);
+        sand *= 1.0 - dry;
+        wood = mix(wood, 1.0, dry);
+    }
     // Grass thins out into sand and into leaves. Rock ends.
     rock = smoothstep(0.3, 0.7, rock);
     sand *= 1.0 - rock;
@@ -532,6 +560,12 @@ enum Shaders {
         float grey = dot(l.color, float3(0.3, 0.55, 0.15));
         float3 litter = mix(l.color, float3(grey) * float3(1.12, 0.98, 0.74), 0.55);
         litter *= mix(float3(0.58, 0.64, 0.46), float3(0.84, 0.80, 0.60), broad.g);
+        if (dry > 0.01) {
+            // The same picture, smaller: its leaves are the brighter part of it. They have been lying there for a while.
+            float leaf = smoothstep(0.055, 0.17, dot(gColors.sample(gRepeat, p * 0.55 + 0.37, 2).rgb, float3(0.3, 0.55, 0.15)));
+            float3 fallen = mix(float3(0.050, 0.031, 0.017), mix(float3(0.24, 0.125, 0.042), float3(0.30, 0.205, 0.085), mid.b), leaf);
+            litter = mix(litter, fallen * mix(1.0, 0.62, dim), dry);
+        }
         color += litter * mix(1.0, 0.80, smoothstep(0.45, 0.85, cover.r)) * wood;
         lean += l.normal.xy * wood;
         rough += l.rough * wood;

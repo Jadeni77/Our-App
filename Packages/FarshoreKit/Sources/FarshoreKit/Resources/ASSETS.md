@@ -71,6 +71,8 @@ What was recorded may go into anything that is sold, and may not be sold as it i
 | `sound-crown.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Freesound 552006 — ZoshP | public domain, CC0 |
 | `sound-thud.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Radio Aporee `aporee_54309_62127` — Peter Cusack, Freesound 59319 — vibe_crc | public domain, CC0 |
 | `sound-log.m4a` | Freesound 59319 — vibe_crc, Radio Aporee `aporee_54309_62127` — Peter Cusack, Freesound 119765 — spenceomatic | public domain, CC0 |
+| `sound-ram.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 59319 — vibe_crc, Freesound 119765 — spenceomatic, Freesound 556002 — Nox_Sound | public domain, CC0 |
+| `sound-knock.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-cord.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |

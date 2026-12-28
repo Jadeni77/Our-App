@@ -37,7 +37,7 @@ struct StoneTests {
     }
 
     /// What it sees: dot by dot, row by row from the top, where 1 is as bright as the screen goes.
-    private func photograph(_ terrain: Terrain, by eye: SCNNode, at hour: Double = 0.36, across: Int = 200, inPlainColors: Bool = false) throws -> [SIMD3<Double>] {
+    private func photograph(_ terrain: Terrain, by eye: SCNNode, at hour: Double = 0.36, across: Int = 200, inPlainColors: Bool = false, floors: [Floor] = []) throws -> [SIMD3<Double>] {
         let scene = SCNScene(), renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
         let ground = IslandLook.groundMaterial(for: terrain, in: .module), atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
         if inPlainColors {
@@ -52,6 +52,7 @@ struct StoneTests {
         renderer.pointOfView = eye
         atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
         atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
+        if !floors.isEmpty { atmosphere.lay(floors, seenFrom: eye.simdPosition) }
         let image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: across, height: across), antialiasingMode: .multisampling4X).cgImage)
         var bytes = [UInt8](repeating: 0, count: across * across * 4)
         CGContext(data: &bytes, width: across, height: across, bitsPerComponent: 8, bytesPerRow: across * 4, space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
@@ -185,6 +186,28 @@ struct StoneTests {
     @Test func rockHasDentsInIt() throws {
         let far = try detail(hillside(towards: 0, steep: 4, metresOff: 20)).sharp
         #expect(far > 0.051, "\(far)")
+    }
+
+    // MARK: - Under a roof
+
+    /// **Under the roof of a shelter there are dry leaves, whatever the ground is**, and it is dark. Beside it, everything is as it was.
+    @Test(arguments: [50, 0.7]) func thereAreDryLeavesUnderARoof(_ high: Double) throws {
+        let terrain = Ground.drawn(like: IslandDefinition.farshore02.assetName) { _, _ in high }, across = 200, turn: Float = 0.5
+        let floor = Floor(middle: SIMD2(32.4, 31.7), side: SIMD2(cos(turn), -sin(turn)) * 0.95, deep: 0.6)
+        let before = try photograph(terrain, by: eye(over: 2.5), across: across), after = try photograph(terrain, by: eye(over: 2.5), across: across, floors: [floor])
+        var there: [(was: SIMD3<Double>, now: SIMD3<Double>)] = [], beside = there
+        let along = simd_normalize(floor.side), aside = SIMD2<Float>(-along.y, along.x), dotWide: Float = 5 / Float(across), corner = SIMD2<Float>(29.5, 29.5) - floor.middle
+        for (i, dot) in after.enumerated() {
+            let spot = SIMD2<Float>(Float(i % across) + 0.5, Float(i / across) + 0.5), at: SIMD2<Float> = spot * dotWide + corner
+            let side: Float = abs(simd_dot(at, along)) - 0.95, front: Float = abs(simd_dot(at, aside)) - 0.6, over: Float = max(side, front)
+            if over < -0.35 { there.append((before[i], dot)) } else if over > 0.42 { beside.append((before[i], dot)) }
+        }
+        try #require(there.count > 500 && beside.count > 5_000)
+        func usual(_ dots: [SIMD3<Double>]) -> SIMD3<Double> { dots.reduce(.zero, +) / Double(dots.count) }
+        let was = usual(there.map(\.was)), now = usual(there.map(\.now))
+        #expect(grey([now])[0] < grey([was])[0] * 0.88, "\(now), and \(was) without a roof")
+        #expect(now.x > now.y * 1.15 && now.y > now.z * 1.15, "\(now) is not the colour of dry leaves")
+        #expect(beside.allSatisfy { simd_reduce_max(simd_abs($0.now - $0.was)) < 0.02 }, "it has changed beside it as well")
     }
 
     // MARK: - Dry and wet

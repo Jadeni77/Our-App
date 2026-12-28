@@ -2,7 +2,7 @@ import SceneKit
 import simd
 
 /// The logs of the trees that were cut down: where each of them lies, the one that somebody has on their
-/// shoulder, and the one on its way from there to the ground or onto a fire.
+/// shoulder, and the one on its way from there to the ground, onto a fire or into a shelter.
 ///
 /// How a tree comes to pieces is in `Fall`, and `TimberNodes` shows that. From when they lie there they are here.
 final class Logs: SCNNode {
@@ -50,16 +50,19 @@ final class Logs: SCNNode {
         }
     }
 
-    /// Where the one that they have goes when they let go of it.
-    enum Goal { case ground(FelledTree.Log), fire(UUID, simd_float4x4) }
+    /// Which shelter it is part of, where that is, and which way round it is in there: see `BuiltShelter.Log`.
+    struct Built: Equatable { let shelter: UUID, place: Shelter.Place, isThinUp: Bool }
 
-    /// It is on the ground, or on that fire.
-    enum Event: Equatable { case lands(Log), burns(UUID, Log) }
+    /// Where the one that they have goes when they let go of it.
+    enum Goal { case ground(FelledTree.Log), fire(UUID, simd_float4x4), shelter(Built) }
+
+    /// It is on the ground, or on that fire, or part of a shelter.
+    enum Event: Equatable { case lands(Log), burns(UUID, Log), stands(Log, SCNNode, Built) }
 
     private typealias Shown = (log: Log, node: SCNNode)
     private var there: [Shown] = []
-    /// The one that somebody has, where it is to go, and how fast it is.
-    private var theirs: Shown?, goal: Goal?, speed = SIMD3<Float>.zero
+    /// The one that somebody has, which shelter they have it from, where it is to go, and how fast it is.
+    private var theirs: Shown?, source: Built?, goal: Goal?, speed = SIMD3<Float>.zero
     /// The one that they have let go of.
     private var falling: (it: Shown, drop: Drop, since: Double, fire: UUID?)?
     /// What is in the way as soon as nobody stands in the middle of it any more.
@@ -114,13 +117,18 @@ final class Logs: SCNNode {
     /// Somebody has it now.
     private func take(_ name: LogName, _ obstacles: inout Obstacles) {
         guard let i = there.firstIndex(where: { $0.log.name == name }) else { return }
-        theirs = there.remove(at: i)
+        (theirs, source, goal, speed) = (there.remove(at: i), nil, nil, .zero)
         lying.removeAll { $0.name == name }
-        (goal, speed) = (nil, .zero)
         for piece in theirs!.log.pieces {
             // It is one or the other.
             if let i = coming.firstIndex(where: { $0.of == name && $0.piece == piece }) { coming.remove(at: i) } else { obstacles.remove(piece) }
         }
+    }
+
+    /// And that one out of a shelter.
+    func take(_ log: Log, _ node: SCNNode, from built: Built) {
+        addChildNode(node)
+        (theirs, source, goal, speed) = ((log, node), built, nil, .zero)
     }
 
     /// That is where it goes. On the ground it is as good as there: whatever happens now, it lies there in the end.
@@ -130,17 +138,20 @@ final class Logs: SCNNode {
         switch goal {
         case .ground(let place): theirs!.log = log.moved(to: place, on: terrain)
         case .fire(_, let lie): theirs!.log.lie = lie
+        case .shelter: break
         }
     }
 
-    /// They have let go of it. If nobody has said where it goes, it is where they took it from.
-    private func drop(_ it: Shown) {
-        switch goal {
+    /// They have let go of it. If nobody has said where it goes, it is where they took it from. In a shelter it is there already.
+    private func drop(_ it: Shown) -> Event? {
+        defer { (theirs, source, goal) = (nil, nil, nil) }
+        switch goal ?? source.map({ .shelter($0) }) {
         case .ground?: falling = (it, Drop(from: it.node.simdTransform, to: it.log.lie, at: speed), 0, nil)
         case .fire(let fire, let lie)?: falling = (it, Drop(from: it.node.simdTransform, to: lie, at: speed), 0, fire)
+        case .shelter(let built)?: return .stands(it.log, it.node, built)
         case nil: put(it)
         }
-        (theirs, goal) = (nil, nil)
+        return nil
     }
 
     private func put(_ it: Shown) {
@@ -153,7 +164,7 @@ final class Logs: SCNNode {
         var events: [Event] = []
         if theirs == nil, let name = player.carried { take(name, &obstacles) }
         if let it = theirs {
-            if player.carried == nil { drop(it) } else if let lie = player.logLie {
+            if player.carried == nil { if let event = drop(it) { events.append(event) } } else if let lie = player.logLie {
                 if dt > 0 { speed = simd_make_float3(lie.columns.3 - it.node.simdTransform.columns.3) / Float(dt) }
                 it.node.simdTransform = lie
             }
@@ -187,12 +198,16 @@ final class Logs: SCNNode {
 
     /// Another day. What was in the air is there, and what somebody had on their shoulder is where it was, or where
     /// they were just putting it.
-    func settle() {
+    /// - Returns: that one, if it is part of a shelter now.
+    func settle() -> Event? {
         land()
-        if let it = theirs {
-            theirs = nil
-            if case .fire? = goal { it.node.removeFromParentNode() } else { put(it) }
+        defer { (theirs, source, goal) = (nil, nil, nil) }
+        guard let it = theirs else { return nil }
+        switch goal ?? source.map({ .shelter($0) }) {
+        case .fire?: it.node.removeFromParentNode()
+        case .shelter?: return drop(it)
+        case .ground?, nil: put(it)
         }
-        goal = nil
+        return nil
     }
 }

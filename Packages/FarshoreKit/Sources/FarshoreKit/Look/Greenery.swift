@@ -71,6 +71,7 @@ final class Greenery {
     private let distance = SCNNode()
     private let outlines: [String: MeshPack.Entry]
     private var fires: [FirePosition] = []
+    private var shelters: [Shelter] = []
     private var lastEye = SIMD3<Float>(repeating: .infinity)
 
     /// Everything here that fades with distance.
@@ -135,12 +136,12 @@ final class Greenery {
     }
 
     /// `player` parts the grass; `eye` decides what is worth drawing; and nothing
-    /// that can be walked through is left standing in one of the `fires`. There is
-    /// no grass where it is `bare`: x, z, and how far from there.
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>]) {
-        meadow.apply(eye: eye, player: player, bare: bare)
-        if fires != self.fires {
-            self.fires = fires
+    /// that can be walked through is left standing in one of the `fires` or in a shelter. There is
+    /// no grass where it is `bare`: x, z, and how far from there. Nor on one of the `floors`.
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>], shelters: [Shelter] = [], floors: [Floor] = []) {
+        meadow.apply(eye: eye, player: player, bare: bare, floors: floors)
+        if fires != self.fires || shelters.map(\.place) != self.shelters.map(\.place) {
+            (self.fires, self.shelters) = (fires, shelters)
             for (thing, node) in litter { node.isHidden = isCleared(thing) }
             distance.geometry = asSeenFromFarOff()
         } else if simd_distance(eye, lastEye) < 0.8 {
@@ -151,10 +152,10 @@ final class Greenery {
         settleFerns(eye: eye)
     }
 
-    /// Whether that was in the way of a fire. What cannot be walked through never is,
-    /// however near it stands: no fire is laid on it. Nor on a bush with berries on it.
+    /// Whether that was in the way of a fire or of a shelter. What cannot be walked through never is,
+    /// however near it stands: neither is there on it. Nor on a bush with berries on it.
     private func isCleared(_ thing: IslandThing) -> Bool {
-        thing.girth == 0 && fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) }
+        thing.girth == 0 && (fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) } || shelters.contains { $0.covers(thing) })
     }
 
     // MARK: - Lending out models
@@ -346,7 +347,7 @@ final class Meadow {
               Self.crowd(Self.flowers, of: Self.crossedCards()))
     }
 
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, bare: [SIMD3<Float>]) {
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, bare: [SIMD3<Float>], floors: [Floor]) {
         func nearest(_ spots: [SIMD3<Float>], _ most: Int) -> [SIMD3<Float>] {
             func away(_ spot: SIMD3<Float>) -> Float { hypot(spot.x - eye.x, spot.y - eye.z) }
             return Array(spots.sorted { away($0) < away($1) }.prefix(most))
@@ -356,11 +357,12 @@ final class Meadow {
         let pools = springs.map { SIMD3($0.x, $0.y, Float(ForageField.pool) - 0.06) }
         var places = simd_float4x4(columns: (Self.nowhere, Self.nowhere, Self.nowhere, Self.nowhere))
         for (i, place) in (nearest(pools, 1) + nearest(bare, Firelight.most)).enumerated() { places[i] = SIMD4(place, 0) }
-        let over = max(eye.y - Float(terrain.height(atX: Double(eye.x), z: Double(eye.z))), 0)
+        let over = max(eye.y - Float(terrain.height(atX: Double(eye.x), z: Double(eye.z))), 0), under = Floor.columns(floors, seenFrom: eye)
         for ring in rings {
             ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)
             ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, over, 0)), forKey: "plantReach")
             ring.material.setValue(NSValue(scnMatrix4: SCNMatrix4(places)), forKey: "meadowBare")
+            ring.material.setValue(under, forKey: "meadowFloors")
         }
     }
     private static let nowhere = SIMD4<Float>(0, 0, -10, 0)

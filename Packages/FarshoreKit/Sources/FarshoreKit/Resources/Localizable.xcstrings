@@ -155,6 +155,41 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "添木頭" } }
       }
     },
+    "farshore.action.buildShelter" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build shelter" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭木棚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭木棚" } }
+      }
+    },
+    "farshore.action.buildShelter.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to build a shelter" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按搭木棚" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按搭木棚" } }
+      }
+    },
+    "farshore.action.placeLog" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Place log" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭上木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭上木頭" } }
+      }
+    },
+    "farshore.action.takeLog" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take log off" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取下木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取下木頭" } }
+      }
+    },
+    "farshore.action.takeLog.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to take a log off" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按取下木头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按取下木頭" } }
+      }
+    },
     "farshore.missing.wood" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more sticks" } },
@@ -251,6 +286,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make an axe from two sticks and a stone. Use it to cut down slim trees." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用两根树枝和一块石头可以做一把斧头。\n有了斧头，就能砍倒细一点的树。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用兩根樹枝和一塊石頭可以做一把斧頭。\n有了斧頭，就能砍倒細一點的樹。" } }
+      }
+    },
+    "farshore.need.shelter.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can build a shelter from about 9 logs. Hold the button to start." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "大约 9 段木头能搭一个木棚。\n长按按钮，从肩上这段搭起。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "大約 9 段木頭能搭一個木棚。\n長按按鈕，從肩上這段搭起。" } }
       }
     },
     "farshore.death.title" : {
@@ -769,6 +811,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "A tree you cut down turns into logs. You can carry one at a time. On a fire, a log burns as long as 5 sticks." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "砍倒的树会变成几段木头，一次只能扛一段。放进火里，一段木头能烧的时间抵得上 5 根树枝。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "砍倒的樹會變成幾段木頭，一次只能扛一段。放進火裡，一段木頭能燒的時間抵得上 5 根樹枝。" } }
+      }
+    },
+    "farshore.guide.shelter" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A shelter takes about 9 logs. Hold the button with a log on your shoulder to start one. Hold it empty-handed to take the last log off again. You can have up to 3." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭一个木棚大约需要 9 段木头。肩上扛着木头时，长按按钮就能开始搭。空着手长按，可以取下最后一段。最多可以有 3 个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭一個木棚大約需要 9 段木頭。肩上扛著木頭時，長按按鈕就能開始搭。空著手長按，可以取下最後一段。最多可以有 3 個。" } }
       }
     },
     "farshore.guide.night" : {

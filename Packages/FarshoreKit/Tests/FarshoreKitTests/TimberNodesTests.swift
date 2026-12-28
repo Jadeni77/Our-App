@@ -479,13 +479,13 @@ struct TimberNodesTests {
     }
 
     /// Everything here fades into the same air as the rest of the island, and is drawn before anybody
-    /// is looking: the first time the graphics chip meets a thing is a stutter.
+    /// is looking: the first time the graphics chip meets a thing is a stutter. So is what shows where a log would go, which is in no air at all.
     @Test func everythingIsReadyBefore() throws {
-        let grove = try Grove(), known = Set(grove.nodes.outdoors.map(ObjectIdentifier.init))
+        let grove = try Grove(), known = Set(grove.nodes.outdoors.map(ObjectIdentifier.init)), glass = ObjectIdentifier(grove.nodes.outlines.glass)
         func paints(_ nodes: [SCNNode]) -> Set<ObjectIdentifier> { Set(nodes.flatMap { $0.geometry?.materials ?? [] }.map(ObjectIdentifier.init)) }
         #expect(grove.shown.isEmpty && grove.bits.isEmpty && grove.dust.isEmpty)
         grove.nodes.rehearse(at: SIMD3(32, 50, 34))
-        #expect(paints(grove.shown + grove.bits) == known, "\(grove.shown.count) of its shapes")
+        #expect(!known.contains(glass) && paints(grove.shown + grove.bits) == known.union([glass]), "\(grove.shown.count) of its shapes")
         #expect(!grove.dust.isEmpty)
         let there = grove.shown + grove.bits
         #expect(there.allSatisfy { simd_distance($0.simdWorldPosition, SIMD3(32, 50, 34)) < 3 })

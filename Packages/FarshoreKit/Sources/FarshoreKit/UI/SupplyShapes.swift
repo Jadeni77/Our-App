@@ -135,6 +135,24 @@ struct CutLog: Shape {
     }
 }
 
+/// A post, and logs that lean side by side on what it holds up.
+struct LeanTo: Shape {
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height), corner = CGPoint(x: box.midX - side / 2, y: box.midY - side / 2)
+        func line(_ x: CGFloat, _ y: CGFloat, _ endX: CGFloat, _ endY: CGFloat, _ wide: CGFloat) -> Path {
+            var line = Path()
+            line.addLines([CGPoint(x: corner.x + x * side, y: corner.y + y * side), CGPoint(x: corner.x + endX * side, y: corner.y + endY * side)])
+            return line.strokedPath(StrokeStyle(lineWidth: wide * side, lineCap: .round))
+        }
+        var all = line(0.09, 0.30, 0.09, 0.95, 0.095)
+        for i in 0..<4 {
+            let x = 0.07 + 0.145 * CGFloat(i), y = 0.21 - 0.045 * CGFloat(i)
+            all = all.subtracting(line(x, y, x + 0.44, y + 0.71, 0.175)).union(line(x, y, x + 0.44, y + 0.71, 0.105))
+        }
+        return all
+    }
+}
+
 /// Sticks tied together. What somebody was carrying, where they fell.
 struct SticksInABundle: Shape {
     func path(in box: CGRect) -> Path {
@@ -216,7 +234,7 @@ struct StockRow: View {
         switch action {
         case .buildFire, .makeAxe: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn: return nil
+        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog: return nil
         }
     }
 

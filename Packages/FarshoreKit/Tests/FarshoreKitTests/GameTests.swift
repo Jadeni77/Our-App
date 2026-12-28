@@ -495,7 +495,7 @@ struct GameTests {
 
     // MARK: - The button
 
-    private static let fire = UUID()
+    private nonisolated static let fire = UUID()
     /// What there is to do at a fire that burns: a stick on it, or an end to it.
     private static let atAFire = Offer(tap: .feed(fire, isOut: false), hold: .putOut(fire, isOut: false))
     private static let plenty = Stock(wood: 8, stone: 8)
@@ -569,6 +569,82 @@ struct GameTests {
         let offer = Offer(tap: .cutDown(7), hold: .buildFire), (game, asked) = standing(at: offer)
         game.lean(on: offer)
         #expect(await eventually { asked.all == [.build] })
+    }
+
+    /// Whatever they do with a log, it is what was on the button. With one on their shoulder they can put it
+    /// down or begin a shelter with it, and only one of the two is for whoever holds the button.
+    @Test func whatIsOnTheButtonIsWhatTheIslandIsAskedFor() async {
+        let id = UUID(), log = LogName(tree: 3, n: 1)
+        let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id))]
+        for (tap, asks) in taps {
+            for hold in [nil, ContextualAction.buildShelter] {
+                let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
+                game.lean(on: offer)
+                #expect(asked.all.isEmpty == (hold != nil || tap.waits), "\(tap)")
+                game.lift()
+                #expect(asked.all == [asks] && game.reply == nil, "\(tap)")
+            }
+        }
+        for (hold, asks) in [(ContextualAction.buildShelter, IslandEngine.Request.buildShelter), (.takeLog(id), .takeLog(id))] {
+            for tap in [nil, ContextualAction.putDown] {
+                let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer)
+                game.lean(on: offer)
+                #expect(asked.all.isEmpty, "\(hold)")
+                #expect(await eventually { asked.all == [asks] }, "\(hold)")
+            }
+        }
+    }
+
+    /// **As long as they walk with a log there is only a tap on the button**, and there is more on it as soon as they have stopped. Whoever has a finger
+    /// on it by then has not put the log down with that: it is held for a shelter, and only if it leaves again was it a tap.
+    @Test(arguments: [(ContextualAction.putDown, IslandEngine.Request.putDown), (.burn(Self.fire, isOut: false), .burn(Self.fire))])
+    func whoPressesAMomentTooSoonMayStillHold(tap: ContextualAction, asks: IslandEngine.Request) async {
+        let walking = Offer(tap: tap), stopped = Offer(tap: tap, hold: .buildShelter)
+        let (game, asked) = standing(at: walking)
+        game.lean(on: walking)
+        #expect(asked.all.isEmpty && !game.isHolding)
+        game.hear(news(offer: stopped))
+        #expect(await eventually { !asked.all.isEmpty })
+        #expect(asked.all == [.buildShelter])
+        game.lift()
+        #expect(asked.all == [.buildShelter] && game.reply == nil)
+
+        for offer in [walking, stopped] {
+            let (game, asked) = standing(at: walking, pace: 5000)
+            game.lean(on: walking)
+            game.hear(news(offer: offer))
+            #expect(asked.all.isEmpty)
+            game.lift()
+            #expect(asked.all == [asks] && game.reply == nil)
+        }
+        // By then there is another button, and that is not the one that they have pressed.
+        let (last, after) = standing(at: walking)
+        last.lean(on: walking)
+        last.hear(news(offer: Offer(tap: .placeLog(Self.fire), hold: .buildShelter)))
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(!last.isHolding && after.all.isEmpty)
+        last.lift()
+        #expect(after.all == [asks])
+    }
+
+    /// They walk off with a finger on it, and what it was held for is not there any more. The button has something else to say at once.
+    @Test func whatIsNotThereAnyMoreIsNotHeld() async {
+        for after in [Offer.nothing, Offer(tap: .putDown), Offer(hold: .takeLog(UUID()))] {
+            let (game, asked) = standing(at: Offer(hold: .buildFire), pace: 5000)
+            game.lean(on: Offer(hold: .buildFire))
+            #expect(game.isHolding)
+            game.hear(news(offer: after, carried: Self.plenty))
+            #expect(!game.isHolding, "\(after)")
+            game.lift()
+            #expect(asked.all.isEmpty && game.reply == nil)
+        }
+        // It could have been a tap still, and what that does is there.
+        let (game, asked) = standing(at: Self.atAFire, pace: 5000)
+        game.lean(on: Self.atAFire)
+        game.hear(news(offer: Offer(tap: Self.atAFire.tap), carried: Self.plenty))
+        #expect(asked.all.isEmpty)
+        game.lift()
+        #expect(asked.all == [.feed(Self.fire)])
     }
 
     /// Each of them once, and nothing else that the island has to say.
@@ -727,15 +803,15 @@ struct GameTests {
     }
 
     /// The first time that they have what it takes, wherever that is. After that the button says it.
-    @Test func thatAnAxeCanBeMadeIsSaidOnce() {
+    @Test(arguments: [(Offer(tap: .makeAxe, hold: .buildFire), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
         #expect(game.card == nil)
-        game.hear(news(offer: Offer(tap: .makeAxe, hold: .buildFire), hour: 0))
-        #expect(game.card == .axe && !game.isRunning)
+        game.hear(news(offer: offer, hour: 0))
+        #expect(game.card == lesson && !game.isRunning)
         game.putCardAway()
-        #expect(game.settings.learned.contains(.axe) && game.isRunning)
-        game.hear(news(water: 0.9, offer: Offer(tap: .makeAxe), hour: 0))
+        #expect(game.settings.learned.contains(lesson) && game.isRunning)
+        game.hear(news(water: 0.9, offer: offer, hour: 0))
         #expect(game.card == nil)
     }
 

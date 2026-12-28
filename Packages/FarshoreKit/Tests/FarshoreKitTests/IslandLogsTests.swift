@@ -44,31 +44,6 @@ struct IslandLogsTests: DrivesAnIsland {
         }
     }
 
-    /// Dry, level and open, with nothing to be had and nothing in the way for five metres round it.
-    private func clearing(on terrain: Terrain, _ things: [IslandThing], _ points: [ForagePoint]) throws -> SIMD2<Double> {
-        let solid = Obstacles(things.map(\.obstacle)), middle = terrain.landing
-        for away in stride(from: 12.0, to: 58, by: 1.5) {
-            for turn in stride(from: 0.0, to: 6.28, by: 0.15) {
-                let spot = SIMD2(middle.x + cos(turn) * away, middle.z + sin(turn) * away)
-                let heights = [SIMD2(0.0, 0), SIMD2(4, 0), SIMD2(-4, 0), SIMD2(0, 4), SIMD2(0, -4)].map { terrain.height(atX: spot.x + $0.x, z: spot.y + $0.y) }
-                guard heights.min()! > terrain.definition.seaLevel + 0.4, heights.max()! - heights.min()! < 1.2, solid.isClear(x: spot.x, z: spot.y, radius: 5),
-                      !points.contains(where: { hypot($0.x - spot.x, $0.z - spot.y) < 5 }) else { continue }
-                return spot
-            }
-        }
-        throw NowhereToGo()
-    }
-    private struct NowhereToGo: Error {}
-
-    /// A stick that is not far from home, with nothing else to be had near it and room round it.
-    private func aStick(on terrain: Terrain, _ points: [ForagePoint]) throws -> ForagePoint {
-        let solid = Obstacles(IslandThings.load(terrain.definition, from: .module).map(\.obstacle))
-        return try #require(points.first { point in
-            point.supply == .wood && solid.isClear(x: point.x, z: point.z, radius: 2.4) && hypot(point.x - terrain.landing.x, point.z - terrain.landing.z) < 45
-                && !points.contains { $0 != point && hypot($0.x - point.x, $0.z - point.z) < ProximityRules.reachDistance + 1.4 }
-        })
-    }
-
     /// - Parameters:
     ///   - left: how much is left in the fire beside it, if there is one.
     ///   - onto: where the log lies. Otherwise it is out in the open.
@@ -109,7 +84,7 @@ struct IslandLogsTests: DrivesAnIsland {
         try pile.lift()
         isle.frame()
         await landed()
-        #expect(heard.last.offer == Offer(tap: .putDown))
+        #expect(heard.last.offer == Offer(tap: .putDown, hold: .buildShelter))
         #expect(pile.isOpen(pile.spot) && !pile.logs.lying.contains { $0.name == pile.name })
         #expect(try pile.written() == was, "it is written down somewhere that it does not lie yet")
 
@@ -206,7 +181,7 @@ struct IslandLogsTests: DrivesAnIsland {
         isFree("Back from the title")
     }
 
-    /// **With one of those on their shoulder there is nothing else to be done.** They have both hands on it.
+    /// **With one of those on their shoulder there is nothing else to be done** than something with that. They have both hands on it.
     @Test func theyDoNothingElseWithOne() async throws {
         // Beside something that could be picked up, and they have no room for it either.
         let heard = Heard(), pile = try woodpile(onto: { let stick = try aStick(on: $0, $1); return SIMD2(stick.x + 0.9, stick.z) }, with: Stock(wood: 8, stone: 8), heard: heard)
@@ -215,7 +190,7 @@ struct IslandLogsTests: DrivesAnIsland {
         for _ in 0..<3 { isle.frame() }
         await landed()
         #expect(engine.driver.noRoomFor == .wood && heard.last.noRoomFor == nil, "they are told that they have no room for it")
-        #expect(heard.last.offer.hold == nil && [.putDown, nil].contains(heard.last.offer.tap), "\(heard.last.offer)")
+        #expect([.buildShelter, nil].contains(heard.last.offer.hold) && [.putDown, nil].contains(heard.last.offer.tap), "\(heard.last.offer)")
         let fires = engine.fires.count, stock = engine.driver.belongings.carried
         for request in [.take(stick), .build, .cutDown(pile.tree.name), .lift(LogName(tree: pile.tree.name, n: 1)), .stop] as [IslandEngine.Request] {
             engine.ask(request)

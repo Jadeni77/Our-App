@@ -18,7 +18,10 @@ import os
 /// food and warmth say how much of each is left, wood and stone how many of them are
 /// carried, axe 1 or 0 whether they have one, and fuel how many seconds are left in every
 /// fire. spare 1 says that there is another fire far away, so that this one can be put out,
-/// and dropped that what they left behind is lying so many metres in front of them. reply is
+/// and dropped that what they left behind is lying so many metres in front of them. shelter says
+/// of how many logs one stands there, `away` metres ahead of them and turned by `slant`, and log 1 that there is
+/// one more that they take on their shoulder: give it a `wait` of 5. As with clearing, only the first pose can say
+/// so. reply is
 /// what the button has to say: hold, wood, stone or both. screen is what is over it —
 /// see `Game.show`, where "bare" is the title with no title on it; hint and
 /// moment are the line of text. ef, er, eu, af, ar, au and fov move the title's

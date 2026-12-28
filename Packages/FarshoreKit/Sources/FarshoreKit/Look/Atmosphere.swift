@@ -158,6 +158,9 @@ final class Atmosphere {
         }
     }
 
+    /// The same frame, under the roofs there are.
+    func lay(_ floors: [Floor], seenFrom eye: SIMD3<Float>) { ground.setValue(Floor.columns(floors, seenFrom: eye), forKey: "gFloors") }
+
     /// The same frame, by firelight.
     func light(by light: Firelight) {
         let any = light.columns(for: .any), them = light.columns(for: .them), load = light.columns(for: .load)

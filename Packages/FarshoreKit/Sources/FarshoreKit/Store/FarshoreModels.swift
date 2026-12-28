@@ -8,6 +8,8 @@ public enum PlacementKind: String, Sendable, CaseIterable {
     case campfire
     /// A tree that was cut down, and one of its logs.
     case felled, log
+    /// A shelter, and a log that is part of one. That is the same row as when it lay there.
+    case shelter, built
     /// A placement written by a build that knew something this one does not.
     /// It stays in the store and renders nothing.
     case unknown

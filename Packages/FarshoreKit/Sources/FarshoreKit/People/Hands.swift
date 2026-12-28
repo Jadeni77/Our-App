@@ -545,8 +545,14 @@ final class Hands {
             // How far each finger bends that is on the bark of a log. Round anything else the whole hand closes.
             var onLog: [Float]?
             if let log, let there {
-                let on = hold(arm, on: log, there) { out(chest, joints, $0) }
-                spot = Spot(hold: way(arm, from: spot, to: Spot(hold: on), i == 0 ? log.right : log.left, joints))
+                let on = hold(arm, on: log, there) { out(chest, joints, $0) }, part = i == 0 ? log.right : log.left
+                if let detour = log.detour(isLeft: i == 1) {
+                    var by = spot.hold.toward(on, 0.5)
+                    by.wrist += detour
+                    spot = Spot(hold: spot.hold.toward(by, part).toward(by.toward(on, part), part))
+                } else {
+                    spot = Spot(hold: way(arm, from: spot, to: Spot(hold: on), part, joints))
+                }
                 onLog = arm.fingers.indices.map { bend(arm, $0, of: on, pose, on: log, there) }
             }
             for (bone, turn) in zip([arm.upper, arm.fore, arm.hand], turns(arm, spot.hold, joints)) { pose.turns[bone] = turn }
@@ -625,7 +631,7 @@ final class Hands {
     /// On a log, with the palm on the bark and the fingers round it.
     /// - Parameter elbow: what their elbow points at, from how their chest has it.
     private func hold(_ arm: Arm, on log: Carrying, _ place: Carrying.Place, elbow: (SIMD3<Float>) -> SIMD3<Float>) -> Hold {
-        let grip = log.grip(isLeft: arm.side > 0), spot = log.spot(grip, on: place)
+        let grip = log.grip(isLeft: arm.side > 0, on: place), spot = log.spot(grip, on: place)
         return Hold(at: spot.at, turn: Self.turned(fingers: spot.fingers, palm: -spot.out), elbow: simd_normalize(elbow(grip.elbow)), deep: 0.02)
     }
 

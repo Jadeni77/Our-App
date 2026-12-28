@@ -32,7 +32,8 @@ struct PlayView: View {
                     ActionButton(game: game, offer: game.island.offer, isLeftHanded: isLeftHanded)
                         // A new thing to do is a new button: it comes in as one,
                         // and a press begun on the last one is not a press on it.
-                        .id(game.island.offer)
+                        // One more that can be held for is not: a finger may be there already.
+                        .id(game.island.offer.main)
                         .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
@@ -190,6 +191,7 @@ struct LessonCard: View {
         case .warmth: symbol("flame")
         case .fire: Campfire(isLine: true).frame(width: 46)
         case .axe: StoneAxe().stroke(lineWidth: 1).aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
+        case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)
         default: symbol("drop")
         }
     }
