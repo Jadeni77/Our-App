@@ -188,6 +188,22 @@ struct OutlookTests {
         #expect(simd_distance(view.eye, at) > crown.wide && view.into > 0.5, "\(simd_distance(view.eye, at)) m from the middle of it, \(view.into)")
     }
 
+    /// Neither a trunk nor a bush is in anybody's way behind the camera, and below the crown of a tree one looks through.
+    @Test(arguments: [0.0, 2.2, 4.4]) func someOfItIsInNobodysWay(yaw: Double) {
+        let shelter = shelter(yaw), clear = View(shelter), ahead = SIMD2(sin(clear.heading), cos(clear.heading)), trunk = clear.eye - ahead * 1.2, bush = clear.eye - ahead * 2.2, between = clear.eye + ahead * 3
+        #expect(View(shelter, among: [Obstacle(x: trunk.x, z: trunk.y, radius: 0.3)]).heading == clear.heading)
+        #expect(View(shelter, plants: [IslandThing(kind: .bush, x: bush.x, z: bush.y, turn: 0, scale: 1, variant: 0)]).heading == clear.heading)
+        #expect(View(shelter, plants: [IslandThing(kind: .tall, x: between.x, z: between.y, turn: 0, scale: 1.9, variant: 0)]).heading == clear.heading)
+    }
+
+    /// Whoever stands in the leaves of a bush cannot be seen, also when its middle is farther back than they are.
+    @Test(arguments: [0.0, 2.2, 4.4]) func nobodyStandsInABush(yaw: Double) throws {
+        let shelter = shelter(yaw), clear = View(shelter), ahead = SIMD2(sin(clear.heading), cos(clear.heading)), at = clear.stand + SIMD2(-ahead.y, ahead.x) * 0.9 + ahead * 0.4
+        let bush = IslandThing(kind: .bush, x: at.x, z: at.y, turn: 0, scale: 1.3, variant: 0), wide = try #require(bush.leaves).wide, view = View(shelter, plants: [bush])
+        try #require(simd_distance(clear.stand, at) < wide - 0.1)
+        #expect(simd_distance(view.stand, at) > wide && view.into > 0.5, "\(simd_distance(view.stand, at)) m from its middle, \(view.into)")
+    }
+
     /// **Whoever stands next to it is all in the picture**, and so is the shelter: neither of them farther down than the other, nor the camera far above them.
     @Test func nobodyIsCutOff() {
         let down = Ground.drawn { _, z in 50 - max(z - 32.5, 0) * 0.5 }, low = View(shelter(0), on: down)
