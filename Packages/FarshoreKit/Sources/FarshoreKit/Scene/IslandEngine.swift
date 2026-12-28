@@ -472,8 +472,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         findHome()
         beginDay(now: now)
         settleIn(heading: heading)
-        // In a shelter it is a morning like any other: they have been asleep in there.
-        if case .shelter(let shelter) = home { getUp(in: shelter, from: SIMD2(player.worldX, player.worldZ), seen: bedside(shelter).morning, told.heading, after: Self.coming) }
+        // In a shelter it is a morning like any other: they have been asleep in there. If something in front of it lets nobody out, they are beside it already.
+        if case .shelter(let shelter) = home {
+            let front = shelter.fronts.first {
+                obstacles.isClear(x: $0.x, z: $0.y, radius: Obstacles.body - 0.02) && LocomotionRules.leadsAnywhere(fromX: $0.x, z: $0.y, on: terrain, among: obstacles, trying: 0.25)
+            }
+            getUp(in: shelter, from: front ?? SIMD2(player.worldX, player.worldZ), seen: bedside(shelter).morning, told.heading, after: Self.coming)
+        }
     }
     /// Seconds. That is how long it takes until there is something to be seen again of somebody who comes round: see `BlackoutView`.
     private static let coming = 1.5

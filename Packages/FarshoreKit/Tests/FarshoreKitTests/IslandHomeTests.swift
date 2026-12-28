@@ -90,7 +90,7 @@ struct IslandHomeTests: DrivesAnIsland {
     /// Wherever one looked before that, they come out in front of it. If a log lies so near to it that there is no room for them there, they wake up beside it, as
     /// at a fire, and never with no way out.
     @Test(arguments: [true, false], [0.6, 2.2, 3.7, 5.3]) func whoWakesUpAtItCanGoOnFromThere(isShut: Bool, heading: Double) throws {
-        let site = try done(lying: 1, lies: { _ in isShut ? SIMD3(0, 0.78, 0) : SIMD3(0, 3, 0) }), engine = site.engine, isle = site.isle
+        let site = try done(lying: 1, lies: { _ in SIMD3(0, isShut ? 0.78 : 3, .pi / 2) }), engine = site.engine, isle = site.isle
         site.passOut()
         engine.write { $0.heading = heading }
         engine.ask(.wake)
