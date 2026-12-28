@@ -50,6 +50,16 @@ enum Moment: String, CaseIterable, Sendable {
     case nightfall
     /// It is light again and you are still here.
     case survived
+    /// It is not, and something they need has woken them.
+    case cold, thirst, hunger
+
+    static func woken(by need: Need) -> Moment {
+        switch need {
+        case .warmth: return .cold
+        case .water: return .thirst
+        case .food: return .hunger
+        }
+    }
 
     /// What has just happened, between one look at the clock and the next.
     ///

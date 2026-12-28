@@ -191,6 +191,13 @@ final class Woodcutting {
         workshop.async { SCNTransaction.workedOff { _ = log.halves.shapes } }
     }
 
+    /// They are to go to bed in that one. Somebody who lies down in it does so from the middle of its open side.
+    func sleep(in shelter: UUID, by player: PlayerNode, among obstacles: Obstacles) {
+        guard let it = shelters.all.first(where: { $0.id == shelter }), it.isDone else { return }
+        let way = it.way(from: SIMD2(player.worldX, player.worldZ), to: it.spot(0, Shelter.front)) { ShelterRules.canBe($0, on: terrain, among: obstacles) }
+        player.see(to: .sleeping(in: Errand.Site(shelter: shelter, place: it.place, way: way, ahead: it.spot(0, 0))))
+    }
+
     /// Where they stand for that part of it, and how they get there.
     private func site(of joint: Shelters.Joint, in shelter: UUID?, at place: Shelter.Place, for player: PlayerNode, _ obstacles: Obstacles) -> Errand.Site {
         let it = Shelter(id: UUID(), place: place, logs: []), stand = Shelter.stand(for: joint.part), here = SIMD2(player.worldX, player.worldZ), before = it.spot(stand.x, Shelter.before), goal = it.spot(stand.x, stand.y)

@@ -340,7 +340,7 @@ struct PlacementRulesTests {
     /// fire in front of it.
     @Test func aLogCanBeTakenOutOfAShelter() {
         let id = UUID(), behind = Shelter(id: id, place: Shelter.Place(x: 0, z: -0.6, yaw: 0), logs: shelter(1).logs)
-        for logs in [1, 4, 10] { #expect(offer(shelters: [shelter(2, id: id, logs: logs)]) == Offer(hold: .takeLog(id))) }
+        for logs in [1, 4] { #expect(offer(shelters: [shelter(2, id: id, logs: logs)]) == Offer(hold: .takeLog(id))) }
         // One that nobody knows yet what it is made of, there is nothing to be done with.
         #expect(offer(shelters: [shelter(2, id: id, logs: 0)]) == .nothing)
         #expect(offer(shelters: [shelter(ProximityRules.reachDistance + 0.01, id: id)]) == .nothing, "there is no room for a fire that near to it")
@@ -348,6 +348,23 @@ struct PlacementRulesTests {
         // What can be taken comes first, as everywhere.
         #expect(offer(berries(1), shelters: [shelter(0.8, id: id)]).tap == .take(berries(1)))
         #expect(offer(tree: tree(1, 0), shelters: [shelter(2, id: id)]) == Offer(tap: .cutDown(7), hold: .takeLog(id)))
+    }
+
+    /// **One that is done is there to be slept in,** by whoever looks at it, at any hour: a button that was not there could not say why not.
+    /// It is one of the things that can be had, and of those the nearest is meant.
+    @Test func whatIsDoneCanBeSleptIn() {
+        let id = UUID(), fire = UUID(), done = shelter(2, id: id, logs: 10), behind = Shelter(id: id, place: Shelter.Place(x: 0, z: -0.6, yaw: 0), logs: done.logs)
+        #expect(done.isDone && offer(shelters: [done]) == Offer(tap: .sleep(id), hold: .takeLog(id)))
+        #expect(offer(shelters: [behind]).tap == nil)
+        #expect(offer(berries(1), shelters: [shelter(0.8, id: id, logs: 10)]) == Offer(tap: .sleep(id), hold: .takeLog(id)))
+        #expect(offer(berries(1), shelters: [shelter(1.2, id: id, logs: 10)]).tap == .take(berries(1)))
+        // The fire in front of it, and they between the two.
+        func between(_ away: Double, left: Double) -> Offer { offer(hearths: [hearth(0, -1, id: fire, left: left)], shelters: [shelter(away, id: id, logs: 10)]) }
+        #expect(between(0.9, left: 10) == Offer(tap: .sleep(id), hold: .takeLog(id)))
+        #expect(between(1.1, left: 10).tap == .feed(fire, isOut: false))
+        #expect(between(1.1, left: FireRules.full).tap == .sleep(id), "there is nothing to be done for one that will hold no more")
+        // With a log on their shoulder they do not go to bed.
+        #expect(loaded(shelters: [done]) == Offer(tap: .putDown))
     }
 
     /// A fire warms whoever is in it from in front of it, and not from under it.
@@ -372,7 +389,7 @@ struct PlacementRulesTests {
         let id = UUID()
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
         #expect([ContextualAction.buildShelter, .takeLog(id)].allSatisfy { $0.isHeld })
-        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .makeAxe, .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id)].contains { $0.isHeld })
+        #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .makeAxe, .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id), .sleep(id), .getUp].contains { $0.isHeld })
     }
 
     /// Asked by the button, which shows it, and by the engine, which takes it.
@@ -381,6 +398,6 @@ struct PlacementRulesTests {
         #expect(ContextualAction.buildFire.price == FireRules.price)
         #expect(ContextualAction.feed(id, isOut: true).price == Stock(wood: 1))
         #expect(ContextualAction.makeAxe.price == Stock(wood: 2, stone: 1))
-        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeLog(id)].allSatisfy { $0.price == .none })
+        #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeLog(id), .sleep(id), .getUp].allSatisfy { $0.price == .none })
     }
 }

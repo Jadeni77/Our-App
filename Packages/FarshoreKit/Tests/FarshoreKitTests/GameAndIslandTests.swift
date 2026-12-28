@@ -85,6 +85,23 @@ struct GameAndIslandTests {
 
     private func apart(_ a: Double, _ b: Double) -> Double { abs(atan2(sin(a - b), cos(a - b))) }
 
+    /// They look straight ahead when they get up, wherever they had looked when they lay down.
+    @Test func whoeverGetsUpLooksAhead() async throws {
+        let both = try Both()
+        await both.play()
+        let glass = glass(over: both.game), looking = Finger()
+        looking.at = CGPoint(x: 700, y: 200)
+        glass.touchesBegan([looking], with: nil)
+        looking.at.y += 60
+        glass.touchesMoved([looking], with: nil)
+        glass.touchesEnded([looking], with: nil)
+        #expect(both.engine.told.pitch != FollowCamera.restingPitch)
+        var island = both.game.island
+        island.isAsleep = true
+        both.game.hear(island)
+        #expect(both.engine.told.pitch == FollowCamera.restingPitch)
+    }
+
     @Test func fromTheTitleToTheIslandAndBack() async throws {
         let both = try Both()
         await both.go(0.5)

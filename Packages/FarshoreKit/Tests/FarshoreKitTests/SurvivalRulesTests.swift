@@ -93,6 +93,20 @@ struct SurvivalRulesTests {
         #expect(hours(state, night, isNight: true).isDead)
     }
 
+    /// **What a shelter is worth.** A night that somebody sleeps in one takes half as much of their warmth as one in the open. The day
+    /// in it is no warmer than any other, and hunger and thirst go on as ever. Next to a fire it makes no difference.
+    @Test func aNightAsleepInAShelterIsHalfAsCold() {
+        let night = (1 - SessionClock.duskFraction) * day
+        func after(isNight: Bool, nearFire: Bool = false, isAsleep: Bool) -> SurvivalState {
+            SurvivalRules.step(SurvivalState(warmth: 0.9, water: 1, food: 1), dt: night, isNight: isNight, nearFire: nearFire, inSea: false, isAsleep: isAsleep)
+        }
+        let open = after(isNight: true, isAsleep: false), asleep = after(isNight: true, isAsleep: true)
+        #expect(abs((0.9 - asleep.warmth) - (0.9 - open.warmth) / 2) < 1e-9 && open.warmth < 0.2)
+        #expect(asleep.water == open.water && asleep.food == open.food)
+        #expect(after(isNight: false, isAsleep: true) == after(isNight: false, isAsleep: false))
+        #expect(after(isNight: true, nearFire: true, isAsleep: true) == after(isNight: true, nearFire: true, isAsleep: false))
+    }
+
     /// Only warmth. A cold night does not make you hungrier.
     @Test func nightDoesNotChangeHungerOrThirst() {
         let byDay = SurvivalRules.step(.rested, dt: 60, isNight: false, nearFire: false, inSea: false)

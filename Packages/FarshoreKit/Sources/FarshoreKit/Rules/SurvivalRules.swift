@@ -43,11 +43,13 @@ public enum SurvivalRules {
         return 1.0 / (days * SessionClock.dayLength)
     }
 
+    /// - Parameter isAsleep: whether they are asleep in a shelter. A night is not as cold in there.
     public static func step(_ state: SurvivalState,
                             dt: Double,
                             isNight: Bool,
                             nearFire: Bool,
-                            inSea: Bool) -> SurvivalState {
+                            inSea: Bool,
+                            isAsleep: Bool = false) -> SurvivalState {
         guard dt > 0 else { return state }
         var next = state
 
@@ -57,7 +59,7 @@ public enum SurvivalRules {
         // Warmth is the only need the world modifies, and the multipliers
         // stack: a night swim is exactly as bad as it sounds.
         var warmthRate = drainPerSecond(.warmth)
-        if isNight { warmthRate *= nightWarmthMultiplier }
+        if isNight { warmthRate *= nightWarmthMultiplier * (isAsleep ? SleepRules.cold : 1) }
         if inSea { warmthRate *= seaWarmthMultiplier }
         // The fire wins outright rather than being netted off the drain — it
         // has to be unambiguous that standing at it is safe, or a cold night

@@ -65,6 +65,8 @@ final class Game {
         case hold
         /// There is too little of something for it.
         case missing(Missing)
+        /// They would only lie awake.
+        case awake(SleepRules.Awake)
 
         enum Missing: String, CaseIterable {
             case wood, stone, both
@@ -190,10 +192,10 @@ final class Game {
     }
 
     /// What lies between the player and the island, to the ear. The settings do not,
-    /// though the island stands still behind them: one of them is how loud it is.
+    /// though the island stands still behind them: one of them is how loud it is. Sleep does.
     private var cover: SoundMix.Cover {
         if phase == .loading || phase == .failed || (isOut && !isComingRound) { return .shut }
-        return isRunning || pages.last == .settings ? .open : .muffled
+        return isRunning && !island.isAsleep || pages.last == .settings ? .open : .muffled
     }
 
     /// Whether the phone has to stay awake for them. A night by the fire is five
@@ -230,8 +232,16 @@ final class Game {
             card = nil
             letGo()
         }
-        if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying { say(passed) }
-        if card == nil, !isOut, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, learned: settings.learned) {
+        if news.isAsleep != before.isAsleep {
+            sound?.put(cover)
+            // When they get up they look straight ahead, wherever they looked when they lay down.
+            look.pitch = FollowCamera.restingPitch
+            send(isLooking: false)
+        }
+        // Whoever is asleep is not told that it gets dark.
+        if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying, !news.isAsleep || passed == .survived { say(passed) }
+        if let need = news.wokenBy, before.wokenBy == nil { say(.woken(by: need)) }
+        if card == nil, !isOut, !news.isAsleep, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, learned: settings.learned) {
             card = lesson
             letGo()
         }
@@ -538,15 +548,25 @@ final class Game {
         case .takeLog(let shelter):
             haptics.play(.heavy)
             ask(.takeLog(shelter))
+        case .sleep(let shelter):
+            haptics.play(.done)
+            ask(.sleep(shelter))
+        case .getUp:
+            haptics.play(.light)
+            ask(.getUp)
         }
     }
 
-    /// Whether there is too little for it, and if there is, it is said what of.
+    /// Whether it cannot be done now, and if so, it is said why.
     private func refuses(_ action: ContextualAction) -> Bool {
-        guard let missing = Reply.Missing(for: action.price, of: island.carried) else { return false }
+        guard let why = whyNot(action) else { return false }
         haptics.play(.light)
-        answer(.missing(missing))
+        answer(why)
         return true
+    }
+    private func whyNot(_ action: ContextualAction) -> Reply? {
+        if case .sleep = action, let awake = island.awake { return .awake(awake) }
+        return Reply.Missing(for: action.price, of: island.carried).map(Reply.missing)
     }
 
     private func answer(_ reply: Reply) {

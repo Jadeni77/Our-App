@@ -13,11 +13,59 @@ struct FigureTests {
     @Test(arguments: Person.Who.allCases)
     func everybodyHasEveryMoveTheGameAsksFor(who: Person.Who) throws {
         let figure = try figure(who)
-        for move in ["idle", "breathe", "look", "walk", "run", "weary", "kneel", "work", "rise"] {
+        for move in ["idle", "breathe", "look", "walk", "run", "weary", "kneel", "work", "rise", "chop", "sleep"] {
             #expect(figure.clips[move] != nil, "\(who) cannot \(move)")
         }
         #expect(Set(figure.parts.map(\.material)) == ["body", "head", "opacity"])
         #expect((1.6...1.95).contains(figure.height))
+    }
+
+    /// **Their eyes shut.** Looked at from the front there are eyeballs between their lids, and with every point of those as far on as the file
+    /// says there is nothing but lids. And a lid goes over an eye, and not through it or away from it.
+    @Test(arguments: Person.Who.allCases, [-1, 1] as [Float]) func theirEyesShut(who: Person.Who, side: Float) throws {
+        let figure = try figure(who), lids = figure.lids.filter { figure.points[$0.point].x * side > 0 }
+        var middle = SIMD3<Float>.zero, isLid = Set<Int>()
+        #expect(lids.count > 40)
+        for lid in lids {
+            #expect(simd_length(lid.off) < 0.012 && abs(lid.off.x) < 0.001)
+            middle += figure.points[lid.point] / Float(lids.count)
+            isLid.insert(lid.point)
+        }
+        let head = try #require(figure.parts.first { $0.material == "head" }), corners = figure.indices[head.first..<head.first + head.count].map { Int($0) }
+        var near: [[Int]] = []
+        for first in stride(from: 0, to: corners.count, by: 3) {
+            let three = Array(corners[first..<first + 3])
+            if three.contains(where: { simd_distance(figure.points[$0], middle) < 0.03 }) { near.append(three) }
+        }
+        /// Whether it is not a lid that is there for whoever looks at that spot.
+        func isOpen(_ spot: SIMD2<Float>, _ points: [SIMD3<Float>]) -> Bool {
+            var nearest = -Float.infinity, isOpen = false
+            for three in near {
+                let a = points[three[0]], b = points[three[1]] - a, c = points[three[2]] - a, to = SIMD2<Float>(spot.x - a.x, spot.y - a.y)
+                let whole: Float = b.x * c.y - c.x * b.y
+                guard abs(whole) > 1e-12 else { continue }
+                let s: Float = (to.x * c.y - c.x * to.y) / whole, t: Float = (b.x * to.y - to.x * b.y) / whole
+                guard s >= 0, t >= 0, s + t <= 1 else { continue }
+                let z: Float = a.z + s * b.z + t * c.z
+                if z > nearest { (nearest, isOpen) = (z, !three.contains(where: isLid.contains)) }
+            }
+            return isOpen
+        }
+        /// Of so many spots on that eye, how many are not a lid.
+        func open(_ shut: Float) -> Int {
+            var points = figure.points, seen = 0
+            for lid in lids { points[lid.point] += lid.off * shut }
+            for i in 0..<11 {
+                for j in 0..<9 {
+                    let spot = SIMD2<Float>(middle.x + Float(i) * 0.002 - 0.01, middle.y + Float(j) * 0.001 - 0.004)
+                    if isOpen(spot, points) { seen += 1 }
+                }
+            }
+            return seen
+        }
+        #expect(open(0) > 25, "\(open(0)) of 99")
+        #expect(open(1) == 0, "\(open(1)) of 99")
+        #expect(open(0.5) < open(0))
     }
 
     /// Every corner of every triangle, and every bone a point is held by, has

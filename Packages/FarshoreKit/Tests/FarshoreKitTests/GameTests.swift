@@ -575,7 +575,8 @@ struct GameTests {
     /// down or begin a shelter with it, and only one of the two is for whoever holds the button.
     @Test func whatIsOnTheButtonIsWhatTheIslandIsAskedFor() async {
         let id = UUID(), log = LogName(tree: 3, n: 1)
-        let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id))]
+        let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
+                                                                     (.sleep(id), .sleep(id)), (.getUp, .getUp)]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
@@ -645,6 +646,75 @@ struct GameTests {
         #expect(asked.all.isEmpty)
         game.lift()
         #expect(asked.all == [.feed(Self.fire)])
+    }
+
+    // MARK: - Asleep
+
+    /// Whoever would only lie awake is told why, and stays where they are.
+    @Test(arguments: SleepRules.Awake.allCases) func whoeverWouldLieAwakeIsToldWhy(why: SleepRules.Awake) async {
+        let id = UUID()
+        for hold in [nil, ContextualAction.takeLog(id)] {
+            let offer = Offer(tap: .sleep(id), hold: hold), (game, asked) = standing(at: offer, pace: 10)
+            var island = game.island
+            island.awake = why
+            game.hear(island)
+            game.lean(on: offer)
+            game.lift()
+            #expect(game.reply == .awake(why) && asked.all.isEmpty)
+            island.awake = nil
+            game.hear(island)
+            game.lean(on: offer)
+            game.lift()
+            #expect(asked.all == [.sleep(id)])
+        }
+    }
+
+    /// Taking a log out of it is possible at any hour, whatever keeps them awake.
+    @Test func aLogComesOutOfItAtAnyHour() async {
+        let id = UUID(), offer = Offer(tap: .sleep(id), hold: .takeLog(id)), (game, asked) = standing(at: offer)
+        var island = game.island
+        island.awake = .early
+        game.hear(island)
+        game.lean(on: offer)
+        #expect(await eventually { asked.all == [.takeLog(id)] })
+    }
+
+    /// **Whoever sleeps hears little of the island**, and all of it again when they are up.
+    @Test func sleepMufflesTheIsland() {
+        let sound = Recorder(), game = playing(sound: sound)
+        var island = news(hour: 0.75)
+        game.hear(island)
+        #expect(sound.cover == .open)
+        island.isAsleep = true
+        game.hear(island)
+        #expect(sound.cover == .muffled)
+        island.isAsleep = false
+        game.hear(island)
+        #expect(sound.cover == .open)
+    }
+
+    /// Nobody is told in their sleep that it gets dark, and nothing is to be read then. But that a night is behind them is said, and what has woken them.
+    @Test func nothingIsSaidInTheirSleep() {
+        let game = playing()
+        var island = news(hour: 0.62)
+        game.hear(island)
+        #expect(game.moment == .lowSun)
+        island.isAsleep = true
+        island.hour = 0.73
+        game.hear(island)
+        #expect(game.moment != .nightfall)
+        island.needs = SurvivalState(warmth: 0.2, water: 1, food: 1)
+        game.hear(island)
+        #expect(game.card == nil)
+        island.wokenBy = .warmth
+        game.hear(island)
+        #expect(game.moment == .woken(by: .warmth))
+        (island.day, island.hour) = (1, 0)
+        game.hear(island)
+        #expect(game.moment == .survived)
+        (island.isAsleep, island.wokenBy) = (false, nil)
+        game.hear(island)
+        #expect(game.card == .warmth, "and now there is time for it")
     }
 
     /// Each of them once, and nothing else that the island has to say.

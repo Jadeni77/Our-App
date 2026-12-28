@@ -85,11 +85,11 @@ public final class SurvivalDriver {
     /// the answers, lets the fires burn down by as much, then recomputes `offer` from
     /// whatever is reachable, there at `now`, and not too much to carry.
     public func step(playerX: Double, playerZ: Double, playerHeight: Double,
-                     dt: Double, isNight: Bool, now: Date) {
+                     dt: Double, isNight: Bool, now: Date, isAsleep: Bool = false) {
         let nearFire = ProximityRules.isNearAnyFire(playerX: playerX, playerZ: playerZ,
                                                     fires: hearths.filter { !$0.isOut }.map(\.fire))
         let inSea = ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel)
-        state = SurvivalRules.step(state, dt: dt, isNight: isNight, nearFire: nearFire, inSea: inSea)
+        state = SurvivalRules.step(state, dt: dt, isNight: isNight, nearFire: nearFire, inSea: inSea, isAsleep: isAsleep)
 
         for i in hearths.indices { hearths[i].left = max(hearths[i].left - dt, 0) }
 
@@ -190,6 +190,9 @@ public final class SurvivalDriver {
     /// down already.
     public func use(_ stock: Stock) { belongings.owned = belongings.owned - stock }
     public func gain(_ stock: Stock) { belongings.owned = belongings.owned + stock }
+
+    /// So much more time has gone by on the island than on anybody's clock: somebody has slept. What was picked has grown for as long.
+    public func skip(_ seconds: Double) { pickedAt = pickedAt.mapValues { $0.addingTimeInterval(-seconds) } }
 
     /// What can be used again of something that cost that much: the stones, as many as they
     /// have room for. The wood has burnt.

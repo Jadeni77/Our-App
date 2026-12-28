@@ -45,6 +45,9 @@ struct Vantage {
         if way != 0 { (from, to, since) = (turned, turned + way, 0) }
     }
 
+    /// They are somewhere else now, and look that way there, wherever the finger says.
+    mutating func face(_ heading: Double, looking finger: Double) { (turned, since) = (heading - finger, Self.seconds) }
+
     /// They are done with it. The view stays on that side, but no closer than it was.
     mutating func leave() { isClose = false }
 

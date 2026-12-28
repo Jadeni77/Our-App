@@ -1,0 +1,276 @@
+import Foundation
+import SceneKit
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// A night that somebody sleeps through in the shelter that they have built, from the button in the evening to the next morning.
+///
+/// When somebody can is in `SleepRulesTests`, how it gets dark before their eyes in `NightTests`, how they lie there in `SleepingTests`.
+@MainActor
+struct IslandSleepTests: DrivesAnIsland {
+    private func hour(_ site: Site) -> Double { site.engine.clock.timeOfDay(at: site.isle.today) }
+    private func day(_ site: Site) -> Int { site.engine.clock.day(at: site.isle.today) }
+    private func id(_ site: Site) throws -> UUID { try #require(site.shelters.all.first).id }
+
+    /// They are asleep in it when this is over.
+    private func fallAsleep(_ site: Site) throws {
+        site.engine.ask(.sleep(try id(site)))
+        try #require(site.isle.wait(12) { site.engine.player.isAsleep } != nil, "they are not asleep")
+    }
+    /// They are up in front of it.
+    @discardableResult private func getUp(_ site: Site, within seconds: Double = 25) throws -> Double {
+        let after = try #require(site.isle.wait(seconds) { !site.engine.player.isAsleep }, "they are asleep still")
+        try #require(site.isle.wait(6) { site.engine.night == nil && site.engine.player.person?.isBusy == false } != nil, "they do not get up")
+        return after
+    }
+    /// So many seconds of it are behind them, somewhere far from any fire.
+    private func weaken(_ site: Site, by seconds: Double, isNight: Bool) {
+        site.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 50, dt: seconds, isNight: isNight, now: site.isle.today)
+        site.isle.frame()
+    }
+
+    // MARK: - All of it
+
+    /// **The sun is low, they lie down in it, the hours go by, and when it gets light they get up in front of it.**
+    @Test func aNightGoesByInAMoment() async throws {
+        let heard = Heard(), site = try done(heard: heard), engine = site.engine, isle = site.isle
+        await landed()
+        #expect(heard.last.offer.tap == .sleep(try id(site)) && heard.last.awake == nil && !heard.last.isAsleep, "\(heard.last.offer), \(String(describing: heard.last.awake))")
+        try fallAsleep(site)
+        #expect(simd_distance(site.bare.own(isle.place), IslandEngine.bed) < 1e-6 && engine.player.facing == site.place.yaw)
+        let after = try getUp(site)
+        #expect((6...16).contains(after), "it takes \(after) s")
+        #expect(day(site) == 1 && hour(site) < 0.02, "day \(day(site)), \(hour(site))")
+        #expect(simd_distance(site.bare.own(isle.place), SIMD2(0, Shelter.front)) < 0.5 && engine.player.facing == site.place.yaw, "at \(site.bare.own(isle.place))")
+
+        await landed()
+        let nights = heard.reports.filter(\.isAsleep), hours = nights.map { Double($0.day) + $0.hour }
+        #expect(!heard.last.isAsleep && heard.last.wokenBy == nil && heard.last.day == 1)
+        #expect(hours.count > 60 && zip(hours, hours.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.006 }, "nothing of the night is left out")
+        // They go on from there like anybody.
+        let there = isle.place, out = site.place.yaw
+        engine.write { ($0.heading, $0.input) = (out, SIMD2(0, 1)) }
+        isle.wait(1.5) { false }
+        #expect(simd_distance(isle.place, there) > 1.5 && site.bare.own(isle.place).y > 1.5)
+    }
+
+    /// **Nobody sees them be somewhere else at once, and the view does not jump.** Whenever either of that happens there is nothing to be seen.
+    @Test func whatJumpsDoesSoInTheDark() throws {
+        let site = try done(), engine = site.engine, isle = site.isle, lens = try #require(engine.camera.camera), usual = lens.exposureOffset
+        func look() -> (feet: SIMD2<Double>, eye: SIMD3<Float>, light: CGFloat) { (isle.place, engine.camera.simdWorldPosition, lens.exposureOffset - usual) }
+        var last = look(), jumps: [(before: CGFloat, now: CGFloat)] = [], brightest: CGFloat = -100
+        engine.ask(.sleep(try id(site)))
+        isle.wait(40) {
+            let now = look()
+            if simd_distance(now.feet, last.feet) > 0.25 || simd_distance(now.eye, last.eye) > 0.5 { jumps.append((last.light, now.light)) }
+            if engine.player.isAsleep { brightest = max(brightest, now.light) }
+            last = now
+            return engine.night == nil && day(site) == 1
+        }
+        #expect(jumps.count == 2 && jumps.allSatisfy { $0.now < -20 && $0.before < -6 }, "\(jumps)")
+        #expect(brightest > -2, "there is nothing to be seen of the night")
+        #expect(day(site) == 1 && last.light > -3)
+    }
+
+    /// They are seen lying there, from in front of it, and the camera is not inside of anything.
+    @Test func theyAreSeenInIt() throws {
+        let site = try done(), engine = site.engine
+        try fallAsleep(site)
+        site.isle.wait(2) { false }
+        let eye = engine.camera.simdWorldPosition, front = engine.camera.simdWorldFront, own = site.bare.own(SIMD2(Double(eye.x), Double(eye.z)))
+        #expect(own.y > 2 && (3.5...5.5).contains(simd_length(own)), "seen from \(own)")
+        #expect(eye.y > Float(site.isle.terrain.height(atX: Double(eye.x), z: Double(eye.z))) + 0.25)
+        let hips = try #require(engine.player.person).bones[0].simdWorldPosition
+        #expect(simd_dot(simd_normalize(hips - eye), front) > cos(12 * .pi / 180), "they are not in the middle of it")
+        #expect(engine.obstacles.isClear(x: Double(eye.x), z: Double(eye.z), radius: 0.2))
+    }
+
+    /// Whoever wants the picture to stand still has it stand still, and sees the night go by all the same.
+    @Test func thePictureCanStandStill() throws {
+        let site = try done(), engine = site.engine
+        engine.write { $0.isStill = true }
+        try fallAsleep(site)
+        site.isle.frame()
+        let eye = engine.camera.simdWorldPosition, began = hour(site)
+        site.isle.wait(4) { false }
+        #expect(engine.camera.simdWorldPosition == eye && hour(site) > began + 0.05)
+    }
+
+    // MARK: - Who can
+
+    /// It is on the button of whoever stands in front of one that is done, at any hour. But before the sun is low they would only lie awake, and the button says so.
+    @Test func notBeforeTheSunIsLow() async throws {
+        let heard = Heard(), site = try done(hour: 0.4, heard: heard), engine = site.engine
+        await landed()
+        #expect(heard.last.offer.tap == .sleep(try id(site)) && heard.last.awake == .early)
+        engine.ask(.sleep(try id(site)))
+        site.isle.wait(1) { false }
+        #expect(engine.player.errands.isEmpty && engine.night == nil)
+
+        try site.turn(to: SleepRules.earliest + 0.002)
+        site.isle.frame()
+        await landed()
+        #expect(heard.last.offer.tap == .sleep(try id(site)) && heard.last.awake == nil)
+        try fallAsleep(site)
+    }
+
+    /// Nor does whoever is about to go out for the want of something.
+    @Test(arguments: [(1950.0, false, SleepRules.Awake.thirsty), (370, true, .cold)]) func whoeverLacksSomethingLiesAwake(seconds: Double, isNight: Bool, why: SleepRules.Awake) async throws {
+        let heard = Heard(), site = try done(heard: heard)
+        weaken(site, by: seconds, isNight: isNight)
+        await landed()
+        #expect(heard.last.awake == why, "\(site.engine.driver.state)")
+        site.engine.ask(.sleep(try id(site)))
+        site.isle.wait(1) { false }
+        #expect(site.engine.player.errands.isEmpty && site.engine.night == nil)
+    }
+
+    /// Too cold to sleep they are only where nothing warms them. Next to a fire they fall asleep, and are warm in the morning.
+    @Test func nextToAFireTheyAreWarmEnough() async throws {
+        let heard = Heard(), site = try done(fire: SIMD2(-2.9, 2.2), heard: heard)
+        weaken(site, by: 370, isNight: true)
+        await landed()
+        #expect(site.engine.driver.state.warmth < 0.25 && heard.last.awake == nil, "\(site.engine.driver.state)")
+        try fallAsleep(site)
+        try getUp(site)
+        #expect(day(site) == 1 && site.engine.driver.state.warmth > 0.9)
+    }
+
+    /// The one that they stand at, and nothing that is not there or not done.
+    @Test func onlyTheOneTheyAreAt() throws {
+        let site = try done(), engine = site.engine, id = try id(site)
+        func isRefused(_ request: IslandEngine.Request) {
+            engine.ask(request)
+            site.isle.frame()
+            #expect(engine.player.errands.isEmpty, "\(request)")
+        }
+        isRefused(.sleep(UUID()))
+        isRefused(.getUp)
+        try site.stand(at: 0, 5)
+        isRefused(.sleep(id))
+    }
+
+    // MARK: - What a night costs
+
+    /// **It is not a night left out.** The fire burns down by as much, and they get as hungry and as thirsty as anybody who sat through it, but only half as cold.
+    @Test func aNightCostsWhatANightCosts() throws {
+        // Too far off to warm them.
+        let site = try done(fire: SIMD2(-1, 7.5)), engine = site.engine
+        func left() throws -> Double { try #require(engine.seen.last).left }
+        try fallAsleep(site)
+        let before = engine.driver.state, fire = try left(), began = site.isle.today, at = hour(site)
+        try #require(site.isle.wait(25) { !engine.player.isAsleep } != nil)
+        let after = engine.driver.state, seconds = (Double(day(site)) + hour(site) - at) * SessionClock.dayLength, burnt = try fire - left()
+        #expect(seconds > 300 && site.isle.today.timeIntervalSince(began) < 20, "\(seconds) s of it in \(site.isle.today.timeIntervalSince(began))")
+        #expect(abs(burnt - seconds) < 1, "the fire burns down by \(burnt) s in \(seconds)")
+        #expect(abs(before.water - after.water - seconds / SessionClock.dayLength / 2) < 0.005)
+        #expect(abs(before.food - after.food - seconds / SessionClock.dayLength / 4) < 0.005)
+        #expect((0.3...0.42).contains(before.warmth - after.warmth), "\(before.warmth - after.warmth) colder")
+    }
+
+    /// What they have picked grows back for as long as they sleep.
+    @Test func whatWasPickedGrowsOn() throws {
+        let site = try done(), engine = site.engine, berries = try #require(site.isle.forage.first { $0.kind != .spring && $0.supply == nil })
+        engine.driver.step(playerX: berries.x, playerZ: berries.z, playerHeight: 50, dt: 0.01, isNight: false, now: site.isle.today)
+        try #require(engine.driver.take(berries, now: site.isle.today))
+        func since() throws -> Double { site.isle.today.timeIntervalSince(try #require(engine.driver.pickedAt[berries.id])) }
+        #expect(try since() < 1)
+        let at = Double(day(site)) + hour(site)
+        try fallAsleep(site)
+        try getUp(site)
+        #expect(abs(try since() - (Double(day(site)) + hour(site) - at) * SessionClock.dayLength) < 1)
+    }
+
+    /// **What they lack wakes them**, and it is said what that was. It is night then, and they can do something about it.
+    @Test func theColdWakesThem() async throws {
+        let heard = Heard(), site = try done(heard: heard), engine = site.engine
+        weaken(site, by: 320, isNight: true)
+        #expect((0.25...0.35).contains(engine.driver.state.warmth))
+        try fallAsleep(site)
+        try getUp(site)
+        await landed()
+        #expect(day(site) == 0 && (0.75...0.97).contains(hour(site)), "\(hour(site))")
+        #expect((0.1...0.16).contains(engine.driver.state.warmth) && !engine.driver.state.isDead)
+        #expect(heard.reports.contains { $0.wokenBy == .warmth } && heard.reports.allSatisfy { $0.wokenBy == nil || $0.wokenBy == .warmth })
+        #expect(heard.last.wokenBy == nil, "or the next time would not be news")
+    }
+
+    // MARK: - Enough of it
+
+    /// There is one thing on the button of somebody who sleeps, and not from the first moment on: whoever tapped twice would be up again.
+    @Test func theyCanGetUpInTheMiddleOfTheNight() async throws {
+        let heard = Heard(), site = try done(heard: heard), engine = site.engine, isle = site.isle
+        try fallAsleep(site)
+        await landed()
+        #expect(heard.last.isAsleep && heard.last.offer == .nothing)
+        engine.ask(.getUp)
+        isle.wait(0.5) { false }
+        #expect(engine.player.isAsleep)
+        isle.wait(1.5) { false }
+        await landed()
+        #expect(heard.last.offer == Offer(tap: .getUp), "\(heard.last.offer)")
+        let shelter = try id(site)
+        for request in [IslandEngine.Request.takeLog(shelter), .sleep(shelter), .build, .buildShelter] {
+            engine.ask(request)
+            isle.frame()
+            #expect(engine.player.isAsleep && engine.player.errands.isEmpty, "\(request)")
+        }
+        engine.ask(.getUp)
+        #expect(try getUp(site, within: 2) < 1)
+        await landed()
+        #expect(day(site) == 0 && hour(site) < 0.99 && heard.last.offer.tap != .sleep(shelter), "\(heard.last.offer)")
+        // It is night still, and they can lie down again.
+        try site.stand(at: 0, 1.9)
+        await landed()
+        #expect(heard.last.offer.tap == .sleep(shelter))
+    }
+
+    /// Whoever pushes the stick on the way there walks off, and sees again what there is to be seen.
+    @Test(arguments: [0.0, 0.7]) func whoWalksOffIsAwake(after seconds: Double) throws {
+        let site = try done(), engine = site.engine, isle = site.isle, lens = try #require(engine.camera.camera), usual = lens.exposureOffset, out = site.place.yaw
+        engine.ask(.sleep(try id(site)))
+        try #require(isle.wait(12) { engine.player.isAtBed != nil } != nil)
+        if seconds > 0 { isle.wait(seconds) { false } }
+        engine.write { ($0.heading, $0.input) = (out, SIMD2(0, 1)) }
+        #expect(isle.wait(3) { engine.player.isAsleep } == nil)
+        #expect(engine.night == nil && engine.player.errands.isEmpty && abs(lens.exposureOffset - usual) < 0.5 && day(site) == 0)
+        #expect(site.bare.own(isle.place).y > 2)
+    }
+
+    /// Whoever goes back to the title in the middle of it is at home there, on their feet, and so they are when they come back.
+    @Test func theTitleIsTheEndOfIt() async throws {
+        let heard = Heard(), site = try done(with: Stock(wood: 3, stone: 1), heard: heard), engine = site.engine, isle = site.isle, lens = try #require(engine.camera.camera)
+        try fallAsleep(site)
+        isle.wait(1) { false }
+        engine.write { ($0.framing, $0.glide) = (.title, 0) }
+        isle.wait(0.5) { false }
+        #expect(!engine.player.isAsleep && engine.night == nil && engine.beside.lying == nil && lens.exposureOffset > -3)
+        #expect(isBeside(isle.terrain.landing.x, isle.terrain.landing.z, engine.player))
+        engine.write { ($0.framing, $0.glide) = (.follow, 0) }
+        isle.wait(0.5) { false }
+        await landed()
+        #expect(!heard.last.isAsleep && heard.last.day == 0 && isle.harness.shown == Stock(wood: 3, stone: 1))
+    }
+
+    // MARK: - What they carry
+
+    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything.
+    @Test func theirThingsLieBesideThem() throws {
+        let things = Stock(wood: 3, stone: 2), site = try done(with: things), engine = site.engine
+        try #require(site.isle.harness.shown == things && engine.beside.lying == nil)
+        try fallAsleep(site)
+        let there = try #require(engine.beside.lying), own = site.bare.own(SIMD2(there.x, there.z))
+        #expect(there.stock == things && !engine.beside.isHidden && site.isle.harness.shown == .none && site.isle.harness.axe.isHidden)
+        #expect(simd_distance(SIMD2(there.x, there.z), site.isle.place) < 1.8 && engine.obstacles.isClear(x: there.x, z: there.z, radius: 0.3), "at \(own)")
+        try getUp(site)
+        #expect(engine.beside.lying == nil && engine.beside.isHidden && site.isle.harness.shown == things && !site.isle.harness.axe.isHidden)
+    }
+
+    /// Whoever has nothing has nothing lying there.
+    @Test func whoeverHasNothingHasNothingBesideThem() throws {
+        let site = try done()
+        try fallAsleep(site)
+        #expect(site.engine.beside.lying == nil && site.engine.beside.isHidden)
+    }
+}
