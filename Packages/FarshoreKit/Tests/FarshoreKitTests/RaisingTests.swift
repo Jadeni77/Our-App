@@ -409,12 +409,18 @@ struct RaisingTests {
         #expect(!all.isEmpty && all.allSatisfy { !plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) }, "there is a hole in it")
     }
 
+    /// When they are somewhere else at once, because it is another day, it is as solid as all the rest.
+    @Test func onAnotherDayAllOfItIsSolid() throws {
+        let plot = try Plot(built: 0), all = try putNear(plot, aside: 0.12)
+        #expect(!all.isEmpty && all.allSatisfy { plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) })
+        plot.woodcutting.settle(among: &plot.obstacles)
+        #expect(all.allSatisfy { !plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) }, "there is a hole in it")
+    }
+
     /// And if they take it out again before they have moved, there is nothing there that anybody could walk into.
     @Test(arguments: [0, 1], [0.12, -0.12]) func whatIsOutAgainIsInNobodysWay(built: Int, aside: Double) throws {
-        let plot = try Plot(built: built), all = try putNear(plot, aside: aside)
-        try plot.take()
-        plot.go(6) { !plot.player.isHauling }
-        #expect(plot.shelters.logs.count == built && plot.player.shouldered != nil)
+        let plot = try Plot(built: built), all = try putNear(plot, aside: aside), last = try #require(plot.shelters.logs.last)
+        #expect(plot.shelters.take(last.name, among: &plot.obstacles) != nil && plot.shelters.logs.count == built)
         plot.go(1.5, input: SIMD2(0, 1), heading: plot.place.yaw)
         #expect(!all.isEmpty && all.allSatisfy { plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) }, "something is still there")
     }
