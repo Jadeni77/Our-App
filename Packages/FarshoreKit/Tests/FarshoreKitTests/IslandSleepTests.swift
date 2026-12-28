@@ -60,6 +60,15 @@ struct IslandSleepTests: DrivesAnIsland {
         #expect(simd_distance(isle.place, there) > 2.5 && abs(own.x) > 2.5 && own.y > 0.2, "they are at \(own)")
     }
 
+    /// The next night is as long as the first one was.
+    @Test func theySleepThroughEveryNight() throws {
+        let site = try done(hour: 1 + SessionClock.duskFraction + 0.001)
+        try #require(day(site) == 1)
+        try fallAsleep(site)
+        let after = try getUp(site)
+        #expect(after > 6 && day(site) == 2 && hour(site) < 0.02, "after \(after) s it is day \(day(site)), \(hour(site))")
+    }
+
     /// **Nobody sees them be somewhere else at once, and the view does not jump.** Whenever either of that happens there is nothing to be seen.
     @Test func whatJumpsDoesSoInTheDark() throws {
         let site = try done(), engine = site.engine, isle = site.isle, lens = try #require(engine.camera.camera), usual = lens.exposureOffset
@@ -198,6 +207,26 @@ struct IslandSleepTests: DrivesAnIsland {
         let after = try rest(), seconds = (Double(day(site)) + hour(site) - at) * SessionClock.dayLength
         #expect(seconds > 300 && abs(before.log - after.log - seconds) < 8, "\(before) before a night of \(seconds) s, and \(after) after it")
         #expect(abs(before.wood - after.wood) < 8)
+    }
+
+    /// Whoever goes to bed wet is dry when they get up.
+    @Test func theirClothesDryAtNight() throws {
+        let site = try done(), engine = site.engine, terrain = site.isle.terrain, sea = terrain.definition.seaLevel, person = try #require(engine.player.person)
+        func wet() throws -> Float { try #require(person.materials.first { $0.name != Person.hair }?.value(forKey: "personLook") as? NSValue).scnVector4Value.z }
+        // Knee-deep in it, as near to the landing as that is.
+        var found: SIMD2<Double>?
+        for n in 0..<2400 where found == nil {
+            let way = Double(n % 16) * .pi / 8, far = 4 + Double(n / 16), at = SIMD2(terrain.landing.x + sin(way) * far, terrain.landing.z + cos(way) * far)
+            if sea - terrain.height(atX: at.x, z: at.y) > 0.3 { found = at }
+        }
+        let deep = try #require(found, "there is no sea anywhere near")
+        engine.player.place(x: deep.x, z: deep.y, facing: 0, on: terrain)
+        site.isle.frame()
+        try site.stand(at: 0, 1.9)
+        #expect(try wet() > 0.9)
+        try fallAsleep(site)
+        try getUp(site)
+        #expect(try wet() == 0)
     }
 
     /// What they have picked grows back for as long as they sleep.
