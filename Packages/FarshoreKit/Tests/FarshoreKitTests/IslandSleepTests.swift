@@ -256,22 +256,25 @@ struct IslandSleepTests: DrivesAnIsland {
 
     // MARK: - What they carry
 
-    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything.
+    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything, and their axe with it.
     @Test func theirThingsLieBesideThem() throws {
         let things = Stock(wood: 3, stone: 2), site = try done(with: things), engine = site.engine
         try #require(site.isle.harness.shown == things && engine.beside.lying == nil)
         try fallAsleep(site)
         let there = try #require(engine.beside.lying), own = site.bare.own(SIMD2(there.x, there.z))
-        #expect(there.stock == things && !engine.beside.isHidden && site.isle.harness.shown == .none && site.isle.harness.axe.isHidden)
+        #expect(there.stock == things && !engine.beside.isHidden && site.isle.harness.shown == .none)
+        #expect(!engine.beside.axe.isHidden && site.isle.harness.axe.isHidden)
         #expect(simd_distance(SIMD2(there.x, there.z), site.isle.place) < 1.8 && engine.obstacles.isClear(x: there.x, z: there.z, radius: 0.3), "at \(own)")
         try getUp(site)
         #expect(engine.beside.lying == nil && engine.beside.isHidden && site.isle.harness.shown == things && !site.isle.harness.axe.isHidden)
     }
 
-    /// Whoever has nothing has nothing lying there.
-    @Test func whoeverHasNothingHasNothingBesideThem() throws {
-        let site = try done()
+    /// Whoever has nothing but an axe has that lying there, and whoever has nothing has nothing.
+    @Test(arguments: [true, false]) func nothingLiesThereThatTheyDoNotHave(hasAxe: Bool) throws {
+        let site = try done(hasAxe: hasAxe), beside = site.engine.beside
         try fallAsleep(site)
-        #expect(site.engine.beside.lying == nil && site.engine.beside.isHidden)
+        #expect(beside.isHidden == !hasAxe && beside.axe.isHidden == !hasAxe && beside.loads.values.allSatisfy { $0.isHidden || beside.isHidden })
+        try getUp(site)
+        #expect(beside.isHidden && beside.lying == nil)
     }
 }

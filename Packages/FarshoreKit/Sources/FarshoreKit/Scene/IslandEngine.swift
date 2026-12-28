@@ -854,7 +854,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
         let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
-        beside.show(carried == .none ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), on: terrain)
+        beside.show(carried == .none && !hasAxe ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), hasAxe: hasAxe, on: terrain)
     }
 
     /// In the dark as well: in front of it, on one knee, and with their back to it.
