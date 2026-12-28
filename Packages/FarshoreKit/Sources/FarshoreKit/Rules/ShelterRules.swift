@@ -192,6 +192,26 @@ public struct Shelter: Equatable, Sendable {
         return ways.map { (way: $0, long: long($0)) }.min { $0.long < $1.long }?.way ?? [goal]
     }
 
+    /// Whether something there that reaches so far would be in it, or right in front of it, in the way of whoever builds it or goes in and out.
+    func isBlocked(by spot: SIMD2<Double>, reaching far: Double) -> Bool {
+        let own = own(spot)
+        return abs(own.x) < Self.half + far && own.y > -Self.deep - far && own.y < Self.before + far
+    }
+
+    /// Where somebody gets up in front of it who has slept in it, and which way they look then: in the middle and out of it, or as near to that
+    /// as there is room for them and for their boots. They can get there from where they knelt down in the evening, and if there is no room
+    /// anywhere else they get up right there.
+    ///
+    /// - Parameter isClear: whether there is nothing within so many metres of a spot.
+    func rising(from knelt: SIMD2<Double>, where isClear: (SIMD2<Double>, Double) -> Bool) -> (at: SIMD2<Double>, facing: Double) {
+        let spots = [0, 0.4, -0.4].map { spot($0, Self.front) }.filter { Self.shut(from: knelt, to: $0) { isClear($0, Obstacles.body - 0.02) } == 0 } + [knelt]
+        for turn in [0, 45.0, -45, 90, -90] {
+            let facing = place.yaw + turn * .pi / 180, boot = SIMD2(sin(facing), cos(facing)) * 0.5
+            if let at = spots.first(where: { isClear($0 + boot, 0.2) }) { return (at, facing) }
+        }
+        return (knelt, place.yaw)
+    }
+
     /// How often there is something in the way of whoever walks straight from there to there.
     static func shut(from start: SIMD2<Double>, to end: SIMD2<Double>, where isFree: (SIMD2<Double>) -> Bool) -> Int {
         let steps = max(Int(simd_distance(start, end) / 0.1), 1)

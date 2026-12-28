@@ -201,11 +201,12 @@ public final class PlayerNode: SCNNode {
     /// How fast they get going, come to a stop and turn round, of how fast they do without a log.
     private var nimble: Double { carried == nil ? 1 : 0.35 }
     /// How much of what the thumb asks for their feet do. As long as a log takes both of their feet they stand, and nobody runs with
-    /// one. What they are asked to do with it comes before the thumb, for a moment: they come to a stop for that.
+    /// one. What they are asked to do with it comes before the thumb, for a moment, and so does going to bed: they come to a stop for that.
     private var share: Double {
+        let first = errands.first, isAsked = (first?.waited ?? .infinity) < Self.patience
+        if first?.bed != nil, isAsked { return 0 }
         guard let carrying = log?.carrying, carrying.isHeld else { return 1 }
-        if let first = errands.first, first.haul != nil, first.waited < Self.patience { return 0 }
-        return carrying.pace * LogRules.pace / LocomotionRules.walkSpeed
+        return first?.haul != nil && isAsked ? 0 : carrying.pace * LogRules.pace / LocomotionRules.walkSpeed
     }
     private static let patience = 1.0
 
@@ -214,9 +215,10 @@ public final class PlayerNode: SCNNode {
         (x: worldX + sin(facing) * distance, z: worldZ + cos(facing) * distance)
     }
 
-    public func step(input: SIMD2<Double>, heading: Double, dt: Double, terrain: Terrain,
+    public func step(input: SIMD2<Double>, heading: Double, dt: Double, spent: Double? = nil, terrain: Terrain,
                      obstacles: Obstacles = .none) {
         guard bed == nil else {
+            soak(spent ?? dt, terrain)
             (noises, hits) = ([], [])
             heard = person?.live(travelled: 0, seconds: dt, gaze: 0) { _ in 0 } ?? Person.Sounds()
             return
@@ -351,7 +353,9 @@ public final class PlayerNode: SCNNode {
     ///
     /// - Returns: which way they walk for it, and how fast.
     private func onward(_ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
-        guard var next = errands.first, !next.isBegun else { return .zero }
+        guard var next = errands.first else { return .zero }
+        if !next.isBegun || next.bed != nil { errands[0].waited += dt }
+        guard !next.isBegun else { return .zero }
         if let site = next.site { return onward(round: site, dt, terrain) }
         if let haul = next.haul { return onward(for: haul, dt, terrain) }
         // For that one place is as good as another.
@@ -404,12 +408,15 @@ public final class PlayerNode: SCNNode {
 
     /// The way to the next spot on their way round a shelter, and whether they look at it by then. At the end of the way they do, and what is left
     /// of it is a step to the side, or one back. That near they can do it as well, if there is something where they want to stand. With a log on
-    /// their shoulder they do it from the last corner on: right in front of it that would sweep through what is there already.
+    /// their shoulder they do it from the last corner on: right in front of it that would sweep through what is there already. And whoever goes to bed
+    /// does it from where they cannot get any nearer.
     private func next(of site: Errand.Site, for errand: Errand, from place: SIMD2<Double>) -> (way: SIMD2<Double>, isLast: Bool, isAtIt: Bool) {
-        let last = site.way.count - 1, way = site.way[min(errand.passed, last)] - place, isLast = errand.passed >= last
-        return (way, isLast, isLast && (log != nil || simd_length(way) < Self.near || Self.isBack(way, errand.spot - place)))
+        let last = site.way.count - 1, way = site.way[min(errand.passed, last)] - place, isLast = errand.passed >= last, isStuck = errand.bed != nil && errand.stuck >= Self.enough
+        return (way, isLast, isStuck || isLast && (log != nil || simd_length(way) < Self.near || Self.isBack(way, errand.spot - place)))
     }
     private static let near = 0.3
+    /// Seconds. Whoever has got no nearer for so long does not try any more.
+    private static let enough = 0.5
 
     /// Whether they get there by a step back from what they look at.
     private static func isBack(_ off: SIMD2<Double>, _ sight: SIMD2<Double>) -> Bool {
@@ -421,20 +428,19 @@ public final class PlayerNode: SCNNode {
     private func hasGot(to left: Double, _ ahead: Double, _ dt: Double) -> Bool {
         let isNearer = left < errands[0].nearest - LogRules.pace / 4 * dt
         (errands[0].nearest, errands[0].stuck) = isNearer ? (left, 0) : (errands[0].nearest, errands[0].stuck + (ahead > 0.7 ? dt : 0))
-        return left <= 0 || errands[0].stuck >= 0.5
+        return left <= 0 || errands[0].stuck >= Self.enough
     }
 
     /// The same for a shelter: round it to the front of it, with a log or without one.
     private func onward(round site: Errand.Site, _ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         let place = SIMD2(worldX, worldZ), sight = SIMD2(sin(facing), cos(facing)), spot = errands[0].spot
-        errands[0].waited += dt
         let last = site.way.count - 1, pace = log == nil ? Self.pace : LogRules.pace
         while errands[0].passed < last, simd_distance(site.way[errands[0].passed], place) < 0.3 { (errands[0].passed, errands[0].nearest, errands[0].stuck) = (errands[0].passed + 1, .infinity, 0) }
         let (way, isLast, isAtIt) = next(of: site, for: errands[0], from: place), away = max(simd_length(way), 1e-6), look = simd_normalize(spot - place)
         let ahead = max(simd_dot(isAtIt ? look : way / away, sight), 0)
         guard !hasGot(to: isLast ? away - 0.05 : away, ahead, dt) else {
-            // Not from anywhere: they would put it next to where it goes.
-            if away > Self.near { errands.removeFirst(); return .zero }
+            // Not from anywhere: they would put it next to where it goes. To bed they can go from there. Nobody sees how they get in.
+            if away > Self.near, errands[0].bed == nil { errands.removeFirst(); return .zero }
             if simd_dot(look, sight) > 0.995, simd_length(velocity) < 0.15 { begin(terrain) }
             return .zero
         }
@@ -448,7 +454,6 @@ public final class PlayerNode: SCNNode {
     /// The same for a log: beside the middle of it to lift it, and up to a fire with it. To put it down they only turn round.
     private func onward(for haul: Errand.Haul, _ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         let place = SIMD2(worldX, worldZ), sight = SIMD2(sin(facing), cos(facing)), spot = errands[0].spot
-        errands[0].waited += dt
         if case .lifts(_, _, _, let stand) = haul {
             let way = stand - place, away = max(simd_length(way), 1e-6), (tooNear, isBeside) = Self.offset(from: place, to: stand, beside: spot), isBack = isBeside && tooNear > 0
             let ahead = max(simd_dot(isBack ? simd_normalize(spot - place) : way / away, sight), 0)
@@ -512,10 +517,10 @@ public final class PlayerNode: SCNNode {
 
     /// Clothes darken where the water has been, and take a minute to dry.
     private func soak(_ dt: Double, _ terrain: Terrain) {
-        let sea = terrain.definition.seaLevel, depth = sea - Double(position.y)
-        tide.wet = max(tide.wet - dt / 60, 0)
+        let sea = terrain.definition.seaLevel, depth = sea - Double(position.y), was = tide.wet
+        tide.wet = max(was - dt / 60, 0)
         if depth > 0.05 { tide = (max(depth, tide.wet > 0.2 ? tide.line : 0), 1) }
-        guard tide.wet > 0 else { return }
+        guard was > 0 || tide.wet > 0 else { return }
         let look = SCNVector4(0, Float(Double(position.y) + tide.line), Float(tide.wet), 0)
         for material in (person?.materials ?? []) + (person?.harness?.cloth ?? []) where material.name != Person.hair {
             material.setValue(NSValue(scnVector4: look), forKey: "personLook")

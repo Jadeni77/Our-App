@@ -87,7 +87,7 @@ struct Errand {
     /// How near they have got to where they get down for it, and for how many seconds they have got
     /// no nearer.
     var nearest = Double.infinity, stuck = 0.0
-    /// How long ago they were asked to, for whoever has a log on their shoulder.
+    /// How long ago they were asked to.
     var waited = 0.0
     /// Whether they are down at it, and whether what they need for it is off their back.
     var isBegun = false, isDrawn = false

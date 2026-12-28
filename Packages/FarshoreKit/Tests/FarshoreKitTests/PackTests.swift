@@ -111,6 +111,19 @@ struct HarnessTests {
         try #require(person.node.childNodes.first { $0.skinner != nil && $0.castsShadow })
     }
 
+    /// Whoever goes to bed wet is dry when they get up: it is a whole night for their clothes as well.
+    @Test func theyDryInTheirSleep() throws {
+        let (person, _) = try someone(.woman), sea = Ground.drawn(seaLevel: 50.9) { x, _ in x < 40 ? 50 : 60 }, player = PlayerNode()
+        player.wear(person)
+        func wet() throws -> Float { try #require(person.materials.first { $0.name != Person.hair }?.value(forKey: "personLook") as? NSValue).scnVector4Value.z }
+        player.place(x: 32, z: 32, on: sea)
+        for _ in 0..<3 { player.step(input: .zero, heading: 0, dt: 0.1, terrain: sea) }
+        #expect(try wet() > 0.9)
+        player.lie(at: SIMD2(50, 32), facing: 0, on: sea)
+        for _ in 0..<20 { player.step(input: .zero, heading: 0, dt: 0.1, spent: 4, terrain: sea) }
+        #expect(try wet() == 0)
+    }
+
     /// Up to where the water was, the straps and the sack are as wet as the clothes they lie on, and
     /// they dry as fast.
     @Test func whatTheyCarryGetsWetWithThem() throws {

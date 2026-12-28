@@ -75,7 +75,8 @@ struct RaisingTests {
         #expect(built.name == name && plot.shelters.logs.count == before(kind) + 1)
         func off(_ lie: simd_float4x4) -> Float { [-1, 0, 1].map { x in simd_distance(lie * SIMD4(Float(x), 0, 0, 1), joint.lie * SIMD4(Float(x), 0, 0, 1)) }.max()! }
         #expect(off(built.lie) < 1e-4, "it is \(off(built.lie)) m from where it belongs")
-        #expect(off(last) < 0.02, "it was \(off(last)) m from there just before")
+        // A post is still on its way down then.
+        #expect(off(last) < (kind == .post ? 0.02 : 0.004), "it was \(off(last)) m from there just before")
         #expect(plot.player.shouldered == nil && plot.logs[name] == nil)
     }
 
@@ -104,11 +105,14 @@ struct RaisingTests {
     // MARK: - What it hits
 
     /// **It is heard when it hits something, and only then**: a post goes deeper into the ground with every thrust, the beam comes down on two of
-    /// those, and one of the roof first touches the beam and then the ground. What they take out comes off that again.
+    /// those, and one of the roof first touches the beam and then the ground. What they take out comes off that again. There is dust where the
+    /// ground is hit.
     @Test(arguments: Raising.Kind.allCases) func itIsHeardWhenItHits(_ kind: Raising.Kind) throws {
         let plot = try plot(.man, kind), joint = try #require(plot.joint), name = try #require(plot.player.carried), load = try #require(plot.logs[name]).load
-        var heard: [Raising.Hit] = [], lows: [Float] = [], offs: [Float] = [], low = Float.infinity
+        let dust = try #require(plot.woodcutting.nodes.childNodes.first { $0 is Dust })
+        var heard: [Raising.Hit] = [], lows: [Float] = [], offs: [Float] = [], low = Float.infinity, puffs: [SIMD3<Float>] = []
         plot.go(5) {
+            for puff in dust.childNodes where puff.opacity > 0.01 { puffs.append(puff.simdWorldPosition) }
             guard let node = plot.node else { return true }
             low = min(low, [-load.half, load.half].map { (node.simdTransform * SIMD4(load.at($0).at, 1)).y }.min()!)
             for case .hits(let hit) in plot.events.dropFirst(heard.count).map(\.what) {
@@ -124,6 +128,8 @@ struct RaisingTests {
         case .beam: #expect(heard == [.wood] && offs[0] < 0.02, "\(heard), \(offs)")
         case .roof: #expect(heard == [.wood, .ground] && offs[0] > 0.5 && offs[1] < 0.02, "\(heard), \(offs)")
         }
+        let ends = [load.half, -load.half].map { joint.lie * SIMD4(load.at($0).at, 1) }, deep = ends[0].y < ends[1].y ? ends[0] : ends[1], foot = SIMD2(deep.x, deep.z)
+        #expect(puffs.isEmpty == (kind == .beam) && puffs.allSatisfy { simd_distance(SIMD2($0.x, $0.z), foot) < 0.6 }, "\(puffs.count), \(puffs.first ?? .zero), and it is at \(foot)")
         let back = try self.plot(.man, kind, isBack: true)
         back.go(5) { back.player.shouldered != nil }
         #expect(back.events.map(\.what) == (kind == .post ? [.hits(.ground), .hits(.ground)] : [.hits(.wood)]), "\(back.events)")
@@ -253,7 +259,7 @@ struct RaisingTests {
         #expect(palms.allSatisfy { $0 > -0.07 && $0 < 0.02 }, "\(palms.min()!) to \(palms.max()!)")
     }
 
-    /// And so does whoever is right up against it, with nothing on their shoulder.
+    /// And so does whoever is right up against it, with nothing on their shoulder. They step back for it, and do not turn their back to it.
     @Test(arguments: [1, 5, 7]) func fromRightAtItTheyGetToTheLastOne(built: Int) throws {
         let plot = try Plot(built: built)
         for x in stride(from: -0.8, through: 0.8, by: 0.2) {
@@ -262,8 +268,13 @@ struct RaisingTests {
             plot.go(0.5)
             let from = plot.own
             plot.woodcutting.take(from: plot.id, by: plot.player, among: plot.obstacles)
-            plot.go(5) { plot.player.carried != nil || plot.player.errands.isEmpty }
+            var most = -1.0
+            plot.go(5) {
+                most = max(most, plot.sight.y)
+                return plot.player.carried != nil || plot.player.errands.isEmpty
+            }
             try #require(plot.player.carried != nil, "from \(from) to the last one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+            if from.y > 0 { #expect(most < 0.5, "from \(from) to the last one of \(built) logs they turn round to \(most)") }
         }
     }
 
@@ -446,6 +457,35 @@ struct RaisingTests {
             }
         }
         #expect(plot.own.y > -0.6 && places > 5, "they are at \(plot.own), \(places)")
+    }
+
+    /// **And the way into it stays free.** Somebody comes to one that is done with a log that is left over, puts that down and wants to sleep: with it right in
+    /// front they would not get in, or not out again. Only whoever has no room for it anywhere else puts it there.
+    @Test func noLogIsPutDownInFrontOfIt() throws {
+        var found: Plot?
+        for built in 7..<13 where found?.shelters.all.first?.isDone != true { found = try Plot(built: built) }
+        let plot = try #require(found)
+        try plot.lift()
+        var places = 0
+        for spot in [SIMD2(0, 2.6), SIMD2(0, 1.9), SIMD2(-0.8, 1.6), SIMD2(0.9, 1.4), SIMD2(0, 1.2)] {
+            try plot.carry(to: spot)
+            for turned in stride(from: 0.0, to: 6.2, by: 0.5) {
+                let place = try #require(plot.woodcutting.room(for: plot.player, turned: turned, among: plot.obstacles, clearOf: []), "nowhere from \(spot)"), log = try #require(plot.logs.carried?.lying)
+                places += 1
+                let there = LyingLog(name: log.name, place: place, long: log.long, thick: log.thick)
+                for t in stride(from: -0.5, through: 0.5, by: 0.05) {
+                    let own = plot.bare.own(there.middle + there.along * (log.long * t))
+                    try #require(own.y > Shelter.before + log.thick || abs(own.x) > Shelter.half + log.thick || own.y < 0, "it lies at \(own), put down from \(spot), turned by \(turned)")
+                }
+            }
+        }
+        #expect(places == 65)
+
+        // With a tree on either side and one behind them there is nowhere else.
+        try plot.carry(to: SIMD2(0, 1.3))
+        for x in stride(from: -2.4, through: 2.4, by: 0.4) { let at = plot.bare.spot(x, 2.3); plot.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.25)) }
+        for side in [-1.5, 1.5] { for z in [0.4, 1.1, 1.8] { let at = plot.bare.spot(side, z); plot.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.25)) } }
+        #expect(plot.woodcutting.room(for: plot.player, among: plot.obstacles, clearOf: []) != nil)
     }
 
     /// One out of its last log is none any more.

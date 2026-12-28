@@ -76,12 +76,12 @@ struct SleepingTests {
     @Test(arguments: Person.Who.allCases) func theirEyesAreShut(who: Person.Who) throws {
         let person = try #require(Person(who, in: .module))
         person.lieDown()
-        var least = 1.0, most = 0.0
+        var least = 1.0
         live(person, for: 8) { least = min(least, shut(person)) }
         #expect(least == 1, "\(least)")
         person.wakeUp()
         least = 1
-        live(person, for: 1) { (least, most) = (min(least, shut(person)), max(most, shut(person))) }
+        live(person, for: 1) { least = min(least, shut(person)) }
         #expect(least == 0)
     }
 
@@ -96,10 +96,10 @@ struct SleepingTests {
             time += Self.frame
         }
         #expect((10...30).contains(begins.count), "\(begins.count) times a minute")
-        #expect(times.allSatisfy { $0 < 0.25 } && shuts.max()! > 0.9)
-        let gaps = zip(begins, begins.dropFirst()).map { $1 - $0 }
-        #expect(gaps.min()! > 1.2 && gaps.max()! < 7 && gaps.max()! - gaps.min()! > 1.5, "\(gaps)")
-        #expect(begins.first! < 0.1, "the first one is where nobody sees it yet")
+        #expect(times.allSatisfy { $0 < 0.25 } && shuts.max() ?? 0 > 0.9)
+        let gaps = zip(begins, begins.dropFirst()).map { $1 - $0 }, least = try #require(gaps.min()), most = try #require(gaps.max())
+        #expect(least > 1.2 && most < 7 && most - least > 1.5, "\(gaps)")
+        #expect(begins[0] < 0.1, "the first one is where nobody sees it yet")
     }
 
     // MARK: - Getting down and up
@@ -174,6 +174,49 @@ struct SleepingTests {
         #expect(simd_distance(plot.own, SIMD2(0, Shelter.front)) < 0.21)
     }
 
+    /// **Whatever lies in front of it, they go to bed.** Nobody sees how they get in, so whoever cannot get any nearer gets down where they are. It would be a
+    /// button that does nothing otherwise.
+    @Test(arguments: [(SIMD3(0.56, 1.0, 1.37), SIMD2(1.7, 0.7)), (SIMD3(-0.12, 1.71, 0.49), SIMD2(0, 2.4)), (SIMD3(0.03, 1.0, 1.39), SIMD2(-1.7, 0.7)), (SIMD3(0, 1.25, 0), SIMD2(0.2, 2.2))])
+    func whateverLiesThereTheyGoToBed(log: SIMD3<Double>, from: SIMD2<Double>) throws {
+        let plot = try plot(), along = SIMD2(cos(log.z), sin(log.z))
+        for t in stride(from: -0.8, through: 0.8, by: 0.05) {
+            let own = SIMD2(log.x, log.y) + along * t, at = plot.bare.spot(own.x, own.y)
+            plot.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.09, top: 0.3))
+        }
+        try plot.stand(at: from)
+        plot.woodcutting.sleep(in: plot.id, by: plot.player, among: plot.obstacles)
+        plot.go(12) { plot.player.isAtBed != nil }
+        let there = plot.own
+        try #require(plot.player.isAtBed != nil, "they are at \(there)")
+        plot.go(1)
+        #expect(there.y > 0.4 && simd_dot(plot.sight, simd_normalize(-there)) > 0.98, "at \(there), looking to \(plot.sight)")
+        #expect(plot.player.person?.isBusy == true)
+    }
+
+    /// The same for somebody behind it who gets round neither end of it.
+    @Test func whoGetsRoundNeitherEndOfItGoesToBedBehindIt() throws {
+        let plot = try plot()
+        try plot.stand(at: SIMD2(0.2, -2.2))
+        for side in [-1.0, 1] { for z in stride(from: -3.4, through: 0, by: 0.3) { let at = plot.bare.spot(1.5 * side, z); plot.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.25)) } }
+        plot.woodcutting.sleep(in: plot.id, by: plot.player, among: plot.obstacles)
+        plot.go(12) { plot.player.isAtBed != nil }
+        #expect(plot.player.isAtBed != nil && plot.own.y < -1.2, "they are at \(plot.own)")
+    }
+
+    /// The thumb may still be on the stick when they tap that. It is what they have asked for that counts, for a moment: they come to a stop for it, and go to bed.
+    /// Whoever goes on pushing walks off.
+    @Test func aThumbThatIsStillOnTheStickKeepsNobodyUp() throws {
+        // From a little way off, and from right in front of it, where they are down at once.
+        for (from, seconds, isInBed) in [(2.2, 0.5, true), (2.2, 2.5, false), (0.6, 2.5, false)] {
+            let plot = try plot(from: SIMD2(0, from))
+            plot.go(0.3, input: SIMD2(1, 0), heading: plot.place.yaw + .pi)
+            plot.woodcutting.sleep(in: plot.id, by: plot.player, among: plot.obstacles)
+            plot.go(seconds, input: SIMD2(1, 0), heading: plot.place.yaw + .pi)
+            plot.go(12) { plot.player.isAtBed != nil }
+            #expect((plot.player.isAtBed != nil) == isInBed && plot.player.errands.isEmpty != isInBed, "after \(seconds) s with it on the stick, from \(from), they are at \(plot.own)")
+        }
+    }
+
     /// Whoever walks off instead is not on their way to bed any more, and the next thing that they are asked for is not kept waiting.
     @Test func whoWalksOffDoesNotGoToBed() throws {
         let plot = try plot()
@@ -213,6 +256,20 @@ struct SleepingTests {
         #expect(inWood > 0.015, "\(inWood) m, at \(own), \(where_.y - Float(terrain.height(atX: plot.place.x, z: plot.place.z))) m up")
         #expect(offGround.min()! > -0.08, "\(offGround.min()!) m in the ground")
         #expect(offGround.filter { $0 < 0.05 }.count * 7 > offGround.count, "only \(offGround.filter { $0 < 0.05 }.count) of \(offGround.count) touch it")
+    }
+
+    /// In a hollow they lie on all of it, and not as low as the one spot under the middle of them.
+    @Test func inAHollowTheyLieOnAllOfIt() throws {
+        /// How high they are over the ground, on the average.
+        func high(_ ground: Terrain) throws -> Float {
+            let plot = try plot(on: ground)
+            plot.player.lie(at: plot.bare.spot(IslandEngine.bed.x, IslandEngine.bed.y), facing: plot.place.yaw, on: ground)
+            plot.go(0.1)
+            let all = skin(try #require(plot.player.person)).map { $0.y - Float(ground.surface(atX: Double($0.x), z: Double($0.z))) }
+            return all.reduce(0, +) / Float(all.count)
+        }
+        let flat = try high(Ground.flat()), hollow = try high(Ground.drawn { x, z in 50 - 0.3 * exp(-((x - 32) * (x - 32) + (z - 32) * (z - 32)) * 2) })
+        #expect(abs(hollow - flat) < 0.02, "\(hollow) m over the ground, and \(flat) where it is flat")
     }
 
     /// Whoever they are changed into lies there as they did, and whoever is put somewhere else stands there.

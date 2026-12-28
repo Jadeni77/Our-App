@@ -128,10 +128,16 @@ final class Woodcutting {
     /// - Parameter turned: which way they would do that, from the way they face.
     func room(for player: PlayerNode, turned: Double = 0, among obstacles: Obstacles, clearOf food: [ForagePoint]) -> FelledTree.Log? {
         guard let log = logs.carried?.lying, let isThinRight = player.isThinRight else { return nil }
-        return LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, reaching: player.kneeling, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) { [self] at in
-            // Nor in a shelter that is not done yet: with a roof over it nobody would get at it any more.
-            !comesDown(onX: at.x, z: at.y) && shelters.all.allSatisfy { simd_distance($0.nearest(to: at), at) > log.thick + 0.1 }
+        func place(where isOpen: (SIMD2<Double>) -> Bool) -> FelledTree.Log? {
+            LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, reaching: player.kneeling, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) {
+                !comesDown(onX: $0.x, z: $0.y) && isOpen($0)
+            }
         }
+        // Not in front of a shelter either, as long as there is room anywhere else: they could not go to bed in it.
+        let all = shelters.all, far = log.thick + 0.1
+        if let free = place(where: { at in !all.contains { $0.isBlocked(by: at, reaching: far) } }) { return free }
+        // But never in one, done or not: with a roof over it nobody would get at it any more.
+        return all.isEmpty ? nil : place { at in all.allSatisfy { simd_distance($0.nearest(to: at), at) > far } }
     }
 
     /// That is where it goes, once they let go of it.

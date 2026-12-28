@@ -98,14 +98,15 @@ public final class PlacementNodes: SCNNode {
     ///   - hearths: how much is left in each. One that it is told nothing about burns as well as
     ///     any.
     ///   - work: the one that somebody is at. Of all others there is everything.
-    func burn(_ hearths: [Hearth] = [], work: Work? = nil, seconds: Double, dt: Double, eye: SIMD3<Float>, sky: SkyState) {
+    ///   - spent: for how long they have been burning since the last one, if that is more than `dt`.
+    func burn(_ hearths: [Hearth] = [], work: Work? = nil, seconds: Double, dt: Double, spent: Double? = nil, eye: SIMD3<Float>, sky: SkyState) {
         kit?.apply(seconds: seconds, eye: eye, sky: sky)
         for (id, node) in nodesByID {
             let left = hearths.first { $0.fire.id == id }?.left ?? FireRules.full
-            (node as? CampfireNode)?.burn(left: left, work: work?.fire == id ? work : nil, seconds: seconds, dt: dt, sky: sky)
+            (node as? CampfireNode)?.burn(left: left, work: work?.fire == id ? work : nil, seconds: seconds, dt: dt, spent: spent, sky: sky)
         }
         for fire in going {
-            fire.burn(left: 0, seconds: seconds, dt: dt, sky: sky)
+            fire.burn(left: 0, seconds: seconds, dt: dt, spent: spent, sky: sky)
             if fire.isGone { fire.removeFromParentNode() }
         }
         going.removeAll(where: \.isGone)

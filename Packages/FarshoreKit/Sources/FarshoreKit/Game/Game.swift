@@ -195,7 +195,8 @@ final class Game {
     /// though the island stands still behind them: one of them is how loud it is. Sleep does.
     private var cover: SoundMix.Cover {
         if phase == .loading || phase == .failed || (isOut && !isComingRound) { return .shut }
-        return isRunning && !island.isAsleep || pages.last == .settings ? .open : .muffled
+        let isAsleep = phase == .playing && island.isAsleep
+        return isRunning && !isAsleep || pages.last == .settings ? .open : .muffled
     }
 
     /// Whether the phone has to stay awake for them. A night by the fire is five
@@ -241,7 +242,7 @@ final class Game {
         // Whoever is asleep is not told that it gets dark.
         if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying, !news.isAsleep || passed == .survived { say(passed) }
         if let need = news.wokenBy, before.wokenBy == nil { say(.woken(by: need)) }
-        if card == nil, !isOut, !news.isAsleep, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, learned: settings.learned) {
+        if card == nil, !isOut, !news.isAsleep, !news.isDim, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, learned: settings.learned) {
             card = lesson
             letGo()
         }

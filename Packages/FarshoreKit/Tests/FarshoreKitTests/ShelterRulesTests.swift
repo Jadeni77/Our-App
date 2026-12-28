@@ -426,4 +426,47 @@ struct ShelterRulesTests {
         let way = shelter.way(from: start, to: goal, where: isFree(trees))
         #expect(way.count == 3 && shelter.own(way[0]).x > 1, "\(way.map(shelter.own))")
     }
+
+    // MARK: - Getting up in front of it
+
+    private func rising(_ shelter: Shelter, from knelt: SIMD2<Double>, among obstacles: Obstacles) -> (own: SIMD2<Double>, turned: Double) {
+        let (at, facing) = shelter.rising(from: shelter.spot(knelt.x, knelt.y)) { obstacles.isClear(x: $0.x, z: $0.y, radius: $1) }
+        return (shelter.own(at), (facing - shelter.place.yaw).remainder(dividingBy: 2 * .pi))
+    }
+
+    /// In the middle, looking out of it, wherever they knelt. And beside that if there is a fire where their boots would be.
+    @Test func theyGetUpInTheMiddleOfIt() {
+        let shelter = shelter(x: 12, z: -7, yaw: 2.2)
+        for knelt in [SIMD2(0, 0.5), SIMD2(0.2, 0.4), SIMD2(-0.3, 1.6)] {
+            let up = rising(shelter, from: knelt, among: .none)
+            #expect(simd_distance(up.own, SIMD2(0, Shelter.front)) < 1e-9 && up.turned == 0, "\(up) from \(knelt)")
+        }
+        let trunk = shelter.spot(0.05, 1.1), up = rising(shelter, from: SIMD2(0, 0.5), among: Obstacles([Obstacle(x: trunk.x, z: trunk.y, radius: 0.15)]))
+        #expect(abs(abs(up.own.x) - 0.4) < 1e-9 && up.turned == 0, "\(up)")
+    }
+
+    /// **Wherever they get up there is room for them, and they can get there from where they knelt.** Otherwise they would be shut in for good.
+    @Test func theyGetUpWhereThereIsRoom() throws {
+        let shelter = shelter(x: 12, z: -7, yaw: 2.2)
+        var random = SeededRandom(seed: 9), others = 0, turned = 0, tried = 0
+        while tried < 400 {
+            let middle = SIMD2(2.4 * random.nextDouble() - 1.2, 0.5 + 1.2 * random.nextDouble()), way = random.nextDouble() * .pi, along = SIMD2(cos(way), sin(way))
+            let log = Obstacles(stride(from: -0.8, through: 0.8, by: 0.1).map { let at = shelter.spot(middle.x + along.x * $0, middle.y + along.y * $0); return Obstacle(x: at.x, z: at.y, radius: 0.09, top: 0.3) })
+            let knelt = SIMD2(1.2 * random.nextDouble() - 0.6, 0.35 + 0.4 * random.nextDouble()), there = shelter.spot(knelt.x, knelt.y)
+            guard log.isClear(x: there.x, z: there.y, radius: Obstacles.body) else { continue }
+            tried += 1
+            let up = rising(shelter, from: knelt, among: log)
+            for t in stride(from: 0.0, through: 1, by: 0.1) {
+                let own = knelt + (up.own - knelt) * t, at = shelter.spot(own.x, own.y)
+                try #require(log.isClear(x: at.x, z: at.y, radius: Obstacles.body - 0.03), "from \(knelt) to \(up.own), past a log at \(middle)")
+            }
+            if simd_distance(up.own, SIMD2(0, Shelter.front)) > 0.01 { others += 1 }
+            if up.turned != 0 {
+                turned += 1
+                let boot = shelter.spot(up.own.x + sin(up.turned) * 0.5, up.own.y + cos(up.turned) * 0.5)
+                try #require(log.isClear(x: boot.x, z: boot.y, radius: 0.19), "their boots are in it")
+            }
+        }
+        #expect(others > 40 && turned > 10, "\(others) somewhere else, \(turned) turned")
+    }
 }

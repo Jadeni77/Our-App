@@ -465,6 +465,16 @@ struct FirelightTests {
             }
         }
 
+        /// The rest of it burns while somebody sleeps next to it, or down to that much.
+        func runOut(from left: Double, to end: Double = 0, haste: Double) {
+            var left = left
+            while left > end {
+                time += 1.0 / 30
+                left = max(left - haste / 30, 0)
+                fires.burn([Hearth(fire, left: left)], seconds: time, dt: 1.0 / 30, spent: haste / 30, eye: .zero, sky: sky)
+            }
+        }
+
         /// They have taken it apart.
         func takeApart() { fires.reconcile([]) }
         var isThere: Bool { fires.isPresent(id: fire.id) }
@@ -618,6 +628,21 @@ struct FirelightTests {
         #expect(doused.bright() < 0.12 && spent.bright() > 0.15, "\(doused.bright()), \(spent.bright())")
         for fire in [doused, spent] { fire.go(1.5, left: 0) }
         #expect(doused.fires.lights.isEmpty && doused.size(\.flames) == nil)
+        // At night it runs out in a few pictures, and nobody has put it out for that.
+        let slept = try Burning(isDrawn: true)
+        slept.go(8, left: 0.5)
+        slept.runOut(from: 3.9, haste: 40)
+        slept.go(0.4, left: 0)
+        #expect(slept.bright() > 0.15, "\(slept.bright())")
+        // And a new one is black by the morning, however short that was for them.
+        let young = try [1.0, 40].map { haste -> Float in
+            let burning = try Burning(isDrawn: true, isNew: true)
+            burning.go(1, left: 300)
+            burning.runOut(from: 300, to: 260, haste: haste)
+            let logs = try #require(burning.kit?.logs?.materials.first), parts = burning.fires.childNodes { node, _ in node.geometry?.materials.contains(logs) == true }, wood = try #require(parts.first)
+            return (wood.simdScale.z / wood.simdScale.x - 1) * 50
+        }
+        #expect(abs(young[0] - 1) < 0.01 && abs(young[1] - 1) < 0.01, "\(young)")
     }
 
     /// **Its smoke does not go with the stones.** All that is left of it then is what was in the air

@@ -46,6 +46,10 @@ struct IslandSleepTests: DrivesAnIsland {
 
         await landed()
         let nights = heard.reports.filter(\.isAsleep), hours = nights.map { Double($0.day) + $0.hour }
+        // Dark before their eyes until some time after they are up, and light again in the end.
+        let last = heard.reports.lastIndex { $0.isAsleep }, up = try #require(last) + 1
+        #expect(heard.reports[up].isDim && heard.reports[up...].contains { !$0.isDim } && !heard.last.isDim)
+        #expect(nights.contains { !$0.isDim } && heard.reports[..<up].contains { !$0.isAsleep && $0.isDim }, "it gets dark before they sleep, and light while they do")
         #expect(!heard.last.isAsleep && heard.last.wokenBy == nil && heard.last.day == 1)
         #expect(hours.count > 60 && zip(hours, hours.dropFirst()).allSatisfy { $1 >= $0 && $1 - $0 < 0.006 }, "nothing of the night is left out")
         // They go on from there like anybody, and what is ahead of the camera is not the shelter.
@@ -170,6 +174,32 @@ struct IslandSleepTests: DrivesAnIsland {
         #expect((0.3...0.42).contains(before.warmth - after.warmth), "\(before.warmth - after.warmth) colder")
     }
 
+    /// **A log on the fire burns through the night**, and not only in the rules: there is no more of it to be seen in the morning than is left of it, and the wood
+    /// under it is still there.
+    @Test func theLogOnTheFireBurnsThroughTheNight() throws {
+        let site = try done(lying: 1, fire: SIMD2(3.6, 1.4), hour: 0.7), engine = site.engine, isle = site.isle, fire = try #require(engine.fires.last)
+        // It has been burning for a while.
+        engine.driver.step(playerX: fire.x, playerZ: fire.z, playerHeight: 100, dt: FireRules.full - 200, isNight: false, now: isle.today)
+        try site.lift(Site.whole)
+        try site.walk(to: 2.4, 1.6)
+        engine.ask(.burn(fire.id))
+        try #require(isle.wait(8) { !engine.player.isHauling } != nil, "it is not on the fire")
+        let node = try #require(engine.placementNodes.childNodes.compactMap { $0 as? CampfireNode }.first { abs($0.worldX - fire.x) < 0.01 })
+        /// Seconds for which the log is there still, by what is to be seen of it, and how many there are in the wood under it.
+        func rest() throws -> (log: Double, wood: Double) {
+            let halves = node.childNodes { node, _ in node.geometry?.sources(for: .texcoord).count == 3 }, left = try #require(engine.seen.last).left
+            let gone = halves.map { Double(simd_length($0.simdWorldTransform.columns.2) / simd_length($0.simdWorldTransform.columns.0) - 1) * 50 }.max() ?? 1
+            return ((1 - gone) * LogRules.seconds, left - (1 - gone) * LogRules.seconds)
+        }
+        try site.stand(at: 0, 1.9)
+        let before = try rest(), at = hour(site)
+        try fallAsleep(site)
+        try getUp(site)
+        let after = try rest(), seconds = (Double(day(site)) + hour(site) - at) * SessionClock.dayLength
+        #expect(seconds > 300 && abs(before.log - after.log - seconds) < 8, "\(before) before a night of \(seconds) s, and \(after) after it")
+        #expect(abs(before.wood - after.wood) < 8)
+    }
+
     /// What they have picked grows back for as long as they sleep.
     @Test func whatWasPickedGrowsOn() throws {
         let site = try done(), engine = site.engine, berries = try #require(site.isle.forage.first { $0.kind != .spring && $0.supply == nil })
@@ -181,6 +211,34 @@ struct IslandSleepTests: DrivesAnIsland {
         try fallAsleep(site)
         try getUp(site)
         #expect(abs(try since() - (Double(day(site)) + hour(site) - at) * SessionClock.dayLength) < 1)
+    }
+
+    /// **Nobody sleeps through a day.** It gets light while they are on their way to bed: they shut their eyes for a moment, and it is morning.
+    @Test func whoGoesToBedAtDawnGetsUpAtOnce() throws {
+        let site = try done(hour: 1 - 1.2 / SessionClock.dayLength), engine = site.engine
+        try #require(day(site) == 0)
+        engine.ask(.sleep(try id(site)))
+        try #require(site.isle.wait(6) { engine.night != nil } != nil && day(site) == 1)
+        try #require(site.isle.wait(4) { engine.player.isAsleep } != nil)
+        try getUp(site, within: 5)
+        #expect(day(site) == 1 && hour(site) < 0.04, "day \(day(site)), \(hour(site))")
+    }
+
+    /// What is to be heard at night comes from where one sees it, and not from where it was for whoever stood in front of the shelter.
+    @Test func theNightIsHeardFromWhereItIsSeen() throws {
+        let sound = Recorder(), site = try done(fire: SIMD2(-1, 5), sound: sound), engine = site.engine, fire = try #require(engine.fires.last)
+        func side() throws -> (heard: Double, seen: Double) {
+            let right = engine.camera.simdWorldRight, off = SIMD2(fire.x, fire.z) - site.isle.place
+            return (try #require(sound.ears.last?.fire).side, simd_dot(simd_normalize(off), simd_normalize(SIMD2(Double(right.x), Double(right.z)))))
+        }
+        let before = try side()
+        try fallAsleep(site)
+        site.isle.wait(1) { false }
+        let asleep = try side()
+        #expect(abs(asleep.heard - asleep.seen) < 0.05 && abs(asleep.seen - before.heard) > 0.3, "\(before) in the evening, and \(asleep) at night")
+        try getUp(site)
+        let after = try side()
+        #expect(abs(after.heard - after.seen) < 0.2, "\(after)")
     }
 
     /// **What they lack wakes them**, and it is said what that was. It is night then, and they can do something about it.
@@ -225,6 +283,25 @@ struct IslandSleepTests: DrivesAnIsland {
         try site.stand(at: 0, 1.9)
         await landed()
         #expect(heard.last.offer.tap == .sleep(shelter))
+    }
+
+    /// **A log that lies in front of it keeps nobody up, and nobody in.** They get down as near as they can, are up again where there is room for them, and go on
+    /// from there.
+    @Test(arguments: [SIMD3(-0.4, 1.4, 2.9), SIMD3(0.5, 0.9, Double.pi / 2)]) func aLogInFrontOfItIsNotInTheirWay(lies: SIMD3<Double>) throws {
+        let site = try done(lying: 1, lies: { _ in lies }), engine = site.engine, isle = site.isle
+        try site.stand(at: -1.7, 0.7)
+        try fallAsleep(site)
+        try getUp(site)
+        let up = isle.place, own = site.bare.own(up)
+        #expect(engine.obstacles.isClear(x: up.x, z: up.y, radius: Obstacles.body - 0.02), "there is no room for them at \(own)")
+        var far = 0.0
+        for n in 0..<8 where far < 2 {
+            let way = Double(n) * .pi / 4
+            engine.write { ($0.heading, $0.input) = (way, SIMD2(0, 1)) }
+            isle.wait(1) { false }
+            far = max(far, simd_distance(isle.place, up))
+        }
+        #expect(far >= 2, "they get \(far) m away from \(own)")
     }
 
     /// Whoever pushes the stick on the way there walks off, and sees again what there is to be seen.

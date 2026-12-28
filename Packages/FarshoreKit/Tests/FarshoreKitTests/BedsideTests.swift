@@ -78,7 +78,7 @@ struct BedsideTests {
         #expect(near(trunk, seen) > 0.1)
         // A fire right in front, and a trunk to one side.
         let fire = obstacle(0, 1.75, FireKit.radius), both = Bedside(of: shelter, on: ground, among: Obstacles([trunk, fire]))
-        #expect(near(trunk, both) > 0 && near(fire, both) > -0.45, "\(near(trunk, both)), \(near(fire, both))")
+        #expect(near(trunk, both) > 0.1 && near(fire, both) > 0.1, "\(near(trunk, both)), \(near(fire, both))")
     }
 
     /// What grows there hides them as well, though nobody would run into it.
@@ -97,13 +97,20 @@ struct BedsideTests {
         #expect(sin(view.heading) * side < 0, "looks to \(view.heading)")
     }
 
-    /// Whatever the land is like, it is seen from above the ground.
+    /// But for a little rise nobody gives up their face: from there a post would be right before it.
+    @Test func aLittleHillIsWorthLessThanTheirFace() {
+        let ground = Ground.drawn { x, _ in 40 + max(22 - x, 0) * 0.15 }, shelter = shelter(0), usual = eye(Bedside(of: shelter, on: Ground.flat(), among: .none), shelter, on: Ground.flat())
+        let seen = eye(Bedside(of: shelter, on: ground, among: .none), shelter, on: ground)
+        #expect(seen.turn == usual.turn && seen.turn > 0, "\(seen.turn), and on flat ground \(usual.turn)")
+    }
+
+    /// Whatever the land is like, it is seen from above the ground. In a hollow there is no side from where that comes by itself.
     @Test func itIsNeverSeenFromInTheGround() {
-        for (across, along) in [(0.25, 0.0), (-0.25, 0), (0, 0.25), (0, -0.25), (0.18, 0.18)] {
-            let ground = Ground.drawn { x, z in 60 + across * x + along * z }
+        let slopes = [(0.25, 0.0), (-0.25, 0), (0, 0.25), (0, -0.25), (0.18, 0.18)].map { across, along in Ground.drawn { x, z in 60 + across * x + along * z } }
+        for (n, ground) in (slopes + [Ground.drawn { x, z in 40 + 0.35 * hypot(x - 32, z - 32) }]).enumerated() {
             for yaw in stride(from: 0.0, to: 6.2, by: 0.8) {
                 let shelter = shelter(yaw), seen = eye(Bedside(of: shelter, on: ground, among: .none), shelter, on: ground)
-                #expect(seen.high > 0.3, "\(seen.high) m, \(yaw) on \(across), \(along)")
+                #expect(seen.high > 0.3, "\(seen.high) m, \(yaw) on ground \(n)")
             }
         }
     }

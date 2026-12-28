@@ -10,6 +10,8 @@ struct Night {
     let shelter: Shelter
     /// From where somebody asleep in it is seen.
     let view: Bedside
+    /// Where they knelt down in front of it. There was room for them.
+    let knelt: SIMD2<Double>
     /// The day on which they lay down. When the next one begins they wake up.
     let day: Int
     /// What has woken them, if it was something that they need.
@@ -20,7 +22,7 @@ struct Night {
     private enum Phase { case nods, sleeps, wakes, rises }
     private var phase = Phase.nods, since = 0.0
 
-    init(in shelter: Shelter, seen view: Bedside, day: Int) { (self.shelter, self.view, self.day) = (shelter, view, day) }
+    init(in shelter: Shelter, seen view: Bedside, from knelt: SIMD2<Double>, day: Int) { (self.shelter, self.view, self.knelt, self.day) = (shelter, view, knelt, day) }
 
     /// What is different from this picture on. It is dark in it.
     enum Change { case lies, stands }

@@ -89,17 +89,21 @@ struct GameAndIslandTests {
     @Test func whoeverGetsUpLooksAhead() async throws {
         let both = try Both()
         await both.play()
-        let glass = glass(over: both.game), looking = Finger()
-        looking.at = CGPoint(x: 700, y: 200)
-        glass.touchesBegan([looking], with: nil)
-        looking.at.y += 60
-        glass.touchesMoved([looking], with: nil)
-        glass.touchesEnded([looking], with: nil)
-        #expect(both.engine.told.pitch != FollowCamera.restingPitch)
+        let glass = glass(over: both.game)
         var island = both.game.island
-        island.isAsleep = true
-        both.game.hear(island)
-        #expect(both.engine.told.pitch == FollowCamera.restingPitch)
+        // On their way there, and in their sleep.
+        for isAsleep in [true, false] {
+            let looking = Finger()
+            looking.at = CGPoint(x: 700, y: 200)
+            glass.touchesBegan([looking], with: nil)
+            looking.at.y += 60
+            glass.touchesMoved([looking], with: nil)
+            glass.touchesEnded([looking], with: nil)
+            #expect(both.engine.told.pitch != FollowCamera.restingPitch)
+            island.isAsleep = isAsleep
+            both.game.hear(island)
+            #expect(both.engine.told.pitch == FollowCamera.restingPitch, "\(isAsleep)")
+        }
     }
 
     @Test func fromTheTitleToTheIslandAndBack() async throws {

@@ -31,6 +31,8 @@ struct IslandReport: Equatable, Sendable {
     /// Whether they are asleep: from when it gets dark before their eyes until they are up again. And what has woken them, if it was
     /// something that they need.
     var isAsleep = false, wokenBy: Need?
+    /// Whether it is getting dark before their eyes, or not light again yet. Nothing is to be read then.
+    var isDim = false
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
@@ -376,7 +378,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         settleIn(heading: outlook)
         // Before there is a frame, because the shaders are made ready before
         // there is one, and a shader with a gap in it is an error in the log.
-        light(cinema.hour ?? 0, seen, seconds: 0, dt: 0)
+        light(cinema.hour ?? 0, seen, seconds: 0, dt: 0, spent: 0)
     }
 
     // MARK: - Who you are
@@ -824,14 +826,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func sleep(in tapped: UUID, now: Date) {
         let offer = offer
         guard offer.tap == .sleep(tapped), awake(offer, clock.timeOfDay(at: now)) == nil else { return }
+        bedtime = clock.day(at: now)
         woodcutting?.sleep(in: tapped, by: player, among: obstacles)
     }
+
+    /// The day on which they last asked for that. It can be over before they lie there.
+    private var bedtime = 0
 
     /// The night, for whoever sleeps through it. All of the island goes on as much faster as that: the hour, the needs, the fires and what grows.
     /// - Returns: how many seconds of it have gone by since the last picture.
     private func sleep(_ inbox: Inbox, _ dt: Double, _ now: Date) -> Double {
         if night == nil, let bed = player.isAtBed, let shelter = shelters.first(where: { $0.id == bed.shelter }) {
-            night = Night(in: shelter, seen: Bedside(of: shelter, on: terrain, among: obstacles, plants: plants), day: clock.day(at: now))
+            night = Night(in: shelter, seen: Bedside(of: shelter, on: terrain, among: obstacles, plants: plants), from: SIMD2(player.worldX, player.worldZ), day: bedtime)
         }
         guard var night else { return dt }
         if player.isAtBed == nil { night.leave() }
@@ -840,7 +846,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case .stands: getUp(from: night, inbox)
         case nil: break
         }
-        let left = (1 - clock.timeOfDay(at: now)) * SessionClock.dayLength, spent = dt * night.haste(left: left)
+        let left = clock.day(at: now) > night.day ? 0 : (1 - clock.timeOfDay(at: now)) * SessionClock.dayLength, spent = dt * night.haste(left: left)
         clock = clock.advancingStart(by: dt - spent)
         driver.skip(spent - dt)
         if clock.day(at: now) > night.day { night.wake() }
@@ -860,10 +866,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// In the dark as well: in front of it, on one knee, and with their back to it.
     private func getUp(from night: Night, _ inbox: Inbox) {
-        let shelter = night.shelter
-        // A fire may be as close as that.
-        let along = [0, 0.4, -0.4].first { let boot = shelter.spot($0, Shelter.front + 0.5); return obstacles.isClear(x: boot.x, z: boot.y, radius: 0.2) } ?? 0
-        player.wakeUp(at: shelter.spot(along, Shelter.front), facing: shelter.place.yaw, on: terrain)
+        let (at, facing) = night.shelter.rising(from: night.knelt) { obstacles.isClear(x: $0.x, z: $0.y, radius: $1) }
+        player.wakeUp(at: at, facing: facing, on: terrain)
         beside.show(nil, on: terrain)
         vantage.face(night.view.morning, looking: inbox.heading)
         isCut = true
@@ -1295,7 +1299,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let spent = cinema.isPlaying ? sleep(inbox, dt, now) : dt
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
-        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, terrain: terrain, obstacles: obstacles)
+        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: obstacles)
         frame(inbox, dt)
 
         if cinema.isPlaying { survive(inbox, spent, now) }
@@ -1315,7 +1319,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #endif
         // With the picture standing still for whoever wants that, the stars go by, and the clouds do not race.
         weather += inbox.isStill ? dt : max(dt * cinema.haste, spent)
-        light(hour, seen, seconds: time - began, dt: dt)
+        light(hour, seen, seconds: time - began, dt: dt, spent: spent)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
@@ -1337,7 +1341,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                           offer: offer,
                           carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
                           hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds,
-                          awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy,
+                          awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: (night?.dark ?? 0) > 0,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
@@ -1345,11 +1349,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Tells everything that is drawn what time it is and where it is seen from.
-    private func light(_ hour: Double, _ seen: [Hearth], seconds: Double, dt: Double) {
+    private func light(_ hour: Double, _ seen: [Hearth], seconds: Double, dt: Double, spent: Double) {
         let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
-        placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
+        placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, spent: spent, eye: eye, sky: atmosphere.state)
         let floors = woodcutting?.nodes.shelters.floors ?? []
         greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare, shelters: shelters, floors: floors)
         atmosphere.lay(floors, seenFrom: eye)
@@ -1362,10 +1366,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// been done to hear.
     private func sound(_ hour: Double, _ seen: [Hearth]) {
         guard let heard else { return }
-        let place = SIMD2(player.worldX, player.worldZ), body = player.heard
+        let place = SIMD2(player.worldX, player.worldZ), body = player.heard, heading = night.flatMap { $0.isAsleep ? $0.view.heading : nil } ?? look.heading
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
         for noise in Set(player.noises) { heard.by.play(noise) }
-        heard.by.hear(heard.from.ear(at: place, looking: look.heading, hour: hour, hearths: seen,
+        heard.by.hear(heard.from.ear(at: place, looking: heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }
 

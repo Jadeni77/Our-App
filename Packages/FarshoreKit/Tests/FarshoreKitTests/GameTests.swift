@@ -693,6 +693,17 @@ struct GameTests {
         #expect(sound.cover == .open)
     }
 
+    /// Whoever leaves in the middle of the night is not asleep on the title.
+    @Test func nobodySleepsOnTheTitle() async {
+        let sound = Recorder(), game = playing(sound: sound)
+        var island = news(hour: 0.8)
+        island.isAsleep = true
+        game.hear(island)
+        #expect(sound.cover == .muffled)
+        await game.leave()
+        #expect(game.phase == .title && sound.cover == .open)
+    }
+
     /// Nobody is told in their sleep that it gets dark, and nothing is to be read then. But that a night is behind them is said, and what has woken them.
     @Test func nothingIsSaidInTheirSleep() {
         let game = playing()
@@ -712,7 +723,10 @@ struct GameTests {
         (island.day, island.hour) = (1, 0)
         game.hear(island)
         #expect(game.moment == .survived)
-        (island.isAsleep, island.wokenBy) = (false, nil)
+        (island.isAsleep, island.wokenBy, island.isDim) = (false, nil, true)
+        game.hear(island)
+        #expect(game.card == nil, "their eyes are not open yet")
+        island.isDim = false
         game.hear(island)
         #expect(game.card == .warmth, "and now there is time for it")
     }

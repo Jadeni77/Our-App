@@ -7,7 +7,7 @@ import Testing
 struct NightTests {
     private static let frame = 1.0 / 60
     private let shelter = Shelter(id: UUID(), place: .init(x: 32, z: 32, yaw: 0), logs: [])
-    private func night() -> Night { Night(in: shelter, seen: Bedside(of: shelter, on: Ground.flat(), among: .none), day: 3) }
+    private func night() -> Night { Night(in: shelter, seen: Bedside(of: shelter, on: Ground.flat(), among: .none), from: shelter.spot(0, Shelter.front), day: 3) }
 
     private struct Picture { let dark: Double, change: Night.Change?, isAsleep: Bool, haste: Double, at: Double }
     /// Picture by picture, with somebody who is woken so long after it began, until it is over.

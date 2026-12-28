@@ -141,12 +141,13 @@ struct BurningLogTests {
 
         private func stand() { fires.reconcile([(id: fire.id, kind: .campfire, x: fire.x, z: fire.z)]) }
 
-        func go(_ seconds: Double, step: Double = 1.0 / 30, burning: Bool = true, share: Double? = nil, until isSo: () -> Bool = { false }) {
+        /// - Parameter haste: how many seconds of it go by in one, for somebody who sleeps next to it.
+        func go(_ seconds: Double, step: Double = 1.0 / 30, burning: Bool = true, share: Double? = nil, haste: Double = 1, until isSo: () -> Bool = { false }) {
             for _ in 0..<max(Int((seconds / step).rounded()), 1) {
                 time += step
-                if burning { left = max(left - step, 0) }
+                if burning { left = max(left - step * haste, 0) }
                 let work = share.map { PlacementNodes.Work(fire: fire.id, share: $0, from: SIMD2(20, 18.7), palms: [.zero, .zero]) }
-                fires.burn([Hearth(fire, left: left)], work: work, seconds: time, dt: step, eye: .zero, sky: SkyState(timeOfDay: 0.9))
+                fires.burn([Hearth(fire, left: left)], work: work, seconds: time, dt: step, spent: step * haste, eye: .zero, sky: SkyState(timeOfDay: 0.9))
                 if isSo() { return }
             }
         }
@@ -168,6 +169,8 @@ struct BurningLogTests {
         /// The halves of all logs on it.
         var halves: [SCNNode] { drawn(kit.log) }
         var stones: [SCNNode] { drawn(kit.ring?.firstMaterial) }
+        /// How much of each half has burnt.
+        var gone: [Float] { halves.map { (simd_length($0.simdWorldTransform.columns.2) / simd_length($0.simdWorldTransform.columns.0) - 1) * 50 } }
         /// How high its own wood is, of how high it ever is.
         var pile: Float { drawn(kit.logs?.firstMaterial).first?.simdScale.y ?? 0 }
         /// Every corner of the ring, in the world.
@@ -293,6 +296,21 @@ struct BurningLogTests {
         #expect(hearth.halves.count == 2)
         hearth.go(51, step: 0.25)
         #expect(hearth.halves.isEmpty && abs(hearth.left - 99) < 1)
+    }
+
+    /// **For whoever sleeps next to it a night is as long as any.** As much of it has burnt by the morning as if they had sat through that, and none of the
+    /// wood under it.
+    @Test func itBurnsWhileSomebodySleeps() throws {
+        func after(haste: Double) throws -> (gone: Float, pile: Float, left: Double) {
+            let hearth = try Hearthside(left: 300)
+            try hearth.add()
+            hearth.go(300 / haste, step: haste == 1 ? 0.25 : 1.0 / 30, haste: haste)
+            hearth.go(2)
+            return (try #require(hearth.gone.max(), "there is nothing left of it"), hearth.pile, hearth.left)
+        }
+        let awake = try after(haste: 1), asleep = try after(haste: 40)
+        #expect(abs(asleep.left - awake.left) < 2 && awake.gone > 0.75, "\(awake), \(asleep)")
+        #expect(abs(asleep.gone - awake.gone) < 0.02 && abs(asleep.pile - awake.pile) < 0.01, "\(asleep), and awake it is \(awake)")
     }
 
     /// On ashes it burns all by itself: they are no wood again because of it. And as long as it burns it glows.
