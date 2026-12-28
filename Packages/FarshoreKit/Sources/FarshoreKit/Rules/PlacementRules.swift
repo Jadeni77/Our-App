@@ -52,7 +52,7 @@ public enum ContextualAction: Hashable, Sendable {
     case feed(UUID, isOut: Bool)
     case buildFire
     case putOut(UUID, isOut: Bool)
-    case makeAxe
+    case make(Tool)
     /// The tree that is called that (`Tree.name`). They go on until it falls, or until they are told to stop.
     case cutDown(Int)
     case stop
@@ -74,7 +74,7 @@ public enum ContextualAction: Hashable, Sendable {
     /// all of them ask you to mean it.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
+        case .take, .takeBack, .feed, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
         case .buildFire, .putOut, .buildShelter, .takeLog: return true
         }
     }
@@ -84,7 +84,7 @@ public enum ContextualAction: Hashable, Sendable {
     public var waits: Bool {
         switch self {
         case .putDown, .burn: return true
-        case .take, .takeBack, .feed, .makeAxe, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
+        case .take, .takeBack, .feed, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
         }
     }
 
@@ -93,7 +93,7 @@ public enum ContextualAction: Hashable, Sendable {
         switch self {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
-        case .makeAxe: return AxeRules.price
+        case .make(let tool): return tool.price
         case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return .none
         }
     }
@@ -224,7 +224,7 @@ public enum PlacementRules {
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are cutting down a tree already.
     public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
-                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, hasAxe: Bool, isStanding: Bool, isCutting: Bool) -> Offer {
+                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, tools: Set<Tool>, isStanding: Bool, isCutting: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
         let fires = hearths.map(\.fire)
@@ -248,14 +248,14 @@ public enum PlacementRules {
             if out == nil || off(shelter, here) < fire { held = .takeLog(shelter.id) }
             if shelter.isDone { near.append((Offer(tap: .sleep(shelter.id), hold: held), off(shelter, here))) }
         }
-        if let tree, hasAxe, isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
+        if let tree, tools.contains(.axe), isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
         if let log, isStanding {
             let end = log.nearest(to: SIMD2(playerX, playerZ))
             near.append((Offer(tap: .lift(log.name), hold: held), away(end.x, end.y)))
         }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
-        let canMakeAxe = !hasAxe && isStanding && carried.covers(AxeRules.price) && !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel)
-        return Offer(tap: canMakeAxe ? .makeAxe : nil, hold: held)
+        guard isStanding, !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else { return Offer(hold: held) }
+        return Offer(tap: Tool.allCases.first { !tools.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)
     }
 
     /// The fire they are standing at, if all of a log still goes on it.

@@ -66,9 +66,19 @@ public enum PackRules {
     public static func hasRoom(for supply: Supply, beside carried: Stock) -> Bool { carried[supply] < most }
 }
 
-/// An axe: a stone bound to the end of a stick, with the bark of another one.
-public enum AxeRules {
-    public static let price = Stock(wood: 2, stone: 1)
+/// What they make for themselves out of sticks and a stone. There is one of each, and it is theirs for good.
+///
+/// **The store keeps these words** (`FarshoreGather.kind`), as it does those of a `Supply`. It is not one: nobody
+/// carries eight axes, or puts one on a fire.
+public enum Tool: String, CaseIterable, Sendable {
+    /// A stone bound to the end of a stick, with the bark of another one.
+    case axe
+
+    public var price: Stock {
+        switch self {
+        case .axe: return Stock(wood: 2, stone: 1)
+        }
+    }
 }
 
 /// What somebody had on them when they went down, and where that was.
@@ -86,12 +96,12 @@ public struct Dropped: Equatable, Sendable {
 public struct Belongings: Equatable, Sendable {
     /// Gathered less used, as the store has it.
     public var owned: Stock
-    /// There is one, and it is theirs for good: whoever goes down has it when they wake.
-    public var hasAxe: Bool
+    /// What they have made. It is theirs for good: whoever goes down has it when they wake.
+    public var tools: Set<Tool>
     /// There is one of these at the most. Two would be one to look for and one to forget.
     public private(set) var dropped: Dropped?
 
-    public init(owned: Stock, hasAxe: Bool = false) { (self.owned, self.hasAxe) = (owned, hasAxe) }
+    public init(owned: Stock, tools: Set<Tool> = []) { (self.owned, self.tools) = (owned, tools) }
 
     /// What is on their back, and all that can be used.
     public var carried: Stock { (owned - (dropped?.stock ?? .none)).atLeastNothing }

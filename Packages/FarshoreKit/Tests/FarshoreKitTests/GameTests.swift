@@ -559,7 +559,7 @@ struct GameTests {
     /// An axe is made with a tap, a tree is cut down with one, and with one they stop. Beside a tree
     /// there is still room for a fire, and for that one has to hold.
     @Test func oneTapIsEnoughForAnAxeAndForATree() async {
-        for (tap, asks) in [(ContextualAction.makeAxe, IslandEngine.Request.makeAxe), (.cutDown(7), .cutDown(7)), (.stop, .stop)] {
+        for (tap, asks) in [(ContextualAction.make(.axe), IslandEngine.Request.make(.axe)), (.cutDown(7), .cutDown(7)), (.stop, .stop)] {
             let offer = Offer(tap: tap, hold: tap == .stop ? nil : .buildFire), (game, asked) = standing(at: offer, pace: 10)
             game.lean(on: offer)
             #expect(asked.all.isEmpty == (offer.hold != nil), "\(tap)")
@@ -887,7 +887,7 @@ struct GameTests {
     }
 
     /// The first time that they have what it takes, wherever that is. After that the button says it.
-    @Test(arguments: [(Offer(tap: .makeAxe, hold: .buildFire), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
+    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
         #expect(game.card == nil)

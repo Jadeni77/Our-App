@@ -292,7 +292,7 @@ struct IslandSleepTests: DrivesAnIsland {
 
     /// There is one thing on the button of somebody who sleeps, and not from the first moment on: whoever tapped twice would be up again.
     @Test func theyCanGetUpInTheMiddleOfTheNight() async throws {
-        let heard = Heard(), site = try done(with: AxeRules.price, hasAxe: false, heard: heard), engine = site.engine, isle = site.isle
+        let heard = Heard(), site = try done(with: Tool.axe.price, tools: [], heard: heard), engine = site.engine, isle = site.isle
         try fallAsleep(site)
         await landed()
         #expect(heard.last.isAsleep && heard.last.offer == .nothing)
@@ -303,12 +303,12 @@ struct IslandSleepTests: DrivesAnIsland {
         await landed()
         #expect(heard.last.offer == Offer(tap: .getUp), "\(heard.last.offer)")
         let shelter = try id(site)
-        for request in [IslandEngine.Request.makeAxe, .takeLog(shelter), .sleep(shelter), .buildShelter] {
+        for request in [IslandEngine.Request.make(.axe), .takeLog(shelter), .sleep(shelter), .buildShelter] {
             engine.ask(request)
             isle.frame()
             #expect(engine.player.isAsleep && engine.player.errands.isEmpty, "\(request)")
         }
-        #expect(engine.driver.belongings == Belongings(owned: AxeRules.price), "\(engine.driver.belongings)")
+        #expect(engine.driver.belongings == Belongings(owned: Tool.axe.price), "\(engine.driver.belongings)")
         engine.ask(.getUp)
         #expect(try getUp(site, within: 2) < 1)
         await landed()
@@ -388,7 +388,7 @@ struct IslandSleepTests: DrivesAnIsland {
 
     /// Whoever has nothing but an axe has that lying there, and whoever has nothing has nothing.
     @Test(arguments: [true, false]) func nothingLiesThereThatTheyDoNotHave(hasAxe: Bool) throws {
-        let site = try done(hasAxe: hasAxe), beside = site.engine.beside
+        let site = try done(tools: hasAxe ? [.axe] : []), beside = site.engine.beside
         try fallAsleep(site)
         #expect(beside.isHidden == !hasAxe && beside.axe.isHidden == !hasAxe && beside.loads.values.allSatisfy { $0.isHidden || beside.isHidden })
         try getUp(site)

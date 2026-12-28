@@ -45,9 +45,9 @@ struct ActionButtonTests {
         #expect(note(atAFire, .missing(.wood)) == "!farshore.missing.wood")
         #expect(note(Offer(tap: .takeBack)) == nil && note(Offer(tap: .takeBack), isDown: true) == nil)
         // Except when they have too little for that.
-        let both = Offer(tap: .makeAxe, hold: .buildFire)
+        let both = Offer(tap: .make(.axe), hold: .buildFire)
         #expect(note(both, carried: FireRules.price) == "farshore.action.buildFire.hold" && note(both, isDown: true, carried: FireRules.price) == "!farshore.action.buildFire.hold")
-        #expect(note(both, carried: AxeRules.price) == nil && note(both, isDown: true, carried: AxeRules.price) == nil)
+        #expect(note(both, carried: Tool.axe.price) == nil && note(both, isDown: true, carried: Tool.axe.price) == nil)
     }
 
     // MARK: - A finger on it

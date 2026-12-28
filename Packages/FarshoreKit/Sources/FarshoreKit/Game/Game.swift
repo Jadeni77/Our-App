@@ -522,9 +522,9 @@ final class Game {
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))
-        case .makeAxe:
+        case .make(let tool):
             haptics.play(.heavy)
-            ask(.makeAxe)
+            ask(.make(tool))
         case .cutDown(let tree):
             haptics.play(.done)
             ask(.cutDown(tree))

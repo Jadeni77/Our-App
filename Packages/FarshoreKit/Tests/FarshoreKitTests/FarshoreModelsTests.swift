@@ -127,7 +127,7 @@ struct FarshoreModelsTests {
     /// Python's `uuid.uuid5` (RFC 4122 §4.3), with the namespaces in
     /// `FarshoreWorld.derivedID`, `FarshorePlacement.spawnFireID`,
     /// `FarshoreGather.returnedID`, `FarshorePlacement.treeID`, `.logID` and
-    /// `FarshoreGather.axeID`:
+    /// `FarshoreGather.toolID`:
     ///
     ///     uuid5(F0A25000-0000-4000-8000-000000000001, "farshore-01")
     ///     uuid5(F0A25000-0000-4000-8000-000000000002, <that world id, uppercase>)
@@ -148,7 +148,7 @@ struct FarshoreModelsTests {
         let tree = FarshorePlacement.treeID(659, worldID: world)
         #expect(tree == UUID(uuidString: "E7138DD5-D74E-523D-A6CB-525BE9D4382D"))
         #expect(FarshorePlacement.logID(2, of: tree) == UUID(uuidString: "0904B8E8-9260-5251-95E8-E63BBDAFD832"))
-        #expect(FarshoreGather.axeID(worldID: world) == UUID(uuidString: "2AB6AC83-5EE4-5619-A7F4-3F4EEA5FB7D8"))
+        #expect(FarshoreGather.toolID(.axe, worldID: world) == UUID(uuidString: "2AB6AC83-5EE4-5619-A7F4-3F4EEA5FB7D8"))
     }
 
     /// **A placement is random unless it is told otherwise**, so a fire built

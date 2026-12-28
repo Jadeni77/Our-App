@@ -45,8 +45,8 @@ struct Errand {
     /// of as soon as it is out of that: see `missing`.
     var brings = Stock.none
 
-    /// Whether it is an axe that they make. It is on their back when they are done with it.
-    var isAxe = false
+    /// What they make for themselves. It is on their back when they are done with it.
+    var tool: Tool?
 
     /// The tree that they cut down, and how thick it is, from the middle of it to the bark. They do that on
     /// their feet, for as long as it takes, and it is not they who say when it is done.
@@ -150,10 +150,10 @@ struct Errand {
     /// Cutting down that tree, whose trunk is there, and so thick.
     static func felling(_ name: Int, at spot: SIMD2<Double>, thick: Double) -> Errand { Errand(act: .chop, spot: spot, edge: 0, tree: Trunk(name: name, thick: thick)) }
 
-    /// Making an axe for so much, right where they are: see `PlayerNode.onward`.
-    static func making(for price: Stock) -> Errand {
+    /// Making one of those, right where they are: see `PlayerNode.onward`.
+    static func making(_ tool: Tool) -> Errand {
         let cord = Making.pulls.map { (what: Noise.cord, at: $0 / Making.seconds) }
-        return Errand(act: .make, spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: price, isAxe: true)
+        return Errand(act: .make, spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: tool.price, tool: tool)
     }
 
     /// Laying a fire there, for so much.

@@ -459,18 +459,18 @@ struct SurvivalDriverTests {
     @Test func anAxeIsMadeOfTwoSticksAndAStone() {
         let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 3, stone: 1))
         var used: [Stock] = []
-        func make(_ isKept: Bool = true) -> Bool { driver.makeAxe { used.append($0); return isKept } }
+        func make(_ isKept: Bool = true) -> Bool { driver.make(.axe) { used.append($0); return isKept } }
         #expect(!make(false))
-        #expect(!driver.belongings.hasAxe && driver.belongings.carried == Stock(wood: 3, stone: 1))
+        #expect(driver.belongings.tools.isEmpty && driver.belongings.carried == Stock(wood: 3, stone: 1))
         #expect(make())
-        #expect(driver.belongings.hasAxe && driver.belongings.carried == Stock(wood: 1))
+        #expect(driver.belongings.tools == [.axe] && driver.belongings.carried == Stock(wood: 1))
         driver.gain(Stock(wood: 5, stone: 5))
         #expect(!make(), "they have one")
         #expect(used == [Stock(wood: 2, stone: 1), Stock(wood: 2, stone: 1)])
 
         let poor = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 1, stone: 8))
-        #expect(!poor.makeAxe() && !poor.belongings.hasAxe && poor.belongings.carried == Stock(wood: 1, stone: 8))
-        #expect(SurvivalDriver(fires: [], points: [], seaLevel: 0, hasAxe: true).belongings.hasAxe)
+        #expect(!poor.make(.axe) && poor.belongings.tools.isEmpty && poor.belongings.carried == Stock(wood: 1, stone: 8))
+        #expect(SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe]).belongings.tools == [.axe])
     }
 
     /// Where they go down, what they had stays: it cannot be used until they have been back for

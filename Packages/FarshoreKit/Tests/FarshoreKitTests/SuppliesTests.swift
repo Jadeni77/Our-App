@@ -75,10 +75,10 @@ struct SuppliesTests {
 
     /// **An axe is theirs for good.** It is neither wood nor stone, and does not lie about anywhere.
     @Test func theAxeStaysWithThem() {
-        #expect(!Belongings(owned: Stock(wood: 3)).hasAxe)
-        var things = Belongings(owned: Stock(wood: 3), hasAxe: true)
+        #expect(Belongings(owned: Stock(wood: 3)).tools.isEmpty)
+        var things = Belongings(owned: Stock(wood: 3), tools: [.axe])
         things.drop(atX: 10, z: 20)
-        #expect(things.hasAxe && things.carried == .none)
+        #expect(things.tools == [.axe] && things.carried == .none)
         #expect(things.dropped?.stock == Stock(wood: 3))
     }
 

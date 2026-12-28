@@ -54,12 +54,12 @@ public final class SurvivalDriver {
 
     /// - Parameter owned: everything that has been gathered and not used, by the store. All of
     ///   it is on their back when a session begins.
-    /// - Parameter hasAxe: by the store as well.
-    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double, owned: Stock = .none, hasAxe: Bool = false) {
+    /// - Parameter tools: by the store as well.
+    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double, owned: Stock = .none, tools: Set<Tool> = []) {
         hearths = fires.map { Hearth($0, left: FireRules.full) }
         self.points = points
         self.seaLevel = seaLevel
-        belongings = Belongings(owned: owned, hasAxe: hasAxe)
+        belongings = Belongings(owned: owned, tools: tools)
     }
 
     /// Replaces the fires warmth is measured against — the whole set, not a
@@ -176,13 +176,13 @@ public final class SurvivalDriver {
         return true
     }
 
-    /// They make themselves an axe. `false`, and nothing at all has changed, if they have one, if
+    /// They make themselves one of those. `false`, and nothing at all has changed, if they have one, if
     /// they have too little for it, or if it could not be written down: `spend` does that.
     @discardableResult
-    public func makeAxe(spend: (Stock) -> Bool = { _ in true }) -> Bool {
-        guard !belongings.hasAxe, belongings.carried.covers(AxeRules.price), spend(AxeRules.price) else { return false }
-        use(AxeRules.price)
-        belongings.hasAxe = true
+    public func make(_ tool: Tool, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard !belongings.tools.contains(tool), belongings.carried.covers(tool.price), spend(tool.price) else { return false }
+        use(tool.price)
+        belongings.tools.insert(tool)
         return true
     }
 

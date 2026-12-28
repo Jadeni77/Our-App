@@ -194,7 +194,7 @@ public final class FarshorePlacement {
 public final class FarshoreGather {
     public var id: UUID = UUID()
     public var worldID: UUID = UUID()
-    /// `Supply.rawValue`, or `axe`.
+    /// `Supply.rawValue`, or `Tool.rawValue`.
     public var kind: String = ""
     public var amount: Int = 0
     public var createdAt: Date = Date.now
@@ -202,7 +202,7 @@ public final class FarshoreGather {
     public var authorID: String?
 
     /// The id is a random one unless one is given, and only what comes back of something
-    /// that was taken down is given one, and an axe: two sticks are two sticks, on however
+    /// that was taken down is given one, and a tool: two sticks are two sticks, on however
     /// many phones they were picked up.
     public convenience init(id: UUID = UUID(), worldID: UUID, supply: Supply, amount: Int, createdAt: Date) {
         self.init(id: id, worldID: worldID, kind: supply.rawValue, amount: amount, createdAt: createdAt)
@@ -216,12 +216,12 @@ public final class FarshoreGather {
         self.createdAt = createdAt
     }
 
-    /// The word for an axe. It is not a `Supply`: nobody carries eight of them, or puts one on a fire.
-    static let axe = "axe"
-
-    /// The id of the axe. There is one, and it is theirs for good, whichever of their phones they made it on.
-    static func axeID(worldID: UUID) -> UUID {
-        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000006")!
+    /// The id of a tool. There is one of each, and it is theirs for good, whichever of their phones they made it on.
+    static func toolID(_ tool: Tool, worldID: UUID) -> UUID {
+        let namespace: UUID
+        switch tool {
+        case .axe: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000006")!
+        }
         return uuidV5(namespace: namespace, name: worldID.uuidString)
     }
 

@@ -36,7 +36,7 @@ struct WoodcuttingTests {
             let island = try #require(Handy.island)
             person = try #require(Person(who, in: .module))
             harness = try #require(Harness(island, on: person, in: .module))
-            harness.show(Stock(wood: 3, stone: 2), hasAxe: true)
+            harness.show(Stock(wood: 3, stone: 2), tools: [.axe])
             person.harness = harness
             tree = IslandThing(kind: .tall, x: Self.foot.x, z: Self.foot.y, turn: 1, scale: size, variant: 0)
             thick = 0.075 * size

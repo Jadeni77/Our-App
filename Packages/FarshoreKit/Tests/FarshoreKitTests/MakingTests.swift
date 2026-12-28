@@ -26,13 +26,13 @@ struct MakingTests {
 
         init(_ who: Person.Who) throws {
             somebody = try Handy(who)
-            harness.show(Stock(wood: 4, stone: 2), hasAxe: false)
+            harness.show(Stock(wood: 4, stone: 2), tools: [])
             somebody.stand()
         }
 
         func step(at speed: Double = 0) {
             somebody.step(at: speed)
-            harness.show(harness.shown, hasAxe: true, isMade: !isAtIt)
+            harness.show(harness.shown, tools: [.axe], making: isAtIt ? .axe : nil)
             looks.append(Look(look: somebody.looks.last!, making: harness.making, isShown: !harness.axe.isHidden, chip: chip?.simdWorldTransform))
         }
         var chip: SCNNode? { person.node.childNodes.first { $0.geometry === harness.chip } }

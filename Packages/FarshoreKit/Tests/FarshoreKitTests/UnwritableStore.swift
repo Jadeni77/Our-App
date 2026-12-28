@@ -60,7 +60,7 @@ struct UnwritableStore {
     /// One that there may be in it.
     static let felled = FelledTree(tree: 7, mark: SIMD2(41, 40), way: 0.4, logs: [.init(x: 42, z: 42, yaw: 0.4)])
 
-    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5), hasAxe: Bool = false, felled: FelledTree? = nil) throws {
+    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5), tools: Set<Tool> = [], felled: FelledTree? = nil) throws {
         let url = try TemporaryStores.newStoreURL()
         let schema = Schema(FarshoreStore.models)
 
@@ -75,7 +75,7 @@ struct UnwritableStore {
             seededID = try seeding.place(kind: .campfire, x: x, z: z,
                                          worldID: world.id, now: Date()).id
             try seeding.gather(stock, worldID: world.id, now: Date())
-            if hasAxe { try seeding.makeAxe(for: .none, worldID: world.id, now: Date()) }
+            for tool in tools { try seeding.make(tool, for: .none, worldID: world.id, now: Date()) }
             if let felled { try seeding.fell(felled, worldID: world.id, now: Date()) }
         }
 

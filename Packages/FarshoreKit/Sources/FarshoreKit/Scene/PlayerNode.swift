@@ -362,7 +362,7 @@ public final class PlayerNode: SCNNode {
         if let site = next.site { return onward(round: site, dt, terrain) }
         if let haul = next.haul { return onward(for: haul, dt, terrain) }
         // For that one place is as good as another.
-        if next.isAxe {
+        if next.tool != nil {
             let here = ahead(Self.arm)
             next.spot = SIMD2(here.x, here.z)
             errands[0].spot = next.spot

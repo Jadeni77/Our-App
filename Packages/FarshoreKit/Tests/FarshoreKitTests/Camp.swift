@@ -69,14 +69,14 @@ extension DrivesAnIsland {
     /// With enough to build whatever a test wants built. Only the tests that are about what
     /// a fire costs ask for less. And with an axe: whoever has none is asked to make one wherever
     /// they stand.
-    func camp(with stock: Stock = Stock(wood: 40, stone: 40), hasAxe: Bool = true) throws -> Camp {
+    func camp(with stock: Stock = Stock(wood: 40, stone: 40), tools: Set<Tool> = [.axe]) throws -> Camp {
         let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
         let store = WorldStore(context: ModelContext(container))
         let world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
         if stock != .none { try store.gather(stock, worldID: world.id, now: Date()) }
-        if hasAxe { try store.makeAxe(for: .none, worldID: world.id, now: Date()) }
+        for tool in tools { try store.make(tool, for: .none, worldID: world.id, now: Date()) }
         return Camp(container: container, store: store, worldID: world.id)
     }
 

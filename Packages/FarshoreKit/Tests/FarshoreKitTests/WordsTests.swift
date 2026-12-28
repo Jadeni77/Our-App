@@ -42,7 +42,7 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
-        .makeAxe, .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
+        .make(.axe), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
         .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp
     ]
 
@@ -82,7 +82,7 @@ struct WordsTests {
         func numbers(_ name: String) throws -> [Int] { try #require(words["farshore.guide." + name]).matches(of: /\d+/).compactMap { Int($0.0) } }
         #expect(try numbers("fire") == [FireRules.price.wood, FireRules.price.stone, PlacementRules.maxCampfires])
         #expect(try numbers("supplies") == [PackRules.most])
-        #expect(try numbers("axe") == [AxeRules.price.wood, AxeRules.price.stone])
+        #expect(try numbers("axe") == [Tool.axe.price.wood, Tool.axe.price.stone])
         #expect(try numbers("logs") == [Int(LogRules.seconds / FireRules.secondsPerStick)])
         #expect(try numbers("shelter") == [ShelterRules.usual, ShelterRules.most])
         #expect(try #require(words["farshore.need.shelter.first"]).contains(" \(ShelterRules.usual) "))

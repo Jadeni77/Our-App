@@ -38,7 +38,7 @@ import Testing
         let island = try #require(Self.island)
         person = try #require(Person(who, in: .module))
         harness = try #require(Harness(island, on: person, in: .module))
-        harness.show(Stock(wood: 3, stone: 2), hasAxe: true)
+        harness.show(Stock(wood: 3, stone: 2), tools: [.axe])
         person.harness = harness
         (figure, bones) = (person.figure, person.bones)
         stand()

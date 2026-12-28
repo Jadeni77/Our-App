@@ -59,7 +59,7 @@ struct LessonRulesTests {
     }
 
     /// The first time that they have what it takes. That can wait, and the rest of it cannot.
-    @Test(arguments: [(Offer(tap: .makeAxe), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsTheLastOfTheCards(_ offer: Offer, _ lesson: Lesson) {
+    @Test(arguments: [(Offer(tap: .make(.axe)), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsTheLastOfTheCards(_ offer: Offer, _ lesson: Lesson) {
         func card(_ needs: SurvivalState = .rested, isFireLow: Bool = false, learned: Set<Lesson> = []) -> Lesson? {
             LessonRules.card(needs: needs, isFireLow: isFireLow, offer: offer, learned: learned)
         }

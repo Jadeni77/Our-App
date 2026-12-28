@@ -137,7 +137,7 @@ extension ContextualAction {
         case .feed(_, let isOut): return isOut ? "light" : "feed"
         case .buildFire: return "buildFire"
         case .putOut(_, let isOut): return isOut ? "remove" : "putOut"
-        case .makeAxe: return "makeAxe"
+        case .make(.axe): return "makeAxe"
         case .cutDown: return "cutDown"
         case .stop: return "stop"
         case .lift: return "lift"
@@ -197,7 +197,7 @@ struct ActionGlyph: View {
         case .putOut(_, let isOut):
             Group { if isOut { Campfire(hasFlame: false) } else { Image(systemName: "flame").resizable().scaledToFit() } }
                 .overlay { Capsule().frame(width: 2.5).rotationEffect(.degrees(45)).scaleEffect(1.12) }
-        case .makeAxe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
+        case .make(.axe): StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .cutDown: FallingTree()
         case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
         case .lift: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).rotationEffect(.degrees(-22))

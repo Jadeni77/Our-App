@@ -44,7 +44,7 @@ import Testing
         logs = Logs(on: terrain)
         if let who {
             let person = try #require(Person(who, in: .module)), props = try #require(Handy.island), harness = try #require(Harness(props, on: person, in: .module))
-            harness.show(Stock(wood: 3, stone: 2), hasAxe: true)
+            harness.show(Stock(wood: 3, stone: 2), tools: [.axe])
             person.harness = harness
             player.wear(person)
         }

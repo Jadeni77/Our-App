@@ -32,8 +32,8 @@ struct IslandTreesTests: DrivesAnIsland {
         }.min { $0.thing.scale < $1.thing.scale })
     }
 
-    private func wood(hasAxe: Bool = true, with stock: Stock = .none, fires: [SIMD2<Double>] = [], sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Wood {
-        let terrain = try island(), camp = try camp(with: stock, hasAxe: hasAxe)
+    private func wood(tools: Set<Tool> = [.axe], with stock: Stock = .none, fires: [SIMD2<Double>] = [], sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Wood {
+        let terrain = try island(), camp = try camp(with: stock, tools: tools)
         for (i, fire) in fires.enumerated() { try camp.store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: camp.worldID, now: Date(timeIntervalSinceNow: Double(i) - 100)) }
         let isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true, sound: sound, heard: heard), terrain, forage(on: terrain))
         let tree = try alone(among: try #require(isle.engine.woodcutting).trees, on: isle)
@@ -53,47 +53,47 @@ struct IslandTreesTests: DrivesAnIsland {
 
     /// Out of what they have on their back, and theirs for good.
     @Test func anAxeIsMadeOnceAndKept() throws {
-        let terrain = try island(), camp = try camp(with: Stock(wood: 5, stone: 4), hasAxe: false), engine = makeEngine(terrain, camp: camp), renderer = frames()
+        let terrain = try island(), camp = try camp(with: Stock(wood: 5, stone: 4), tools: []), engine = makeEngine(terrain, camp: camp), renderer = frames()
         engine.renderer(renderer, updateAtTime: 1)
-        #expect(!engine.driver.belongings.hasAxe)
+        #expect(engine.driver.belongings.tools.isEmpty)
         for n in 1...3 {
-            engine.ask(.makeAxe)
+            engine.ask(.make(.axe))
             engine.renderer(renderer, updateAtTime: 1 + Double(n))
-            #expect(engine.driver.belongings.hasAxe && engine.driver.belongings.carried == Stock(wood: 3, stone: 3), "after asking \(n) times")
+            #expect(engine.driver.belongings.tools == [.axe] && engine.driver.belongings.carried == Stock(wood: 3, stone: 3), "after asking \(n) times")
             #expect(try camp.stock() == Stock(wood: 3, stone: 3))
         }
         // The app is closed, and opened again tomorrow.
         let again = makeEngine(terrain, camp: camp)
-        #expect(again.driver.belongings.hasAxe && again.driver.belongings.carried == Stock(wood: 3, stone: 3))
+        #expect(again.driver.belongings.tools == [.axe] && again.driver.belongings.carried == Stock(wood: 3, stone: 3))
         // And on another island there is none.
-        #expect(try !camp.store.hasAxe(worldID: UUID()))
+        #expect(try camp.store.tools(worldID: UUID()).isEmpty)
     }
 
     @Test func anAxeThatCannotBeWrittenDownIsNotMade() throws {
         let terrain = try island(), camp = try UnwritableStore(fireAtX: terrain.landing.x, z: terrain.landing.z), renderer = frames()
         let engine = IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: false)
         for n in 1...2 {
-            engine.ask(.makeAxe)
+            engine.ask(.make(.axe))
             engine.renderer(renderer, updateAtTime: Double(n))
-            #expect(!engine.driver.belongings.hasAxe && engine.driver.belongings.carried == Stock(wood: 5, stone: 5))
+            #expect(engine.driver.belongings.tools.isEmpty && engine.driver.belongings.carried == Stock(wood: 5, stone: 5))
         }
     }
 
     /// **It is theirs at once, and on their back when they are done with it.** Until then there is as much of it to
     /// be seen as they have made.
     @Test func itIsOnTheirBackWhenItIsMade() async throws {
-        let heard = Heard(), wood = try wood(hasAxe: false, with: Stock(wood: 2, stone: 1), heard: heard), engine = wood.engine
+        let heard = Heard(), wood = try wood(tools: [], with: Stock(wood: 2, stone: 1), heard: heard), engine = wood.engine
         await landed()
-        #expect(heard.last.offer.tap == .makeAxe && !heard.last.hasAxe && wood.isle.harness.axe.isHidden)
+        #expect(heard.last.offer.tap == .make(.axe) && heard.last.tools.isEmpty && wood.isle.harness.axe.isHidden)
         // And whoever has none cuts down nothing.
         engine.ask(.cutDown(wood.tree.name))
         wood.isle.frame()
         #expect(engine.player.errands.isEmpty)
-        engine.ask(.makeAxe)
+        engine.ask(.make(.axe))
         wood.isle.frame()
         await landed()
         let harness = wood.isle.harness
-        #expect(heard.last.hasAxe && heard.last.carried == .none && harness.axe.isHidden && harness.shown == Stock(wood: 2, stone: 1))
+        #expect(heard.last.tools == [.axe] && heard.last.carried == .none && harness.axe.isHidden && harness.shown == Stock(wood: 2, stone: 1))
         #expect(heard.last.offer.tap == .cutDown(wood.tree.name), "and there is a tree right here")
         // As they take the wood off their back it is gone from there, and the stone goes with it.
         #expect(wood.isle.wait(4) { harness.shown == .none } != nil)
@@ -109,13 +109,13 @@ struct IslandTreesTests: DrivesAnIsland {
     /// **They do it where they are**, down on one knee, and the view comes round to their hands and closer for as
     /// long as it takes. For whoever wants nothing to move of itself it stays where it is.
     @Test(arguments: [false, true]) func theViewComesToTheirHands(isStill: Bool) throws {
-        let wood = try wood(hasAxe: false, with: Stock(wood: 2, stone: 1)), engine = wood.engine, isle = wood.isle, before = looking(engine), place = isle.place
+        let wood = try wood(tools: [], with: Stock(wood: 2, stone: 1)), engine = wood.engine, isle = wood.isle, before = looking(engine), place = isle.place
         // Something was in its way as they were put there, and it comes back out gently.
         isle.wait(3) { false }
         func away() -> Double { Double(simd_distance(engine.camera.simdPosition, engine.player.simdPosition + SIMD3(0, 1, 0))) }
         let far = away()
         engine.write { $0.isStill = isStill }
-        engine.ask(.makeAxe)
+        engine.ask(.make(.axe))
         #expect(isle.wait(5) { engine.player.person?.harness?.making == 6 } != nil)
         let round = turned(looking(engine), before)
         #expect(isStill ? abs(round) < 0.02 : (0.8...1.3).contains(round), "\(round)")
@@ -227,7 +227,7 @@ struct IslandTreesTests: DrivesAnIsland {
 
     /// **What is not in the store has not happened**: it stands, however often they strike it.
     @Test func whatCannotBeWrittenDownDoesNotFall() async throws {
-        let terrain = try island(), camp = try UnwritableStore(fireAtX: terrain.landing.x, z: terrain.landing.z, hasAxe: true), heard = Heard()
+        let terrain = try island(), camp = try UnwritableStore(fireAtX: terrain.landing.x, z: terrain.landing.z, tools: [.axe]), heard = Heard()
         let engine = IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID) { heard.hear($0) }
         let isle = try Isle(engine, terrain, forage(on: terrain)), tree = try alone(among: try #require(engine.woodcutting).trees, on: isle)
         try isle.stand(1.2, from: SIMD2(tree.thing.x, tree.thing.z), close: tree.thing.girth + Obstacles.body + 0.05)
@@ -357,7 +357,7 @@ struct IslandTreesTests: DrivesAnIsland {
 
     /// **All that there can be of it has been drawn before anybody sees a picture**, and is gone by then.
     @Test func nothingIsDrawnForTheFirstTime() throws {
-        let terrain = try island(), isle = try Isle(makeEngine(terrain, camp: try camp(with: .none, hasAxe: false), isDressed: true), terrain, forage(on: terrain), isShown: false)
+        let terrain = try island(), isle = try Isle(makeEngine(terrain, camp: try camp(with: .none, tools: []), isDressed: true), terrain, forage(on: terrain), isShown: false)
         let nodes = try #require(isle.engine.woodcutting).nodes, root = isle.engine.scene.rootNode
         /// What stands for a log on a fire. It lies beside the fires, and nothing else that lies there is a shape by itself.
         func burning() -> [SCNNode] { root.childNodes.filter { !$0.isHidden && $0.geometry?.sources(for: .texcoord).count == 3 } }
@@ -399,6 +399,6 @@ struct IslandTreesTests: DrivesAnIsland {
         isle.frame()
         #expect(logs.allSatisfy(lies))
         #expect(logs.allSatisfy { !isOpen(SIMD2($0.x, $0.z), on: engine) })
-        #expect(engine.driver.belongings.hasAxe && !isle.harness.axe.isHidden, "an axe is theirs for good")
+        #expect(engine.driver.belongings.tools == [.axe] && !isle.harness.axe.isHidden, "an axe is theirs for good")
     }
 }

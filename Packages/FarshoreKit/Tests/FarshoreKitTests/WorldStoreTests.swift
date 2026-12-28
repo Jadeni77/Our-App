@@ -444,10 +444,10 @@ struct WorldStoreTests {
     @Test func anAxeIsTheirsForGood() throws {
         let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
         try store.gather(Stock(wood: 3, stone: 1), worldID: world, now: now)
-        #expect(try store.hasAxe(worldID: world) == false)
-        try store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: world, now: now)
+        #expect(try store.tools(worldID: world).isEmpty)
+        try store.make(.axe, for: Stock(wood: 2, stone: 1), worldID: world, now: now)
         let next = WorldStore(context: ModelContext(container))
-        #expect(try next.hasAxe(worldID: world) && !next.hasAxe(worldID: UUID()))
+        #expect(try next.tools(worldID: world) == [.axe] && next.tools(worldID: UUID()).isEmpty)
         // It is neither wood nor stone, and what it was made of is used up.
         #expect(try next.stock(worldID: world) == Stock(wood: 1))
     }
@@ -455,7 +455,7 @@ struct WorldStoreTests {
     /// The phone goes flat, and there is an axe for nothing, or no axe and the sticks are gone.
     @Test func anAxeAndWhatItIsMadeOfAreOneSave() throws {
         let (store, container) = try storeAndContainer(), saves = Saves(in: container)
-        try store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: UUID(), now: Date())
+        try store.make(.axe, for: Stock(wood: 2, stone: 1), worldID: UUID(), now: Date())
         #expect(saves.all == [["FarshoreGather", "FarshoreSpend", "FarshoreSpend"]])
     }
 
@@ -646,8 +646,8 @@ struct WorldStoreSaveFailureTests {
     @Test func anAxeThatWasNotSavedWasNotMade() throws {
         let kept = try unwritable()
         for _ in 0..<2 {
-            #expect(throws: (any Error).self) { try kept.store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: kept.worldID, now: Date()) }
-            #expect(try kept.store.hasAxe(worldID: kept.worldID) == false)
+            #expect(throws: (any Error).self) { try kept.store.make(.axe, for: Stock(wood: 2, stone: 1), worldID: kept.worldID, now: Date()) }
+            #expect(try kept.store.tools(worldID: kept.worldID).isEmpty)
             #expect(try kept.store.stock(worldID: kept.worldID) == .none)
         }
     }

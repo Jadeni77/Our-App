@@ -92,9 +92,9 @@ final class Harness {
     }
 
     /// What they have there now.
-    /// - Parameter isMade: whether they are done with making their axe. Until then there is as much of it to be
+    /// - Parameter tool: the one that they are not done with making. Until then there is as much of it to be
     ///   seen as there is in their hands.
-    func show(_ carried: Stock, hasAxe: Bool = false, isMade: Bool = true) {
+    func show(_ carried: Stock, tools: Set<Tool> = [], making tool: Tool? = nil) {
         for supply in Supply.allCases {
             let now = min(max(carried[supply], 0), PackRules.most)
             guard now != shown[supply] else { continue }
@@ -103,7 +103,8 @@ final class Harness {
             loads[supply]?.isHidden = now == 0
             straps[supply]?.isHidden = now == 0
         }
-        (axe.isHidden, loop.isHidden) = (!hasAxe || !isMade && making == nil, !hasAxe)
+        let hasAxe = tools.contains(.axe)
+        (axe.isHidden, loop.isHidden) = (!hasAxe || tool == .axe && making == nil, !hasAxe)
         straps[.stone]?.isHidden = shown.stone == 0 && !hasAxe
     }
 

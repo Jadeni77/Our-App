@@ -265,7 +265,7 @@ struct StockRow: View {
     /// on it, or the one that is missing.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
-        case .buildFire, .makeAxe: (have, places) = (carried, action.price)
+        case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
         case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
         }

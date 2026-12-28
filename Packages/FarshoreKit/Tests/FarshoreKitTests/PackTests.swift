@@ -232,13 +232,13 @@ struct HarnessTests {
         let strap = try #require(harness.straps[.stone]), sack = try #require(harness.loads[.stone])
         func seen() -> [Bool] { [harness.axe, harness.loop, strap, sack].map { !$0.isHidden } }
         #expect(seen() == [false, false, false, false])
-        harness.show(.none, hasAxe: true)
+        harness.show(.none, tools: [.axe])
         #expect(seen() == [true, true, true, false])
-        harness.show(Stock(stone: 2), hasAxe: true)
+        harness.show(Stock(stone: 2), tools: [.axe])
         #expect(seen() == [true, true, true, true])
-        harness.show(Stock(stone: 2), hasAxe: false)
+        harness.show(Stock(stone: 2), tools: [])
         #expect(seen() == [false, false, true, true])
-        harness.show(.none, hasAxe: false)
+        harness.show(.none, tools: [])
         #expect(seen() == [false, false, false, false])
     }
 

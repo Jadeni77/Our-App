@@ -56,7 +56,7 @@ enum LessonRules {
         let taught = Set(Need.allCases.filter { learned.contains(Lesson($0)) })
         if let need = NeedSignalRules.needForFirstTimeCard(state: needs, taught: taught) { return Lesson(need) }
         if isFireLow, !learned.contains(.fire) { return .fire }
-        if offer.tap == .makeAxe, !learned.contains(.axe) { return .axe }
+        if offer.tap == .make(.axe), !learned.contains(.axe) { return .axe }
         return offer.hold == .buildShelter && !learned.contains(.shelter) ? .shelter : nil
     }
 

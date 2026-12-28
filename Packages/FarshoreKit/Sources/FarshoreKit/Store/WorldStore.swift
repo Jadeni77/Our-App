@@ -356,18 +356,21 @@ public final class WorldStore {
         try commit()
     }
 
-    // MARK: - An axe
+    // MARK: - Tools
 
-    /// They have made one, of that much. One save, like everything that costs something.
-    public func makeAxe(for price: Stock, worldID: UUID, now: Date) throws {
-        context.insert(FarshoreGather(id: FarshoreGather.axeID(worldID: worldID), worldID: worldID, kind: FarshoreGather.axe, amount: 1, createdAt: now))
+    /// They have made one of those, of that much. One save, like everything that costs something.
+    public func make(_ tool: Tool, for price: Stock, worldID: UUID, now: Date) throws {
+        context.insert(FarshoreGather(id: FarshoreGather.toolID(tool, worldID: worldID), worldID: worldID, kind: tool.rawValue, amount: 1, createdAt: now))
         write(spent: price, worldID: worldID, now: now)
         try commit()
     }
 
-    public func hasAxe(worldID: UUID) throws -> Bool {
-        let axe = FarshoreGather.axe
-        return try context.fetchCount(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind == axe })) > 0
+    /// What they have made of all that there is to be made.
+    public func tools(worldID: UUID) throws -> Set<Tool> {
+        try Set(Tool.allCases.filter { tool in
+            let word = tool.rawValue
+            return try context.fetchCount(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind == word })) > 0
+        })
     }
 
     /// Tombstones, never deletes.

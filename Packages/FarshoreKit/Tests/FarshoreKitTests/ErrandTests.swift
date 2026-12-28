@@ -309,8 +309,8 @@ struct ErrandTests {
     @Test(arguments: Person.Who.allCases) func anAxeIsMadeRightHere(who: Person.Who) throws {
         let someone = try Someone(who), player = someone.player, place = SIMD2(30.0, 35.0)
         player.place(x: place.x, z: place.y, facing: 1.1, on: someone.terrain)
-        player.see(to: .making(for: AxeRules.price))
-        #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == .none - AxeRules.price, "it is on their back still")
+        player.see(to: .making(.axe))
+        #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == .none - Tool.axe.price, "it is on their back still")
         #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == Stock.none, "they have taken it down")
         let start = try #require(someone.go(5).first).after
         var wanted: [(what: Noise, at: Double)] = [(.wood, 0), (.clack, Making.stone)]
@@ -324,7 +324,7 @@ struct ErrandTests {
     /// on their back before they have gone far.
     @Test(arguments: [0.4, 1.9, 3.0]) func whoWalksOffIsDoneWithTheirAxeOnTheWay(after seconds: Double) throws {
         let someone = try Someone(), all = 2 + Making.pulls.count
-        someone.player.see(to: .making(for: AxeRules.price))
+        someone.player.see(to: .making(.axe))
         someone.go(seconds)
         let before = someone.heard.count
         someone.go(Someone.frame * 2, input: SIMD2(0, -1))
@@ -379,7 +379,7 @@ struct ErrandTests {
         #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.06)
 
         let maker = try Someone(nil)
-        maker.player.see(to: .making(for: AxeRules.price))
+        maker.player.see(to: .making(.axe))
         maker.go(0.1)
         #expect(maker.player.errands.isEmpty && Set(maker.heard.map(\.what)) == [.wood, .clack, .cord] && maker.place == Someone.start)
     }

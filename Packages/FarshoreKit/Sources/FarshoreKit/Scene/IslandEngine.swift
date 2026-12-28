@@ -15,7 +15,7 @@ struct IslandReport: Equatable, Sendable {
     var action: ContextualAction? { offer.main }
     /// What they have on their back.
     var carried = Stock.none
-    var hasAxe = false
+    var tools: Set<Tool> = []
     /// What they are standing at and cannot carry any more of.
     var noRoomFor: Supply?
     /// Whether the fire they are at is burning down and wants wood, or has gone out for want
@@ -89,7 +89,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case feed(UUID)
         case build
         case putOut(UUID)
-        case makeAxe
+        case make(Tool)
         /// That tree (`Tree.name`), until it falls. And that is enough of it.
         case cutDown(Int)
         case stop
@@ -111,7 +111,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .takeBack, .feed, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -356,7 +356,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
         (heap, beside) = (Heap(props.map { PackKit($0, in: .module) }), Heap(props.map { PackKit($0, in: .module) }))
         obstacles.fires = Self.stones(of: fires)
-        driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), hasAxe: Self.hasAxe(kept))
+        driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
         fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), day: day, hour: cinema.hour ?? 0, isDressed: isDressed, in: .module)
         outlook = terrain.definition.outlook
         inbox = OSAllocatedUnfairLock(initialState: Inbox(framing: framing))
@@ -551,12 +551,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
     }
 
-    /// Whether they have an axe. The same goes for it: if that cannot be read they have none for now.
-    private static func hasAxe(_ kept: (store: WorldStore, worldID: UUID)?) -> Bool {
-        guard let kept else { return false }
-        do { return try kept.store.hasAxe(worldID: kept.worldID) } catch {
-            log.error("could not read whether there is an axe: \(error.localizedDescription)")
-            return false
+    /// What they have made. The same goes for that: if it cannot be read they have none of it for now.
+    private static func tools(_ kept: (store: WorldStore, worldID: UUID)?) -> Set<Tool> {
+        guard let kept else { return [] }
+        do { return try kept.store.tools(worldID: kept.worldID) } catch {
+            log.error("could not read what has been made: \(error.localizedDescription)")
+            return []
         }
     }
 
@@ -741,10 +741,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, reach: Heap.reach, noises: [(.wood, 0)], heap: dropped, brings: dropped.stock))
     }
 
-    /// The player asked for an axe. It is theirs once it is written down, and not before.
-    private func makeAxe(now: Date) {
-        guard driver.makeAxe(spend: { price in written("an axe") { try $0.makeAxe(for: price, worldID: $1, now: now) } }) else { return }
-        player.see(to: .making(for: AxeRules.price))
+    /// The player asked for one of those. It is theirs once it is written down, and not before.
+    private func make(_ tool: Tool, now: Date) {
+        guard driver.make(tool, spend: { price in written(tool.rawValue) { try $0.make(tool, for: price, worldID: $1, now: now) } }) else { return }
+        player.see(to: .making(tool))
     }
 
     /// The tree that they are at.
@@ -753,7 +753,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The player asked to cut down the tree that was on the button. Refused, like everything else, unless it is
     /// still the one they are at.
     private func cutDown(_ tapped: Int) {
-        guard hasAxe, !player.isFelling, tree?.name == tapped else { return }
+        guard tools.contains(.axe), !player.isFelling, tree?.name == tapped else { return }
         woodcutting?.begin(tapped, by: player)
     }
 
@@ -898,7 +898,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
         let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
-        let axe = hasAxe ? woodcutting?.nodes.shelters.axe(in: shelter.id) : nil
+        let axe = tools.contains(.axe) ? woodcutting?.nodes.shelters.axe(in: shelter.id) : nil
         beside.show(carried == .none && axe == nil ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), axe: axe, on: terrain)
     }
 
@@ -1027,7 +1027,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The view comes round to what they have in front of them.
     private func attend(_ inbox: Inbox) {
         var sight: Vantage.Sight?
-        if let first = player.errands.first, first.isBegun { sight = first.isAxe ? .hands : first.tree != nil && player.isFelling ? .tree : nil }
+        if let first = player.errands.first, first.isBegun { sight = first.tool != nil ? .hands : first.tree != nil && player.isFelling ? .tree : nil }
         guard sight != attended else { return }
         attended = sight
         if let sight, !inbox.isStill { vantage.attend(sight, facing: player.facing, looking: inbox.heading + vantage.turned) } else { vantage.leave() }
@@ -1068,7 +1068,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
         var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
-                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: player.isFelling)
+                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, isStanding: isStanding, isCutting: player.isFelling)
         if kept == nil { offer.hold = nil }
         return offer
     }
@@ -1097,11 +1097,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return carried
     }
 
-    private var hasAxe: Bool {
+    private var tools: Set<Tool> {
+        var tools = driver.belongings.tools
         #if DEBUG
-        if let axe = Stage.current?["axe"] { return axe == 1 }
+        for tool in Tool.allCases { Stage.current?[tool.rawValue].map { if $0 == 1 { tools.insert(tool) } else { tools.remove(tool) } } }
         #endif
-        return driver.belongings.hasAxe
+        return tools
     }
 
     /// What they have been asked to do and their hands have not got to yet.
@@ -1163,7 +1164,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // Before anybody is looking, all there can be: see `framesUnseen`.
         let isSeen = framesDrawn >= Self.framesUnseen, missing = player.errands.reduce(Stock.none) { $0 + $1.missing }
         guard !player.isAsleep else { player.person?.harness?.show(.none); return }
-        player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most), hasAxe: hasAxe || !isSeen, isMade: !player.errands.contains(where: \.isAxe))
+        player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most), tools: isSeen ? tools : Set(Tool.allCases), making: player.errands.lazy.compactMap(\.tool).first)
         heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
     }
 
@@ -1415,7 +1416,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if framesDrawn > 60 { governor.note(frame: elapsed) }
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
-                          carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
+                          carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
                           hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds,
                           awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: (night?.dark ?? 0) > 0,
                           isHomeAShelter: { if case .shelter = home { true } else { false } }(),
@@ -1483,7 +1484,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if driver.state.isDead, !isDown {
             isDown = true
             // With all that is theirs on their back, whatever their hands were at.
-            player.person?.harness?.show(carried, hasAxe: hasAxe)
+            player.person?.harness?.show(carried, tools: tools)
             driver.goDown(atX: player.worldX, z: player.worldZ)
             loseLog(now)
             player.fall()
@@ -1512,7 +1513,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .feed(let fire): feed(fire, now: now)
             case .build: build(now: now)
             case .putOut(let fire): putOut(fire, now: now)
-            case .makeAxe: makeAxe(now: now)
+            case .make(let tool): make(tool, now: now)
             case .cutDown(let tree): cutDown(tree)
             case .stop: player.stopFelling()
             case .lift(let log): lift(log)

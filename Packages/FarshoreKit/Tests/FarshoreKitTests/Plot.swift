@@ -54,7 +54,7 @@ import Testing
         obstacles = Obstacles(trees.map(\.thing.obstacle) + more)
         if let who {
             let person = try #require(Person(who, in: .module)), harness = try #require(Harness(props, on: person, in: .module))
-            harness.show(Stock(wood: 3, stone: 2), hasAxe: true)
+            harness.show(Stock(wood: 3, stone: 2), tools: [.axe])
             person.harness = harness
             player.wear(person)
         }
