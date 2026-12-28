@@ -461,11 +461,11 @@ struct ShelterRulesTests {
                 try #require(log.isClear(x: at.x, z: at.y, radius: Obstacles.body - 0.03), "from \(knelt) to \(up.own), past a log at \(middle)")
             }
             if simd_distance(up.own, SIMD2(0, Shelter.front)) > 0.01 { others += 1 }
-            if up.turned != 0 {
-                turned += 1
-                let boot = shelter.spot(up.own.x + sin(up.turned) * 0.5, up.own.y + cos(up.turned) * 0.5)
-                try #require(log.isClear(x: boot.x, z: boot.y, radius: 0.19), "their boots are in it")
-            }
+            if up.turned != 0 { turned += 1 }
+            /// Whether there is room for their boots there, turned like that.
+            func hasRoom(_ own: SIMD2<Double>, _ turn: Double) -> Bool { let boot = shelter.spot(own.x + sin(turn) * 0.5, own.y + cos(turn) * 0.5); return log.isClear(x: boot.x, z: boot.y, radius: 0.19) }
+            let could = [0, 0.25, -0.25, 0.5, -0.5].contains { hasRoom(knelt, $0 * .pi) }
+            try #require(hasRoom(up.own, up.turned) || !could, "from \(knelt) to \(up), past a log at \(middle): their boots are in it")
         }
         #expect(others > 40 && turned > 10, "\(others) somewhere else, \(turned) turned")
     }

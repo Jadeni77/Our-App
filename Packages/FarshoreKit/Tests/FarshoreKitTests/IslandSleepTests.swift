@@ -316,9 +316,10 @@ struct IslandSleepTests: DrivesAnIsland {
 
     /// **A log that lies in front of it keeps nobody up, and nobody in.** They get down as near as they can, are up again where there is room for them, and go on
     /// from there.
-    @Test(arguments: [SIMD3(-0.4, 1.4, 2.9), SIMD3(0.5, 0.9, Double.pi / 2)]) func aLogInFrontOfItIsNotInTheirWay(lies: SIMD3<Double>) throws {
+    @Test(arguments: [(SIMD3(-0.4, 1.4, 2.9), SIMD2(-1.7, 0.7)), (SIMD3(0.5, 0.9, .pi / 2), SIMD2(-1.7, 0.7)), (SIMD3(0, 0.78, .pi / 2), SIMD2(1.7, -0.5))])
+    func aLogInFrontOfItIsNotInTheirWay(lies: SIMD3<Double>, from: SIMD2<Double>) throws {
         let site = try done(lying: 1, lies: { _ in lies }), engine = site.engine, isle = site.isle
-        try site.stand(at: -1.7, 0.7)
+        try site.stand(at: from.x, from.y)
         try fallAsleep(site)
         try getUp(site)
         let up = isle.place, own = site.bare.own(up)

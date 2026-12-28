@@ -846,7 +846,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case .stands: getUp(from: night, inbox)
         case nil: break
         }
-        let left = clock.day(at: now) > night.day ? 0 : (1 - clock.timeOfDay(at: now)) * SessionClock.dayLength, spent = dt * night.haste(left: left)
+        let left = (1 - clock.timeOfDay(at: now)) * SessionClock.dayLength, spent = dt * night.haste(left: left)
         clock = clock.advancingStart(by: dt - spent)
         driver.skip(spent - dt)
         if clock.day(at: now) > night.day { night.wake() }
