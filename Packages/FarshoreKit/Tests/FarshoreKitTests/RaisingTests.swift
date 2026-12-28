@@ -199,6 +199,27 @@ struct RaisingTests {
         #expect(plot.player.getsRid != nil, "they are at \(plot.own)")
     }
 
+    /// **A little off will do.** The end of a log can be right where they want to stand, and then they put the next one there from beside it. They look at
+    /// where it goes, and their hands are not quite as well on it as they are otherwise.
+    @Test(arguments: Person.Who.allCases, [SIMD2(0.0, -0.1), SIMD2(0.12, 0.06), SIMD2(-0.12, 0.06)]) func aLittleOffWillDo(_ who: Person.Who, _ way: SIMD2<Double>) throws {
+        let plot = try Plot(who, built: 4)
+        try plot.lift(from: SIMD2(0.3, 2.0))
+        let log = try #require(plot.logs.carried), stand = Shelter.stand(for: plot.shelters.all[0].part(for: log.length)), at = plot.bare.spot(stand.x + way.x, stand.y + way.y)
+        // As wide as it takes for them to be so far off it, and as low as a log is that lies there.
+        plot.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.24 + simd_length(way) - Obstacles.body, top: 0.3))
+        try plot.begin()
+        let off = simd_distance(plot.own, stand)
+        #expect(off > 0.21 && off < 0.3 && plot.sight.y < -0.85, "they are \(off) m from there, and look to \(plot.sight)")
+        var palms: [Float] = []
+        for n in 0..<260 where plot.player.carried != nil {
+            plot.go(Plot.frame)
+            guard n % 5 == 0, let hands = plot.player.person?.hands?.log, let look = plot.look else { continue }
+            for (i, part) in [hands.right, hands.left].enumerated() where part > 0.999 { palms.append(look.bark(look.palms[i])) }
+        }
+        #expect(plot.shelters.logs.count == 5 && palms.count > 12)
+        #expect(palms.allSatisfy { $0 > -0.07 && $0 < 0.02 }, "\(palms.min()!) to \(palms.max()!)")
+    }
+
     /// And so does whoever is right up against it, with nothing on their shoulder.
     @Test(arguments: [1, 5, 7]) func fromRightAtItTheyGetToTheLastOne(built: Int) throws {
         let plot = try Plot(built: built)
