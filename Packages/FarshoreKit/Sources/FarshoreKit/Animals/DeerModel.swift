@@ -6,6 +6,8 @@ import simd
 final class DeerModel {
     let figure: Figure, hooves: Hooves, strides: PaceRules.Strides
     let stand: Figure.Clip, alert: Figure.Clip, graze: Figure.Clip
+    /// Its forelegs give way, then the others, and it rolls onto its right side.
+    let fall: Figure.Clip
     let paces: [PaceRules.Pace: Figure.Clip]
     /// What it turns its head with, and how much of that each of them does.
     let neck: [(bone: Int, share: Float)]
@@ -18,14 +20,15 @@ final class DeerModel {
     }
 
     init?(_ figure: Figure) {
-        guard let hooves = Hooves(figure), let stand = figure.clips["stand"], let alert = figure.clips["alert"], let graze = figure.clips["graze"] else { return nil }
+        guard let hooves = Hooves(figure), let stand = figure.clips["stand"], let alert = figure.clips["alert"], let graze = figure.clips["graze"],
+              let fall = figure.clips["fall"] else { return nil }
         var paces: [PaceRules.Pace: Figure.Clip] = [:]
         for pace in PaceRules.Pace.allCases { paces[pace] = figure.clips[pace.rawValue] }
         guard let walk = paces[.walk], let trot = paces[.trot], let canter = paces[.canter], let flight = paces[.flight] else { return nil }
         func pace(_ clip: Figure.Clip) -> GaitRules.Pace { .init(speed: clip.speed, stride: clip.stride) }
         var strides = PaceRules.Strides(walk: pace(walk), trot: pace(trot), canter: pace(canter), flight: pace(flight))
         strides.landing = paces.mapValues(Self.landing)
-        (self.figure, self.hooves, self.strides, self.stand, self.alert, self.graze, self.paces) = (figure, hooves, strides, stand, alert, graze, paces)
+        (self.figure, self.hooves, self.strides, self.stand, self.alert, self.graze, self.fall, self.paces) = (figure, hooves, strides, stand, alert, graze, fall, paces)
         neck = [("neck1", 0.2), ("neck2", 0.22), ("neck3", 0.22), ("head", 0.36)].compactMap { name, share in figure.bone(name).map { ($0, share) } }
         sources = [.points(figure.points), .normals(figure.normals), .uvs(figure.uvs)]
         hold = Skin.Hold(figure.weights, by: figure.holds)
@@ -39,8 +42,8 @@ final class DeerModel {
         let geometry = SCNGeometry(sources: sources, elements: elements)
         geometry.materials = [paint]
         let skin = Skin.node(geometry, hold, bones: bones, unposed: figure.unposed)
-        // From its nose to its rump, stretched out in flight, with its antlers up.
-        skin.boundingBox = (SCNVector3(-0.7, -0.5, -1.4), SCNVector3(0.7, 2.0, 1.4))
+        // From its nose to its rump, stretched out in flight, with its antlers up. Lying on its side it is as wide as it was tall.
+        skin.boundingBox = (SCNVector3(-1.3, -0.5, -1.4), SCNVector3(0.8, 2.0, 1.4))
         return skin
     }
 

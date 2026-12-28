@@ -77,6 +77,9 @@ public struct Obstacles: Sendable {
         blocking(SIMD2(x, z), radius) == nil
     }
 
+    /// What there is at that spot, so far off the ground.
+    func thing(atX x: Double, z: Double, above: Double) -> Obstacle? { blocking(SIMD2(x, z), 0, above) }
+
     /// All that nobody looks over who has their eyes that high, as far as that from there.
     func higher(than eyes: Double, within far: Double, of spot: SIMD2<Double>) -> [Obstacle] {
         // One that reaches into several squares is in each of them, and here it counts once.

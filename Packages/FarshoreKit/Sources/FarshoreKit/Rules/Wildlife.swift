@@ -40,18 +40,22 @@ struct Wildlife: Sendable {
     }
 
     /// Another day: all of them are where they are at that hour, and nothing has happened yet.
-    mutating func settle(day: Int, hour: Double, on ground: DeerGround) {
+    /// - Parameter missing: those that there are not. The others keep their ids, and are who they are without them.
+    mutating func settle(day: Int, hour: Double, without missing: Set<Int> = [], on ground: DeerGround) {
         (deer, minds) = ([], [])
+        var id = -1
         for (n, herd) in herds.enumerated() {
             let home = home(of: herd, at: hour, on: ground)
             for kind in herd.members {
-                var random = SeededRandom(seed: 0xDEE5 &+ UInt64(deer.count) &* 7_919 &+ UInt64(max(day, 0)) &* 104_729)
+                id += 1
+                guard !missing.contains(id) else { continue }
+                var random = SeededRandom(seed: 0xDEE5 &+ UInt64(id) &* 7_919 &+ UInt64(max(day, 0)) &* 104_729)
                 // The first few numbers of two seeds that are alike are alike as well.
                 for _ in 0..<8 { _ = random.next() }
                 let place = spot(near: home, within: 7, for: nil, on: ground, &random) ?? home
                 var heading = random.nextDouble() * 2 * .pi
                 for _ in 0..<8 where !ground.hasHeadroom(place, heading) { heading = random.nextDouble() * 2 * .pi }
-                deer.append(Deer(id: deer.count, kind: kind, herd: n, place: place, heading: heading, doing: .grazes(1 + random.nextDouble() * 8)))
+                deer.append(Deer(id: id, kind: kind, herd: n, place: place, heading: heading, doing: .grazes(1 + random.nextDouble() * 8)))
                 minds.append(Mind(random: random, way: heading))
             }
         }
@@ -79,6 +83,10 @@ struct Wildlife: Sendable {
     mutating func step(_ seconds: Double, hour: Double, near somebody: Somebody?, on ground: DeerGround) -> [SIMD2<Double>] {
         var snorts: [SIMD2<Double>] = []
         for i in deer.indices {
+            if case .falls(let long) = deer[i].doing {
+                deer[i].doing = .falls(long + seconds)
+                continue
+            }
             notice(i, somebody, hour, seconds)
             if decide(i, seconds, hour, ground) { snorts.append(deer[i].place) }
         }
@@ -94,7 +102,7 @@ struct Wildlife: Sendable {
 
     /// Something that everybody hears.
     mutating func hear(_ racket: DeerRules.Racket, at place: SIMD2<Double>) {
-        for i in deer.indices where simd_distance(deer[i].place, place) < racket.reach && !isRunning(i) {
+        for i in deer.indices where simd_distance(deer[i].place, place) < racket.reach && !isRunning(i) && !lies(i) {
             deer[i].minds = place
             guard racket.fright >= 1 else {
                 deer[i].fear = max(deer[i].fear, racket.fright)
@@ -105,6 +113,24 @@ struct Wildlife: Sendable {
     }
 
     private func isRunning(_ i: Int) -> Bool { if case .flees = deer[i].doing { true } else { false } }
+    private func lies(_ i: Int) -> Bool { if case .falls = deer[i].doing { true } else { false } }
+
+    /// A spear has hit that one: it falls there and then, and the others of its group are away.
+    /// - Parameter place: where the spear came from.
+    mutating func strike(_ id: Int, from place: SIMD2<Double>) {
+        guard let i = deer.firstIndex(where: { $0.id == id }), !lies(i) else { return }
+        deer[i].doing = .falls(0)
+        deer[i].minds = place
+        minds[i].alarm = nil
+        alarm(i)
+    }
+
+    /// Somebody has taken it with them.
+    mutating func take(_ id: Int) {
+        guard let i = deer.firstIndex(where: { $0.id == id }) else { return }
+        deer.remove(at: i)
+        minds.remove(at: i)
+    }
 
     private mutating func notice(_ i: Int, _ somebody: Somebody?, _ hour: Double, _ seconds: Double) {
         deer[i].nerves = max(deer[i].nerves - seconds / 150, 0)
@@ -144,6 +170,7 @@ struct Wildlife: Sendable {
             guard long > DeerRules.look, deer[i].fear < DeerRules.easy else { return false }
             deer[i].minds = nil
             graze(i, ground)
+        case .falls: break
         case .flees(let long):
             deer[i].doing = .flees(long + seconds)
             // It slows down first, and looks where it goes until then.
@@ -212,14 +239,18 @@ struct Wildlife: Sendable {
         deer[i].doing = .flees(0)
         (deer[i].nerves, minds[i].alarm, minds[i].again, minds[i].alone, minds[i].side) = (1, nil, 0, 0, nil)
         minds[i].trail.append(deer[i].place)
-        guard isFirst else { return false }
-        for other in deer.indices where other != i && deer[other].herd == deer[i].herd && !isRunning(other) && minds[other].alarm == nil {
+        if isFirst { alarm(i) }
+        return isFirst
+    }
+
+    /// The others of its group see what has become of it.
+    private mutating func alarm(_ i: Int) {
+        for other in deer.indices where other != i && deer[other].herd == deer[i].herd && !isRunning(other) && !lies(other) && minds[other].alarm == nil {
             let far = simd_distance(deer[other].place, deer[i].place)
             guard far < 40 else { continue }
             minds[other].alarm = 0.12 + min(far * 0.012, 0.25) + 0.2 * minds[other].random.nextDouble()
             deer[other].minds = deer[i].minds
         }
-        return true
     }
 
     /// Done with that. It has a look round, goes on to the next bit of grass, or all the way to where its group is by now.
@@ -262,7 +293,7 @@ struct Wildlife: Sendable {
             // As it gets there its head is where it goes.
             if let one, case let way = there - deer[one].place, !ground.hasHeadroom(there, atan2(way.x, way.y)) { continue }
             let isTaken = deer.contains { other in
-                guard other.id != one else { return false }
+                guard other.id != one.map({ deer[$0].id }) else { return false }
                 if case .walks(let goal) = other.doing, simd_distance(goal, there) < 2.6 { return true }
                 return simd_distance(other.place, there) < 2.6
             }
@@ -310,7 +341,7 @@ struct Wildlife: Sendable {
     private mutating func go(_ i: Int, _ seconds: Double, _ ground: DeerGround) {
         var wanted = 0.0, runs = false
         switch deer[i].doing {
-        case .grazes, .minds, .looks: break
+        case .grazes, .minds, .looks, .falls: break
         case .walks: wanted = DeerRules.walk
         case .flees:
             runs = true
@@ -330,8 +361,8 @@ struct Wildlife: Sendable {
             // There is no galloping into a wall.
             if runs { wanted = min(wanted, 1.2 + 1.3 * ground.room(from: deer[i].place, along: deer[i].heading, upTo: 7)) }
         }
-        let change = runs ? DeerRules.haste : DeerRules.ease
-        deer[i].speed += min(max(wanted - deer[i].speed, -change.slower * seconds), change.faster * seconds)
+        let change = runs ? DeerRules.haste : DeerRules.ease, slower = lies(i) ? DeerRules.sliding : change.slower
+        deer[i].speed += min(max(wanted - deer[i].speed, -slower * seconds), change.faster * seconds)
         guard deer[i].speed > 0 else { return }
 
         let was = deer[i].place, ahead = SIMD2(sin(deer[i].heading), cos(deer[i].heading)), move = ahead * deer[i].speed * seconds + aside(i, seconds)

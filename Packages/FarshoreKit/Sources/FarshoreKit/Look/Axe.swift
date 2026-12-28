@@ -27,14 +27,9 @@ enum Axe {
 
     // MARK: - The handle
 
-    /// Which picture is wood without bark, how many metres of it that shows, and where it is good.
-    private static let peeled = (sheet: Float(Timber.pale), across: Float(0.42), corner: SIMD2<Float>(0.62, 0.30))
-
     /// Not quite straight, a little thicker at the end, and wider where the stone is in it.
     private static func handle() -> MeshPack.Mesh {
-        /// Up the handle, how thick it is there of what it is elsewhere, how far it is split, and how dark.
-        typealias Ring = (y: Float, size: Float, split: Float, shade: Float)
-        let sides = 14, r = thick / 2
+        typealias Ring = Whittled.Ring
         let foot: [Ring] = [(0, 0.05, 0, 0.5), (0, 0.78, 0, 0.62), (0.004, 1, 0, 0.7), (0.014, 1.1, 0, 0.72), (0.034, 1.04, 0, 0.66)]
         // Hands have made it darker in the middle.
         let held: [Ring] = stride(from: Float(0.055), through: 0.49, by: 0.029).map { y in
@@ -43,58 +38,15 @@ enum Axe {
         }
         let split: [Ring] = [(0.512, 1.02, 0.12, 0.62), (0.534, 1.04, 0.55, 0.5), (0.556, 1.04, 0.9, 0.62), (0.58, 1.04, 1, 0.66), (0.604, 1.04, 0.95, 0.62), (0.626, 1.02, 0.7, 0.5)]
         let top: [Ring] = [(0.644, 0.98, 0.5, 0.7), (0.655, 0.88, 0.42, 0.8), (long, 0.7, 0.3, 0.85), (long, 0.05, 0.02, 0.8)]
-        let rings = foot + held + split + top
-        var mesh = MeshPack.Mesh()
-        for (i, ring) in rings.enumerated() {
-            let line = SIMD2(sin(ring.y * 7 + 0.4), cos(ring.y * 5.3)) * 0.0022
-            for k in 0...sides {
-                let angle = Float(k % sides) / Float(sides) * 2 * .pi, way = SIMD2(cos(angle), sin(angle))
-                let round: Float = r * ring.size * (1 + 0.03 * sin(angle * 2 + ring.y * 9))
-                let out = way * round * SIMD2(1, 1 + 0.65 * ring.split), up: Float = i < 2 ? -5 : i > rings.count - 3 ? 5 : 0
-                mesh.points.append(SIMD3(line.x + out.x, ring.y, line.y + out.y))
-                mesh.normals.append(SIMD3(way.x, up, way.y))
-                // Round to the one side and back again, so that there is no seam.
-                let far = abs(Float(k) / Float(sides) - 0.5) * 2 * .pi * r
-                mesh.uvs.append(peeled.corner + SIMD2(far, ring.y) / peeled.across)
-                mesh.extras.append(SIMD2(ring.shade + 2 * peeled.sheet, 0.35))
-            }
-        }
-        for i in 0..<UInt32(rings.count - 1) {
-            for k in 0..<UInt32(sides) {
-                let a = i * UInt32(sides + 1) + k, c = a + UInt32(sides + 1)
-                mesh.indices += [a, c, a + 1, a + 1, c, c + 1]
-            }
-        }
-        // Both ends are closed by a ring that is next to nothing.
-        for (first, way) in [(0, Float(-1)), (rings.count - 1, 1)] {
-            let start = UInt32(first * (sides + 1))
-            for k in 1..<UInt32(sides - 1) { mesh.indices += [start, start + k, start + k + 1] }
-            for k in 0...sides { mesh.normals[Int(start) + k] = SIMD3(0, way, 0) }
-        }
-        let ends = mesh.normals
-        mesh.smooth(columns: sides + 1, isClosed: true)
-        for i in [0, 1, rings.count - 2, rings.count - 1].flatMap({ ring in (0...sides).map { ring * (sides + 1) + $0 } }) { mesh.normals[i] = simd_normalize(ends[i]) }
-        mesh.faceOut()
-        return mesh
+        return Whittled.stick(foot + held + split + top, thick: thick, sides: 14) { y in SIMD2(sin(y * 7 + 0.4), cos(y * 5.3)) * 0.0022 }
     }
 
     // MARK: - The stone
 
-    /// Where in the picture of the stones there is a dark one without moss, and how many metres of it
-    /// that shows.
-    private static let dark = (sheet: Float(0), middle: SIMD2<Float>(0.732, 0.196), across: SIMD2<Float>(1.75, 1.2))
-
-    /// What is left of a block after so many blows. Each of them took off everything beyond a plane,
-    /// and left a face there.
     private static func stone() -> MeshPack.Mesh {
-        typealias Blow = (way: SIMD3<Double>, at: Double)
-        var blows: [Blow] = [], random = SeededRandom(seed: 0x5707)
+        var blows: [Chipped.Blow] = [], random = SeededRandom(seed: 0x5707)
         func between(_ low: Double, _ high: Double) -> Double { low + (high - low) * random.nextDouble() }
-        /// Through that place, and that way out.
-        func strike(_ x: Double, _ y: Double, _ z: Double, _ at: SIMD3<Double>) {
-            let way = simd_normalize(SIMD3(x, y, z))
-            blows.append((way, simd_dot(way, at)))
-        }
+        func strike(_ x: Double, _ y: Double, _ z: Double, _ at: SIMD3<Double>) { blows.append(Chipped.blow(SIMD3(x, y, z), through: at)) }
         let edge = Double(Self.edge), half = Double(wide) / 2
         for side in [-1.0, 1] {
             // Thinner and thinner to the edge, by one long face and a few short ones.
@@ -119,36 +71,7 @@ enum Axe {
         strike(1, 0.04, 0, SIMD3(edge, 0, 0))
         strike(-1, 0.05, 0.1, SIMD3(-0.045, 0, 0))
 
-        var mesh = MeshPack.Mesh()
-        for (i, blow) in blows.enumerated() {
-            let u = simd_normalize(simd_cross(blow.way, abs(blow.way.y) < 0.9 ? SIMD3(0, 1, 0) : SIMD3(1, 0, 0))), v = simd_cross(blow.way, u), middle = blow.way * blow.at
-            var face: [SIMD3<Double>] = [middle - u - v, middle + u - v, middle + u + v, middle - u + v]
-            for (j, other) in blows.enumerated() where j != i { face = cut(face, other.way, other.at) }
-            guard face.count > 2 else { continue }
-            let start = UInt32(mesh.points.count), shade = Float(between(0.62, 1)), moved = SIMD2(Float(between(-0.012, 0.012)), Float(between(-0.02, 0.02)))
-            for corner in face {
-                let at = SIMD3<Float>(corner)
-                mesh.points.append(at + SIMD3(0, head, 0))
-                mesh.normals.append(SIMD3<Float>(blow.way))
-                // Seen from the side. Nearly all of its faces look that way.
-                mesh.uvs.append(dark.middle + moved + SIMD2(at.x - 0.028 + at.z * 0.5, at.y + at.z * 0.5) / dark.across)
-                mesh.extras.append(SIMD2(shade + 2 * dark.sheet, 0.4))
-            }
-            for k in 1..<UInt32(face.count - 1) { mesh.indices += [start, start + k, start + k + 1] }
-        }
-        mesh.faceOut()
-        return mesh
-    }
-
-    /// What of a face is on this side of a plane.
-    private static func cut(_ face: [SIMD3<Double>], _ way: SIMD3<Double>, _ at: Double) -> [SIMD3<Double>] {
-        var kept: [SIMD3<Double>] = []
-        for (i, a) in face.enumerated() {
-            let b = face[(i + 1) % face.count], from = simd_dot(a, way) - at, to = simd_dot(b, way) - at
-            if from <= 0 { kept.append(a) }
-            if (from < 0 && to > 0) || (from > 0 && to < 0) { kept.append(a + (b - a) * (from / (from - to))) }
-        }
-        return kept
+        return Chipped.stone(blows, up: head, shade: 0.62...1, &random)
     }
 
     // MARK: - The cord

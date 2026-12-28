@@ -16,6 +16,7 @@ enum DeerRules {
         case .walks: attention = abs(side) > 2.4 ? 0.65 : 0.85
         case .minds, .flees: attention = 1
         case .looks: attention = 1.15
+        case .falls: return 0
         }
         return known * attention * (isDark ? 0.8 : 1) * (1 + 0.35 * nerves)
     }
@@ -50,6 +51,8 @@ enum DeerRules {
 
     /// Metres a second that it gets faster every second, and slower: at ease, and running for its life.
     static let ease = (faster: 1.6, slower: 2.2), haste = (faster: 9.0, slower: 5.0)
+    /// And falling.
+    static let sliding = 9.0
 
     /// Radians a second that it can turn at that speed. It wheels round on the spot, and at a gallop it takes some metres.
     static func turning(_ speed: Double) -> Double { 5.0 / (1 + speed * 0.32) }

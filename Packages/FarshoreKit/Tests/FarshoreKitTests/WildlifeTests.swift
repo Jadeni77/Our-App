@@ -39,6 +39,7 @@ struct WildlifeTests {
     private func toward(_ goal: SIMD2<Double>, from at: SIMD2<Double>, _ speed: Double) -> SIMD2<Double> { simd_normalize(goal - at) * speed }
     private func flees(_ deer: Deer) -> Bool { if case .flees = deer.doing { true } else { false } }
     private func looks(_ deer: Deer) -> Bool { if case .looks = deer.doing { true } else { false } }
+    private func lies(_ deer: Deer) -> Bool { if case .falls = deer.doing { true } else { false } }
     private func hasItsHeadUp(_ deer: Deer) -> Bool { if case .grazes = deer.doing { false } else { true } }
 
     // MARK: - Somebody comes
@@ -361,6 +362,76 @@ struct WildlifeTests {
         #expect(longest < Int(25 / Self.picture), "it walked for \(Double(longest) * Self.picture) s")
         #expect(Double(ate) > Double(pictures) * 0.3, "\(ate) of \(pictures)")
     }
+
+    // MARK: - One of them is hit
+
+    /// Three together, and another one a good way off.
+    private func four() -> Wildlife {
+        Wildlife([Herd([.doe, .doe, .doe], open: [Self.middle], shade: [Self.middle]), Herd([.buck], open: [SIMD2(60, 60)], shade: [SIMD2(60, 60)])], day: 1, hour: 0, on: Self.meadow)
+    }
+
+    /// It falls there and then, and the others are away. One that is far off has heard nothing of it.
+    @Test func whoIsHitFallsAndTheOthersGo() {
+        var wildlife = four()
+        let hunter = Self.middle + SIMD2(0, 14), was = wildlife.deer[1].place
+        wildlife.strike(1, from: hunter)
+        #expect(lies(wildlife.deer[1]))
+        live(&wildlife, from: hunter, seconds: 0.8) { _, _ in .zero }
+        #expect(flees(wildlife.deer[0]) && flees(wildlife.deer[2]) && !flees(wildlife.deer[3]))
+        live(&wildlife, from: hunter, seconds: 12) { _, _ in .zero }
+        #expect(lies(wildlife.deer[1]) && wildlife.deer[1].place == was)
+        for n in [0, 2] { #expect(simd_distance(wildlife.deer[n].place, hunter) > 40, "\(n)") }
+    }
+
+    /// And there it lies, whoever comes and whatever there is to hear.
+    @Test func whoLiesThereMindsNothing() {
+        var wildlife = some([.doe])
+        wildlife.strike(0, from: Self.middle + SIMD2(0, 12))
+        wildlife.hear(.tree, at: Self.middle)
+        live(&wildlife, from: Self.middle + SIMD2(0, 12), seconds: 10) { wildlife, at in
+            let goal = wildlife.deer[0].place
+            return simd_distance(goal, at) < 1 ? .zero : toward(goal, from: at, LocomotionRules.walkSpeed)
+        }
+        #expect(lies(wildlife.deer[0]))
+    }
+
+    /// One that runs goes on for a few metres while it falls, and not for ever.
+    @Test func outOfARunItComesToRest() throws {
+        var wildlife = some([.doe])
+        live(&wildlife, from: Self.middle + SIMD2(0, 40), seconds: 40) { wildlife, at in
+            wildlife.deer[0].speed > 7 ? nil : toward(wildlife.deer[0].place, from: at, LocomotionRules.walkSpeed)
+        }
+        try #require(wildlife.deer[0].speed > 7)
+        let hit = wildlife.deer[0].place
+        wildlife.strike(0, from: hit)
+        live(&wildlife, from: hit, seconds: 1.5) { _, _ in .zero }
+        let rest = wildlife.deer[0].place, far = simd_distance(hit, rest)
+        #expect((1.0...4.5).contains(far), "\(far) m")
+        live(&wildlife, from: hit, seconds: 5) { _, _ in .zero }
+        #expect(wildlife.deer[0].place == rest)
+    }
+
+    /// Once it has been taken there is none, and the others are who they were.
+    @Test func whoIsTakenIsGone() {
+        var wildlife = four()
+        wildlife.strike(1, from: Self.middle)
+        wildlife.take(1)
+        #expect(wildlife.deer.map(\.id) == [0, 2, 3])
+        live(&wildlife, from: Self.middle, seconds: 30) { _, _ in SIMD2(1, 0) }
+        #expect(wildlife.deer.map(\.id) == [0, 2, 3] && wildlife.deer.map(\.herd) == [0, 0, 1])
+    }
+
+    /// The next day it is still missing. The others are where they would have been with it.
+    @Test func withOneMissingTheOthersAreTheSame() {
+        var all = four(), three = four()
+        all.settle(day: 5, hour: 0, on: Self.meadow)
+        three.settle(day: 5, hour: 0, without: [1], on: Self.meadow)
+        #expect(three.deer.map(\.id) == [0, 2, 3])
+        #expect(three.deer.map(\.heading) == [0, 2, 3].map { all.deer[$0].heading })
+        #expect(three.deer.map(\.kind) == [.doe, .doe, .buck])
+    }
+
+    // MARK: - All day long
 
     /// A whole day with nobody about: they are where they are said to be, and nobody is left behind anywhere.
     @Test func leftAloneTheyKeepToTheirDay() {

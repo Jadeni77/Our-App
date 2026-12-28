@@ -17,6 +17,8 @@ struct Deer: Identifiable, Sendable {
         case looks(Double)
         /// It has been running for so long.
         case flees(Double)
+        /// A spear has hit it, so long ago. It falls, and then it lies there.
+        case falls(Double)
     }
 
     let id: Int

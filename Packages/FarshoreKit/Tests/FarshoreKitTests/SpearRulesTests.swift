@@ -1,0 +1,136 @@
+import Foundation
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// How a spear flies, and what it comes down in.
+struct SpearRulesTests {
+    /// Level grass, twenty metres up, or a hillside that rises toward +z, by so much for every metre.
+    private static func ground(rising: Double = 0, trunks: [Obstacle] = []) -> SpearRules.Ground {
+        SpearRules.Ground(terrain: Ground.drawn(seaLevel: 2) { _, z in 20 + (z - feet.y) * rising }, obstacles: Obstacles(trunks))
+    }
+    /// Where they stand, and the hand that throws.
+    private static let feet = SIMD2(32.0, 14.0)
+    private static func hand(on ground: SpearRules.Ground) -> SIMD3<Double> { SIMD3(feet.x, ground.terrain.height(atX: feet.x, z: feet.y) + 1.8, feet.y) }
+    private static func deer(at away: Double, facing heading: Double, _ doing: Deer.Doing = .grazes(9)) -> Deer {
+        Deer(id: 4, kind: .doe, herd: 0, place: feet + SIMD2(0, away), heading: heading, doing: doing)
+    }
+
+    /// Thrown at that spot: where it ends, in what, how long that took, and how near it came to the spot.
+    private static func thrown(at spot: SIMD3<Double>, on ground: SpearRules.Ground, among deer: [Deer] = []) -> (hit: SpearRules.Hit?, end: SIMD3<Double>, seconds: Double, off: Double) {
+        var spear = SpearRules.Flight(from: hand(on: ground), toward: spot), off = Double.infinity, seconds = 0.0
+        while seconds < 6 {
+            let was = spear.at
+            let hit = spear.step(1.0 / 30, on: ground, among: deer)
+            let way = spear.at - was, far = max(simd_length(way), 1e-9), along = min(max(simd_dot(spot - was, way) / far, 0), far)
+            off = min(off, simd_distance(spot, was + way / far * along))
+            seconds += 1.0 / 30
+            if let hit { return (hit, spear.at, seconds, off) }
+        }
+        return (nil, spear.at, seconds, off)
+    }
+
+    /// **It goes where it is aimed at.** However far that is, the throw makes up for what it drops on the way.
+    @Test(arguments: [4.0, 8, 12, 18, 25], [-0.12, 0, 0.12]) func itGetsToWhatItIsThrownAt(away: Double, rising: Double) {
+        let ground = Self.ground(rising: rising), at = Self.feet + SIMD2(0, away)
+        for up in [0.3, 0.8, 1.6] {
+            let spot = SIMD3(at.x, ground.terrain.height(atX: at.x, z: at.y) + up, at.y)
+            let (_, _, _, off) = Self.thrown(at: spot, on: ground)
+            #expect(off < 0.05, "\(off) m beside it, \(up) m up")
+        }
+    }
+
+    /// From where somebody gets who creeps: whichever way it stands, uphill and down.
+    @Test(arguments: [5.0, 9, 14], [-0.15, 0, 0.15]) func aDeerThatStandsThereIsHit(away: Double, rising: Double) {
+        let ground = Self.ground(rising: rising)
+        for heading in stride(from: 0.0, to: 6.2, by: 0.7) {
+            for doing in [Deer.Doing.grazes(9), .looks(1)] {
+                let deer = Self.deer(at: away, facing: heading, doing)
+                let spot = SpearRules.middle(of: deer, on: ground.terrain)
+                #expect(Self.thrown(at: spot, on: ground, among: [deer]).hit == .deer(4), "\(heading) rad, \(doing)")
+            }
+        }
+    }
+
+    /// Over its back and between its legs is beside it.
+    @Test func besideItIsBesideIt() {
+        let ground = Self.ground(), deer = Self.deer(at: 10, facing: .pi / 2)
+        let middle = SpearRules.middle(of: deer, on: ground.terrain)
+        #expect(Self.thrown(at: middle + SIMD3(0, 0.6, 0), on: ground, among: [deer]).hit != .deer(4))
+        #expect(Self.thrown(at: middle - SIMD3(0, 0.55, 0), on: ground, among: [deer]).hit != .deer(4))
+        #expect(Self.thrown(at: middle + SIMD3(1.1, 0, 0), on: ground, among: [deer]).hit != .deer(4))
+        #expect(Self.thrown(at: middle - SIMD3(1.1, 0, 0), on: ground, among: [deer]).hit != .deer(4))
+    }
+
+    /// It takes a moment to get there. Whatever walks on in the meantime is missed, and whatever runs all the more.
+    @Test func itTakesAMomentToGetThere() {
+        let ground = Self.ground()
+        for (away, least, most) in [(6.0, 0.2, 0.5), (12, 0.5, 0.85), (20, 0.9, 1.4)] {
+            let spot = SIMD3(Self.feet.x, 21, Self.feet.y + away)
+            var spear = SpearRules.Flight(from: Self.hand(on: ground), toward: spot), seconds = 0.0
+            while spear.at.z < spot.z, seconds < 3 {
+                _ = spear.step(1.0 / 60, on: ground, among: [])
+                seconds += 1.0 / 60
+            }
+            #expect(seconds > least && seconds < most, "\(seconds) s for \(away) m")
+        }
+    }
+
+    /// A trunk that stands in the way has it. A stone has it as well, if it is high enough.
+    @Test func whatIsInTheWayHasIt() {
+        let trunk = Obstacle(x: 32, z: 20, radius: 0.25), low = Obstacle(x: 32, z: 20, radius: 0.5, top: 0.4), high = Obstacle(x: 32, z: 20, radius: 0.5, top: 2.4)
+        let deer = Self.deer(at: 10, facing: .pi / 2)
+        func hit(_ obstacle: Obstacle) -> SpearRules.Hit? {
+            let ground = Self.ground(trunks: [obstacle])
+            return Self.thrown(at: SpearRules.middle(of: deer, on: ground.terrain), on: ground, among: [deer]).hit
+        }
+        #expect(hit(trunk) == .wood)
+        #expect(hit(high) == .stone)
+        #expect(hit(low) == .deer(4))
+    }
+
+    /// Wherever it is thrown it comes down, and not far beyond where anything can be aimed at.
+    @Test(arguments: [-0.4, 0, 0.3, 0.8, 1.3]) func itComesDown(up: Double) {
+        let ground = Self.ground(), way = SIMD3(sin(0.4) * cos(up), sin(up), cos(0.4) * cos(up))
+        let (hit, end, _, _) = Self.thrown(at: Self.hand(on: ground) + way * 30, on: ground)
+        #expect(hit == .ground)
+        #expect(abs(end.y - 20) < 0.15, "\(end.y - 20) m over the ground")
+        #expect(simd_distance(SIMD2(end.x, end.z), Self.feet) < 45)
+    }
+
+    // MARK: - What the dot is on
+
+    /// The view is from behind their shoulder. What is between the two of them is not what they aim at.
+    @Test func theDotIsOnTheFirstThingInFrontOfThem() {
+        let post = Obstacle(x: 32.6, z: 13, radius: 0.2), trunk = Obstacle(x: 32.6, z: 26, radius: 0.3)
+        let ground = Self.ground(trunks: [post, trunk]), eye = SIMD3(32.6, 21.7, 11.5), deer = Self.deer(at: 8, facing: .pi / 2)
+        let level = SpearRules.sight(from: eye, along: SIMD3(0, 0, 1), past: Self.feet, on: ground, among: [])
+        #expect(level.on == .wood && abs(level.at.z - 25.7) < 0.11, "\(level)")
+        let down = SpearRules.sight(from: eye, along: simd_normalize(SIMD3(0, -0.17, 1)), past: Self.feet, on: ground, among: [])
+        #expect(down.on == .ground && abs(down.at.y - 20) < 0.05 && abs(down.at.z - 21.5) < 0.4, "\(down)")
+        let middle = SpearRules.middle(of: deer, on: ground.terrain)
+        let animal = SpearRules.sight(from: eye, along: simd_normalize(middle - eye), past: Self.feet, on: ground, among: [deer])
+        #expect(animal.on == .deer(4) && simd_distance(animal.at, middle) < 0.4, "\(animal)")
+        let sky = SpearRules.sight(from: eye, along: simd_normalize(SIMD3(0.4, 0.5, 1)), past: Self.feet, on: ground, among: [])
+        #expect(sky.on == nil && abs(simd_distance(sky.at, eye) - SpearRules.reach) < 1, "\(sky)")
+    }
+
+    /// What the dot is on is what the spear gets to, although it does not start from where the view does.
+    @Test(arguments: [6.0, 10, 14]) func theSpearGoesWhereTheDotIs(away: Double) {
+        let ground = Self.ground(), eye = SIMD3(32.62, 21.6, 11.9), deer = Self.deer(at: away, facing: 1.2)
+        let seen = SpearRules.sight(from: eye, along: simd_normalize(SpearRules.middle(of: deer, on: ground.terrain) - eye), past: Self.feet, on: ground, among: [deer])
+        #expect(Self.thrown(at: seen.at, on: ground, among: [deer]).hit == .deer(4))
+    }
+
+    // MARK: - Where it lies
+
+    /// In the sea it comes ashore, on the side that it was thrown from.
+    @Test func inTheSeaItComesAshore() {
+        // The ground goes down toward −z, and into the sea.
+        let ground = SpearRules.Ground(terrain: Ground.drawn(seaLevel: 2) { _, z in (z - 14) * 0.5 }, obstacles: .none), far = SIMD2(32.0, 6.0)
+        #expect(ground.terrain.height(atX: far.x, z: far.y) < 1)
+        let rest = SpearRules.rest(far, from: SIMD2(32, 30), on: ground), high = ground.terrain.height(atX: rest.x, z: rest.y)
+        #expect(high > 1.7 && high < 3, "\(high) m, and the sea is at 2")
+        #expect(SpearRules.rest(SIMD2(30, 40), from: SIMD2(32, 30), on: ground) == SIMD2(30, 40))
+    }
+}
