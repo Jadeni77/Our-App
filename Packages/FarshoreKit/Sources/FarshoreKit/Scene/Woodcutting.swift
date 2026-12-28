@@ -129,7 +129,8 @@ final class Woodcutting {
     func room(for player: PlayerNode, turned: Double = 0, among obstacles: Obstacles, clearOf food: [ForagePoint]) -> FelledTree.Log? {
         guard let log = logs.carried?.lying, let isThinRight = player.isThinRight else { return nil }
         return LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, reaching: player.kneeling, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) { [self] at in
-            !comesDown(onX: at.x, z: at.y)
+            // Nor in a shelter that is not done yet: with a roof over it nobody would get at it any more.
+            !comesDown(onX: at.x, z: at.y) && shelters.all.allSatisfy { simd_distance($0.nearest(to: at), at) > log.thick + 0.1 }
         }
     }
 
@@ -192,14 +193,12 @@ final class Woodcutting {
 
     /// Where they stand for that part of it, and how they get there.
     private func site(of joint: Shelters.Joint, in shelter: UUID?, at place: Shelter.Place, for player: PlayerNode, _ obstacles: Obstacles) -> Errand.Site {
-        let it = Shelter(id: UUID(), place: place, logs: []), stand = Shelter.stand(for: joint.part), here = SIMD2(player.worldX, player.worldZ), before = it.spot(stand.x, Self.before)
+        let it = Shelter(id: UUID(), place: place, logs: []), stand = Shelter.stand(for: joint.part), here = SIMD2(player.worldX, player.worldZ), before = it.spot(stand.x, Shelter.before), goal = it.spot(stand.x, stand.y)
+        func isFree(_ at: SIMD2<Double>) -> Bool { ShelterRules.canBe(at, on: terrain, among: obstacles) }
         // From a step farther off, if there is room, and then straight up to it: with a log on their shoulder they do not turn round beside what is there already.
-        let isRoom = player.shouldered != nil && obstacles.isClear(x: before.x, z: before.y, radius: Obstacles.body) && LocomotionRules.canStand(atX: before.x, z: before.y, on: terrain)
-        let goal = it.spot(stand.x, stand.y), way = isRoom ? it.way(from: here, to: before) + [goal] : it.way(from: here, to: goal)
+        let way = player.shouldered != nil && isFree(before) ? it.way(from: here, to: before, where: isFree) + [goal] : it.way(from: here, to: goal, where: isFree)
         return Errand.Site(shelter: shelter, place: place, way: way, ahead: it.spot(stand.x, 0))
     }
-    /// How far in front of the beam that is.
-    private static let before = 1.15
 
     // MARK: - One picture
 

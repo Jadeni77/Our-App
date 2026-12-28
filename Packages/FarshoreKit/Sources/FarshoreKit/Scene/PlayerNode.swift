@@ -264,10 +264,9 @@ public final class PlayerNode: SCNNode {
     /// hand. From farther off they look where they go.
     private func look(to errand: Errand, from place: SIMD2<Double>) -> SIMD2<Double> {
         let way = errand.spot - place
-        // They walk up to a shelter and look at it from there. The last step of the way may be one back.
         if let site = errand.haul?.site {
-            let off = site.way[min(errand.passed, site.way.count - 1)] - place
-            return errand.isBegun || errand.passed >= site.way.count - 1 && (simd_length(off) < 0.2 || Self.isBack(off, way)) ? way : off
+            let next = Self.next(of: site, for: errand, from: place)
+            return errand.isBegun || next.isAtIt ? way : next.way
         }
         // Beside a log they turn to it, and until then they look where they go.
         if case .lifts(_, _, _, let stand)? = errand.haul, !errand.isBegun, !Self.offset(from: place, to: stand, beside: errand.spot).isBeside { return stand - place }
@@ -350,6 +349,14 @@ public final class PlayerNode: SCNNode {
         return (near, simd_length(way - out * near) < 0.15)
     }
 
+    /// The way to the next spot on their way round a shelter, and whether they look at it by then. At the end of the way they do, and what is left
+    /// of it is a step to the side, or one back. That near they can do it as well, if there is something where they want to stand.
+    private static func next(of site: Errand.Site, for errand: Errand, from place: SIMD2<Double>) -> (way: SIMD2<Double>, isLast: Bool, isAtIt: Bool) {
+        let last = site.way.count - 1, way = site.way[min(errand.passed, last)] - place, isLast = errand.passed >= last
+        return (way, isLast, isLast && (simd_length(way) < near || isBack(way, errand.spot - place)))
+    }
+    private static let near = 0.3
+
     /// Whether they get there by a step back from what they look at.
     private static func isBack(_ off: SIMD2<Double>, _ sight: SIMD2<Double>) -> Bool {
         let far = simd_length(off)
@@ -382,17 +389,18 @@ public final class PlayerNode: SCNNode {
         if let site = haul.site {
             let last = site.way.count - 1, pace = log == nil ? Self.pace : LogRules.pace
             while errands[0].passed < last, simd_distance(site.way[errands[0].passed], place) < 0.3 { (errands[0].passed, errands[0].nearest, errands[0].stuck) = (errands[0].passed + 1, .infinity, 0) }
-            let way = site.way[errands[0].passed] - place, away = max(simd_length(way), 1e-6), isLast = errands[0].passed == last, look = simd_normalize(spot - place), isBack = isLast && Self.isBack(way, look)
-            let ahead = max(simd_dot(isBack ? look : way / away, sight), 0)
+            let (way, isLast, isAtIt) = Self.next(of: site, for: errands[0], from: place), away = max(simd_length(way), 1e-6), look = simd_normalize(spot - place)
+            let ahead = max(simd_dot(isAtIt ? look : way / away, sight), 0)
             guard !hasGot(to: isLast ? away - 0.05 : away, ahead) else {
                 // Not from anywhere: they would put it next to where it goes.
-                if away > 0.2 { errands.removeFirst(); return .zero }
+                if away > Self.near { errands.removeFirst(); return .zero }
                 errands[0].isBegun = simd_dot(look, sight) > 0.995 && simd_length(velocity) < 0.15
                 return .zero
             }
             if log == nil { person?.leave() }
-            if isBack { person?.stepBack(by: away) }
-            let slower: Double = isLast ? min(away / 0.3, 1) : 1, step: Double = isBack ? 0.6 : 1, speed: Double = pace * slower * step * ahead
+            if isAtIt, Self.isBack(way, look) { person?.stepBack(by: away) }
+            // Nobody is as fast to the side or back as they are straight ahead.
+            let slower: Double = isLast ? min(away / 0.3, 1) : 1, step: Double = isAtIt ? 0.6 + 0.4 * max(simd_dot(way / away, sight), 0) : 1, speed: Double = pace * slower * step * ahead
             return way / away * speed
         }
         let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - kneeling - 0.1, isFire = errands[0].edge > 0

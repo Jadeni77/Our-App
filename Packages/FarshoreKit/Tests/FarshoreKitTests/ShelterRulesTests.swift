@@ -232,6 +232,24 @@ struct ShelterRulesTests {
             #expect(abs(height(0.6, 0) - height(-0.6, 0)) < 0.29)
             #expect(height(0, -1.15) > level - 0.29, "the ground falls away behind it")
         }
+        // On a steeper one there is not always a place for it. Where there is one its posts are about as long as each other.
+        var found = 0
+        for facing in stride(from: 0.0, to: 6.2, by: 0.1) {
+            let hill = Ground.drawn { x, _ in 20 + 0.27 * x }
+            guard let shelter = place(facing: facing, on: hill) else { continue }
+            let left = shelter.spot(0.6, 0), right = shelter.spot(-0.6, 0), off = hill.height(atX: left.x, z: left.y) - hill.height(atX: right.x, z: right.y)
+            #expect(abs(off) < 0.29, "one post is \(off) m higher than the other, looking \(facing)")
+            found += 1
+        }
+        #expect(found > 15, "\(found) of 62")
+    }
+
+    /// Nobody builds it who stands half a metre below it, or above it. Where there is a step it goes a little farther on.
+    @Test(arguments: [0.9, -0.9]) func whoeverBuildsItStandsAsHighAsItDoes(step: Double) throws {
+        let ground = Ground.drawn { _, z in z < 31.5 ? 50 : 50 + step }, shelter = try #require(place(facing: 0, on: ground))
+        func height(_ x: Double, _ z: Double) -> Double { let at = shelter.spot(x, z); return ground.height(atX: at.x, z: at.y) }
+        let level = (height(0.6, 0) + height(-0.6, 0)) / 2
+        for x in [-0.6, 0, 0.6] { #expect(abs(height(x, Shelter.front) - level) < 0.36, "\(height(x, Shelter.front) - level) m") }
     }
 
     /// A lean-to whose back is over a drop has its roof in the air.
@@ -255,8 +273,18 @@ struct ShelterRulesTests {
         #expect(place(shelters: Array(far.dropLast())) != nil)
         #expect(place(shelters: far) == nil)
         let here = try #require(place())
-        let beside = place(shelters: [here])
-        #expect(beside.map { hypot($0.place.x - here.place.x, $0.place.z - here.place.z) >= ShelterRules.between } ?? true)
+        #expect(place(shelters: [here]) == nil, "there is one right ahead of them")
+        // From all around it, looking anywhere.
+        var beside = 0, gap = Double.infinity
+        for i in 0..<16 {
+            for facing in stride(from: 0.0, to: 6.2, by: 0.4) {
+                let turn = Double(i) * 0.4, from = here.spot(3.2 * sin(turn), 3.2 * cos(turn))
+                guard let other = place(from: from, facing: facing, shelters: [here]) else { continue }
+                beside += 1
+                gap = min(gap, hypot(other.place.x - here.place.x, other.place.z - here.place.z))
+            }
+        }
+        #expect(beside > 40 && gap >= ShelterRules.between && gap < ShelterRules.between + 0.3, "\(beside) of them, as near as \(gap) m")
     }
 
     /// Neither in a fire, nor a fire in it, and somebody can stand between them.
@@ -268,11 +296,12 @@ struct ShelterRulesTests {
             for z in [-2.6, -1.2, 0, 1.2] {
                 let fire = here.spot(x, z)
                 guard let other = place(fires: [fire]) else { continue }
-                #expect(simd_distance(other.nearest(to: fire), fire) >= FireKit.radius + 0.85)
+                #expect(simd_distance(other.nearest(to: fire), fire) >= ShelterRules.toAFire)
                 if other.place != here.place { moved += 1 }
             }
         }
         #expect(moved > 10)
+        #expect(ShelterRules.toAFire - FireKit.radius > 2 * Obstacles.body + 0.2)
         #expect(ShelterRules.hasRoom(fireAt: off, beside: [here]))
         #expect(ShelterRules.hasRoom(fireAt: before, beside: []))
         #expect(place(fires: [off])?.place == here.place)
@@ -283,19 +312,50 @@ struct ShelterRulesTests {
         let here = try #require(place()), under = here.spot(0.3, -0.6)
         #expect(place(food: [ForagePoint(id: 1, x: under.x, z: under.y, kind: .loose(.wood))])?.place == here.place)
         for kind in [ForagePoint.Kind.berries, .spring] {
-            let point = ForagePoint(id: 1, x: under.x, z: under.y, kind: kind), other = place(food: [point])
-            #expect(other.map { simd_distance($0.nearest(to: under), under) > point.edge } ?? true)
+            let point = ForagePoint(id: 1, x: under.x, z: under.y, kind: kind), other = try #require(place(food: [point]))
+            #expect(simd_distance(other.nearest(to: under), under) > point.edge && other.place != here.place, "\(kind)")
         }
     }
 
     @Test func itDoesNotStandWhereSomethingIsAboutToComeDown() throws {
         let here = try #require(place()), under = here.spot(0.5, -0.9)
-        let other = place { simd_distance($0, under) > 0.5 }
-        #expect(other.map { simd_distance($0.nearest(to: under), under) > 0.2 } ?? true)
-        #expect(other?.place != here.place)
+        let other = try #require(place { simd_distance($0, under) > 0.5 })
+        #expect(simd_distance(other.nearest(to: under), under) > 0.2)
+        #expect(other.place != here.place)
+    }
+
+    /// **They get to where they begin it.** What lies at their feet does not lie where it would be, and it is in their way all the same.
+    @Test func nothingLiesBetweenThemAndIt() throws {
+        let from = SIMD2(30.0, 30.0)
+        func across(_ facing: Double, _ far: Double, half: Double) -> [Obstacle] {
+            stride(from: -half, through: half, by: 0.25).map { Obstacle(x: from.x + sin(facing) * far + cos(facing) * $0, z: from.y + cos(facing) * far - sin(facing) * $0, radius: 0.13, top: 0.3) }
+        }
+        var begun = 0
+        for facing in stride(from: 0.0, to: 6.2, by: 0.5) {
+            #expect(place(facing: facing, among: across(facing, 0.6, half: 1.3)) == nil, "right over a log")
+            // One that lies to one side of them leaves room on the other.
+            let log = across(facing, 0.6, half: 1.3).suffix(6), all = Obstacles(Array(log))
+            guard let shelter = place(facing: facing, among: Array(log)) else { continue }
+            begun += 1
+            let goal = shelter.spot(Shelter.apart / 2, 1.15)
+            for t in stride(from: 0.0, through: 1, by: 0.02) {
+                let at = from + (goal - from) * t
+                #expect(all.isClear(x: at.x, z: at.y, radius: 0.27), "over a log on the way there, looking \(facing)")
+            }
+        }
+        #expect(begun > 8)
     }
 
     // MARK: - The way round it
+
+    /// Whether somebody can be there, with all of that one built, and nothing else around.
+    private func isFree(beside shelter: Shelter) -> (SIMD2<Double>) -> Bool { { simd_distance(shelter.nearest(to: $0), $0) > 0.28 } }
+    private func long(_ way: [SIMD2<Double>], from start: SIMD2<Double>) -> Double { zip([start] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
+    /// Whether nothing is in their way on it.
+    private func isOpen(_ way: [SIMD2<Double>], from start: SIMD2<Double>, _ isFree: (SIMD2<Double>) -> Bool) -> Bool {
+        for (a, b) in zip([start] + way, way) { for t in stride(from: 0.04, through: 1, by: 0.02) { if !isFree(a + (b - a) * t) { return false } } }
+        return true
+    }
 
     /// From wherever they come with the next log.
     @Test func nobodyWalksThroughIt() {
@@ -303,15 +363,11 @@ struct ShelterRulesTests {
         for i in 0..<120 {
             let turn = Double(i) * 0.7, far = 1.9 + Double(i % 7) * 0.4, start = shelter.spot(far * sin(turn), -0.55 + far * cos(turn))
             for part in [Shelter.Part.post(at: 0.6), .beam, .roof(at: -0.7)] {
-                let stand = Shelter.stand(for: part), goal = shelter.spot(stand.x, stand.y), way = shelter.way(from: start, to: goal)
+                let stand = Shelter.stand(for: part), goal = shelter.spot(stand.x, stand.y), way = shelter.way(from: start, to: goal, where: isFree(beside: shelter))
                 #expect(way.last == goal)
                 #expect(way.count < 4)
-                for (a, b) in zip([start] + way, way) {
-                    let near = stride(from: 0.0, through: 1, by: 0.02).map { t -> Double in let at = a + (b - a) * t; return simd_distance(shelter.nearest(to: at), at) }.min()!
-                    #expect(near > 0.3, "\(near) m from it on the way from \(shelter.own(start))")
-                }
-                let long = zip([start] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) }
-                #expect(long < simd_distance(start, goal) + 3.4, "a way of \(long) m")
+                #expect(isOpen(way, from: start, isFree(beside: shelter)), "\(way.map(shelter.own)) from \(shelter.own(start))")
+                #expect(long(way, from: start) < simd_distance(start, goal) + 3.4, "a way of \(long(way, from: start)) m")
             }
         }
     }
@@ -320,18 +376,54 @@ struct ShelterRulesTests {
     @Test func fromTheFrontTheyWalkRightUpToIt() {
         let shelter = shelter(x: 12, z: -7, yaw: 2.2)
         for goal in [shelter.spot(0.4, Shelter.front), shelter.spot(-0.6, 1.15)] {
-            for x in [-2.0, -0.5, 0, 1.4] { for z in [2.5, 1.2, 0.41] { #expect(shelter.way(from: shelter.spot(x, z), to: goal) == [goal], "from \(x), \(z)") } }
+            for x in [-2.0, -0.5, 0, 1.4] {
+                for z in [2.5, 1.2, 0.41] {
+                    let way = shelter.way(from: shelter.spot(x, z), to: goal, where: isFree(beside: shelter))
+                    #expect(way == [goal], "from \(x), \(z)")
+                }
+            }
         }
     }
 
-    /// Whoever stands beside it, as close as they can, goes round that one corner. And whoever stands between its posts, where there is no roof
-    /// yet, just comes out of it.
+    /// Whoever stands beside it, as close as they can, goes round that one corner.
     @Test func fromCloseByItIsNoLongWay() {
         let shelter = shelter(x: 12, z: -7, yaw: 2.2), goal = shelter.spot(0.4, 1.15)
-        for (x, z, corners) in [(1.29, -0.5, 1), (-1.29, -1, 1), (0.2, -1.56, 2), (0.1, -0.3, 0)] {
-            let start = shelter.spot(x, z), way = shelter.way(from: start, to: goal), long = zip([start] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) }
+        for (x, z, corners) in [(1.29, -0.5, 1), (-1.29, -1, 1), (0.2, -1.56, 2)] {
+            let start = shelter.spot(x, z), way = shelter.way(from: start, to: goal, where: isFree(beside: shelter)), far = long(way, from: start)
             #expect(way.count == corners + 1 && way.last == goal, "\(way.map(shelter.own)) from \(x), \(z)")
-            #expect(long < [1.6, 4.1, 5.6][corners], "\(long) m from \(x), \(z)")
+            #expect(far < [1.6, 4.1, 5.6][corners], "\(far) m from \(x), \(z)")
         }
+    }
+
+    /// Between two posts there is nothing in anybody's way. With the beam on them there is, and half a roof is one more thing: whoever is in it then
+    /// comes out where there is none yet, and goes round.
+    @Test func whoeverIsInItComesOutWhereItIsOpen() {
+        let shelter = shelter(x: 12, z: -7, yaw: 2.2), goal = shelter.spot(0.1, Shelter.front)
+        func isFree(_ solid: @escaping (SIMD2<Double>) -> Double) -> (SIMD2<Double>) -> Bool { { solid(shelter.own($0)) > 0.4 } }
+        func off(_ at: SIMD2<Double>, _ low: SIMD2<Double>, _ high: SIMD2<Double>) -> Double { simd_distance(at, simd_min(simd_max(at, low), high)) }
+        let posts = isFree { min(simd_distance($0, SIMD2(0.6, 0)), simd_distance($0, SIMD2(-0.6, 0))) }, beam = isFree { off($0, SIMD2(-0.9, 0), SIMD2(0.9, 0)) }
+        let half = isFree { min(off($0, SIMD2(-0.9, 0), SIMD2(0.9, 0)), off($0, SIMD2(0.1, -1.1), SIMD2(0.9, 0))) }
+        for start in [SIMD2(0.0, -0.42), SIMD2(0.1, -2.4)] { #expect(shelter.way(from: shelter.spot(start.x, start.y), to: goal, where: posts) == [goal], "\(start)") }
+        for start in [SIMD2(-0.32, -0.42), SIMD2(-0.6, -0.8)] {
+            let from = shelter.spot(start.x, start.y)
+            for isFree in [beam, half] {
+                let way = shelter.way(from: from, to: goal, where: isFree)
+                #expect(way.count == 3 && way.last == goal && shelter.own(way[0]).x < -1 && shelter.own(way[0]).y < -1, "\(way.map(shelter.own)) from \(start)")
+                #expect(isOpen(way, from: from, isFree), "\(way.map(shelter.own)) from \(start)")
+            }
+        }
+    }
+
+    /// **A tree may stand right next to it**, as long as nobody would have to stand in that to begin one. They go round the other end then. And if
+    /// there is something at both ends they try it all the same, on the shorter way.
+    @Test func somethingAtOneEndOfItSendsThemRoundTheOther() {
+        let shelter = shelter(x: 12, z: -7, yaw: 2.2), goal = shelter.spot(0.5, 1.15), start = shelter.spot(0.4, -2.0), trees = [1.55, -1.55].map { shelter.spot($0, -0.4) }
+        func isFree(_ trees: [SIMD2<Double>]) -> (SIMD2<Double>) -> Bool { { at in self.isFree(beside: shelter)(at) && trees.allSatisfy { simd_distance($0, at) > 0.45 } } }
+        for (n, tree) in trees.enumerated() {
+            let way = shelter.way(from: start, to: goal, where: isFree([tree])), side = shelter.own(way[0]).x
+            #expect(way.count == 3 && (n == 0 ? side < -1 : side > 1) && isOpen(way, from: start, isFree([tree])), "\(way.map(shelter.own))")
+        }
+        let way = shelter.way(from: start, to: goal, where: isFree(trees))
+        #expect(way.count == 3 && shelter.own(way[0]).x > 1, "\(way.map(shelter.own))")
     }
 }

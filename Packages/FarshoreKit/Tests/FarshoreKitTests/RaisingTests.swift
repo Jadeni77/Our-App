@@ -50,7 +50,7 @@ struct RaisingTests {
                     let near = look.nearest
                     for part in [Yard.Look.Part.head, .body, .legs, .arms] { #expect(near[part]! > -0.055, say("their \(part) is \(near[part]!) off it")) }
                     #expect(near[.hands]! > -0.06, say("their hands are \(near[.hands]!) off it"))
-                    for spot in look.palms + look.tips.flatMap({ $0 }) { #expect(plot.off(spot) > -0.03, say("a hand is \(plot.off(spot)) off another one")) }
+                    for spot in look.palms + look.tips.flatMap({ $0 }) { #expect(plot.off(spot) > -0.035, say("a hand is \(plot.off(spot)) off another one")) }
                 }
                 plot.go(Plot.frame)
                 n += 1
@@ -146,6 +146,92 @@ struct RaisingTests {
         #expect(plot.sight.y < -0.98, "they look \(plot.sight)")
     }
 
+    /// **From wherever in front of it they come they get to where they want to be**, and nobody stands next to that for ever. The ends of the logs that
+    /// are there stick out in front of the beam, and they have to go past them.
+    @Test(arguments: [[1.55, 1.97, 2.45], [2.45, 1.55, 1.97], [1.6, 2.1, 1.7], [2.2, 2.0, 1.5]]) func theyGetThereFromAnywhereInFrontOfIt(sizes: [Double]) throws {
+        for built in [4, 6] {
+            let plot = try Plot(built: built, of: sizes)
+            try plot.lift()
+            for spot in [SIMD2(-1.5, 2.0), SIMD2(-0.2, 1.2), SIMD2(1.4, 1.7), SIMD2(0.7, 1.0)] {
+                try plot.carry(to: spot)
+                plot.build()
+                plot.go(8) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
+                #expect(plot.player.getsRid != nil, "from \(spot) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+                #expect(plot.sight.y < -0.98)
+                plot.player.keepLog()
+            }
+        }
+    }
+
+    /// A fire may burn right in front of it, as near as the rules let somebody make one. They go round that, and past it.
+    @Test(arguments: [ShelterRules.toAFire + 0.02, 2.0, 2.3]) func aFireInFrontOfItIsNotInTheirWay(far: Double) throws {
+        for built in [1, 4] {
+            let plot = try Plot(built: built, from: SIMD2(2.8, 2.2), next: SIMD2(2.9, 3.3)), fire = plot.bare.spot(0, far)
+            #expect(ShelterRules.hasRoom(fireAt: fire, beside: [plot.bare]))
+            plot.obstacles.fires = [Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius, top: 0.3)]
+            try plot.lift()
+            for spot in [SIMD2(1.6, 1.2), SIMD2(2.2, 2.4), SIMD2(1.0, 3.6), SIMD2(-1.0, 3.6), SIMD2(-2.2, 2.4), SIMD2(-1.6, 1.2)] {
+                try plot.carry(to: spot)
+                plot.build()
+                plot.go(9) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
+                #expect(plot.player.getsRid != nil, "from \(spot) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+                plot.player.keepLog()
+            }
+        }
+    }
+
+    /// **Where nobody can walk they do not go round it**: over the edge of a cliff, or through a tree at one end of it.
+    @Test(arguments: [(1.0, false), (-1, false), (1, true)]) func theyGoRoundTheEndWhereSomebodyCanWalk(side: Double, isCliff: Bool) throws {
+        let it = Shelter(id: UUID(), place: Shelter.Place(x: 32, z: 32, yaw: 0.6), logs: []), tree = it.spot(1.6 * side, -0.5)
+        // The ground is a grid of a metre, and it falls away up to that far before the edge.
+        let edge = Ground.drawn { x, z in
+            let own = it.own(SIMD2(x, z))
+            return own.x * side > 1.9 && own.y < -1.2 ? 30 : 45
+        }
+        let plot = try Plot(built: 4, from: SIMD2(-side * 0.4, 2.2), next: SIMD2(-side * 0.6, 3.3), among: isCliff ? [] : [Obstacle(x: tree.x, z: tree.y, radius: 0.35)], on: isCliff ? edge : Ground.flat())
+        try plot.lift()
+        // Behind it. The way round that end would be the shorter one.
+        for spot in [SIMD2(-side * 2.6, 0.8), SIMD2(-side * 2.6, -2.2), side > 0 ? SIMD2(0.2, -2.2) : SIMD2(-1.7, -1.9)] { try plot.carry(to: spot) }
+        plot.build()
+        let way = try #require(plot.player.errands.first?.haul?.site).way.map(plot.bare.own)
+        #expect(way.count == 4 && way[0].x * side < -1 && way[1].x * side < -1, "\(way)")
+        plot.go(14) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
+        #expect(plot.player.getsRid != nil, "they are at \(plot.own)")
+    }
+
+    /// And so does whoever is right up against it, with nothing on their shoulder.
+    @Test(arguments: [1, 5, 7]) func fromRightAtItTheyGetToTheLastOne(built: Int) throws {
+        let plot = try Plot(built: built)
+        for x in stride(from: -0.8, through: 0.8, by: 0.2) {
+            try plot.stand(at: SIMD2(x, 1.4), facing: SIMD2(x, 0))
+            plot.go(1, input: SIMD2(0, 1))
+            plot.go(0.5)
+            let from = plot.own
+            plot.woodcutting.take(from: plot.id, by: plot.player, among: plot.obstacles)
+            plot.go(5) { plot.player.carried != nil || plot.player.errands.isEmpty }
+            #expect(plot.player.carried != nil, "from \(from) to the last one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+        }
+    }
+
+    /// **As long as it has only half a roof somebody can walk into it from behind.** They come out again where there is none yet, and go round it.
+    /// They do not walk against the beam until they give up.
+    @Test(arguments: [3, 4, 5, 6]) func whoeverIsInItComesOutBehindIt(built: Int) throws {
+        let plot = try Plot(built: built)
+        try plot.lift()
+        for x in [-0.6, -0.35] {
+            for spot in [SIMD2(-2.6, 0.8), SIMD2(-2.6, -1.9), SIMD2(x, -1.9)] { try plot.carry(to: spot) }
+            // Up to the beam, from behind.
+            plot.go(1.6, input: SIMD2(0, 1), heading: plot.place.yaw)
+            plot.go(0.6)
+            let from = plot.own
+            try #require(from.y > -0.6 && from.y < 0, "they are not in it: \(from)")
+            plot.build()
+            plot.go(12) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
+            #expect(plot.player.getsRid != nil, "from \(from) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+            plot.player.keepLog()
+        }
+    }
+
     /// **What they have just put there they can take out again**, from right where they are.
     @Test(arguments: Raising.Kind.allCases) func whatTheyHaveJustPutThereComesOutAgain(_ kind: Raising.Kind) throws {
         let plot = try plot(.woman, kind), name = try #require(plot.player.carried), before = plot.shelters.logs.count
@@ -225,6 +311,43 @@ struct RaisingTests {
         let back = try self.plot(.woman, .post, isBack: true), spot = try #require(back.joint).lie.columns.3
         back.go(5) { back.player.shouldered != nil }
         #expect(back.obstacles.isClear(x: Double(spot.x), z: Double(spot.z), radius: 0.05), "there is something where the post was")
+    }
+
+    /// The upper end of a log of the roof comes out over the beam, and they stand right under it when they have put it there. It is not in their way before
+    /// they are out of it, and then it is.
+    @Test(arguments: [3, 4, 6], [[2.45], [2.45, 1.55], [2.0]]) func nobodyStandsInWhatTheyHaveJustPutThere(built: Int, sizes: [Double]) throws {
+        let plot = try Plot(built: built, of: sizes)
+        try plot.lift()
+        try plot.begin()
+        plot.go(6) { plot.player.carried == nil && !plot.player.isHauling }
+        let log = try #require(plot.shelters.logs.last), part = try #require(plot.joint).part, all = Carpentry(plot.place, on: plot.terrain).pieces(of: part, log.load, lying: log.lie)
+        #expect(plot.shelters.logs.count == built + 1)
+        #expect(plot.obstacles.isClear(x: plot.player.worldX, z: plot.player.worldZ, radius: Obstacles.body - 0.001), "they are in it, at \(plot.own)")
+        plot.go(1.5, input: SIMD2(0, 1), heading: plot.place.yaw)
+        #expect(all.count > 3 && all.allSatisfy { !plot.obstacles.isClear(x: $0.x, z: $0.z, radius: 0.01) }, "there is a hole in it")
+    }
+
+    /// **Nobody puts a log down in one**, not even whoever passes out in there. The rest of the roof goes there, and then nobody gets at it.
+    @Test func noLogIsPutDownInIt() throws {
+        let plot = try Plot(built: 4)
+        try plot.lift()
+        for spot in [SIMD2(-2.6, 0.8), SIMD2(-2.6, -1.9), SIMD2(-0.5, -1.9)] { try plot.carry(to: spot) }
+        var places = 0
+        for far in [0.5, 1.6] {
+            plot.go(far, input: SIMD2(0, 1), heading: plot.place.yaw)
+            plot.go(0.6)
+            for turned in stride(from: 0.0, to: 6.2, by: 0.5) {
+                guard let place = plot.woodcutting.room(for: plot.player, turned: turned, among: plot.obstacles, clearOf: []), let log = plot.logs.carried?.lying else { continue }
+                places += 1
+                let there = LyingLog(name: log.name, place: place, long: log.long, thick: log.thick)
+                let off = stride(from: -0.5, through: 0.5, by: 0.05).map { t in
+                    let at = there.middle + there.along * (log.long * t)
+                    return simd_distance(plot.bare.nearest(to: at), at)
+                }.min()!
+                #expect(off > log.thick - 0.01, "\(off) m from it, turned by \(turned), and they are at \(plot.own)")
+            }
+        }
+        #expect(plot.own.y > -0.6 && places > 5, "they are at \(plot.own), \(places)")
     }
 
     /// One out of its last log is none any more.

@@ -156,6 +156,8 @@ public struct Shelter: Equatable, Sendable {
 
     /// How far in front of the beam whoever builds stands.
     static let front = 0.5
+    /// And how far in front of it they are when they turn to it with a log on their shoulder.
+    static let before = 1.15
     /// How far to the left of their middle a log is that they have on their shoulder, more or less.
     private static let shoulder = 0.2
     /// Where that is for each of its parts, in its own space. They look right into it from there, and have a log of the roof straight
@@ -168,47 +170,32 @@ public struct Shelter: Equatable, Sendable {
         }
     }
 
-    /// How near to it anybody walks past it, and how far off they turn a corner of it. As near as that they can stand as well, and a little nearer.
-    private static let near = 0.32, round = 0.42
+    /// How far off it they turn a corner of it.
+    private static let round = 0.42
 
-    /// The way to a spot in front of it from anywhere around it, one corner after the other: nobody walks through it.
-    func way(from start: SIMD2<Double>, to goal: SIMD2<Double>) -> [SIMD2<Double>] {
-        let from = own(start), to = own(goal), wide = Self.half + Self.round
-        // Round the one end of it or round the other, and from behind it round two corners.
-        var ways: [[SIMD2<Double>]] = [[to]]
+    /// The way to a spot in front of it from anywhere around it, or from in it: straight there, or round the one end of it or the other, one corner
+    /// after the other.
+    ///
+    /// - Parameter isFree: whether somebody can be there, for all that there is: this one as far as it is built, a tree next to it, or a fire.
+    ///   Where they cannot they do not go, unless there is something in the way everywhere.
+    func way(from start: SIMD2<Double>, to goal: SIMD2<Double>, where isFree: (SIMD2<Double>) -> Bool) -> [SIMD2<Double>] {
+        let front = max(own(goal).y, Self.round), wide = Self.half + Self.round
+        var ways = [[goal]]
         for side in [wide, -wide] {
-            let before = SIMD2(side, max(to.y, Self.round)), behind = SIMD2(side, -Self.deep - Self.round)
-            ways += [[before, to], [behind, before, to]]
+            let before = spot(side, front), behind = spot(side, -Self.deep - Self.round)
+            ways += [[before, goal], [behind, before, goal]]
         }
-        func long(_ way: [SIMD2<Double>]) -> Double { zip([from] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
-        let open = ways.filter { way in zip([from] + way, way).allSatisfy { !Self.isInTheWay(from: $0, to: $1) } }
-        return (open.min { long($0) < long($1) } ?? [to]).dropLast().map { spot($0.x, $0.y) } + [goal]
+        /// How long it is. What is in the way makes it longer by far.
+        func long(_ way: [SIMD2<Double>]) -> Double {
+            zip([start] + way, way).reduce(0) { $0 + simd_distance($1.0, $1.1) + 10 * Double(Self.shut(from: $1.0, to: $1.1, where: isFree)) }
+        }
+        return ways.map { (way: $0, long: long($0)) }.min { $0.long < $1.long }?.way ?? [goal]
     }
 
-    /// Whether somebody who walks straight from there to there would have to go through it. Both are in its own space.
-    private static func isInTheWay(from start: SIMD2<Double>, to end: SIMD2<Double>) -> Bool {
-        var low = SIMD2(-half, -deep) - near, high = SIMD2(half, 0) + near
-        // Whoever stands right at it, or in it as long as it has no roof, comes out on the side that they are nearest to.
-        let edges = [start.x - low.x, high.x - start.x, start.y - low.y, high.y - start.y]
-        if let nearest = edges.min(), nearest > 0 {
-            switch edges.firstIndex(of: nearest) {
-            case 0: low.x = start.x
-            case 1: high.x = start.x
-            case 2: low.y = start.y
-            default: high.y = start.y
-            }
-        }
-        var (first, last) = (0.0, 1.0)
-        for i in 0..<2 {
-            let step = end[i] - start[i]
-            guard abs(step) > 1e-9 else {
-                if start[i] <= low[i] || start[i] >= high[i] { return false }
-                continue
-            }
-            let (one, two) = ((low[i] - start[i]) / step, (high[i] - start[i]) / step)
-            (first, last) = (max(first, min(one, two)), min(last, max(one, two)))
-        }
-        return last - first > 1e-9
+    /// How often there is something in the way of whoever walks straight from there to there.
+    static func shut(from start: SIMD2<Double>, to end: SIMD2<Double>, where isFree: (SIMD2<Double>) -> Bool) -> Int {
+        let steps = max(Int(simd_distance(start, end) / 0.1), 1)
+        return (1...steps).filter { !isFree(start + (end - start) * (Double($0) / Double(steps))) }.count
     }
 }
 
@@ -238,6 +225,11 @@ public enum ShelterRules {
     /// How far it is at least from the middle of one to that of the next, and from the edge of one to the middle of a
     /// fire: somebody has to stand between them.
     static let between = 4.0, toAFire = FireKit.radius + 0.9
+
+    /// Whether somebody can be there on their way to one. They may touch what they stand at.
+    static func canBe(_ at: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Bool {
+        obstacles.isClear(x: at.x, z: at.y, radius: Obstacles.body - 0.02) && LocomotionRules.canStand(atX: at.x, z: at.y, on: terrain)
+    }
 
     /// Whether there is room for a fire there, as far as this one goes.
     static func hasRoom(fireAt spot: SIMD2<Double>, beside shelters: [Shelter]) -> Bool { shelters.allSatisfy { simd_distance($0.nearest(to: spot), spot) >= toAFire } }
@@ -298,10 +290,12 @@ public enum ShelterRules {
             let left = height(shelter.spot(Shelter.apart / 2, 0)), right = height(shelter.spot(-Shelter.apart / 2, 0)), level = (left + right) / 2
             guard abs(left - right) <= aslant else { return false }
             guard Shelter.feet.allSatisfy({ let off = height(shelter.spot($0.x, $0.y)) - level; return off >= -lower && off <= higher }) else { return false }
-            return [-Shelter.apart / 2, 0, Shelter.apart / 2].allSatisfy { x in
+            guard [-Shelter.apart / 2, 0, Shelter.apart / 2].allSatisfy({ x in
                 let stand = shelter.spot(x, Shelter.front)
                 return LocomotionRules.canStand(atX: stand.x, z: stand.y, on: terrain) && abs(height(stand) - level) <= higher
-            }
+            }) else { return false }
+            // They have to get to where the first log of it goes, and what lies at their feet may be in the way.
+            return Shelter.shut(from: player, to: shelter.spot(Shelter.apart / 2, Shelter.before)) { canBe($0, on: terrain, among: obstacles) } == 0
         }
         for (turn, farther, slant) in tries {
             let way = facing + turn, at = player + SIMD2(sin(way), cos(way)) * (ahead + farther)
