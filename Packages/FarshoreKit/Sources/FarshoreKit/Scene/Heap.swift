@@ -7,6 +7,8 @@ final class Heap: SCNNode {
     /// `nil` in an engine that nobody looks at.
     private let kit: PackKit?
     let loads: [Supply: SCNNode]
+    /// Their axe, if it is not on their back either. Nobody lays that on the ground: it is where somebody else says.
+    let axe: SCNNode
     private(set) var lying: Dropped?
     var outdoors: [SCNMaterial] { kit?.outdoors ?? [] }
 
@@ -19,15 +21,19 @@ final class Heap: SCNNode {
     init(_ kit: PackKit?) {
         self.kit = kit
         loads = Dictionary(uniqueKeysWithValues: Supply.allCases.map { ($0, SCNNode(geometry: kit?.geometry($0, 1))) })
+        axe = SCNNode(geometry: kit?.axes.last)
         super.init()
-        isHidden = true
-        for load in loads.values { addChildNode(load) }
+        for node in [self, axe] { node.isHidden = true }
+        for node in loads.values + [axe] { addChildNode(node) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(_ dropped: Dropped?, on terrain: Terrain) {
+    /// - Parameter there: where their axe is, if it is there as well.
+    func show(_ dropped: Dropped?, axe there: simd_float4x4? = nil, on terrain: Terrain) {
+        axe.isHidden = there == nil
+        if let there { axe.simdTransform = there }
         guard dropped != lying else { return }
         lying = dropped
         isHidden = dropped == nil

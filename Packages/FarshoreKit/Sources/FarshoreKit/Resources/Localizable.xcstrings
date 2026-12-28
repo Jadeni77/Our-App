@@ -295,6 +295,69 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "大約 9 段木頭能搭一個木棚。\n長按按鈕，從肩上這段搭起。" } }
       }
     },
+    "farshore.action.sleep" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sleep" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "睡觉" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "睡覺" } }
+      }
+    },
+    "farshore.action.getUp" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Get up" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "起床" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "起床" } }
+      }
+    },
+    "farshore.awake.early" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Wait until the sun is low" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太阳快下山时才能睡" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太陽快下山時才能睡" } }
+      }
+    },
+    "farshore.awake.cold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Too cold to sleep" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太冷，睡不着" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太冷，睡不著" } }
+      }
+    },
+    "farshore.awake.thirsty" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Too thirsty to sleep" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太渴，睡不着" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太渴，睡不著" } }
+      }
+    },
+    "farshore.awake.hungry" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Too hungry to sleep" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太饿，睡不着" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太餓，睡不著" } }
+      }
+    },
+    "farshore.moment.cold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The cold woke you up" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你被冻醒了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你被凍醒了" } }
+      }
+    },
+    "farshore.moment.thirst" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You woke up thirsty" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你渴醒了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你渴醒了" } }
+      }
+    },
+    "farshore.moment.hunger" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You woke up hungry" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你饿醒了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你餓醒了" } }
+      }
+    },
     "farshore.death.title" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You passed out" } },
@@ -818,6 +881,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "A shelter takes about 9 logs. Hold the button with a log on your shoulder to start one. Hold it empty-handed to take the last log off again. You can have up to 3." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭一个木棚大约需要 9 段木头。肩上扛着木头时，长按按钮就能开始搭。空着手长按，可以取下最后一段。最多可以有 3 个。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭一個木棚大約需要 9 段木頭。肩上扛著木頭時，長按按鈕就能開始搭。空著手長按，可以取下最後一段。最多可以有 3 個。" } }
+      }
+    },
+    "farshore.guide.sleep" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When the sun is low, you can sleep in a finished shelter. The night goes by quickly, and it's less cold inside." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太阳快下山时，可以在搭好的木棚里睡觉。夜晚很快就会过去，里面也没那么冷。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太陽快下山時，可以在搭好的木棚裡睡覺。夜晚很快就會過去，裡面也沒那麼冷。" } }
       }
     },
     "farshore.guide.night" : {

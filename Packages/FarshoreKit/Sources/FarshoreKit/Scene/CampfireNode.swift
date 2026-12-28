@@ -186,10 +186,10 @@ public final class CampfireNode: SCNNode {
 
     /// All of them burn at once, and before the wood under them, which lasts as long as the fire does. Whoever takes it apart
     /// is through with them before the first of the stones.
-    private func burnLogs(_ dt: Double) {
+    private func burnLogs(_ spent: Double, _ dt: Double) {
         guard !logs.isEmpty else { return }
         let most = Float(simd_smoothstep(Laying.wood[0], Laying.seconds, laid * Laying.seconds)), hot = Float(min(high * 4, 1))
-        for (n, log) in logs.enumerated() { log.burn(for: dt / Double(logs.count), over: under(n, log.thick), most: most, hot: hot, dt) }
+        for (n, log) in logs.enumerated() { log.burn(for: spent / Double(logs.count), over: under(n, log.thick), most: most, hot: hot, dt) }
         for log in logs where log.isGone { log.node.removeFromParentNode() }
         logs.removeAll(where: \.isGone)
     }
@@ -204,7 +204,9 @@ public final class CampfireNode: SCNNode {
     ///   - work: what somebody is at who lays it or takes it apart, if there is anybody.
     ///   - seconds: what the flames move by. They leap on behind a menu, as the sea does.
     ///   - dt: how much of the game has gone by since the last one.
-    func burn(left: Double, work: PlacementNodes.Work? = nil, seconds: Double, dt: Double, sky: SkyState) {
+    ///   - spent: for how long it has been burning since then, if that is more: a night is over in a moment for whoever sleeps next to it.
+    func burn(left: Double, work: PlacementNodes.Work? = nil, seconds: Double, dt: Double, spent: Double? = nil, sky: SkyState) {
+        let spent = spent ?? dt
         // Whoever is at it takes longer over it than this. It is for what they leave undone.
         let most = dt / Self.hurry
         let was = laid
@@ -212,8 +214,8 @@ public final class CampfireNode: SCNNode {
         if laid >= 1 { isLit = true }
         rise(by: max(seconds - looked, 0), isOut: left <= 0 || !isLit, dt)
         looked = seconds
-        burnLogs(dt)
-        run(down: left, dt)
+        burnLogs(spent, dt)
+        run(down: left, spent, dt)
         // A flame goes up at once and sinks as it runs out of wood.
         let caught = Float(simd_smoothstep(0, Self.catching, age)), t = seconds + beat
         let flames = (0.15 + 0.85 * caught) * Float(high) * (1 + 0.32 * leap)
@@ -296,20 +298,20 @@ public final class CampfireNode: SCNNode {
     }
 
     /// Follows what there is left in it.
-    private func run(down left: Double, _ dt: Double) {
+    private func run(down left: Double, _ spent: Double, _ dt: Double) {
         guard isLit else {
             // So much wood they lay for it, and it is still as it was.
             pile = Self.pile(FireRules.laid)
             return
         }
         let isOut = left <= 0
-        age += dt
-        if !isOut, age > Self.kindling { burnt = min(burnt + dt / Self.charring, 1) }
+        age += spent
+        if !isOut, age > Self.kindling { burnt = min(burnt + spent / Self.charring, 1) }
         stoked += dt
         // Only a stick ever puts more in than there was, and only whoever puts it out takes all of
         // it at once.
         if let had, left > had + 1 { if had <= 0 { age = 0 } else { stoked = 0 } }
-        if let had, isOut, had > 1 { isDoused = true }
+        if let had, isOut, had > 1 + spent { isDoused = true }
         let own = left - rest, now = (high: FireRules.strength(left), pile: Self.pile(own), ash: isOut || own < 1 ? 1.0 : 0)
         func follow(_ value: inout Double, _ to: Double, up: Double, down: Double) {
             value += (to - value) * (had == nil ? 1 : 1 - exp(-dt * (to > value ? up : down)))

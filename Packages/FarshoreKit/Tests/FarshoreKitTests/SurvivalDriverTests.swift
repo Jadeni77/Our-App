@@ -255,6 +255,30 @@ struct SurvivalDriverTests {
         #expect(driver.pickedAt[berries.id] != nil)
     }
 
+    /// While somebody sleeps more time goes by on the island than on anybody's clock, and what they picked grows for as long as that.
+    @Test func whatWasPickedGrowsWhileSomebodySleeps() {
+        let berries = ForagePoint(id: 0, x: 10, z: 0, kind: .berries), driver = SurvivalDriver(fires: [], points: [berries], seaLevel: 0), now = Date()
+        func isThere() -> Bool {
+            driver.step(playerX: 10, playerZ: 0, playerHeight: 10, dt: 1, isNight: false, now: now)
+            return driver.offer == berries
+        }
+        #expect(isThere() && driver.take(berries, now: now) && !isThere())
+        driver.skip(ForageField.regrowthSeconds - 20)
+        #expect(!isThere())
+        driver.skip(20)
+        #expect(isThere())
+    }
+
+    /// Asleep in a shelter they lose half as much to a night.
+    @Test func whoeverSleepsLosesHalfAsMuchToTheNight() {
+        func lost(isAsleep: Bool) -> Double {
+            let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0)
+            driver.step(playerX: 0, playerZ: 0, playerHeight: 10, dt: 100, isNight: true, now: Date(), isAsleep: isAsleep)
+            return 1 - driver.state.warmth
+        }
+        #expect(abs(lost(isAsleep: true) - lost(isAsleep: false) / 2) < 1e-9)
+    }
+
     // MARK: - Fires that burn down
 
     private let night = SessionClock.dayLength * (1 - SessionClock.duskFraction)

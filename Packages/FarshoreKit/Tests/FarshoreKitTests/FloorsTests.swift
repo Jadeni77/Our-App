@@ -41,6 +41,7 @@ struct FloorsTests {
         try plot.lift()
         try plot.begin()
         plot.go(6) { plot.player.carried == nil }
+        #expect(plot.shelters.logs.count == 6 && wide(plot) < before + 0.02, "\(wide(plot) - before) m at once")
         var steps: [Double] = []
         func watch() {
             for _ in 0..<90 {
@@ -55,6 +56,7 @@ struct FloorsTests {
         #expect(steps.allSatisfy { $0 >= -1e-6 && $0 < 0.02 }, "\(steps.max()!) m at once")
         steps = []
         try plot.take()
+        #expect(plot.shelters.logs.count == 5 && wide(plot) > all - 0.02, "\(all - wide(plot)) m at once")
         watch()
         #expect(abs(wide(plot) - before) < 1e-4 && steps.allSatisfy { $0 <= 1e-6 && $0 > -0.02 }, "\(wide(plot)) m of \(before)")
     }

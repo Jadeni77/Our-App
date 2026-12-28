@@ -164,7 +164,7 @@ final class Hands {
             return Plan(right: [(-0.89, nil), (-0.51, .pack), (-0.47, .pack), (0, .handle), (Making.seconds, .handle)],
                         left: [(-0.89, nil), (-0.27, .pack), (-0.19, .pack), (0.42, .head), (Making.seconds, .head)],
                         from: -0.49, to: Making.seconds, fist: 0.9)
-        case .chop, .fall:
+        case .chop, .fall, .bed, .wake:
             return nil
         }
     }
@@ -278,7 +278,7 @@ final class Hands {
     /// - Parameter seconds: until they are at it.
     func begin(_ what: Person.Act, in seconds: Double) {
         // Passing out they let go of it as well.
-        if what == .fall, strokes != nil { return leave() }
+        if what == .fall || what == .bed, strokes != nil { return leave() }
         if what == .chop, strokes != nil { return strokes!.again() }
         stop()
         if Self.plan(what) != nil { work = (what, -seconds) }
@@ -808,7 +808,7 @@ final class Hands {
         case .lift where aim.log != nil:
             let log = aim.log!
             return hold(arm, on: log, log.place(from: .zero, chest: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))) { $0 }
-        case .stick, .stoke, .chop, .make, .lift, .fall:
+        case .stick, .stoke, .chop, .make, .lift, .fall, .bed, .wake:
             // From above, and with the thumb at whichever end of it is more to the front.
             let along = simd_normalize(aim.along ?? SIMD3(0.8, 0, 0.6)), thumb = simd_dot(along, SIMD3(0.5, 0, 0.87)) < 0 ? -along : along
             let over = simd_normalize(simd_cross(thumb, SIMD3(0, 1, 0)))

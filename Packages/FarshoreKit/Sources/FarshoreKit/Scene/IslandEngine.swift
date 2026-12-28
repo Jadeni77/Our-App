@@ -26,6 +26,13 @@ struct IslandReport: Equatable, Sendable {
     /// How many times they have struck a tree since the island was there, how many trees have hit the ground,
     /// and how many logs that they had on their shoulder: one more is something to be felt.
     var strokes = 0, falls = 0, thuds = 0
+    /// What would keep them awake if they lay down now, where there is a shelter to do that in.
+    var awake: SleepRules.Awake?
+    /// Whether they are asleep: from when it gets dark before their eyes until they are up again. And what has woken them, if it was
+    /// something that they need.
+    var isAsleep = false, wokenBy: Need?
+    /// Whether it is getting dark before their eyes, or not light again yet. Nothing is to be read then.
+    var isDim = false
     /// 0 at dawn, as `SessionClock` has it, and how many whole days before that.
     var hour = 0.0
     var day = 0
@@ -92,6 +99,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case buildShelter
         case placeLog(UUID)
         case takeLog(UUID)
+        /// To sleep in that shelter, and enough of that.
+        case sleep(UUID)
+        case getUp
         /// They have come round from a blackout.
         case wake
 
@@ -99,7 +109,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .takeLog, .wake: return false
+            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -192,8 +202,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     private let marks = Marks()
     private let breath = Breath()
-    /// Not `private`, for the same reason as the fires.
-    let heap: Heap
+    /// Not `private`, for the same reason as the fires. And what lies beside them while they sleep.
+    let heap: Heap, beside: Heap
+
+    /// The one that they are sleeping through.
+    private(set) var night: Night?
+    /// What grows on the island and is lower than a tree: it can be in the way of whoever looks at something.
+    private let plants: [IslandThing]
 
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
@@ -312,6 +327,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         ripe.removeAll { away($0.x, $0.z) < bare + 2 }
         loose.removeAll { away($0.point.x, $0.point.z) < bare }
         #endif
+        plants = growing.filter { [.bush, .shrub, .fern].contains($0.kind) }
         greenery = props.map { Greenery(things: growing, springs: springs, terrain: terrain, props: $0, in: .module) }
         if let props, let greenery { woodcutting = Woodcutting(trees, props, among: greenery, on: terrain) } else { woodcutting = nil }
         // What was cut down before. What there is to be had on the island was worked out as if every tree still
@@ -320,7 +336,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let kit = props.map(FireKit.init)
         placementNodes = PlacementNodes(on: terrain, kit: kit)
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
-        heap = Heap(props.map { PackKit($0, in: .module) })
+        (heap, beside) = (Heap(props.map { PackKit($0, in: .module) }), Heap(props.map { PackKit($0, in: .module) }))
         obstacles.fires = Self.stones(of: fires)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), hasAxe: Self.hasAxe(kept))
         outlook = terrain.definition.outlook
@@ -341,11 +357,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
-        heap.outdoors.forEach(atmosphere.dress)
+        (heap.outdoors + beside.outdoors).forEach(atmosphere.dress)
         forageNodes.water.map(atmosphere.lightPool)
         scene.rootNode.addChildNode(placementNodes)
         scene.rootNode.addChildNode(forageNodes)
         scene.rootNode.addChildNode(heap)
+        scene.rootNode.addChildNode(beside)
         if isDressed, let person = someone(who) { dress(as: person) }
         scene.rootNode.addChildNode(player)
         scene.rootNode.addChildNode(camera)
@@ -361,7 +378,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         settleIn(heading: outlook)
         // Before there is a frame, because the shaders are made ready before
         // there is one, and a shader with a gap in it is an error in the log.
-        light(cinema.hour ?? 0, seen, seconds: 0, dt: 0)
+        light(cinema.hour ?? 0, seen, seconds: 0, dt: 0, spent: 0)
     }
 
     // MARK: - Who you are
@@ -405,6 +422,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         look = (heading, FollowCamera.restingPitch)
         camera.follow(player, heading: heading, over: terrain, around: obstacles)
         isCut = true
+        // Whoever was asleep is not any more, and has their things back.
+        night = nil
+        beside.show(nil, on: terrain)
     }
 
     /// What is solid about a fire.
@@ -784,6 +804,75 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         woodcutting?.take(from: tapped, by: player, among: obstacles)
     }
 
+    // MARK: - Sleeping
+
+    /// Where they lie in one, in its own space: as far back as the roof lets them.
+    static let bed = SIMD2(0.04, -0.37)
+
+    /// Whether a fire warms somebody who lies in there.
+    private func isByAFire(in shelter: Shelter) -> Bool {
+        let bed = shelter.spot(Self.bed.x, Self.bed.y)
+        return ProximityRules.isNearAnyFire(playerX: bed.x, playerZ: bed.y, fires: driver.hearths.filter { !$0.isOut }.map(\.fire))
+    }
+
+    /// What would keep them awake in the shelter that is on the button.
+    private func awake(_ offer: Offer, _ hour: Double) -> SleepRules.Awake? {
+        guard case .sleep(let id)? = offer.tap, let shelter = shelters.first(where: { $0.id == id }) else { return nil }
+        return SleepRules.awake(hour: hour, needs: needs, isByAFire: isByAFire(in: shelter))
+    }
+
+    /// The player asked to sleep in the shelter that was on the button. Refused, like everything else, unless that is still what the rules would
+    /// let them do from where they are.
+    private func sleep(in tapped: UUID, now: Date) {
+        let offer = offer
+        guard offer.tap == .sleep(tapped), awake(offer, clock.timeOfDay(at: now)) == nil else { return }
+        bedtime = clock.day(at: now)
+        woodcutting?.sleep(in: tapped, by: player, among: obstacles)
+    }
+
+    /// The day on which they last asked for that. It can be over before they lie there.
+    private var bedtime = 0
+
+    /// The night, for whoever sleeps through it. All of the island goes on as much faster as that: the hour, the needs, the fires and what grows.
+    /// - Returns: how many seconds of it have gone by since the last picture.
+    private func sleep(_ inbox: Inbox, _ dt: Double, _ now: Date) -> Double {
+        if night == nil, let bed = player.isAtBed, let shelter = shelters.first(where: { $0.id == bed.shelter }) {
+            night = Night(in: shelter, seen: Bedside(of: shelter, on: terrain, among: obstacles, plants: plants), from: SIMD2(player.worldX, player.worldZ), day: bedtime)
+        }
+        guard var night else { return dt }
+        if player.isAtBed == nil { night.leave() }
+        switch night.step(dt) {
+        case .lies: lieDown(in: night.shelter)
+        case .stands: getUp(from: night, inbox)
+        case nil: break
+        }
+        let left = (1 - clock.timeOfDay(at: now)) * SessionClock.dayLength, spent = dt * night.haste(left: left)
+        clock = clock.advancingStart(by: dt - spent)
+        driver.skip(spent - dt)
+        if clock.day(at: now) > night.day { night.wake() }
+        if let need = SleepRules.wakes(driver.state, isByAFire: isByAFire(in: night.shelter)) { night.wake(by: need) }
+        self.night = night.isOver ? nil : night
+        return spent
+    }
+
+    /// In the dark. What they carried lies beside them.
+    private func lieDown(in shelter: Shelter) {
+        let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
+        player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
+        let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
+        let axe = hasAxe ? woodcutting?.nodes.shelters.axe(in: shelter.id) : nil
+        beside.show(carried == .none && axe == nil ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), axe: axe, on: terrain)
+    }
+
+    /// In the dark as well: in front of it, on one knee, and with their back to it.
+    private func getUp(from night: Night, _ inbox: Inbox) {
+        let (at, facing) = night.shelter.rising(from: night.knelt) { obstacles.isClear(x: $0.x, z: $0.y, radius: $1) }
+        player.wakeUp(at: at, facing: facing, on: terrain)
+        beside.show(nil, on: terrain)
+        vantage.face(night.view.morning, looking: inbox.heading)
+        isCut = true
+    }
+
     /// They stand there with it. If it cannot be written down they keep it.
     private func build(_ name: LogName, in site: Errand.Site, _ now: Date) {
         guard let woodcutting, let joint = woodcutting.joint(for: player, in: site.shelter, at: site.place) else { return player.keepLog() }
@@ -923,6 +1012,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// they have not taken apart yet, and minus anything that needs somewhere to write when there
     /// is nowhere.
     private var offer: Offer {
+        if let night, night.isAsleep { return Offer(tap: night.isSound ? .getUp : nil) }
+        // On their way to bed there is nothing else to be done either, but to walk off.
+        guard player.errands.allSatisfy({ $0.bed == nil }) else { return .nothing }
         // With one of those on their shoulder there is nothing else to be done, and nothing at all while they lift it or
         // let go of it.
         guard !player.isHauling else {
@@ -1025,6 +1117,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard !driver.state.isDead else { return }
         // Before anybody is looking, all there can be: see `framesUnseen`.
         let isSeen = framesDrawn >= Self.framesUnseen, missing = player.errands.reduce(Stock.none) { $0 + $1.missing }
+        guard !player.isAsleep else { player.person?.harness?.show(.none); return }
         player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most), hasAxe: hasAxe || !isSeen, isMade: !player.errands.contains(where: \.isAxe))
         heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
     }
@@ -1074,6 +1167,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Frames the picture, once everything in it has moved.
     private func frame(_ inbox: Inbox, _ dt: Double) {
+        if let night, night.isAsleep { return camera.show(night.view.shot(creep: inbox.isStill ? 0 : night.creep, over: terrain)) }
         let rate = isCut ? .infinity : dt * (inbox.isLooking ? 45 : 8)
         vantage.step(dt)
         camera.near = vantage.near
@@ -1139,6 +1233,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
         if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }
+        if stage["sleep"] == 1, player.errands.isEmpty, case .sleep(let shelter)? = offer.tap { ask(.sleep(shelter)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1201,12 +1296,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // are and what time it actually is.
         if inbox.asked.contains(.wake) { wake(now: now, heading: inbox.heading + vantage.turned) }
         direct(&inbox, dt, now)
+        let spent = cinema.isPlaying ? sleep(inbox, dt, now) : dt
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
-        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, terrain: terrain, obstacles: obstacles)
+        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: obstacles)
         frame(inbox, dt)
 
-        if cinema.isPlaying { survive(inbox, dt, now) }
+        if cinema.isPlaying { survive(inbox, spent, now) }
         cut(dt, now)
         attend(inbox)
         carry()
@@ -1221,8 +1317,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #if DEBUG
         hour = Stage.current?["hour"] ?? hour
         #endif
-        weather += dt * cinema.haste
-        light(hour, seen, seconds: time - began, dt: dt)
+        // With the picture standing still for whoever wants that, the stars go by, and the clouds do not race.
+        weather += inbox.isStill ? dt : max(dt * cinema.haste, spent)
+        light(hour, seen, seconds: time - began, dt: dt, spent: spent)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
@@ -1242,8 +1339,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if framesDrawn > 60 { governor.note(frame: elapsed) }
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
-                          carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
+                          carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
                           hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds,
+                          awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: (night?.dark ?? 0) > 0,
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
@@ -1251,35 +1349,36 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Tells everything that is drawn what time it is and where it is seen from.
-    private func light(_ hour: Double, _ seen: [Hearth], seconds: Double, dt: Double) {
+    private func light(_ hour: Double, _ seen: [Hearth], seconds: Double, dt: Double, spent: Double) {
         let eye = camera.simdWorldPosition, feet = player.simdWorldPosition
         atmosphere.apply(timeOfDay: hour, seconds: seconds, clouds: weather, camera: camera)
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
-        placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, eye: eye, sky: atmosphere.state)
+        placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, spent: spent, eye: eye, sky: atmosphere.state)
         let floors = woodcutting?.nodes.shelters.floors ?? []
         greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare, shelters: shelters, floors: floors)
         atmosphere.lay(floors, seenFrom: eye)
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
-        if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), through: lens) }
+        if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), dark: night?.dark ?? 0, through: lens) }
     }
 
     /// Tells whoever makes the sound what there is to hear now, and what has just
     /// been done to hear.
     private func sound(_ hour: Double, _ seen: [Hearth]) {
         guard let heard else { return }
-        let place = SIMD2(player.worldX, player.worldZ), body = player.heard
+        let place = SIMD2(player.worldX, player.worldZ), body = player.heard, heading = night.flatMap { $0.isAsleep ? $0.view.heading : nil } ?? look.heading
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
         for noise in Set(player.noises) { heard.by.play(noise) }
-        heard.by.hear(heard.from.ear(at: place, looking: look.heading, hour: hour, hearths: seen,
+        heard.by.hear(heard.from.ear(at: place, looking: heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }
 
     /// The rules' share of a frame.
+    /// - Parameter dt: how many seconds of the island have gone by since the last one.
     private func survive(_ inbox: Inbox, _ dt: Double, _ now: Date) {
         let height = terrain.height(atX: player.worldX, z: player.worldZ)
         driver.step(playerX: player.worldX, playerZ: player.worldZ, playerHeight: height,
-                    dt: dt, isNight: clock.isNight(at: now), now: now)
+                    dt: dt, isNight: clock.isNight(at: now), now: now, isAsleep: player.isAsleep)
         // Shows on the next frame, on a body that takes seconds to change.
         player.person?.isWeary = NeedSignalRules.isFailing(needs)
         player.person?.chill = NeedSignalRules.intensity(needs.warmth)
@@ -1295,9 +1394,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             driver.goDown(atX: player.worldX, z: player.worldZ)
             loseLog(now)
             player.fall()
+            night = nil
         }
         // What was tapped just before that comes too late: a mouthful of water would have them back.
         guard !driver.state.isDead else { return }
+        // Whoever is asleep can be asked for one thing.
+        if let night, night.isAsleep {
+            if inbox.asked.contains(.getUp) { self.night?.wake() }
+            return
+        }
         for request in inbox.asked where request.isWithALog == player.isHauling {
             switch request {
             case .take(let point):
@@ -1323,7 +1428,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .buildShelter: buildShelter()
             case .placeLog(let shelter): placeLog(shelter)
             case .takeLog(let shelter): takeLog(shelter)
-            case .wake: break
+            case .sleep(let shelter): sleep(in: shelter, now: now)
+            case .getUp, .wake: break
             }
         }
     }

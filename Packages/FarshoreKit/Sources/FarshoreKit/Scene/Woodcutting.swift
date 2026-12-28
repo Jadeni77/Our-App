@@ -128,10 +128,16 @@ final class Woodcutting {
     /// - Parameter turned: which way they would do that, from the way they face.
     func room(for player: PlayerNode, turned: Double = 0, among obstacles: Obstacles, clearOf food: [ForagePoint]) -> FelledTree.Log? {
         guard let log = logs.carried?.lying, let isThinRight = player.isThinRight else { return nil }
-        return LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, reaching: player.kneeling, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) { [self] at in
-            // Nor in a shelter that is not done yet: with a roof over it nobody would get at it any more.
-            !comesDown(onX: at.x, z: at.y) && shelters.all.allSatisfy { simd_distance($0.nearest(to: at), at) > log.thick + 0.1 }
+        func place(where isOpen: (SIMD2<Double>) -> Bool) -> FelledTree.Log? {
+            LogRules.place(long: log.long, thick: log.thick, isThinRight: isThinRight, from: player.halt, reaching: player.kneeling, facing: player.facing + turned, on: terrain, among: obstacles, clearOf: food) {
+                !comesDown(onX: $0.x, z: $0.y) && isOpen($0)
+            }
         }
+        // Not in front of a shelter either, as long as there is room anywhere else: they could not go to bed in it.
+        let all = shelters.all, far = log.thick + 0.1
+        if let free = place(where: { at in !all.contains { $0.isBlocked(by: at, reaching: far) } }) { return free }
+        // But never in one, done or not: with a roof over it nobody would get at it any more.
+        return all.isEmpty ? nil : place { at in all.allSatisfy { simd_distance($0.nearest(to: at), at) > far } }
     }
 
     /// That is where it goes, once they let go of it.
@@ -189,6 +195,13 @@ final class Woodcutting {
         player.see(to: .taking(log, joint, at: site(of: joint, in: shelter, at: place, for: player, obstacles)))
         // It may be for a fire: see `lift`.
         workshop.async { SCNTransaction.workedOff { _ = log.halves.shapes } }
+    }
+
+    /// They are to go to bed in that one. Somebody who lies down in it does so from the middle of its open side.
+    func sleep(in shelter: UUID, by player: PlayerNode, among obstacles: Obstacles) {
+        guard let it = shelters.all.first(where: { $0.id == shelter }), it.isDone else { return }
+        let way = it.way(from: SIMD2(player.worldX, player.worldZ), to: it.spot(0, Shelter.front)) { ShelterRules.canBe($0, on: terrain, among: obstacles) }
+        player.see(to: .sleeping(in: Errand.Site(shelter: shelter, place: it.place, way: way, ahead: it.spot(0, 0))))
     }
 
     /// Where they stand for that part of it, and how they get there.

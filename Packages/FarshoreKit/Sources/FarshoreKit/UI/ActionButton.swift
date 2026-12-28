@@ -102,6 +102,7 @@ struct ActionButton: View {
     static func note(for offer: Offer, reply: Game.Reply?, isDown: Bool, carried: Stock) -> (name: String, isLoud: Bool)? {
         switch reply {
         case .missing(let what): return ("farshore.missing." + what.rawValue, true)
+        case .awake(let why): return ("farshore.awake." + why.rawValue, true)
         case .hold where offer.tap == nil: return ("farshore.action.hold", true)
         case .hold, nil: break
         }
@@ -145,6 +146,8 @@ extension ContextualAction {
         case .buildShelter: return "buildShelter"
         case .placeLog: return "placeLog"
         case .takeLog: return "takeLog"
+        case .sleep: return "sleep"
+        case .getUp: return "getUp"
         }
     }
 }
@@ -203,6 +206,8 @@ struct ActionGlyph: View {
         case .buildShelter: LeanTo()
         case .placeLog: LogBelow(symbol: "plus", weight: .bold, high: 0.40)
         case .takeLog: LogBelow(symbol: "arrow.up", weight: .bold, high: 0.42)
+        case .sleep: Image(systemName: "moon.zzz.fill").resizable().scaledToFit()
+        case .getUp: Image(systemName: "sun.horizon.fill").resizable().scaledToFit()
         }
     }
 }

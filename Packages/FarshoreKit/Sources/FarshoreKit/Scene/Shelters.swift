@@ -179,6 +179,14 @@ final class Shelters: SCNNode {
         return (last.log, last.node, Logs.Built(shelter: id, place: standing[i].shelter.place, isThinUp: last.isThinUp))
     }
 
+    // MARK: - Somebody in it
+
+    /// Where the axe of whoever sleeps in that one leans: on the post next to their head.
+    func axe(in shelter: UUID) -> simd_float4x4? {
+        guard let it = standing.first(where: { $0.id == shelter }), it.logs.count > 1 else { return nil }
+        return it.carpentry.axe(on: it.logs[1].log.load, lying: it.logs[1].log.lie)
+    }
+
     // MARK: - One picture
 
     func step(_ player: PlayerNode, _ dt: Double, eye: SIMD3<Float>, among obstacles: inout Obstacles) {

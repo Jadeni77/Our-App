@@ -148,7 +148,7 @@ struct GuideList: View {
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
          (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.log, "logs"), (.shelter, "shelter"),
-         (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
+         (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
     var body: some View {

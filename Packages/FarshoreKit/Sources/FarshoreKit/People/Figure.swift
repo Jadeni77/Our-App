@@ -113,8 +113,35 @@ struct Figure {
     let indices: [UInt16]
     /// Undoes the pose the skin was modelled in, bone by bone.
     let unposed: [simd_float4x4]
+    /// How far each point of an eyelid goes when the eyes shut, as the skin was modelled.
+    let lids: [(point: Int, off: SIMD3<Float>)]
 
     func bone(_ name: String) -> Int? { Self.bone(name, in: bones) }
+
+    /// How much another way every point faces once the skin has gone that far, and that is as much as the triangles around it have turned.
+    func turns(after off: [SIMD3<Float>]) -> [SIMD3<Float>] {
+        // By where they are: along a seam of the picture on the skin there are two points in one place.
+        var sums: [SIMD3<Float>: (before: SIMD3<Float>, after: SIMD3<Float>)] = [:]
+        func three(_ first: Int) -> [Int] { [Int(indices[first]), Int(indices[first + 1]), Int(indices[first + 2])] }
+        for first in stride(from: 0, to: indices.count, by: 3) {
+            let corners = three(first)
+            if corners.contains(where: { off[$0] != .zero }) { for corner in corners { sums[points[corner]] = (.zero, .zero) } }
+        }
+        for first in stride(from: 0, to: indices.count, by: 3) {
+            let corners = three(first), was = corners.map { points[$0] }
+            guard was.contains(where: { sums[$0] != nil }) else { continue }
+            let now = zip(was, corners).map { $0 + off[$1] }
+            let before = simd_cross(was[1] - was[0], was[2] - was[0]), after = simd_cross(now[1] - now[0], now[2] - now[0])
+            for place in was {
+                sums[place]?.before += before
+                sums[place]?.after += after
+            }
+        }
+        return zip(points, normals).map { point, normal in
+            guard let sum = sums[point], simd_length(sum.before) > 0, simd_length(sum.after) > 0 else { return .zero }
+            return simd_quatf(from: simd_normalize(sum.before), to: simd_normalize(sum.after)).act(normal) - normal
+        }
+    }
 
     private static func bone(_ name: String, in bones: [Bone]) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name } }
 
@@ -200,7 +227,7 @@ extension Figure {
         struct Bone: Decodable { let name: String; let parent: Int; let offset: [Float] }
         struct Clip: Decodable { let name: String; let frames: Int; let fps: Double; let loops: Bool; let speed: Double; let at: Int }
         let bones: [Bone]
-        let vertices, indices, indicesAt, inverseAt: Int
+        let vertices, indices, indicesAt, inverseAt, lids, lidsAt: Int
         let parts: [Part]
         let clips: [Clip]
         let height: Double
@@ -208,6 +235,8 @@ extension Figure {
 
     /// Bytes each: a point, a normal, a texture coordinate, four weights, four bones.
     private static let vertexSize = 28
+    /// And one of an eyelid: which point it is, and how far it goes.
+    private static let lidSize = 16
 
     init?(named name: String, in bundle: Bundle) {
         guard let url = bundle.url(forResource: name, withExtension: "body"),
@@ -224,7 +253,7 @@ extension Figure {
         // trusts the header.
         let room = data.count - start, count = head.bones.count
         guard count > 0, head.vertices * Self.vertexSize <= room, head.indicesAt + head.indices * 2 <= room,
-              head.inverseAt + count * 64 <= room,
+              head.inverseAt + count * 64 <= room, head.lidsAt + head.lids * Self.lidSize <= room,
               head.bones.enumerated().allSatisfy({ $0.element.offset.count == 3 && $0.element.parent < $0.offset }),
               head.clips.allSatisfy({ $0.frames > 0 && $0.at + $0.frames * (12 + count * 8) <= room }) else { return nil }
 
@@ -235,7 +264,7 @@ extension Figure {
 
         var points: [SIMD3<Float>] = [], normals: [SIMD3<Float>] = [], uvs: [SIMD2<Float>] = []
         var weights: [SIMD4<Float>] = [], holds: [SIMD4<UInt16>] = []
-        var indices: [UInt16] = [], unposed: [simd_float4x4] = [], clips: [String: Clip] = [:]
+        var indices: [UInt16] = [], unposed: [simd_float4x4] = [], clips: [String: Clip] = [:], lids: [(point: Int, off: SIMD3<Float>)] = []
         data.withUnsafeBytes { raw in
             func f32(_ at: Int) -> Float { raw.loadUnaligned(fromByteOffset: start + at, as: Float32.self) }
             func i16(_ at: Int) -> Float { Float(raw.loadUnaligned(fromByteOffset: start + at, as: Int16.self)) }
@@ -255,6 +284,10 @@ extension Figure {
                 func column(_ c: Int) -> SIMD4<Float> { SIMD4(f32(at + c * 16), f32(at + c * 16 + 4), f32(at + c * 16 + 8), f32(at + c * 16 + 12)) }
                 return simd_float4x4(column(0), column(1), column(2), column(3))
             }
+            lids = (0..<head.lids).map { n in
+                let at = head.lidsAt + n * Self.lidSize
+                return (Int(raw.loadUnaligned(fromByteOffset: start + at, as: UInt32.self)), SIMD3(f32(at + 4), f32(at + 8), f32(at + 12)))
+            }.filter { $0.point < head.vertices }
             let feet = ["L Foot", "R Foot"].compactMap { Self.bone($0, in: bones) }
             for clip in head.clips {
                 let turnsAt = clip.at + clip.frames * 12
@@ -275,6 +308,7 @@ extension Figure {
         self.holds = holds
         self.indices = indices
         self.unposed = unposed
+        self.lids = lids
         self.clips = clips
     }
 }

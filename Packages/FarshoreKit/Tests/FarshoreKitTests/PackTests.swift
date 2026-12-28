@@ -111,6 +111,19 @@ struct HarnessTests {
         try #require(person.node.childNodes.first { $0.skinner != nil && $0.castsShadow })
     }
 
+    /// Whoever goes to bed wet is dry when they get up: it is a whole night for their clothes as well.
+    @Test func theyDryInTheirSleep() throws {
+        let (person, _) = try someone(.woman), sea = Ground.drawn(seaLevel: 50.9) { x, _ in x < 40 ? 50 : 60 }, player = PlayerNode()
+        player.wear(person)
+        func wet() throws -> Float { try #require(person.materials.first { $0.name != Person.hair }?.value(forKey: "personLook") as? NSValue).scnVector4Value.z }
+        player.place(x: 32, z: 32, on: sea)
+        for _ in 0..<3 { player.step(input: .zero, heading: 0, dt: 0.1, terrain: sea) }
+        #expect(try wet() > 0.9)
+        player.lie(at: SIMD2(50, 32), facing: 0, on: sea)
+        for _ in 0..<20 { player.step(input: .zero, heading: 0, dt: 0.1, spent: 4, terrain: sea) }
+        #expect(try wet() == 0)
+    }
+
     /// Up to where the water was, the straps and the sack are as wet as the clothes they lie on, and
     /// they dry as fast.
     @Test func whatTheyCarryGetsWetWithThem() throws {
@@ -283,6 +296,17 @@ struct HeapTests {
             let over = at.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
             #expect(over.min()! > -0.04 && over.min()! < 0.02 && over.max()! < 0.25, "\(over.min()!) to \(over.max()!) over it")
         }
+    }
+
+    /// Their axe is not part of it, unless somebody says where that is.
+    @Test func anAxeIsWhereItIsPut() throws {
+        let heap = try heap(), terrain = Ground.flat(), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
+        heap.show(dropped, on: terrain)
+        #expect(heap.axe.isHidden && !heap.isHidden)
+        heap.show(dropped, axe: there, on: terrain)
+        #expect(!heap.axe.isHidden && heap.axe.simdWorldTransform == there && heap.axe.geometry != nil)
+        heap.show(dropped, on: terrain)
+        #expect(heap.axe.isHidden && !heap.isHidden)
     }
 
     /// Whoever drowns leaves it on the sea, where it can be got at.

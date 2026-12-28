@@ -30,6 +30,8 @@ final class Person {
         case chop
         /// Going down and not getting up.
         case fall
+        /// Getting down in front of a shelter, and staying there until they lie in it. And getting up there again.
+        case bed, wake
     }
 
     /// What there was to hear of them in one frame.
@@ -90,6 +92,9 @@ final class Person {
     var isWeary = false
     /// How cold they are, 0 to 1. It shows as shivering.
     var chill = 0.0
+    /// Whether they lie there with their eyes shut, breathing, and do nothing else.
+    private(set) var isAsleep = false
+    private let eyes: SCNMorpher?
     /// What they carry, once somebody has given them something to carry it with.
     var harness: Harness? { didSet { hands?.harness = harness } }
 
@@ -113,6 +118,7 @@ final class Person {
         materials = paints
         let made = Self.build(figure, paints)
         bones = made.bones
+        eyes = made.eyes
         node.addChildNode(bones[0])
         made.skins.forEach(node.addChildNode)
         wear(figure.clips["idle"]!.pose(at: 0))
@@ -167,10 +173,24 @@ final class Person {
         actWeight = 0
         actSpeed = 0
         interrupted = nil
+        isAsleep = false
         pace = 0
         back = nil
         feet = GaitRules.Feet()
         hands?.rest()
+    }
+
+    /// Asleep on their right side, at once: with their face to where they would look if they stood, and their head to their right.
+    func lieDown() {
+        getUp()
+        isAsleep = figure.clips["sleep"] != nil
+    }
+
+    /// Down on one knee, at once, and about to get up.
+    func wakeUp() {
+        getUp()
+        guard let down = times(of: .wake)?.down else { return }
+        (act, actWeight) = ((.wake, down, down, false), 1)
     }
 
     /// How much room their boots take up in front of where they stand, down on one knee.
@@ -193,7 +213,8 @@ final class Person {
         case .lay, .clear: Laying.seconds
         case .make: Making.seconds
         case .lift: 0.15
-        case .chop, .fall: .infinity
+        case .wake: 0.5
+        case .chop, .fall, .bed: .infinity
         }
     }
 
@@ -222,6 +243,11 @@ final class Person {
         guard seconds > 0 else { return heard }
         hands?.log = log
         clock += seconds
+        blink(seconds)
+        if isAsleep, let sleep = figure.clips["sleep"] {
+            wear(sleep.pose(at: clock))
+            return heard
+        }
         pace += (travelled / seconds - pace) * (1 - exp(-seconds * 11))
         if travelled == 0, pace < 0.02 { pace = 0 }
         stillFor = pace == 0 && act == nil ? stillFor + seconds : 0
@@ -329,7 +355,7 @@ final class Person {
                 let t = going.elapsed
                 /// How much of that time is over, slowly at first and slowly at last.
                 func part(from: Double, to: Double, _ now: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
-                if t < down || going.what == .fall {
+                if t < down || going.what == .fall || going.what == .bed {
                     let now = max(t, going.low)
                     actPose = pose.toward(kneeling.down.pose(at: now), part(from: 0, to: 0.4, now))
                 } else {
@@ -401,6 +427,21 @@ final class Person {
         }
     }
 
+    /// Nobody keeps their eyes open for long, and nobody blinks like a clock.
+    private func blink(_ seconds: Double) {
+        guard let eyes else { return }
+        lids.wait -= seconds
+        if lids.wait < -Self.blinking { lids.wait = 1.6 + 4.4 * lids.random.nextDouble() }
+        // Shut before one can see them go, and open again a little more slowly.
+        let into = -lids.wait / Self.blinking, shut = isAsleep ? 1 : into > 0 ? simd_smoothstep(0, 0.35, into) * (1 - simd_smoothstep(0.5, 1, into)) : 0
+        guard shut != lids.shut else { return }
+        lids.shut = shut
+        eyes.setWeight(CGFloat(shut), forTargetAt: 0)
+    }
+    /// It begins with one, while nobody is looking yet: the first time that anything is drawn takes the longest.
+    private var lids = (wait: 0.0, shut: 0.0, random: SeededRandom(seed: 0xE7E5))
+    private static let blinking = 0.2
+
     private func wear(_ pose: Figure.Pose) {
         bones[0].simdPosition = pose.hips
         for (bone, turn) in zip(bones, pose.turns) { bone.simdOrientation = turn }
@@ -408,7 +449,7 @@ final class Person {
 
     // MARK: - The body
 
-    private static func build(_ figure: Figure, _ paints: [SCNMaterial]) -> (skins: [SCNNode], bones: [SCNNode]) {
+    private static func build(_ figure: Figure, _ paints: [SCNMaterial]) -> (skins: [SCNNode], bones: [SCNNode], eyes: SCNMorpher?) {
         let bones = figure.bones.map { bone in
             let node = SCNNode()
             node.name = bone.name
@@ -425,12 +466,25 @@ final class Person {
             })
             geometry.materials = worn.map(\.1)
             let skin = Self.skin(geometry, weights: figure.weights, holds: figure.holds, bones: bones, unposed: figure.unposed)
+            if !isHair { skin.morpher = lids(of: figure, geometry.elements) }
             // Hair stands up in strips, and each would draw a dark line across the next.
             // The head under it has a shadow already.
             skin.castsShadow = !isHair
             return skin
         }
-        return (skins, bones)
+        return (skins, bones, skins[0].morpher)
+    }
+
+    /// What shuts their eyes: how far every point of them goes for it, and that is nowhere for all but a few.
+    private static func lids(of figure: Figure, _ elements: [SCNGeometryElement]) -> SCNMorpher? {
+        guard !figure.lids.isEmpty else { return nil }
+        var off = [SIMD3<Float>](repeating: .zero, count: figure.points.count)
+        for lid in figure.lids { off[lid.point] = lid.off }
+        let morpher = SCNMorpher()
+        morpher.calculationMode = .additive
+        // Never without the normals: SceneKit makes some up then, and whoever blinks is black from head to foot.
+        morpher.targets = [SCNGeometry(sources: [.points(off), .normals(figure.turns(after: off))], elements: elements)]
+        return morpher
     }
 
     /// Something that is held by bones, and moves as they do.

@@ -21,7 +21,7 @@ struct WordsTests {
         let hints = [Lesson.walk, .look, .run].map { "farshore.hint." + $0.rawValue }
         let needs = Need.allCases.flatMap { need in FeelingRules.Feeling.allCases.map { "farshore.feeling.\(need.rawValue).\($0)" } }
         let cards = Lesson.allCases.filter { ![.walk, .look, .run].contains($0) }.map { "farshore.need.\($0.rawValue).first" }
-        let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue }
+        let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue } + SleepRules.Awake.allCases.map { "farshore.awake." + $0.rawValue }
         // What holding does is only said where a tap does something else.
         let holds = Self.actions.filter(\.isHeld).map { "farshore.action.\($0.name).hold" }
         let pack = Supply.allCases.flatMap { ["farshore.pack." + $0.rawValue, "farshore.pack.\($0.rawValue).of"] }
@@ -37,7 +37,7 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
         .makeAxe, .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
-        .buildShelter, .placeLog(UUID()), .takeLog(UUID())
+        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp
     ]
 
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {

@@ -54,14 +54,20 @@ public enum IslandLook {
     private static let saturation: CGFloat = 1.06
 
     /// Sees the island the way somebody in this state would.
-    static func see(_ sight: NeedSignalRules.Sight, through camera: SCNCamera) {
+    /// - Parameter dark: how far their eyes are shut, 0 to 1. At 1 it is black, whatever there is to be seen.
+    static func see(_ sight: NeedSignalRules.Sight, dark: Double = 0, through camera: SCNCamera) {
         camera.saturation = saturation * sight.saturation
-        camera.exposureOffset += sight.glare
+        // To the eye half as bright is much less than half the light.
+        let stops = dark < 1 ? max(2.2 * log2(1 - dark), black) : black
+        camera.exposureOffset += sight.glare + stops
         camera.bloomIntensity = bloom + sight.glare * 1.6
         camera.whiteBalanceTemperature = sight.tint * 2.2
         camera.colorFringeStrength = sight.swimming * 2.2
         camera.colorFringeIntensity = sight.swimming > 0 ? 1 : 0
     }
+
+    /// With so many stops less even the sun is not to be seen.
+    private static let black = -30.0
 
     public static func configure(camera: SCNCamera) {
         camera.projectionDirection = .vertical

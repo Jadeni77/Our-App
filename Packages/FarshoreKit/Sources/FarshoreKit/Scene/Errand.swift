@@ -71,8 +71,13 @@ struct Errand {
         var site: Site? { switch self { case .builds(let site), .takes(let site, _, _, _, _): site; case .lifts, .puts, .burns: nil } }
     }
 
-    /// Where they build: which shelter, or none if it begins with this log, and how they get there. It is a walk round it, from one of
-    /// those spots to the next, and at the last one they stand to do it, and look that way.
+    /// They go to bed in that shelter. What comes of it is up to somebody else: see `Night`.
+    var bed: Site?
+    /// The shelter that they go round to the front of, whatever it is that they do there.
+    var site: Site? { haul?.site ?? bed }
+
+    /// Where they build, or sleep: which shelter, or none if it begins with this log, and how they get there. It is a walk round it, from one
+    /// of those spots to the next, and at the last one they stand to do it, and look that way.
     struct Site {
         let shelter: UUID?, place: Shelter.Place, way: [SIMD2<Double>], ahead: SIMD2<Double>
     }
@@ -82,7 +87,7 @@ struct Errand {
     /// How near they have got to where they get down for it, and for how many seconds they have got
     /// no nearer.
     var nearest = Double.infinity, stuck = 0.0
-    /// How long ago they were asked to, for whoever has a log on their shoulder.
+    /// How long ago they were asked to.
     var waited = 0.0
     /// Whether they are down at it, and whether what they need for it is off their back.
     var isBegun = false, isDrawn = false
@@ -138,6 +143,9 @@ struct Errand {
     static func taking(_ log: Logs.Log, _ joint: Shelters.Joint, at site: Site) -> Errand {
         Errand(act: nil, spot: site.ahead, edge: 0, haul: .takes(site, log.name, log.load, joint.seat, isThinUp: joint.isThinUp))
     }
+
+    /// To bed in one: they get down in front of it.
+    static func sleeping(in site: Site) -> Errand { Errand(act: .bed, spot: site.ahead, edge: 0, bed: site) }
 
     /// Cutting down that tree, whose trunk is there, and so thick.
     static func felling(_ name: Int, at spot: SIMD2<Double>, thick: Double) -> Errand { Errand(act: .chop, spot: spot, edge: 0, tree: Trunk(name: name, thick: thick)) }

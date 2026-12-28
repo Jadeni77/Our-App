@@ -11,88 +11,6 @@ import Testing
 /// kept of it in `ShelterStoreTests`. This one is about who is asked, what is written down when, and what else there is on an island.
 @MainActor
 struct IslandShelterTests: DrivesAnIsland {
-    /// Somebody in the open, in front of a shelter that was begun there on another day, with some more logs lying behind them.
-    private struct Site {
-        let isle: Isle, camp: Camp, place: Shelter.Place
-        /// All of those logs: the ones that are in it, and then the ones that lie there.
-        let names: [LogName]
-        @MainActor var engine: IslandEngine { isle.engine }
-        @MainActor var shelters: Shelters { engine.woodcutting!.nodes.shelters }
-        @MainActor var logs: Logs { engine.woodcutting!.nodes.logs }
-        @MainActor var counts: [Int] { shelters.all.map(\.logs.count) }
-        /// Where it is, without any logs.
-        var bare: Shelter { Shelter(id: UUID(), place: place, logs: []) }
-
-        /// All that there are, and where a log lies, as whoever opens the island next will find them.
-        func written() throws -> [BuiltShelter] { try WorldStore(context: ModelContext(camp.container)).shelters(among: names.map(\.tree), worldID: camp.worldID) }
-        func lies(_ name: LogName) throws -> FelledTree.Log? {
-            try #require(try WorldStore(context: ModelContext(camp.container)).felled(among: [name.tree], worldID: camp.worldID).first).logs[name.n]
-        }
-
-        /// That one is on their shoulder.
-        @MainActor func lift(_ n: Int) throws {
-            let log = try #require(logs[names[n]])
-            try isle.stand(1.0, from: log.lying.middle, close: log.lying.thick + Obstacles.body + 0.1)
-            engine.ask(.lift(names[n]))
-            try #require(isle.wait(8) { engine.player.shouldered != nil } != nil, "it is not on their shoulder")
-        }
-        /// They go there, in its own space, and look at it then.
-        @MainActor func walk(to x: Double, _ z: Double) throws {
-            for (spot, near) in [(bare.spot(x, z), 0.15), (bare.spot(x, 0), z - 0.2)] {
-                try #require(isle.wait(20) {
-                    let way = spot - isle.place
-                    engine.write { ($0.heading, $0.input) = (atan2(way.x, way.y), SIMD2(0, 1)) }
-                    return simd_length(way) < near
-                } != nil, "they never get there")
-                engine.write { $0.input = .zero }
-            }
-            for _ in 0..<20 { isle.frame() }
-        }
-        /// The last log of it is on their shoulder.
-        @MainActor func take() throws {
-            engine.ask(.takeLog(try #require(shelters.all.first).id))
-            try #require(isle.wait(10) { engine.player.shouldered != nil } != nil, "it is not on their shoulder")
-        }
-        @MainActor func passOut() {
-            engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: -100, dt: 1_000_000, isNight: true, now: Date())
-            isle.wait(3) { false }
-        }
-    }
-
-    /// - Parameters:
-    ///   - built: how many logs are in it already.
-    ///   - lying: how many there are besides.
-    ///   - fire: where another fire is, in its own space.
-    ///   - spot: where it is. Otherwise it is out in the open.
-    private func site(built: Int, lying: Int = 1, fire: SIMD2<Double>? = nil, at spot: ((Terrain, [ForagePoint]) throws -> SIMD2<Double>)? = nil, sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Site {
-        let terrain = try island(), camp = try camp(with: .none), things = IslandThings.load(terrain.definition, from: .module), points = forage(on: terrain)
-        let open = try spot?(terrain, points) ?? clearing(on: terrain, things, points), place = Shelter.Place(x: open.x, z: open.y, yaw: 0.6), bare = Shelter(id: UUID(), place: place, logs: [])
-        try camp.store.place(kind: .campfire, x: terrain.landing.x, z: terrain.landing.z, worldID: camp.worldID, now: Date(timeIntervalSinceNow: -100))
-        if let fire { let at = bare.spot(fire.x, fire.y); try camp.store.place(kind: .campfire, x: at.x, z: at.y, worldID: camp.worldID, now: Date(timeIntervalSinceNow: -50)) }
-        // Trees that can be seen from home, so that nobody has to wait for them.
-        let trees = FellingRules.trees(among: things, besides: points).filter { hypot($0.thing.x - terrain.landing.x, $0.thing.z - terrain.landing.z) < 50 && hypot($0.thing.x - open.x, $0.thing.z - open.y) > 9 }
-        var names: [LogName] = []
-        for tree in trees.sorted(by: { $0.thing.scale < $1.thing.scale }).prefix((built + lying + 1) / 2) {
-            let logs = (0..<2).map { n -> FelledTree.Log in
-                let next = names.count + n - built, at = bare.spot(0, 3 + 0.8 * Double(next))
-                return (0..<lying).contains(next) ? .init(x: at.x, z: at.y, yaw: place.yaw + .pi / 2) : .init(x: tree.thing.x, z: tree.thing.z + 2.4 + Double(n), yaw: .pi / 2)
-            }
-            try camp.store.fell(FelledTree(tree: tree.name, mark: SIMD2(tree.thing.x, tree.thing.z + 1), way: 0, logs: logs), worldID: camp.worldID, now: Date(timeIntervalSinceNow: -60))
-            names += (0..<2).map { LogName(tree: tree.name, n: $0) }
-        }
-        var id: UUID?
-        for n in 0..<built {
-            let log = BuiltShelter.Log(name: names[n], isThinUp: n % 2 == 0), now = Date(timeIntervalSinceNow: -40 + Double(n))
-            if let id { try camp.store.build(log, into: id, worldID: camp.worldID, now: now) } else { id = try camp.store.begin(place, with: log, worldID: camp.worldID, now: now) }
-        }
-        let isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true, sound: sound, heard: heard), terrain, points), at = bare.spot(0, 1.9)
-        isle.engine.player.place(x: at.x, z: at.y, facing: place.yaw + .pi, on: terrain)
-        isle.engine.write { $0.heading = place.yaw + .pi }
-        for _ in 0..<20 { isle.frame() }
-        return Site(isle: isle, camp: camp, place: place, names: names)
-    }
-    private func again(_ site: Site) throws -> Isle { try Isle(makeEngine(site.isle.terrain, camp: site.camp, isDressed: true), site.isle.terrain, site.isle.forage) }
-
     // MARK: - Building one
 
     /// **From the button to the store and back.** With a log on their shoulder they can begin one, and with the next they go on with it. Whoever
@@ -125,6 +43,72 @@ struct IslandShelterTests: DrivesAnIsland {
             #expect(was.name == now.name && simd_distance(was.lie.columns.3, now.lie.columns.3) < 1e-4 && simd_distance(was.lie.columns.0, now.lie.columns.0) < 1e-4)
             #expect(!other.engine.obstacles.isClear(x: Double(now.lie.columns.3.x), z: Double(now.lie.columns.3.z), radius: 0.1), "one can walk through it")
         }
+    }
+
+    /// The beam comes down on two posts, and it sounds like that.
+    @Test func woodOnWoodKnocks() throws {
+        let sound = Recorder(), site = try site(built: 2, sound: sound), engine = site.engine
+        try site.lift(2)
+        try site.walk(to: 0, 1.9)
+        sound.rewind()
+        engine.ask(.placeLog(try #require(site.shelters.all.first).id))
+        #expect(site.isle.wait(12) { !engine.player.isHauling } != nil && site.counts == [3])
+        #expect(sound.noises.filter { [.ram, .knock, .log].contains($0) } == [.knock], "\(sound.noises)")
+    }
+
+    /// Whoever walks is not offered a place for one: it would be somewhere else by the time that they had pushed the button.
+    @Test func whoWalksIsNotOfferedAPlace() async throws {
+        let heard = Heard(), site = try site(built: 0, heard: heard), engine = site.engine
+        try site.lift(0)
+        try site.walk(to: 0, 1.9)
+        await landed()
+        #expect(heard.last.offer.hold == .buildShelter, "\(heard.last.offer)")
+        let out = site.place.yaw
+        engine.write { ($0.heading, $0.input) = (out, SIMD2(0, 1)) }
+        site.isle.wait(2) { false }
+        await landed()
+        #expect(simd_length(engine.player.velocity) > 1 && heard.last.offer == Offer(tap: .putDown), "\(heard.last.offer)")
+    }
+
+    /// Nobody lays a fire right in front of it, or in it.
+    @Test func noFireIsLaidInFrontOfIt() throws {
+        let site = try site(built: 4, with: FireRules.price), engine = site.engine
+        engine.ask(.build)
+        site.isle.wait(0.5) { false }
+        #expect(engine.player.errands.isEmpty && engine.fires.count == 1)
+        try site.stand(at: 0, 5.5)
+        engine.ask(.build)
+        site.isle.wait(0.5) { false }
+        #expect(!engine.player.errands.isEmpty && engine.fires.count == 2, "there is room for one here")
+    }
+
+    /// **Nothing grows in it, and there are leaves on the ground.** Whoever draws the ground and the grass is told where that is.
+    @Test func theGroundInItIsItsOwn() throws {
+        let site = try site(built: Site.whole)
+        func floors(_ key: String) -> [SCNMatrix4] {
+            let all = site.engine.scene.rootNode.childNodes { node, _ in node.geometry != nil }.flatMap { $0.geometry?.materials ?? [] }
+            return all.compactMap { ($0.value(forKey: key) as? NSValue)?.scnMatrix4Value }
+        }
+        for key in ["gFloors", "meadowFloors"] {
+            let there = floors(key), middle = there.map { site.bare.own(SIMD2(Double($0.m11), Double($0.m12))) }
+            #expect(!there.isEmpty && there.allSatisfy { $0.m44 == 1 } && middle.allSatisfy { abs($0.x) < 0.25 && $0.y < 0 && $0.y > -Shelter.deep }, "\(key): \(there.map(\.m44)), \(middle)")
+        }
+    }
+
+    /// The outlines are as bright as the hour is.
+    @Test func atNightItsOutlinesAreDim() throws {
+        let site = try site(built: 0), outlines = site.engine.woodcutting!.nodes.outlines
+        func bright(at hour: Double) throws -> Float {
+            try site.turn(to: hour)
+            try site.lift(0)
+            try site.walk(to: 0, 1.9)
+            site.engine.write { $0.isHolding = true }
+            site.isle.wait(1) { false }
+            site.engine.write { $0.isHolding = false }
+            return try #require(outlines.childNodes.first { !$0.isHidden }?.geometry?.firstMaterial?.value(forKey: "outlineLight") as? NSValue).scnVector4Value.w
+        }
+        let day = try bright(at: 0.3), night = try bright(at: 0.85)
+        #expect(day > 0.8 && night < 0.5, "\(day) by day, and \(night) at night")
     }
 
     /// **As long as the button is held, all of it is to be seen.** When they let go of it, nothing is.
@@ -177,6 +161,8 @@ struct IslandShelterTests: DrivesAnIsland {
         try site.lift(4)
         try site.walk(to: 0, 1.9)
         isRefused([.takeLog(id), .placeLog(UUID()), .buildShelter])
+        try site.walk(to: 0, 5.5)
+        isRefused([.placeLog(id)])
     }
 
     // MARK: - Taking one apart
@@ -349,7 +335,9 @@ struct IslandShelterTests: DrivesAnIsland {
         })
         let foot = SIMD2(tree.thing.x, tree.thing.z), other = try #require(trees.first { hypot($0.thing.x - foot.x, $0.thing.z - foot.y) > 12 })
         // Which way it goes with nothing there.
-        let player = foot + SIMD2(0, -1), way = FellingRules.way(of: tree.thing, from: player, looking: 0, on: terrain, among: solid), middle = foot + SIMD2(sin(way), cos(way)) * 3.2
+        let player = foot + SIMD2(0, -1), way = FellingRules.way(of: tree.thing, from: player, looking: 0, on: terrain, among: solid)
+        // Where one of its posts is still missing: whatever stands there already is in the way of a tree in any case.
+        let ahead = SIMD2(sin(way), cos(way)) * 3.2, aside = SIMD2(cos(way), -sin(way)) * (Shelter.apart / 2), middle = foot + ahead + aside
         try camp.store.place(kind: .campfire, x: home.x, z: home.z, worldID: camp.worldID, now: Date(timeIntervalSinceNow: -100))
         try camp.store.fell(FelledTree(tree: other.name, mark: SIMD2(other.thing.x, other.thing.z + 1), way: 0, logs: [.init(x: other.thing.x, z: other.thing.z + 2, yaw: 0)]), worldID: camp.worldID, now: Date())
         try camp.store.begin(Shelter.Place(x: middle.x, z: middle.y, yaw: way), with: BuiltShelter.Log(name: LogName(tree: other.name, n: 0), isThinUp: true), worldID: camp.worldID, now: Date())

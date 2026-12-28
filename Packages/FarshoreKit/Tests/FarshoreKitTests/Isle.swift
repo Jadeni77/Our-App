@@ -11,6 +11,9 @@ import Testing
     private var time = 1.0
     /// How long a picture is.
     var pace = 1.0 / 30
+    /// What time it is, once their day goes by as the pictures do, and not by how long the computer takes for one.
+    private(set) var today = Date()
+    func keepTime() { engine.wallClock = { [unowned self] in today } }
     var place: SIMD2<Double> { SIMD2(engine.player.worldX, engine.player.worldZ) }
     /// Whether there is something in their hand for everybody to see.
     var isHolding: Bool { engine.player.person?.hands?.thing.map { $0.parent != nil && !$0.isHidden && $0.geometry != nil } == true }
@@ -41,6 +44,7 @@ import Testing
     func frame() {
         engine.renderer(renderer, updateAtTime: time)
         time += pace
+        today += pace
     }
 
     /// Beside it, that far off, with nothing in between.
