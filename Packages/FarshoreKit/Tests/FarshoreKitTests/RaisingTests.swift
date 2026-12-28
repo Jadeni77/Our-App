@@ -156,7 +156,7 @@ struct RaisingTests {
                 try plot.carry(to: spot)
                 plot.build()
                 plot.go(8) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
-                #expect(plot.player.getsRid != nil, "from \(spot) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+                try #require(plot.player.getsRid != nil, "from \(spot) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
                 #expect(plot.sight.y < -0.98)
                 plot.player.keepLog()
             }
@@ -174,7 +174,7 @@ struct RaisingTests {
                 try plot.carry(to: spot)
                 plot.build()
                 plot.go(9) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
-                #expect(plot.player.getsRid != nil, "from \(spot) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+                try #require(plot.player.getsRid != nil, "from \(spot) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
                 plot.player.keepLog()
             }
         }
@@ -209,7 +209,7 @@ struct RaisingTests {
             let from = plot.own
             plot.woodcutting.take(from: plot.id, by: plot.player, among: plot.obstacles)
             plot.go(5) { plot.player.carried != nil || plot.player.errands.isEmpty }
-            #expect(plot.player.carried != nil, "from \(from) to the last one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+            try #require(plot.player.carried != nil, "from \(from) to the last one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
         }
     }
 
@@ -227,7 +227,7 @@ struct RaisingTests {
             try #require(from.y > -0.6 && from.y < 0, "they are not in it: \(from)")
             plot.build()
             plot.go(12) { plot.player.getsRid != nil || plot.player.errands.isEmpty }
-            #expect(plot.player.getsRid != nil, "from \(from) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
+            try #require(plot.player.getsRid != nil, "from \(from) to the next one of \(built) logs: they are at \(plot.own), \(plot.player.errands.count)")
             plot.player.keepLog()
         }
     }
