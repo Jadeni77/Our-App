@@ -1,0 +1,333 @@
+import Foundation
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// The crabs as they live, without anything to be seen of them.
+struct CrabsTests {
+    /// A beach that goes straight north: the sea to the west of it. The water's edge is at 150, and five metres to the west of that it is as deep as a crab needs it.
+    static let beach: Shore = {
+        let n = 361, row: [UInt16] = (0..<n).map { x in
+            let high: Double = 12.0 + min(max((Double(x) - 150) * 0.18, -6), 2.5)
+            return UInt16(high / 64 * 65_535)
+        }
+        let field = HeightField(width: n, depth: n, samples: (0..<n).flatMap { _ in row })
+        return Shore(terrain: Terrain(field: field, definition: IslandDefinition(assetName: "beach", cellSize: 1, heightScale: 64, seaLevel: 12)), obstacles: .none)
+    }()
+    private static let homes = [SIMD2(151.2, 120.0), SIMD2(151.2, 180), SIMD2(151.2, 240)]
+    private static let picture = 1.0 / 30, fast = LocomotionRules.walkSpeed
+
+    private func some(_ homes: [SIMD2<Double>] = homes, day: Int = 1, on shore: Shore = beach) -> Crabs { Crabs(homes, day: day, on: shore) }
+    /// Metres of water over the ground that it is on.
+    private func depth(_ one: Crab, on shore: Shore = beach) -> Double { shore.sea - shore.ground(one.place) }
+    private func isOff(_ one: Crab) -> Bool { if case .flees = one.doing { true } else { false } }
+    private func threatens(_ one: Crab) -> Bool { if case .threatens = one.doing { true } else { false } }
+
+    /// Lets time go by, with somebody who goes where they are told to. `nil` ends it.
+    @discardableResult
+    private func live(_ crabs: inout Crabs, from start: SIMD2<Double>, seconds: Double, on shore: Shore = beach,
+                      steers: (Crabs, SIMD2<Double>) -> SIMD2<Double>?) -> SIMD2<Double> {
+        var at = start
+        for _ in 0..<Int(seconds / Self.picture) {
+            guard let velocity = steers(crabs, at) else { break }
+            at += velocity * Self.picture
+            crabs.step(Self.picture, near: .init(place: at, speed: simd_length(velocity)), on: shore)
+        }
+        return at
+    }
+    private func pass(_ crabs: inout Crabs, _ seconds: Double, on shore: Shore = beach, each: (Crabs) -> Void = { _ in }) {
+        for _ in 0..<Int(seconds / Self.picture) {
+            crabs.step(Self.picture, near: nil, on: shore)
+            each(crabs)
+        }
+    }
+    private func toward(_ goal: SIMD2<Double>, from at: SIMD2<Double>, _ pace: Double) -> SIMD2<Double> {
+        let way = goal - at, far = simd_length(way)
+        return far < 0.05 ? .zero : way / far * pace
+    }
+
+    // MARK: - Nobody about
+
+    /// They sit where the waves have just been, each of them at its own place, and another day not quite where they sat the day before.
+    @Test func theySitOnWetSand() {
+        var spots: Set<Int> = []
+        for day in 0..<12 {
+            let crabs = some(day: day)
+            #expect(crabs.all.map(\.id) == [0, 1, 2])
+            for (one, home) in zip(crabs.all, Self.homes) {
+                #expect(Self.beach.isWet(one.place) && simd_distance(one.place, home) < 3.1 && one.sunk == 0 && one.speed == 0, "day \(day): \(one)")
+                #expect((-0.41 ... -0.03).contains(depth(one)))
+                spots.insert(Int(one.place.y * 100))
+            }
+        }
+        #expect(spots.count > 30, "\(spots.count)")
+    }
+
+    /// The same day goes the same way, and another one does not.
+    @Test func aDayIsWhatItIs() {
+        func after(_ day: Int) -> [Crab] { var crabs = some(day: day); pass(&crabs, 60); return crabs.all }
+        #expect(after(3) == after(3) && after(3) != after(4))
+    }
+
+    /// They pick at the sand and go a few steps along the water, and are never in a hurry about it. Nor do they get far, or up the beach.
+    @Test func theyHaveSomethingToDo() {
+        var crabs = some(day: 2), was = crabs.all, fed: [Int: Double] = [:], gone: [Int: Double] = [:], fastest = 0.0, farthest = 0.0, isWet = true
+        pass(&crabs, 600) { crabs in
+            for (one, before) in zip(crabs.all, was) {
+                if case .feeds = one.doing { fed[one.id, default: 0] += Self.picture }
+                let step = simd_distance(one.place, before.place)
+                gone[one.id, default: 0] += step
+                fastest = max(fastest, step / Self.picture)
+                farthest = max(farthest, simd_distance(one.place, Self.homes[one.id]))
+                isWet = isWet && Self.beach.isWet(one.place)
+            }
+            was = crabs.all
+        }
+        for id in 0..<3 { #expect((90...450).contains(fed[id] ?? 0) && (4...60).contains(gone[id] ?? 0), "number \(id): \(fed[id] ?? 0) s, \(gone[id] ?? 0) m") }
+        #expect(isWet && farthest < 3.5, "\(farthest) m")
+        #expect((0.15...0.3).contains(fastest), "\(fastest) m/s")
+    }
+
+    /// **A crab goes sideways**, whatever it is up to, and never ahead or back.
+    @Test func theyGoSideways() {
+        var crabs = some(day: 5), was = crabs.all, worst = 0.0, left = 0.0, right = 0.0, n = 0
+        live(&crabs, from: SIMD2(170, 120), seconds: 600) { crabs, at in
+            for (one, before) in zip(crabs.all, was) {
+                let step = one.place - before.place, ahead = SIMD2(sin(one.heading), cos(one.heading)), side = SIMD2(cos(one.heading), -sin(one.heading))
+                worst = max(worst, abs(simd_dot(step, ahead)))
+                let along = simd_dot(step, side)
+                #expect(abs(along - one.speed * Self.picture) < 1e-9)
+                if along > 0 { left += along } else { right -= along }
+            }
+            was = crabs.all
+            n += 1
+            // From one of them to the next.
+            return toward(Self.homes[(n / 1_500) % 3], from: at, Self.fast)
+        }
+        #expect(worst < 1e-9, "\(worst) m in one picture")
+        #expect(left > 3 && right > 3, "\(left) m to its left and \(right) m to its right")
+    }
+
+    // MARK: - Somebody comes
+
+    /// **Whoever comes sends them into the sea**, from whichever side that is, and there nobody sees them any more.
+    @Test(arguments: [SIMD2(1.0, 0.0), SIMD2(0.7, 0.7), SIMD2(0, 1), SIMD2(0.05, -1), SIMD2(-1, 0.1)]) func whoeverComesSendsThemIntoTheSea(side: SIMD2<Double>) {
+        for day in 1...8 {
+            var crabs = some(day: day), second = 0.0, began: Double?, over: Double?, first = 99.0
+            let sat = crabs.all[1].place
+            live(&crabs, from: sat + side * 8, seconds: 30) { crabs, at in
+                second += Self.picture
+                let one = crabs.all[1], away = simd_distance(one.place, at)
+                if isOff(one), began == nil { (began, first) = (second, away) }
+                if one.sunk == 1 { over = second }
+                // They stop two metres short of it.
+                return over != nil ? nil : away > 2 ? toward(one.place, from: at, Self.fast) : .zero
+            }
+            #expect(began != nil && (3.0...3.8).contains(first), "day \(day): it lets them come to \(first) m")
+            #expect((over ?? 99) - (began ?? 0) < 16, "day \(day): \(over ?? 99) s")
+            #expect(depth(crabs.all[1]) > 0.8, "day \(day): \(depth(crabs.all[1])) m deep")
+            #expect(crabs.all[0].sunk == 0 && crabs.all[2].sunk == 0, "the others have noticed nothing")
+        }
+    }
+
+    /// **Nobody who runs up to one is too late.** From the land they have got to it before it is in water that is too deep, and they have some seconds.
+    @Test func whoeverRunsGetsToIt() {
+        for day in 1...8 {
+            var crabs = some(day: day), seconds = 0.0
+            live(&crabs, from: SIMD2(165, 172), seconds: 20) { crabs, at in
+                if crabs.nearest(to: at, on: Self.beach)?.id == 1 { seconds += Self.picture }
+                return crabs.all[1].sunk > 0 ? nil : toward(crabs.all[1].place, from: at, simd_distance(crabs.all[1].place, at) > 1.4 ? Self.fast : 0.8)
+            }
+            #expect(seconds > 2.5, "day \(day): \(seconds) s")
+        }
+    }
+
+    /// **Whoever stands still may watch them**, from two steps away.
+    @Test func whoeverStandsStillMayWatch() {
+        var isOffAtAll = false, fed = 0
+        for day in 1...6 {
+            var crabs = some(day: day)
+            let at = crabs.all[1].place + SIMD2(2.9, 0)
+            live(&crabs, from: at, seconds: 40) { crabs, _ in
+                isOffAtAll = isOffAtAll || isOff(crabs.all[1]) || threatens(crabs.all[1])
+                if case .feeds = crabs.all[1].doing { fed += 1 }
+                return .zero
+            }
+        }
+        #expect(!isOffAtAll && fed > 200)
+    }
+
+    /// It does not run past somebody who is in its way, if there is another one.
+    @Test func itDoesNotRunPastSomebody() {
+        for day in 1...8 {
+            var crabs = some(day: day), nearest = 99.0
+            let at = crabs.all[1].place + SIMD2(-3.4, 0.3)
+            // Out of the water, and then they stand there.
+            live(&crabs, from: at, seconds: 25) { crabs, at in
+                let one = crabs.all[1]
+                nearest = min(nearest, simd_distance(one.place, at))
+                return one.sunk == 1 ? nil : isOff(one) || nearest < 1.9 ? .zero : toward(one.place, from: at, Self.fast)
+            }
+            #expect(nearest > 1.3, "day \(day): \(nearest) m")
+            #expect(crabs.all[1].sunk == 1, "day \(day): it is still there")
+        }
+    }
+
+    /// **Somebody right beside it it threatens**: it turns to them and holds up its claws. After that it is off again.
+    @Test func itHoldsUpItsClaws() {
+        for day in 1...8 {
+            var crabs = some(day: day), longest = 0.0, now = 0.0, off = 9.0, wentOn = false
+            live(&crabs, from: crabs.all[1].place + SIMD2(6, -2), seconds: 12) { crabs, at in
+                let one = crabs.all[1], way = at - one.place
+                if threatens(one) {
+                    now += Self.picture
+                    longest = max(longest, now)
+                    #expect(one.speed.magnitude < 0.8)
+                    off = abs((atan2(way.x, way.y) - one.heading).remainder(dividingBy: 2 * .pi))
+                } else {
+                    if longest > 0, isOff(one) { wentOn = true }
+                    now = 0
+                }
+                return simd_length(way) > 0.8 ? toward(one.place, from: at, Self.fast) : .zero
+            }
+            #expect((1.5...4).contains(longest) && off < 0.15 && wentOn, "day \(day): for \(longest) s, \(off) radians off, \(wentOn)")
+        }
+    }
+
+    /// **They come back when nobody is there any more**, and out of the water it is a while before they do.
+    @Test func theyComeBack() {
+        for day in 1...6 {
+            var crabs = some(day: day), seconds = 0.0
+            func chase(_ crabs: inout Crabs) -> SIMD2<Double> {
+                live(&crabs, from: crabs.all[1].place + SIMD2(9, 0), seconds: 30) { crabs, at in
+                    crabs.all[1].sunk == 1 ? nil : simd_distance(crabs.all[1].place, at) > 2 ? toward(crabs.all[1].place, from: at, Self.fast) : .zero
+                }
+            }
+            let at = chase(&crabs)
+            #expect(crabs.nearest(to: at, on: Self.beach) == nil)
+            live(&crabs, from: at, seconds: 150) { _, _ in .zero }
+            #expect(crabs.all[1].sunk == 1, "day \(day): it comes out with somebody there")
+            pass(&crabs, 60)
+            #expect(crabs.all[1].sunk == 0 && Self.beach.isWet(crabs.all[1].place) && simd_distance(crabs.all[1].place, Self.homes[1]) < 3.5, "day \(day): \(crabs.all[1])")
+            // And from the moment that it is gone, if nobody waits for it.
+            var again = some(day: day)
+            _ = chase(&again)
+            for _ in 0..<Int(120 / Self.picture) where again.all[1].sunk == 1 {
+                again.step(Self.picture, near: nil, on: Self.beach)
+                seconds += Self.picture
+            }
+            #expect((20...90).contains(seconds), "day \(day): \(seconds) s")
+        }
+    }
+
+    // MARK: - Somebody takes one
+
+    /// **From when somebody reaches for it, it stays where it is**, with its claws up, and nobody else can have it. Then it is gone, and in its place there is
+    /// another one the next day.
+    @Test func whoeverIsTakenIsGone() throws {
+        var crabs = some(day: 3)
+        let at = crabs.all[1].place + SIMD2(2.2, 0.4)
+        let one = try #require(crabs.nearest(to: at, on: Self.beach))
+        #expect(one.id == 1)
+        crabs.reach(for: 1)
+        #expect(crabs.nearest(to: at, on: Self.beach) == nil)
+        live(&crabs, from: at, seconds: 6) { crabs, at in toward(crabs.all[1].place + SIMD2(0.5, 0), from: at, 1.4) }
+        #expect(simd_distance(crabs.all[1].place, one.place) < 0.12 && crabs.all[1].isCaught && crabs.all[1].sunk == 0)
+        let way = crabs.all[1].place + SIMD2(0.5, 0) - crabs.all[1].place
+        #expect(abs((atan2(way.x, way.y) - crabs.all[1].heading).remainder(dividingBy: 2 * .pi)) < 0.2, "it looks somewhere else")
+        crabs.take(1)
+        #expect(crabs.all[1].sunk == 1 && !crabs.all[1].isCaught)
+        pass(&crabs, 0.9 * SessionClock.dayLength)
+        #expect(crabs.all[1].sunk == 1 && crabs.all[0].sunk == 0)
+        var next = crabs
+        next.settle(day: 4, on: Self.beach)
+        #expect(next.all.allSatisfy { $0.sunk == 0 && Self.beach.isWet($0.place) })
+        // Whoever stays up all night sees it come out of the sea.
+        pass(&crabs, 0.2 * SessionClock.dayLength)
+        #expect(crabs.all[1].sunk == 0 && Self.beach.isWet(crabs.all[1].place))
+    }
+
+    /// Within reach is what is near enough and not too deep in the water.
+    @Test func whatIsWithinReach() {
+        var crabs = some([SIMD2(151.2, 180), SIMD2(151.2, 187)], day: 1)
+        let (a, b) = (crabs.all[0].place, crabs.all[1].place), middle = (a + b) / 2, way = simd_normalize(b - a)
+        #expect(crabs.nearest(to: a - way * 2.4, on: Self.beach)?.id == 0 && crabs.nearest(to: a - way * 2.6, on: Self.beach) == nil)
+        #expect(crabs.nearest(to: b + way, on: Self.beach)?.id == 1 && (simd_distance(a, b) < 5 || crabs.nearest(to: middle, on: Self.beach) == nil))
+        // As it goes into the sea.
+        var deepest = -9.0
+        live(&crabs, from: a + SIMD2(5, 0), seconds: 20) { crabs, at in
+            if crabs.nearest(to: crabs.all[0].place + SIMD2(1.4, 0), on: Self.beach)?.id == 0 { deepest = max(deepest, depth(crabs.all[0])) }
+            return simd_distance(crabs.all[0].place, at) > 1.4 ? toward(crabs.all[0].place, from: at, Self.fast) : .zero
+        }
+        #expect((0.25...0.45).contains(deepest), "\(deepest) m")
+    }
+
+    // MARK: - What is in their way
+
+    /// Where somebody has built something they sit beside it, and they run round it.
+    @Test func nothingIsInTheirWay() {
+        var shore = Self.beach
+        // A fire where one of them sits, and a trunk between the next one and the sea.
+        shore.obstacles.add(Obstacle(x: Self.homes[0].x, z: Self.homes[0].y, radius: 0.9))
+        for z in stride(from: -1.6, through: 1.6, by: 0.4) { shore.obstacles.add(Obstacle(x: 148.6, z: Self.homes[1].y + z, radius: 0.35)) }
+        for day in 1...10 {
+            var crabs = some(day: day, on: shore), isClear = true
+            #expect(crabs.all.allSatisfy { shore.isWet($0.place) }, "day \(day)")
+            for id in 0..<2 {
+                live(&crabs, from: crabs.all[id].place + SIMD2(9, 0), seconds: 30, on: shore) { crabs, at in
+                    let one = crabs.all[id]
+                    isClear = isClear && shore.obstacles.isClear(x: one.place.x, z: one.place.y, radius: 0.02)
+                    return one.sunk == 1 ? nil : simd_distance(one.place, at) > 2 ? toward(one.place, from: at, Self.fast) : .zero
+                }
+                #expect(crabs.all[id].sunk == 1, "day \(day), number \(id): \(crabs.all[id])")
+            }
+            #expect(isClear, "day \(day)")
+        }
+    }
+
+    // MARK: - From one picture to the next
+
+    /// **Nothing about them ever jumps**, whatever happens to them.
+    @Test func nothingJumps() {
+        for day in 1...6 {
+            var crabs = some(day: day), was = crabs.all, worst = (gone: 0.0, turned: 0.0, faster: 0.0, sunk: 0.0)
+            var random = SeededRandom(seed: UInt64(day)), goal = SIMD2(155.0, 180.0), rest = 0.0
+            live(&crabs, from: goal, seconds: 600) { crabs, at in
+                for (one, before) in zip(crabs.all, was) {
+                    worst.gone = max(worst.gone, simd_distance(one.place, before.place) / Self.picture)
+                    worst.turned = max(worst.turned, abs((one.heading - before.heading).remainder(dividingBy: 2 * .pi)) / Self.picture)
+                    worst.faster = max(worst.faster, abs(one.speed - before.speed) / Self.picture)
+                    worst.sunk = max(worst.sunk, abs(one.sunk - before.sunk) / Self.picture)
+                }
+                was = crabs.all
+                rest -= Self.picture
+                if simd_distance(goal, at) < 0.6 {
+                    (goal, rest) = (crabs.all[Int(random.nextDouble() * 3)].place + SIMD2(random.nextDouble() * 6 - 1, random.nextDouble() * 6 - 3), 8 * random.nextDouble())
+                }
+                return rest > 0 ? .zero : toward(goal, from: at, random.nextDouble() < 0.5 ? 1.4 : Self.fast)
+            }
+            #expect((0.6...0.85).contains(worst.gone), "day \(day): \(worst.gone) m/s")
+            #expect(worst.turned < 6.1 && worst.faster < 7.1 && worst.sunk < 1.6, "day \(day): \(worst)")
+        }
+    }
+
+    // MARK: - On the island
+
+    /// **Every place of theirs is at the edge of the water**, with a way out into the sea, and some of them near where somebody comes ashore.
+    @Test func everyPlaceIsAtTheWater() throws {
+        let shore = GullsTests.island, homes = IslandDefinition.farshore02.crabs, landing = try #require(IslandDefinition.farshore02.landing)
+        #expect((5...8).contains(homes.count))
+        for (n, home) in homes.enumerated() {
+            #expect(shore.isWet(home), "number \(n) at \(home): \(shore.ground(home) - shore.sea) m up")
+            let way = try #require(shore.wayOut(from: home, past: nil), "number \(n) has no way out")
+            #expect((2...7).contains(simd_distance(way, home)), "number \(n): \(simd_distance(way, home)) m")
+            #expect(simd_distance(home, landing) > 18, "somebody comes ashore on top of it")
+            for other in homes where other != home { #expect(simd_distance(home, other) > 12) }
+            // Room for whoever wants to get at it.
+            #expect(shore.obstacles.isClear(x: home.x, z: home.y, radius: 2), "number \(n)")
+        }
+        #expect(homes.filter { simd_distance($0, landing) < 60 }.count >= 3)
+        let crabs = Crabs(homes, day: 1, on: shore)
+        #expect(crabs.all.allSatisfy { shore.isWet($0.place) })
+    }
+}
