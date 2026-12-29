@@ -23,6 +23,12 @@ struct SuppliesTests {
         #expect(stock == Stock(wood: 3, stone: 7))
         #expect(stock + Stock(wood: 1) == Stock(wood: 4, stone: 7))
         #expect(stock - Stock(stone: 5) == Stock(wood: 3, stone: 2))
+        #expect(stock + Stock(meat: 4) - Stock(meat: 1) == Stock(wood: 3, stone: 7, meat: 3))
+        for supply in Supply.allCases {
+            var one = Stock.none
+            one[supply] += 1
+            #expect(one == .one(supply) && one[supply] == 1 && Supply.allCases.reduce(0) { $0 + one[$1] } == 1)
+        }
     }
 
     /// Two players' records can add up to less than nothing (F5). Nobody carries less
@@ -30,6 +36,7 @@ struct SuppliesTests {
     @Test func lessThanNothingIsNothing() {
         #expect(Stock(wood: -2, stone: 3).atLeastNothing == Stock(wood: 0, stone: 3))
         #expect(Stock(wood: 1, stone: -1).atLeastNothing == Stock(wood: 1, stone: 0))
+        #expect(Stock(wood: 1, meat: -1).atLeastNothing == Stock(wood: 1))
     }
 
     @Test func thereIsRoomForEightOfEach() {
@@ -37,6 +44,7 @@ struct SuppliesTests {
         #expect(!PackRules.hasRoom(for: .wood, beside: Stock(wood: 8, stone: 0)))
         #expect(PackRules.hasRoom(for: .stone, beside: Stock(wood: 8, stone: 7)))
         #expect(!PackRules.hasRoom(for: .stone, beside: Stock(wood: 0, stone: 8)))
+        #expect(PackRules.hasRoom(for: .meat, beside: Stock(wood: 8, stone: 8, meat: 7)) && !PackRules.hasRoom(for: .meat, beside: Stock(meat: 8)))
         // Two islands' worth of records can come together to more than that.
         #expect(!PackRules.hasRoom(for: .wood, beside: Stock(wood: 11)))
     }
@@ -44,7 +52,7 @@ struct SuppliesTests {
     /// **These words are in people's saved islands.** Another word for wood is a stock
     /// of nothing.
     @Test func theWordsInTheStoreAreForGood() {
-        #expect(Supply.allCases.map(\.rawValue) == ["wood", "stone"])
+        #expect(Supply.allCases.map(\.rawValue) == ["wood", "stone", "meat"])
     }
 
     // MARK: - What is theirs, and where it is
@@ -75,11 +83,27 @@ struct SuppliesTests {
 
     /// **An axe is theirs for good.** It is neither wood nor stone, and does not lie about anywhere.
     @Test func theAxeStaysWithThem() {
-        #expect(!Belongings(owned: Stock(wood: 3)).hasAxe)
-        var things = Belongings(owned: Stock(wood: 3), hasAxe: true)
+        #expect(Belongings(owned: Stock(wood: 3)).tools.isEmpty)
+        var things = Belongings(owned: Stock(wood: 3), tools: [.axe])
         things.drop(atX: 10, z: 20)
-        #expect(things.hasAxe && things.carried == .none)
+        #expect(things.tools == [.axe] && things.carried == .none)
         #expect(things.dropped?.stock == Stock(wood: 3))
+    }
+
+    /// **A spear that was thrown is not on their back.** It is where it came down, whatever becomes of them.
+    @Test func aSpearIsWhereItCameDown() {
+        var things = Belongings(owned: Stock(wood: 3), tools: [.axe, .spear])
+        #expect(things.thrown == nil && things.atHand == [.axe, .spear])
+        things.thrown = .flies
+        #expect(things.atHand == [.axe] && things.tools == [.axe, .spear])
+        things.thrown = .lies(SIMD2(4, 5))
+        things.drop(atX: 10, z: 20)
+        #expect(things.thrown == .lies(SIMD2(4, 5)) && things.atHand == [.axe])
+        things.takeBack()
+        #expect(things.thrown == .lies(SIMD2(4, 5)), "that was the wood")
+        things.thrown = nil
+        #expect(things.atHand == [.axe, .spear])
+        #expect(Belongings(owned: .none).atHand == [])
     }
 
     /// There is one bundle to look for and never two. Whoever goes down with nothing on

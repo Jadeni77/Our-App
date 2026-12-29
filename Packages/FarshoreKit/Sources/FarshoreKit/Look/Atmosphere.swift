@@ -19,9 +19,9 @@ final class Atmosphere {
     private let terrain: Terrain
     private weak var scene: SCNScene?
     /// Everything that fades into the distance and is lit by the fires, how much
-    /// light comes through it from behind, and what it calls the sun if it asks where that is.
+    /// light comes through it from behind, and whether it is what a deer wears.
     private var outdoors: [ObjectIdentifier: Outdoors] = [:]
-    private typealias Outdoors = (material: SCNMaterial, through: Float, sun: String?)
+    private typealias Outdoors = (material: SCNMaterial, through: Float, isCoat: Bool)
     /// What whoever is playing is made of, and what they carry.
     private var playing: [ObjectIdentifier: Firelight.Thing] = [:]
     /// Pools, which are lit the way the sea is.
@@ -88,7 +88,7 @@ final class Atmosphere {
     func dress(_ material: SCNMaterial) {
         // Everything that is painted as a leaf is as thin as one.
         let isLeaf = material.shaderModifiers?[.lightingModel] == Shaders.leafLight, isCoat = material.shaderModifiers?[.surface] == Shaders.coat
-        let thing: Outdoors = (material, isLeaf ? 0.8 : 0, isCoat ? "coatSun" : nil)
+        let thing: Outdoors = (material, isLeaf ? 0.8 : 0, isCoat)
         guard outdoors.updateValue(thing, forKey: ObjectIdentifier(material)) == nil else { return }
         // No fire, until somebody says.
         material.setValue(NSValue(scnMatrix4: SCNMatrix4(simd_float4x4())), forKey: "fires")
@@ -180,7 +180,10 @@ final class Atmosphere {
     private func fill(_ thing: Outdoors) {
         fillAir(thing.material)
         set(thing.material, "outdoorLook", SIMD4(exp2(-exposure), thing.through, 0, 0))
-        if let sun = thing.sun { set(thing.material, sun, SIMD4(state.key, 0)) }
+        guard thing.isCoat else { return }
+        set(thing.material, "coatSun", SIMD4(state.key, 0))
+        // Of grass and sand, less what lies in the shadow of whoever stands there.
+        set(thing.material, "coatGround", SIMD4(state.keyColor * state.onTheGround * SIMD3(0.30, 0.27, 0.19), 0))
     }
 
     private func fillAir(_ material: SCNMaterial) {

@@ -23,6 +23,8 @@ final class DeerBody {
     private var gaze: Float = 0
     /// How much lower it goes for a hillside: see `Hooves`.
     private var low: Float = 0
+    /// How it was held in the last picture, on the flat.
+    private var held: Figure.Pose
     private var last: (place: SIMD2<Double>, heading: Double)?
     /// What went by while it was too far away for every picture.
     private var missed = (seconds: 0.0, metres: 0.0, turned: 0.0, pictures: 0)
@@ -31,11 +33,13 @@ final class DeerBody {
     static let full: Float = 26, again: Float = 23
     /// Farther off it is not drawn at all: it is as tall as a few dots there.
     static let gone: Float = 170
+    /// Seconds from when it is hit until its side comes down on the ground.
+    private static let lands = 0.92
 
     init(_ model: DeerModel, paint: SCNMaterial, startingAt clock: Double) {
         (self.model, self.clock) = (model, clock)
         let still = model.stand.pose(at: 0)
-        stance = Stance(still.ankles)
+        (stance, held) = (Stance(still.ankles), still)
         bones = Skin.bones(of: model.figure)
         (near, far) = (model.skin("near", paint, on: bones), model.skin("far", paint, on: bones))
         far.isHidden = true
@@ -47,9 +51,9 @@ final class DeerBody {
 
     /// - Parameters:
     ///   - ground: how high it is there, in the world.
-    /// - Returns: whether it has just come down on its forelegs, running.
+    /// - Returns: what there is to hear of it: that it has just come down on its forelegs, running, or on its side.
     @discardableResult
-    func live(_ deer: Deer, seconds: Double, eye: SIMD3<Float>, ground: (SIMD2<Double>) -> Double) -> Bool {
+    func live(_ deer: Deer, seconds: Double, eye: SIMD3<Float>, ground: (SIMD2<Double>) -> Double) -> Noise? {
         let foot = ground(deer.place), at = SIMD3(Float(deer.place.x), Float(foot), Float(deer.place.y)), away = simd_distance(at, eye)
         node.simdTransform = simd_float4x4(simd_quatf(angle: Float(deer.heading), axis: SIMD3(0, 1, 0)))
         node.simdPosition = at
@@ -60,14 +64,18 @@ final class DeerBody {
         (near.isHidden, far.isHidden) = away < (near.isHidden ? Self.again : Self.full) ? (false, true) : (true, false)
         // It has been put there, and has not run all that way.
         if isNew { rest(deer) }
-        guard !node.isHidden else { return false }
+        guard !node.isHidden else { return nil }
         let way = deer.place - before.place, turned = deer.heading - before.heading, (sine, cosine) = (sin(deer.heading), cos(deer.heading))
         stance.leave(SIMD2(Float(way.x * cosine - way.y * sine), Float(way.x * sine + way.y * cosine)), turning: Float(turned))
         // From far off nobody sees every one of its steps.
         missed = (missed.seconds + seconds, missed.metres + simd_length(way), missed.turned + turned, missed.pictures + 1)
-        guard missed.pictures >= (away < 45 ? 1 : away < 90 ? 2 : 4), missed.seconds > 0 else { return false }
+        guard missed.pictures >= (away < 45 ? 1 : away < 90 ? 2 : 4), missed.seconds > 0 else { return nil }
         defer { missed = (0, 0, 0, 0) }
-        return move(deer, foot, ground)
+        if case .falls(let long) = deer.doing {
+            fall(deer, long, foot, ground)
+            return long >= Self.lands && long - missed.seconds < Self.lands ? .collapse : nil
+        }
+        return move(deer, foot, ground) ? .hooves : nil
     }
 
     /// Small, there, and with both skins, for a picture that nobody sees.
@@ -98,6 +106,7 @@ final class DeerBody {
         case .looks: isKeen = 1
         case .walks: break
         case .flees: isAfraid = true
+        case .falls: break
         }
         down = isDown ? min(down + seconds / 1.15, 1) : max(down - seconds / (isAfraid ? 0.32 : 0.95), 0)
         keen += (isKeen - keen) * (1 - exp(-seconds * (isAfraid ? 9 : 3)))
@@ -117,13 +126,35 @@ final class DeerBody {
         }
         pose.ankles = stance.spots
         look(&pose, deer, seconds, lower)
-
-        let (sine, cosine) = (sin(deer.heading), cos(deer.heading))
-        wear(model.hooves.settle(pose, low: &low, seconds: seconds) { spot in
-            let x = Double(spot.x), z = Double(spot.y)
-            return Float(ground(deer.place + SIMD2(x * cosine + z * sine, z * cosine - x * sine)) - foot)
-        })
+        held = pose
+        wear(model.hooves.settle(pose, low: &low, seconds: seconds) { Self.rise($0, deer, foot, ground) })
         return isRunning(deer) && hasLanded(before, legs.mix.last)
+    }
+
+    /// How much higher than its own feet the ground is, at a spot in its own space.
+    private static func rise(_ spot: SIMD2<Float>, _ deer: Deer, _ foot: Double, _ ground: (SIMD2<Double>) -> Double) -> Float {
+        let x = Double(spot.x), z = Double(spot.y), (sine, cosine) = (sin(deer.heading), cos(deer.heading))
+        return Float(ground(deer.place + SIMD2(x * cosine + z * sine, z * cosine - x * sine)) - foot)
+    }
+
+    /// Out of whatever it was at it falls onto its side, away from where it was hit from. All of it comes to lie along the ground, whichever way that
+    /// goes there.
+    private func fall(_ deer: Deer, _ long: Double, _ foot: Double, _ ground: (SIMD2<Double>) -> Double) {
+        func rise(_ spot: SIMD2<Float>) -> Float { Self.rise(spot, deer, foot, ground) }
+        let lies = Float(simd_smoothstep(0.1, 0.5, long)), reach: Float = 0.45
+        let (left, right, front, back) = (rise(SIMD2(reach, 0)), rise(SIMD2(-reach, 0)), rise(SIMD2(0, reach)), rise(SIMD2(0, -reach)))
+        let slope = SIMD2(left - right, front - back) / (2 * reach) * lies, high = (left + right + front + back) / 4 * lies
+        let tilt = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(SIMD3(-slope.x, 1, -slope.y)))
+        node.simdOrientation = simd_quatf(angle: Float(deer.heading), axis: SIMD3(0, 1, 0)) * tilt
+        node.simdPosition.y = Float(foot) + high
+        let clip = deer.fallsLeft ? model.fall.left : model.fall.right
+        // Its head may still be down in the grass, and does not come up any more.
+        var pose = held.toward(clip.pose(at: long), Float(simd_smoothstep(0, 0.55, long)))
+        let places = model.figure.joints(of: pose).places
+        pose.ankles = clip.feet.map { places[$0] }
+        // It stands on the hillside until its legs fold up. There is no bending those any more.
+        let stands = model.hooves.settle(pose, low: &low, seconds: missed.seconds) { rise($0) - high - simd_dot(slope, $0) }
+        wear(stands.toward(pose, Float(simd_smoothstep(0.2, 0.4, long))))
     }
 
     /// What its legs do under way: all of the paces that it is in just now. `nil` while it stands.
@@ -156,7 +187,7 @@ final class DeerBody {
                 wanted = Float(min(max(off, -2.2), 2.2))
             }
         case .minds: wanted = 0.75 * Float(sin(clock * 0.9 + Double(deer.id) * 2))
-        case .grazes, .walks, .flees: break
+        case .grazes, .walks, .flees, .falls: break
         }
         let most = Float(seconds) * 4.5
         gaze += min(max((wanted - gaze) * Float(1 - exp(-seconds * 7)), -most), most)

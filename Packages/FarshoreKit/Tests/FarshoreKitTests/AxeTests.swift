@@ -89,7 +89,7 @@ struct AxeTests {
     /// **Nothing is made while somebody is looking.** And each has a paint of its own, because one
     /// may be in the light of a fire and the other not.
     @Test func aSecondOneCostsNothing() throws {
-        let props = try #require(island), one = try #require(PackKit(props, in: .module).axes.last), other = try #require(PackKit(props, in: .module).axes.last)
+        let props = try #require(island), one = PackKit(props, in: .module).axe, other = PackKit(props, in: .module).axe
         #expect(one !== other && one.sources(for: .vertex)[0] === other.sources(for: .vertex)[0])
         #expect(one.elements.count == 3 && one.materials.count == 3)
         #expect(zip(one.materials, other.materials).allSatisfy { $0 !== $1 })

@@ -42,9 +42,9 @@ struct GreeneryTests {
             /// The ground rises to the right.
             var turn: Float { self == .uphill ? -.pi / 2 : 0 }
         }
-        /// Whether there is anything to be seen at each dot of a picture.
+        /// Whether there is anything to be seen at each dot of a picture that is so many metres wide.
         struct Seen {
-            let isThere: [Bool]
+            let isThere: [Bool], wide: Float
 
             /// How much of the ground is covered, that many metres from a spot that is
             /// so far from the middle of the picture.
@@ -69,7 +69,7 @@ struct GreeneryTests {
             private func covered(where isMeant: (SIMD2<Float>) -> Bool) -> Double {
                 var (all, some) = (0, 0)
                 for (i, isThere) in isThere.enumerated() {
-                    let at = (SIMD2(Float(i % Field.dots), Float(i / Field.dots)) + 0.5) * (Field.wide / Float(Field.dots)) - Field.wide / 2
+                    let at = (SIMD2(Float(i % Field.dots), Float(i / Field.dots)) + 0.5) * (wide / Float(Field.dots)) - wide / 2
                     guard isMeant(at) else { continue }
                     all += 1
                     if isThere { some += 1 }
@@ -81,7 +81,17 @@ struct GreeneryTests {
             /// the picture, that many dots from its left edge.
             func lowest(_ x: Int) -> Float? {
                 guard let row = (0..<Field.dots).last(where: { isThere[$0 * Field.dots + x] }) else { return nil }
-                return Field.wide / 2 - Float(row + 1) * (Field.wide / Float(Field.dots))
+                return wide / 2 - Float(row + 1) * (wide / Float(Field.dots))
+            }
+
+            /// How many squares of seven dots by seven there are, no farther than that from the middle, with no gap in them at all.
+            func sheets(within far: Float) -> Int {
+                let half = 3, middle = Field.dots / 2, n = Int(far / wide * Float(Field.dots))
+                return (middle - n...middle + n).reduce(0) { sum, row in
+                    sum + (middle - n...middle + n).filter { column in
+                        (row - half...row + half).allSatisfy { y in (column - half...column + half).allSatisfy { isThere[y * Field.dots + $0] } }
+                    }.count
+                }
             }
 
             /// How much of the whole picture that is.
@@ -109,7 +119,6 @@ struct GreeneryTests {
             eye.camera = SCNCamera()
             IslandLook.configure(camera: eye.camera!)
             eye.camera?.usesOrthographicProjection = true
-            eye.camera?.orthographicScale = Double(Self.wide / 2)
             scene.rootNode.addChildNode(eye)
             renderer.scene = scene
             renderer.pointOfView = eye
@@ -131,16 +140,20 @@ struct GreeneryTests {
             }
         }
 
-        func look(_ view: View = .above, at spot: SIMD2<Float>, fires: [SIMD2<Float>] = [], shelters: [Shelter] = [], floors: [Floor] = []) throws -> Seen {
+        /// - Parameters:
+        ///   - wide: how many metres of it are to be seen, from side to side.
+        ///   - somebody: where whoever is playing stands, if that is to be seen.
+        func look(_ view: View = .above, at spot: SIMD2<Float>, wide: Float = Field.wide, somebody: SIMD2<Float>? = nil, fires: [SIMD2<Float>] = [], shelters: [Shelter] = [], floors: [Floor] = []) throws -> Seen {
             let ground = SIMD3(spot.x, Float(terrain.height(atX: Double(spot.x), z: Double(spot.y))), spot.y)
             // Leaves part for the camera, and between it and whoever is playing: so it
             // is a good way off, and they are somewhere else.
             eye.simdPosition = ground + view.stand
             eye.simdEulerAngles = SIMD3(view.tilt, view.turn, 0)
             eye.camera?.usesOrthographicProjection = view != .upwards && view != .uphill
+            eye.camera?.orthographicScale = Double(wide / 2)
             eye.camera?.fieldOfView = 40
             eye.camera?.zFar = view == .uphill ? 0.6 : 200
-            let player = ground + SIMD3(40, 0, 0)
+            let player = somebody.map { SIMD3($0.x, ground.y, $0.y) } ?? ground + SIMD3(40, 0, 0)
             atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
             props.apply(eye: eye.simdPosition, player: player, seconds: 0, sky: atmosphere.state)
             greenery.apply(eye: eye.simdPosition, player: player, fires: fires.map { FirePosition(id: UUID(), x: Double($0.x), z: Double($0.y)) },
@@ -154,7 +167,7 @@ struct GreeneryTests {
                 for i in dot..<dot + 3 where abs(Int(with[i]) - Int(without[i])) > 3 { return true }
                 return false
             }
-            return Seen(isThere: stride(from: 0, to: with.count, by: 4).map(isThere))
+            return Seen(isThere: stride(from: 0, to: with.count, by: 4).map(isThere), wide: wide)
         }
 
         private func photograph() throws -> [UInt8] {
@@ -232,6 +245,19 @@ struct GreeneryTests {
         }.sorted()
         #expect(over.count > Field.dots / 2)
         #expect(abs(over[over.count / 2]) < 0.05, "\(over[over.count / 2]) m over the ground")
+    }
+
+    /// It gives way to whoever stands in it, and every blade stays in one piece. The two edges of a blade right under them went to both sides of them: in nearly
+    /// every other place one of them was twice as wide as it is or more, and now and then a pale sheet as wide as a hand.
+    @Test func grassGivesWayInOnePiece() throws {
+        let field = try Field(), spots = (0..<48).map { Self.meadow + SIMD2(Float($0 % 8), Float($0 / 8)) * 0.37 }
+        field.only(Shaders.bladeShape)
+        let there = try spots.map { try field.look(at: $0, wide: 1.25, somebody: $0) }, usual = try spots.map { try field.look(at: $0, wide: 1.25) }
+        let sheets = there.map { $0.sheets(within: 0.5) }
+        // A few blades that lie across one another have no gap between them either.
+        #expect(sheets.max()! < 30, "\(sheets), and with nobody there \(usual.map { $0.sheets(within: 0.5) }.max()!)")
+        func under(_ seen: [Field.Seen]) -> Double { seen.map { $0.covered(0..<0.12) }.reduce(0, +) }
+        #expect(under(there) < under(usual) * 0.85, "\(under(there)) of \(under(usual))")
     }
 
     /// Looking up at the stars brings the camera down to where the grass is, and a blade

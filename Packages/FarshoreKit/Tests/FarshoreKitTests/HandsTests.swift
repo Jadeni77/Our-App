@@ -22,8 +22,8 @@ import Testing
         let palms: [SIMD3<Float>], tips: [SIMD3<Float>]
         /// How what they have in their hand lies there, and the corners of it.
         let lie: simd_float4x4?, thing: [SIMD3<Float>]
-        /// How their axe lies there, on their back or in their hands.
-        let axe: simd_float4x4
+        /// How their axe lies there, on their back or in their hands, and their spear.
+        let axe: simd_float4x4, spear: simd_float4x4
         let heard: Person.Sounds
         var middle: SIMD3<Float> { thing.reduce(.zero, +) / Float(max(thing.count, 1)) }
     }
@@ -38,7 +38,7 @@ import Testing
         let island = try #require(Self.island)
         person = try #require(Person(who, in: .module))
         harness = try #require(Harness(island, on: person, in: .module))
-        harness.show(Stock(wood: 3, stone: 2), hasAxe: true)
+        harness.show(Stock(wood: 3, stone: 2), tools: [.axe])
         person.harness = harness
         (figure, bones) = (person.figure, person.bones)
         stand()
@@ -75,7 +75,8 @@ import Testing
         }
         let time = heard.isAtIt ? 0 : (looks.last?.time ?? -100) + Self.frame
         looks.append(Look(time: time, joints: joints, palms: ["R Hand", "L Hand"].map { at($0, SIMD3(0.095, 0.035, 0)) },
-                          tips: ["R Finger22", "L Finger22"].map { at($0, SIMD3(0.025, 0, 0)) }, lie: thing?.simdWorldTransform, thing: corners, axe: harness.axe.simdWorldTransform, heard: heard))
+                          tips: ["R Finger22", "L Finger22"].map { at($0, SIMD3(0.025, 0, 0)) }, lie: thing?.simdWorldTransform, thing: corners, axe: harness.axe.simdWorldTransform,
+                          spear: harness.spear.simdWorldTransform, heard: heard))
     }
 
     /// From standing down for it, and up again.
@@ -125,6 +126,33 @@ import Testing
     }
 }
 
+/// What there is of somebody that something long could go through: skin and clothes, as the bone has them that they go with the most. But for the right
+/// forearm and the hand on it: those are about it anyway.
+@MainActor struct Flesh {
+    private var parts: [(name: String, bone: Int, points: [SIMD3<Float>])] = []
+
+    init(_ somebody: Handy) {
+        let figure = somebody.person.figure
+        for name in ["Head", "Neck", "Spine2", "Spine1", "Spine", "Pelvis", "L Clavicle", "R Clavicle", "L UpperArm", "L Forearm", "R UpperArm", "R Thigh", "L Thigh"] {
+            let bone = somebody.bone(name), own = figure.points.indices.filter { i in (0..<4).contains { figure.holds[i][$0] == UInt16(bone) && figure.weights[i][$0] > 0.55 } }
+            parts.append((name, bone, stride(from: 0, to: own.count, by: 4).map { simd_make_float3(figure.unposed[bone] * SIMD4(figure.points[own[$0]], 1)) }))
+        }
+    }
+
+    /// How near something comes to it in that picture that goes from there to there, and to what of it.
+    func apart(_ look: Handy.Look, _ low: SIMD3<Float>, _ high: SIMD3<Float>) -> (off: Float, name: String) {
+        var near = (off: Float.infinity, name: "")
+        for (name, bone, points) in parts {
+            let back = look.joints.turns[bone].inverse, a = back.act(low - look.joints.places[bone]), b = back.act(high - look.joints.places[bone])
+            for point in points {
+                let off = distance(point, a, b)
+                if off < near.off { near = (off, name) }
+            }
+        }
+        return near
+    }
+}
+
 /// How far a spot is from the line between two others.
 func distance(_ spot: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
     let way = b - a, part = min(max(simd_dot(spot - a, way) / simd_length_squared(way), 0), 1)
@@ -141,8 +169,9 @@ private extension simd_float4x4 {
 @MainActor
 struct HandsTests {
     private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .lay, .clear, .gather]
-    /// And an axe, for which there is nothing there but what they have on their back: see `MakingTests`.
-    private static let all = everything + [.make]
+    /// And an axe and a spear, for which there is nothing there but what they have on their back: see `MakingTests`.
+    private static let making: [Person.Act] = [.make(.axe), .make(.spear)]
+    private static let all = everything + making
     /// From when they are asked for it until they stand again as if nothing had been.
     private static func whole(_ act: Person.Act) -> Double { Person.busy(act) + 3.1 }
     /// What they are at for a while, with both hands, and leave where it is.
@@ -345,7 +374,7 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.all {
             var closest = (off: Float.infinity, what: "")
-            let last = act == .stoke ? 0.4 : [.lay, .clear, .make].contains(act) ? Person.busy(act) + 0.8 : 0.9
+            let last = act == .stoke ? 0.4 : ([.lay, .clear] + Self.making).contains(act) ? Person.busy(act) + 0.8 : 0.9
             for look in try somebody.go(act, Handy.usual + (act == .eat ? 0.07 : 0), seconds: Self.whole(act)) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
@@ -353,7 +382,7 @@ struct HandsTests {
                         let off = distance(spot, a, b) - thick
                         if off < closest.off { closest = (off, "\(act): the \(what) is \(-off) m into the \(limb.from) after \(look.time) s") }
                     }
-                    for hand in ([.stone, .make] + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
+                    for hand in ([.stone] + Self.making + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
                         see(look.joints.places[somebody.bone(hand)] + look.joints.turns[somebody.bone(hand)].act(SIMD3(0.07, 0, 0)), limb.thick, hand)
                     }
                     // The middle of a stone, and that is a hand's breadth inside it.
@@ -412,7 +441,7 @@ struct HandsTests {
     /// their back, the way those lie, and no longer than they are. One picture later it is one of
     /// them, and nobody should see it jump.
     @Test(arguments: Person.Who.allCases) func aStickEndsUpInTheBundle(_ who: Person.Who) throws {
-        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.wood])
+        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.bundle])
         for angle in [0.2, 1.2, 2.4] as [Float] {
             somebody.stand()
             somebody.person.perform(.stick)
@@ -433,7 +462,7 @@ struct HandsTests {
     /// is, and there it is taken away in the same picture. The fire has it in the picture in which
     /// they are there, so in that one it is out of their hand.
     @Test(arguments: Person.Who.allCases) func aStickForAFireComesOutOfTheBundle(_ who: Person.Who) throws {
-        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.wood]), looks: [Handy.Look]
+        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.bundle]), looks: [Handy.Look]
         var off = Float.infinity
         somebody.person.perform(.stoke)
         for _ in 0..<90 {
@@ -499,7 +528,7 @@ struct HandsTests {
             let (grasp, aim) = somebody.there(for: act)
             for _ in 0..<Int((Person.busy(act) + 2.4) / Handy.frame) { somebody.step(to: somebody.looks.contains { $0.heard.isAtIt } ? nil : grasp, aim: aim) }
             // His right hand is off to his back at once for some of them, and comes past his shoulder.
-            for name in names where !(name.hasPrefix("R") && [.stick, .stoke, .make].contains(act)) {
+            for name in names where !(name.hasPrefix("R") && ([.stick, .stoke] + Self.making).contains(act)) {
                 let at = somebody.looks.map { $0.joints.places[somebody.bone(name)] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
                 let starts = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }, worst = starts.indices.max { starts[$0] < starts[$1] }!
                 #expect(starts.prefix(12).max()! < 0.005, "\(who), \(act): the \(name) starts by \(starts.prefix(12).max()!) m as they begin")

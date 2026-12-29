@@ -35,7 +35,7 @@ struct FellingATreeTests {
         init(after felled: [FelledTree] = [], near camp: SIMD2<Double> = SIMD2(32, 20)) throws {
             let props = try #require(Handy.island), person = try #require(Person(.woman, in: .module))
             harness = try #require(Harness(props, on: person, in: .module))
-            harness.show(.none, hasAxe: true)
+            harness.show(.none, tools: [.axe])
             person.harness = harness
             player.wear(person)
             greenery = Greenery(things: trees.map(\.thing), terrain: terrain, props: props, in: .module)

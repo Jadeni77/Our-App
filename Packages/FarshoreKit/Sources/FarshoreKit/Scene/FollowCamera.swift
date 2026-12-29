@@ -44,6 +44,11 @@ public final class FollowCamera: SCNNode {
     /// much of the way, and so many metres lower than their collarbone is when they stand.
     var near = 0.0
     private static let closer = 0.45, lower = 0.58
+    /// How much of the view is over their right shoulder, along what they throw their spear at, 0 to 1: see `Spearing`. It is so far from there then, and
+    /// so far to their right, sees so much, and is so much higher than otherwise. And looks no farther down than that: there is nothing to be aimed at between their feet.
+    var aims = 0.0
+    private static let aimed = (distance: 2.05, shoulder: 0.62, fov: 37.0, higher: 0.13)
+    static let lowestAim = 0.6
     /// What it sees from the player's shoulder, whether or not that is what it
     /// is showing.
     private(set) var shot = Shot(eye: .zero, aim: SIMD3(0, 0, 1))
@@ -63,14 +68,16 @@ public final class FollowCamera: SCNNode {
     /// it belongs, which is what a cut wants.
     public func follow(_ player: PlayerNode, heading: Double, pitch: Double = FollowCamera.restingPitch,
                        dt: Double? = nil, over terrain: Terrain? = nil, around obstacles: Obstacles = .none) {
-        let height = Double(player.position.y) + Self.lookAtHeight - Self.lower * near, distance = self.distance * (1 - Self.closer * near)
+        func with(_ usual: Double, _ aimed: Double) -> Double { usual + (aimed - usual) * aims }
+        let pitch = min(pitch, with(Self.pitchRange.upperBound, Self.lowestAim)), shoulder = with(Self.shoulder, Self.aimed.shoulder)
+        let height = Double(player.position.y) + Self.lookAtHeight - Self.lower * near + Self.aimed.higher * aims, distance = with(self.distance * (1 - Self.closer * near), Self.aimed.distance)
         let from = dt == nil ? height : aimHeight ?? height
         let eased = from + (height - from) * (1 - exp(-(dt ?? 0) * 12))
         aimHeight = eased
         // Screen-right of the player's back, the same convention
         // `LocomotionRules` strafes by.
         let right = (x: -cos(heading), z: sin(heading))
-        let aim = SIMD3(player.worldX + right.x * Self.shoulder, eased, player.worldZ + right.z * Self.shoulder)
+        let aim = SIMD3(player.worldX + right.x * shoulder, eased, player.worldZ + right.z * shoulder)
         let back = SIMD3(-sin(heading) * cos(pitch), sin(pitch), -cos(heading) * cos(pitch))
 
         // A hill or a boulder behind the player pulls the camera in rather
@@ -92,7 +99,7 @@ public final class FollowCamera: SCNNode {
 
         var spot = aim + back * reach
         if let terrain { spot.y = max(spot.y, Self.lowest(atX: spot.x, z: spot.z, over: terrain)) }
-        shot = Shot(eye: spot, aim: aim)
+        shot = Shot(eye: spot, aim: aim, fov: with(Shot.playing, Self.aimed.fov))
         show(shot)
     }
 

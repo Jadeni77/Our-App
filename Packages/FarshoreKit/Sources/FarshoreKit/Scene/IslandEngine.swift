@@ -15,7 +15,7 @@ struct IslandReport: Equatable, Sendable {
     var action: ContextualAction? { offer.main }
     /// What they have on their back.
     var carried = Stock.none
-    var hasAxe = false
+    var tools: Set<Tool> = []
     /// What they are standing at and cannot carry any more of.
     var noRoomFor: Supply?
     /// Whether the fire they are at is burning down and wants wood, or has gone out for want
@@ -26,6 +26,15 @@ struct IslandReport: Equatable, Sendable {
     /// How many times they have struck a tree since the island was there, how many trees have hit the ground,
     /// and how many logs that they had on their shoulder: one more is something to be felt.
     var strokes = 0, falls = 0, thuds = 0
+    /// What there is to be done with their spear, and how many deer it has hit since the island was there.
+    var aim = Aim.none, hits = 0
+    enum Aim: Equatable, Sendable {
+        /// They have none, or no hand for it.
+        case none
+        case atHand
+        /// They stand there with it. It would go off if they let go of it now, or not yet. And whether there is a deer in the middle of the picture.
+        case aims(isReady: Bool, isOnADeer: Bool)
+    }
     /// What would keep them awake if they lay down now, where there is a shelter to do that in.
     var awake: SleepRules.Awake?
     /// Whether they are asleep: from when it gets dark before their eyes until they are up again. And what has woken them, if it was
@@ -85,11 +94,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case take(ForagePoint)
         /// What they left where they fell.
         case takeBack
-        /// A stick on that fire.
+        /// Their spear, where it came down.
+        case takeSpear
+        /// The meat of that deer.
+        case takeMeat(Int)
+        /// They aim that. They let go of it, or do not throw it after all.
+        case aim, letGo, lower
+        /// A stick on that fire, and a piece of meat over it.
         case feed(UUID)
+        case roast(UUID)
         case build
         case putOut(UUID)
-        case makeAxe
+        case make(Tool)
         /// That tree (`Tree.name`), until it falls. And that is enough of it.
         case cutDown(Int)
         case stop
@@ -111,7 +127,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .feed, .build, .putOut, .makeAxe, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .takeBack, .takeSpear, .takeMeat, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -159,6 +175,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     let woodcutting: Woodcutting?
     /// Not `private`, for the same reason either.
     let fauna: Fauna
+    let spearing: Spearing
     /// What cannot be walked through: the trunks and stones, which never
     /// change, and the fires, which do.
     private(set) var obstacles: Obstacles
@@ -205,13 +222,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// no pure-rule test can reach.
     let driver: SurvivalDriver
 
-    private let marks = Marks()
+    let marks = Marks()
     private let breath = Breath()
     /// Not `private`, for the same reason as the fires. And what lies beside them while they sleep.
     let heap: Heap, beside: Heap
 
     /// The one that they are sleeping through.
     private(set) var night: Night?
+    /// What nobody sees of taking the meat of a deer.
+    private(set) var blink: Blink?
     /// What grows on the island and is lower than a tree: it can be in the way of whoever looks at something.
     private let plants: [IslandThing]
     /// The trees that nobody cuts down.
@@ -291,9 +310,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// at — ground, woods, people — and all of the rules in. It is how a test
     /// can drive thirty of these in the time one takes to load.
     ///
-    /// - Parameter day: which one it is, for the animals: see `SessionClock.number`.
+    /// - Parameter dawn: when the day begins, for the animals. They are somewhere else every day, and some may be gone.
     init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, isDressed: Bool = true,
-         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, day: Int = 0, sound: Loudspeaker? = nil,
+         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, dawn: Date = Date(timeIntervalSinceReferenceDate: 0), sound: Loudspeaker? = nil,
          report: @escaping @MainActor (IslandReport) -> Void = { _ in }) {
         self.report = report
         let kept = store.flatMap { store in worldID.map { (store: store, worldID: $0) } }
@@ -354,10 +373,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let kit = props.map(FireKit.init)
         placementNodes = PlacementNodes(on: terrain, kit: kit)
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
-        (heap, beside) = (Heap(props.map { PackKit($0, in: .module) }), Heap(props.map { PackKit($0, in: .module) }))
+        let left = props.map { PackKit($0, in: .module) }, asleep = props.map { PackKit($0, in: .module) }
+        (heap, beside) = (Heap(left), Heap(asleep))
+        spearing = Spearing(asleep?.spear, on: terrain, growing, props?.pack, cover: cover)
         obstacles.fires = Self.stones(of: fires)
-        driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), hasAxe: Self.hasAxe(kept))
-        fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), day: day, hour: cinema.hour ?? 0, isDressed: isDressed, in: .module)
+        driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
+        fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), dawn: dawn, hour: cinema.hour ?? 0, taken: Self.taken(kept), isDressed: isDressed, in: .module)
         outlook = terrain.definition.outlook
         inbox = OSAllocatedUnfairLock(initialState: Inbox(framing: framing))
 
@@ -386,6 +407,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         scene.rootNode.addChildNode(forageNodes)
         scene.rootNode.addChildNode(heap)
         scene.rootNode.addChildNode(beside)
+        scene.rootNode.addChildNode(spearing.thrown)
         if isDressed, let person = someone(who) { dress(as: person) }
         scene.rootNode.addChildNode(player)
         scene.rootNode.addChildNode(camera)
@@ -444,8 +466,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         camera.follow(player, heading: heading, over: terrain, around: obstacles)
         isCut = true
         // Whoever was asleep is not any more, and has their things back.
-        night = nil
+        (night, blink) = (nil, nil)
         beside.show(nil, on: terrain)
+    }
+
+    /// All that is in their way, the deer as well.
+    private var solid: Obstacles {
+        var solid = obstacles
+        solid.others = fauna.life.bodies(round: SIMD2(player.worldX, player.worldZ))
+        return solid
     }
 
     /// What is solid about a fire.
@@ -464,7 +493,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Where they are at this hour, and none of them has seen anybody yet. That is for when nobody can see them go there.
     private func settleAnimals(_ now: Date) {
-        fauna.settle(day: SessionClock.number(of: now), hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
+        // What they were on their way to is theirs already.
+        if driver.belongings.thrown == nil { spearing.take() } else { spearing.drop().map(driver.spearCameDown) }
+        fauna.settle(dawn: now, hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
     }
     /// Where somebody lives, as far as an animal can tell.
     private var camps: [SIMD2<Double>] { Self.camps(driver, woodcutting) }
@@ -551,12 +582,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
     }
 
-    /// Whether they have an axe. The same goes for it: if that cannot be read they have none for now.
-    private static func hasAxe(_ kept: (store: WorldStore, worldID: UUID)?) -> Bool {
-        guard let kept else { return false }
-        do { return try kept.store.hasAxe(worldID: kept.worldID) } catch {
-            log.error("could not read whether there is an axe: \(error.localizedDescription)")
-            return false
+    /// What they have made. The same goes for that: if it cannot be read they have none of it for now.
+    private static func tools(_ kept: (store: WorldStore, worldID: UUID)?) -> Set<Tool> {
+        guard let kept else { return [] }
+        do { return try kept.store.tools(worldID: kept.worldID) } catch {
+            log.error("could not read what has been made: \(error.localizedDescription)")
+            return []
+        }
+    }
+
+    /// Which of the deer they have taken, and when. If that cannot be read there are all of them.
+    private static func taken(_ kept: (store: WorldStore, worldID: UUID)?) -> [Int: Date] {
+        guard let kept else { return [:] }
+        do { return try kept.store.takenDeer(worldID: kept.worldID) } catch {
+            log.error("could not read which deer were taken: \(error.localizedDescription)")
+            return [:]
         }
     }
 
@@ -741,10 +781,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, reach: Heap.reach, noises: [(.wood, 0)], heap: dropped, brings: dropped.stock))
     }
 
-    /// The player asked for an axe. It is theirs once it is written down, and not before.
-    private func makeAxe(now: Date) {
-        guard driver.makeAxe(spend: { price in written("an axe") { try $0.makeAxe(for: price, worldID: $1, now: now) } }) else { return }
-        player.see(to: .making(for: AxeRules.price))
+    /// The player asked for their spear, which lies there.
+    private func takeSpear() {
+        guard case .lies(let spot)? = driver.belongings.thrown, simd_distance(spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance else { return }
+        driver.takeSpear()
+        player.see(to: .fetching(spearing.thrown, spearing.way(for: player, on: terrain, among: solid)))
+    }
+
+    /// The player asked for one of those. It is theirs once it is written down, and not before.
+    private func make(_ tool: Tool, now: Date) {
+        guard driver.make(tool, spend: { price in written(tool.rawValue) { try $0.make(tool, for: price, worldID: $1, now: now) } }) else { return }
+        player.see(to: .making(tool))
     }
 
     /// The tree that they are at.
@@ -753,8 +800,100 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The player asked to cut down the tree that was on the button. Refused, like everything else, unless it is
     /// still the one they are at.
     private func cutDown(_ tapped: Int) {
-        guard hasAxe, !player.isFelling, tree?.name == tapped else { return }
+        guard tools.contains(.axe), !player.isFelling, tree?.name == tapped else { return }
         woodcutting?.begin(tapped, by: player)
+    }
+
+    // MARK: - Their spear
+
+    /// What there is on their back, or in their hand. Their spear is not before they have got to it.
+    private var atHand: Set<Tool> { driver.belongings.thrown == nil && !isFetching ? tools : tools.subtracting([.spear]) }
+    private var isFetching: Bool { player.errands.contains { $0.fetches != nil && !$0.isReached } }
+
+    /// Whether they could aim it now. That takes hands, and nothing in them that they need both for.
+    private var canAim: Bool {
+        atHand.contains(.spear) && player.person?.hands != nil && !player.isHauling && !player.isFelling && night == nil && player.errands.allSatisfy { $0.bed == nil }
+    }
+
+    /// Where it is to be looked for.
+    private var lostSpear: SIMD3<Double>? { if case .lies? = driver.belongings.thrown { spearing.thrown.top } else { nil } }
+
+    /// The player asked for it, with their thumb on the stick or off it.
+    private func aim(stick: SIMD2<Double>) {
+        guard canAim else { return }
+        spearing.begin(player, stick: stick)
+    }
+
+    /// Out of their hand, and from then on it is where it flies and nowhere else.
+    private func throwIt() {
+        guard player.heard.hasThrown, driver.throwSpear() else { return }
+        spearing.fly(from: player)
+    }
+
+    /// The spear's share of a frame, once the animals are where they are in it.
+    /// - Returns: which of them it has hit.
+    private func hunt(_ dt: Double) -> Int? {
+        var struck: Int?
+        for event in spearing.step(dt, player, seen: camera.shot, among: fauna.life.deer, obstacles) {
+            switch event {
+            case .hits(let into):
+                fauna.hear(.spear, at: SIMD2(into.at.x, into.at.z))
+                guard case .deer(let id) = into.what else { continue }
+                fauna.strike(id, from: SIMD2(player.worldX, player.worldZ))
+                (struck, hits) = (id, hits + 1)
+            case .comesOff: driver.spearComesOff()
+            case .drops: break
+            case .lies(let spot): driver.spearCameDown(at: spot)
+            }
+        }
+        return struck
+    }
+    private var hits = 0
+
+    /// What there is to be done with it, for whoever has a thumb to do it with.
+    private var aim: IslandReport.Aim {
+        if player.isAiming || player.isThrowing {
+            let isOnADeer = if case .deer? = spearing.sight { true } else { false }
+            return .aims(isReady: player.isReady || player.isThrowing, isOnADeer: isOnADeer)
+        }
+        return canAim ? .atHand : .none
+    }
+
+    // MARK: - Meat
+
+    /// The nearest deer that lies there.
+    private var prey: Prey? { fauna.life.prey(from: SIMD2(player.worldX, player.worldZ), speared: spearing.prey) }
+    /// Whether they are at one and have no room for any of it.
+    private var hasNoRoomForMeat: Bool {
+        prey.map { simd_distance($0.spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance && !PackRules.hasRoom(for: .meat, beside: carried) } ?? false
+    }
+
+    /// The player asked for the meat of the one that was on the button. They go up to it, and until they are there nothing is different: see `carve`.
+    private func takeMeat(_ tapped: Int) {
+        guard offer.tap == .takeMeat(tapped), let deer = fauna.life.deer.first(where: { $0.id == tapped }) else { return }
+        player.see(to: .carving(deer, from: SIMD2(player.worldX, player.worldZ), on: terrain, among: solid))
+    }
+
+    /// Down at a deer, for as long as that takes. If it cannot be written down that they have its meat it stays where it is.
+    private func carve(_ dt: Double, _ now: Date) {
+        if blink == nil { blink = player.prey.map(Blink.init) }
+        guard var blink else { return }
+        if player.prey == nil { blink.leave() }
+        if blink.step(dt) {
+            player.leavePrey()
+            if driver.takeMeat(keep: { meat in written("the meat of a deer") { try $0.take(meat, ofDeer: blink.deer, worldID: $1, now: now) } }) {
+                if spearing.prey == blink.deer { driver.takeSpear() }
+                fauna.take(blink.deer, now)
+            }
+        }
+        self.blink = blink.isOver ? nil : blink
+    }
+
+    /// The player asked to roast a piece over the fire that was on the button.
+    private func roast(_ tapped: UUID, now: Date) {
+        guard offer.tap == .roast(tapped), let hearth = hearths.first(where: { $0.fire.id == tapped }),
+              driver.roast(on: tapped, spend: { piece in written("a piece of meat") { try $0.spend(piece, worldID: $1, now: now) } }) else { return }
+        player.see(to: .roasting(on: hearth.fire))
     }
 
     // MARK: - Logs
@@ -898,8 +1037,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
         let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
-        let axe = hasAxe ? woodcutting?.nodes.shelters.axe(in: shelter.id) : nil
-        beside.show(carried == .none && axe == nil ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), axe: axe, on: terrain)
+        let leaning = atHand.reduce(into: [:]) { $0[$1] = woodcutting?.nodes.shelters.place(of: $1, in: shelter.id) }
+        beside.show(carried == .none && leaning.isEmpty ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), tools: leaning, on: terrain)
     }
 
     /// In the dark as well: in front of it, on one knee, and with their back to it.
@@ -1027,7 +1166,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The view comes round to what they have in front of them.
     private func attend(_ inbox: Inbox) {
         var sight: Vantage.Sight?
-        if let first = player.errands.first, first.isBegun { sight = first.isAxe ? .hands : first.tree != nil && player.isFelling ? .tree : nil }
+        if let first = player.errands.first, first.isBegun { sight = first.tool.map { .hands($0) } ?? (first.act == .roast ? .fire : first.tree != nil && player.isFelling ? .tree : nil) }
         guard sight != attended else { return }
         attended = sight
         if let sight, !inbox.isStill { vantage.attend(sight, facing: player.facing, looking: inbox.heading + vantage.turned) } else { vantage.leave() }
@@ -1039,7 +1178,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         switch action {
         case .drink, .eat: return .eat
         case .pickUp(.wood): return .stick
-        case .pickUp(.stone): return .stone
+        case .pickUp: return .stone
         }
     }
 
@@ -1049,7 +1188,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case .drink: return .drink
         case .eat: return .pick
         case .pickUp(.wood): return .stick
-        case .pickUp(.stone): return .stone
+        case .pickUp: return .stone
         }
     }
 
@@ -1058,17 +1197,19 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// is nowhere.
     private var offer: Offer {
         if let night, night.isAsleep { return Offer(tap: night.isSound ? .getUp : nil) }
-        // On their way to bed there is nothing else to be done either, but to walk off.
-        guard player.errands.allSatisfy({ $0.bed == nil }) else { return .nothing }
+        // On their way to bed there is nothing else to be done either, but to walk off, and on their way to a deer. Nor is there with their spear over
+        // their shoulder.
+        guard player.errands.allSatisfy({ $0.bed == nil && $0.prey == nil && !$0.isThrow }) else { return .nothing }
         // With one of those on their shoulder there is nothing else to be done, and nothing at all while they lift it or
         // let go of it.
         guard !player.isHauling else {
             return player.shouldered == nil ? .nothing : PlacementRules.offer(withLogAtX: player.worldX, z: player.worldZ, hearths: hearths, shelters: shelters, hasRoom: room != nil, hasRoomForAShelter: site != nil)
         }
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
-        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
+        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
-                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, hasAxe: hasAxe, isStanding: isStanding, isCutting: player.isFelling)
+                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling,
+                                         isHungry: MeatRules.isHungry(needs))
         if kept == nil { offer.hold = nil }
         return offer
     }
@@ -1092,16 +1233,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private var carried: Stock {
         let carried = driver.belongings.carried
         #if DEBUG
-        if let stage = Stage.current { return Stock(wood: stage["wood"].map(Int.init) ?? carried.wood, stone: stage["stone"].map(Int.init) ?? carried.stone) }
+        if let stage = Stage.current { return Supply.allCases.reduce(into: carried) { $0[$1] = stage[$1.rawValue].map(Int.init) ?? $0[$1] } }
         #endif
         return carried
     }
 
-    private var hasAxe: Bool {
+    private var tools: Set<Tool> {
+        var tools = driver.belongings.tools
         #if DEBUG
-        if let axe = Stage.current?["axe"] { return axe == 1 }
+        for tool in Tool.allCases { Stage.current?[tool.rawValue].map { if $0 == 1 { tools.insert(tool) } else { tools.remove(tool) } } }
         #endif
-        return driver.belongings.hasAxe
+        return tools
     }
 
     /// What they have been asked to do and their hands have not got to yet.
@@ -1163,7 +1305,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // Before anybody is looking, all there can be: see `framesUnseen`.
         let isSeen = framesDrawn >= Self.framesUnseen, missing = player.errands.reduce(Stock.none) { $0 + $1.missing }
         guard !player.isAsleep else { player.person?.harness?.show(.none); return }
-        player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most), hasAxe: hasAxe || !isSeen, isMade: !player.errands.contains(where: \.isAxe))
+        player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most, meat: PackRules.most), tools: isSeen ? atHand : Set(Tool.allCases), making: player.errands.lazy.compactMap(\.tool).first,
+                                     isRehearsal: !isSeen)
+        // What they have again is not over there.
+        if isSeen, driver.belongings.thrown == nil, !isFetching { spearing.take() }
         heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
     }
 
@@ -1196,6 +1341,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 settleIn(heading: outlook)
                 driver.rekindle()
                 driver.takeBack()
+                driver.takeSpear()
+                spearing.take()
                 settleFires()
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
@@ -1218,7 +1365,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let night, night.isAsleep { return camera.show(night.view.shot(creep: inbox.isStill ? 0 : night.creep, over: terrain)) }
         let rate = isCut ? .infinity : dt * (inbox.isLooking ? 45 : 8)
         vantage.step(dt)
-        camera.near = vantage.near
+        (camera.near, camera.aims) = (vantage.near, spearing.closeness)
         jolt.step(dt)
         // Going to the title or away from it, the player's view is waiting
         // where the session will begin.
@@ -1242,6 +1389,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             woodcutting?.nodes.rehearse(at: place)
             placementNodes.rehearse(at: place)
             fauna.nodes?.rehearse(at: place)
+            spearing.thrown.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
         guard cinema.isPlaying else { return camera.show(shot.clear(of: terrain)) }
@@ -1273,18 +1421,29 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             posed = stage.number
             isCut = true
             if let who = stage["who"], let person = someone(who == 0 ? .woman : .man) { dress(as: person) }
-            if stage["x"] != nil || stage["forage"] != nil || stage["facing"] != nil || stage["heading"] != nil {
+            if stage["stay"] != 1, stage["x"] != nil || stage["forage"] != nil || stage["facing"] != nil || stage["heading"] != nil {
                 let thing = stage["forage"].map { forage[Int($0)] }, turned = stage["heading"] ?? 0
                 player.place(x: stage["x"] ?? thing.map { $0.x - sin(turned) * 1.7 } ?? player.worldX,
                              z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
                              facing: stage["facing"] ?? turned, on: terrain)
             }
             if let many = stage["deer"] { herd(Int(many), stage) }
+            if stage["aim"] != nil { driver.own(.spear) }
+            if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
         }
+        if stage["aim"] != nil, driver.belongings.thrown == nil, !player.isToThrow, !player.isThrowing { ask(.aim) }
+        if stage["aim"] == 2, player.isReady { ask(.letGo) }
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
         if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }
         if stage["sleep"] == 1, player.errands.isEmpty, case .sleep(let shelter)? = offer.tap { ask(.sleep(shelter)) }
+        if stage["make"] == 1, player.errands.isEmpty, case .make(let tool)? = offer.tap { ask(.make(tool)) }
+        if stage["roast"] == 1, player.errands.isEmpty {
+            if carried.meat == 0 { driver.gain(MeatRules.helping) }
+            driver.starve()
+            if case .roast(let fire)? = offer.tap { ask(.roast(fire)) }
+        }
+        if stage["carve"] == 1, player.errands.isEmpty, case .takeMeat(let id)? = offer.tap { ask(.takeMeat(id)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1307,6 +1466,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case "look": (deer[n].doing, deer[n].minds) = (.looks(0), here)
             case "walk": deer[n].doing = .walks(deer[n].place + ahead * 20)
             case "run": (deer[n].doing, deer[n].minds) = (.flees(0), here)
+            case "lie": (deer[n].doing, deer[n].minds) = (.falls(DeerRules.falling), here)
             default: deer[n].doing = .grazes(1e6)
             }
         }
@@ -1369,9 +1529,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let spent = cinema.isPlaying ? sleep(inbox, dt, now) : dt
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
-        var solid = obstacles
-        solid.others = fauna.life.bodies(round: SIMD2(player.worldX, player.worldZ))
-        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: solid)
+        // Whoever lets go of their spear and pushes the stick in one and the same picture throws it first.
+        let stick = isPlaying && !inbox.asked.contains(.letGo) ? inbox.input : .zero
+        player.step(input: spearing.feet(stick, of: player), heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: solid)
         frame(inbox, dt)
 
         let wasDown = isDown
@@ -1380,6 +1540,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // They are told where they will wake up. A log that they have let go of may have made a shelter of it only now.
         if isDown, !wasDown { findHome() }
         attend(inbox)
+        carve(dt, now)
+        throwIt()
         carry()
 
         // After what was asked for, so that whatever has been picked waits for their hands from
@@ -1398,7 +1560,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         live(hour, dt)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
-        marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
+        marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
+                   prey: prey, spear: lostSpear, isHolding: inbox.isHolding,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
             let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: inbox.isHolding, at: site) : []
@@ -1415,9 +1578,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if framesDrawn > 60 { governor.note(frame: elapsed) }
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
-                          carried: carried, hasAxe: hasAxe, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor : nil, isFireLow: isPlaying && isFireLow,
-                          hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds,
-                          awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: (night?.dark ?? 0) > 0,
+                          carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor ?? (hasNoRoomForMeat ? .meat : nil) : nil, isFireLow: isPlaying && isFireLow,
+                          hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds, aim: isPlaying ? aim : .none, hits: hits,
+                          awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: dark > 0,
                           isHomeAShelter: { if case .shelter = home { true } else { false } }(),
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
@@ -1436,8 +1599,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         atmosphere.lay(floors, seenFrom: eye)
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
-        if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), dark: night?.dark ?? 0, through: lens) }
+        if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), dark: dark, through: lens) }
     }
+
+    /// How little of it all there is to be seen, 0 to 1.
+    private var dark: Double { max(night?.dark ?? 0, blink?.dark ?? 0) }
 
     /// The animals' share of a frame. Nobody sees any of them asleep, and that night goes by in a few seconds: they are somewhere else when it is
     /// over.
@@ -1450,7 +1616,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             let somebody = isThere ? Wildlife.Somebody(place: SIMD2(player.worldX, player.worldZ), speed: player.pace) : nil
             fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps)
         }
+        let struck = hunt(dt)
         fauna.show(seconds: dt, eye: camera.simdWorldPosition, isSeen: !isAsleep)
+        struck.flatMap { fauna.nodes?.body(of: $0) }.map(spearing.stay)
+        spearing.thrown.follow()
+        // One that was on the run when it was hit goes on for a bit, and the spear with it.
+        if spearing.prey != nil, case .lies(let spot)? = driver.belongings.thrown {
+            let point = SIMD2(spearing.thrown.point.x, spearing.thrown.point.z)
+            if simd_distance(point, spot) > 0.1 { driver.spearCameDown(at: point) }
+        }
     }
     private var wasAsleep = false
 
@@ -1461,7 +1635,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let place = SIMD2(player.worldX, player.worldZ), body = player.heard, heading = night.flatMap { $0.isAsleep ? $0.view.heading : nil } ?? look.heading
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
         for noise in Set(player.noises) { heard.by.play(noise) }
-        for noise in fauna.noises { heard.by.play(noise.what, from: heard.from.source(noise.at, at: place, looking: heading)) }
+        for noise in fauna.noises + spearing.noises { heard.by.play(noise.what, from: heard.from.source(noise.at, at: place, looking: heading)) }
         heard.by.hear(heard.from.ear(at: place, looking: heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }
@@ -1483,11 +1657,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if driver.state.isDead, !isDown {
             isDown = true
             // With all that is theirs on their back, whatever their hands were at.
-            player.person?.harness?.show(carried, hasAxe: hasAxe)
+            player.person?.harness?.show(carried, tools: atHand)
             driver.goDown(atX: player.worldX, z: player.worldZ)
             loseLog(now)
             player.fall()
-            night = nil
+            (night, blink) = (nil, nil)
         }
         // What was tapped just before that comes too late: a mouthful of water would have them back.
         guard !driver.state.isDead else { return }
@@ -1509,10 +1683,16 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                                           brings: point.supply.map(Stock.one) ?? .none))
                 }
             case .takeBack: takeBack()
+            case .takeSpear: takeSpear()
+            case .takeMeat(let deer): takeMeat(deer)
+            case .aim: aim(stick: inbox.input)
+            case .letGo: player.letGo()
+            case .lower: player.lower()
             case .feed(let fire): feed(fire, now: now)
+            case .roast(let fire): roast(fire, now: now)
             case .build: build(now: now)
             case .putOut(let fire): putOut(fire, now: now)
-            case .makeAxe: makeAxe(now: now)
+            case .make(let tool): make(tool, now: now)
             case .cutDown(let tree): cutDown(tree)
             case .stop: player.stopFelling()
             case .lift(let log): lift(log)

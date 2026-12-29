@@ -459,18 +459,90 @@ struct SurvivalDriverTests {
     @Test func anAxeIsMadeOfTwoSticksAndAStone() {
         let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 3, stone: 1))
         var used: [Stock] = []
-        func make(_ isKept: Bool = true) -> Bool { driver.makeAxe { used.append($0); return isKept } }
+        func make(_ isKept: Bool = true) -> Bool { driver.make(.axe) { used.append($0); return isKept } }
         #expect(!make(false))
-        #expect(!driver.belongings.hasAxe && driver.belongings.carried == Stock(wood: 3, stone: 1))
+        #expect(driver.belongings.tools.isEmpty && driver.belongings.carried == Stock(wood: 3, stone: 1))
         #expect(make())
-        #expect(driver.belongings.hasAxe && driver.belongings.carried == Stock(wood: 1))
+        #expect(driver.belongings.tools == [.axe] && driver.belongings.carried == Stock(wood: 1))
         driver.gain(Stock(wood: 5, stone: 5))
         #expect(!make(), "they have one")
         #expect(used == [Stock(wood: 2, stone: 1), Stock(wood: 2, stone: 1)])
 
         let poor = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 1, stone: 8))
-        #expect(!poor.makeAxe() && !poor.belongings.hasAxe && poor.belongings.carried == Stock(wood: 1, stone: 8))
-        #expect(SurvivalDriver(fires: [], points: [], seaLevel: 0, hasAxe: true).belongings.hasAxe)
+        #expect(!poor.make(.axe) && poor.belongings.tools.isEmpty && poor.belongings.carried == Stock(wood: 1, stone: 8))
+        #expect(SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe]).belongings.tools == [.axe])
+    }
+
+    /// Whoever has none throws none, and there is only the one.
+    @Test func aSpearGoesOutOfTheirHandAndComesBack() {
+        let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe, .spear])
+        for _ in 0..<2 {
+            #expect(driver.throwSpear() && driver.belongings.thrown == .flies)
+            #expect(!driver.throwSpear())
+            driver.spearCameDown(at: SIMD2(5, 6))
+            #expect(!driver.throwSpear() && driver.belongings.thrown == .lies(SIMD2(5, 6)))
+            driver.takeSpear()
+            #expect(driver.belongings.thrown == nil)
+        }
+        let other = SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe])
+        #expect(!other.throwSpear() && other.belongings.thrown == nil)
+    }
+
+    /// **As many pieces as there is room for**, and none at all if that could not be written down.
+    @Test func theMeatOfADeerGoesIntoTheirSack() {
+        func driver(_ much: Int) -> SurvivalDriver { SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 2, meat: much)) }
+        for (before, after) in [(0, 4), (4, 8), (6, 8), (7, 8)] {
+            let driver = driver(before)
+            var written: Stock?
+            #expect(!driver.takeMeat { _ in false } && driver.belongings.carried.meat == before)
+            #expect(driver.takeMeat { written = $0; return true })
+            #expect(driver.belongings.carried == Stock(wood: 2, meat: after) && written == Stock(meat: after - before))
+        }
+        let full = driver(8)
+        #expect(!full.takeMeat { _ in true } && full.belongings.carried.meat == 8)
+    }
+
+    /// **A piece of it at a time, and at a fire that burns.** It is a good deal more than a handful of berries.
+    @Test func aPieceIsRoastedAndEaten() throws {
+        let fire = FirePosition(id: UUID(), x: 0, z: 0)
+        func driver(meat: Int = 2, hungry: Double = 0.5, burning: Bool = true) -> SurvivalDriver {
+            let driver = SurvivalDriver(fires: [fire], points: [], seaLevel: 0, owned: Stock(wood: 1, meat: meat))
+            // So long that they are as hungry as that, and beside the fire they do not get cold. Water does not matter here.
+            let days = SurvivalRules.dayLengthsToEmpty[.food] ?? 1
+            driver.step(playerX: 0, playerZ: 0, playerHeight: 10, dt: (1 - hungry) * days * SessionClock.dayLength, isNight: false, now: Date())
+            if burning { driver.rekindle() }
+            return driver
+        }
+        let one = driver(), before = one.state.food
+        var written: Stock?
+        #expect(abs(before - 0.5) < 0.001 && MeatRules.isHungry(one.state))
+        #expect(!one.roast(on: fire.id) { _ in false } && one.state.food == before && one.belongings.carried.meat == 2)
+        #expect(one.roast(on: fire.id) { written = $0; return true })
+        #expect(abs(one.state.food - before - MeatRules.fills) < 0.001 && one.belongings.carried == Stock(wood: 1, meat: 1) && written == Stock(meat: 1))
+        #expect(!one.roast(on: fire.id), "they are not hungry any more")
+        #expect(!driver(meat: 0).roast(on: fire.id) && !driver(burning: false).roast(on: fire.id) && !driver().roast(on: UUID()))
+    }
+
+    /// Nobody is offered a piece that would be wasted on them, and one is worth more than two handfuls of berries.
+    @Test func aPieceOfMeatIsWorthRoasting() throws {
+        guard case .relief(.food, let berries) = ForagePoint(id: 0, x: 0, z: 0, kind: .berries).gain else { Issue.record("berries fill nobody"); return }
+        #expect(MeatRules.fills > 2 * berries && MeatRules.fills < 0.6)
+        #expect(!MeatRules.isHungry(.rested) && !MeatRules.isHungry(SurvivalState(warmth: 1, water: 1, food: 1 - MeatRules.fills / 3)))
+        #expect(MeatRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1 - MeatRules.fills)))
+        #expect(!MeatRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1)), "that is something else")
+        #expect(PackRules.most % MeatRules.pieces == 0, "nobody leaves half a deer there")
+    }
+
+    /// Another one takes as much as the first did, and then the first is not to be found any more. While that
+    /// can still be had there is no other one, and one that could not be written down was not made.
+    @Test func anotherSpearIsInsteadOfTheFirst() {
+        let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 7, stone: 2), tools: [.axe, .spear])
+        #expect(!driver.make(.spear), "it is on their back")
+        #expect(driver.throwSpear() && !driver.make(.spear), "it is in the air")
+        driver.spearCameDown(at: SIMD2(5, 6))
+        #expect(!driver.make(.spear) { _ in false } && driver.belongings.thrown == .lies(SIMD2(5, 6)))
+        #expect(driver.make(.spear) && driver.belongings.thrown == nil && driver.belongings.carried == Stock(wood: 4, stone: 1))
+        #expect(!driver.make(.spear) && driver.belongings.carried == Stock(wood: 4, stone: 1))
     }
 
     /// Where they go down, what they had stays: it cannot be used until they have been back for

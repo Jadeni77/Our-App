@@ -2,8 +2,8 @@ import Foundation
 import SceneKit
 import simd
 
-/// What somebody has on their back: a bundle of sticks over the one shoulder and a sack of
-/// stones over the other, each on a strap of its own.
+/// What somebody has on their back: a bundle of sticks over the one shoulder and a sack
+/// over the other, each on a strap of its own.
 ///
 /// It is fitted to whoever wears it, standing at ease. The straps are held by the same bones as
 /// what they lie on, so they go along with it; the bundle and the sack do not bend, and hang
@@ -11,7 +11,7 @@ import simd
 final class Harness {
     private let kit: PackKit
     private let strap: SCNMaterial
-    private(set) var straps: [Supply: SCNNode] = [:], loads: [Supply: SCNNode] = [:]
+    private(set) var straps: [PackKit.Load: SCNNode] = [:], loads: [PackKit.Load: SCNNode] = [:]
     private(set) var shown = Stock.none
     /// The axe, on the other side of the sticks from the sack, stone down: a hand that goes over the
     /// shoulder has its thumb down, and on an axe the thumb is toward the stone. Held by the chest, or
@@ -19,10 +19,26 @@ final class Harness {
     let axe: SCNNode
     /// How it hangs there, in the space of the chest.
     let hung: simd_float4x4
-    /// How much there is of it while they make it: see `PackKit.axes`. `nil` once it is on their back.
-    var making: Int? { didSet { if making != oldValue { axe.geometry = kit.axes[making ?? kit.axes.count - 1] } } }
-    /// Its stone, on the way there.
-    var chip: SCNGeometry { kit.chip }
+    /// What they make just now, and how much there is of it: see `PackKit.tools`. `nil` once it is on their back.
+    var making: (tool: Tool, parts: Int)? {
+        didSet {
+            for (tool, node) in [(Tool.axe, axe), (.spear, spear)] {
+                let now = making?.tool == tool ? making?.parts : nil, was = oldValue?.tool == tool ? oldValue?.parts : nil
+                if now != was, let all = kit.tools[tool] { node.geometry = all[now ?? all.count - 1] }
+            }
+        }
+    }
+    /// The stone of it, on the way there.
+    func chip(of tool: Tool) -> SCNGeometry? { kit.chips[tool] }
+    /// The spear, between their neck and the axe, with its point up: on the outside of everything else, and so that a hand gets hold of it
+    /// where it is held to be thrown.
+    let spear: SCNNode
+    /// How far from its blunt end a hand takes it. That is lower than where they hold it to throw it: any higher up, and the other end
+    /// would be in the way of their legs.
+    static let taken: Float = 0.80
+    /// How it hangs there on so many sticks, from none on, and on how many it lies by now.
+    private let lies: [simd_float4x4]
+    private var high: Float = 0
     /// What it hangs in, on the strap of the sack, which goes over the same shoulder. It stays there
     /// while the axe is in their hands.
     let loop: SCNNode
@@ -30,6 +46,21 @@ final class Harness {
     static let top = SIMD3<Float>(-0.01, 0.22, -0.03)
     /// One of the sticks by itself, as it is in a hand.
     var stick: SCNGeometry? { kit.stick }
+
+    /// The stick that they roast on, and the meat, which is not always on it. They belong to nobody's bones: a hand has them.
+    let spit: SCNNode, meat: SCNNode
+    /// How both of them lie then, in their own space, how brown the meat is, 0 to 1, and how many times they have bitten into it. `nil` as long
+    /// as they roast nothing: nobody sees either of them then.
+    var roast: (stick: simd_float4x4, meat: simd_float4x4?, brown: Float, eaten: Int)? {
+        didSet {
+            (spit.isHidden, meat.isHidden) = (roast == nil, roast?.meat == nil || roast!.eaten >= kit.pieces.count)
+            guard let roast else { return }
+            spit.simdTransform = roast.stick
+            roast.meat.map { meat.simdTransform = $0 }
+            if roast.eaten != oldValue?.eaten, roast.eaten < kit.pieces.count { meat.geometry = kit.pieces[roast.eaten] }
+            if roast.brown != oldValue?.brown { kit.meat.setValue(NSValue(scnVector4: SCNVector4(roast.brown, 0, 0, 0)), forKey: "roastLook") }
+        }
+    }
 
     /// What gets wet as clothes do: see `PlayerNode`.
     var cloth: [SCNMaterial] { [kit.cloth, strap] }
@@ -39,31 +70,32 @@ final class Harness {
 
     init?(_ props: Props, on person: Person, in bundle: Bundle) {
         kit = PackKit(props, in: bundle)
-        (axe, loop) = (SCNNode(geometry: kit.axes.last), SCNNode())
+        (axe, loop, spear) = (SCNNode(geometry: kit.axe), SCNNode(), SCNNode(geometry: kit.spear))
+        (spit, meat) = (SCNNode(geometry: kit.spit), SCNNode(geometry: kit.pieces[0]))
         strap = PackKit.sacking(in: bundle)
         let figure = person.figure
         guard let ease = figure.clips["idle"]?.pose(at: 0), let chest = figure.bone("Spine2"), let pelvis = figure.bone("Pelvis") else { return nil }
         let joints = figure.joints(of: ease), torso = Torso(figure, joints)
         var tied: [SIMD3<Float>] = []
         func joint(_ name: String) -> SIMD3<Float>? { figure.bone(name).map { joints.places[$0] } }
-        for (supply, over, under) in [(Supply.wood, "L", "R"), (.stone, "R", "L")] {
+        for (what, over, under) in [(PackKit.Load.bundle, "L", "R"), (.sack, "R", "L")] {
             guard let neck = joint(over + " Clavicle"), let arm = joint(over + " UpperArm"), let leg = joint(under + " Thigh") else { return nil }
             let shoulder = simd_mix(neck, arm, SIMD3(repeating: 0.32)), hip = leg + SIMD3(leg.x * 0.7, 0.07, 0)
             let middle = (shoulder + hip) / 2, down = simd_normalize(hip - shoulder), across = simd_normalize(simd_cross(down, SIMD3(0, 0, 1)))
             guard let band = Band(round: torso.points, torso.indices, middle: middle, axis: across, wide: 0.038, thick: 0.005) else { return nil }
-            if supply == .stone { tied = band.mesh.points }
+            if what == .sack { tied = band.mesh.points }
             let strap = Self.skin(band, figure, joints, person.bones, self.strap)
-            let load = SCNNode(geometry: kit.geometry(supply, 1))
-            let bone = supply == .wood ? chest : pelvis
+            let load = SCNNode(geometry: kit.geometry(what, 1))
+            let bone = what == .bundle ? chest : pelvis
             // The bundle stands steeper than its strap, or it would stick out past the arm.
             let spine = SIMD3(joints.places[chest].x, joints.places[chest].y - 0.05, middle.z)
-            let place = supply == .wood ? torso.lying(along: simd_normalize(SIMD3(0, 1, 0) - down), at: spine, wide: 0.075, long: PackKit.half * 0.8)
+            let place = what == .bundle ? torso.lying(along: simd_normalize(SIMD3(0, 1, 0) - down), at: spine, wide: 0.075, long: PackKit.half * 0.8)
                 : torso.hanging(at: shoulder + down * ((leg.x * 1.05 - shoulder.x) / down.x), wide: 0.10, long: PackKit.deep)
             load.simdTransform = (simd_float4x4(translation: joints.places[bone]) * simd_float4x4(joints.turns[bone])).inverse * place
             person.bones[bone].addChildNode(load)
             person.node.addChildNode(strap)
             for node in [strap, load] { node.isHidden = true }
-            (straps[supply], loads[supply]) = (strap, load)
+            (straps[what], loads[what]) = (strap, load)
         }
         guard let shoulder = joint("R UpperArm") else { return nil }
         // The end of the handle is over the shoulder, as far as a hand needs it to be, and the stone at
@@ -84,27 +116,73 @@ final class Harness {
             loop.geometry = band.mesh.geometry()
             loop.geometry?.materials = [kit.cloth]
         }
-        for node in [axe, loop] {
-            node.simdTransform = hung
+        // From above their shoulder down past the sack, over the strap and the sticks.
+        let taken = SIMD3(shoulder.x + 0.105, shoulder.y + 0.17, 0), up = simd_normalize(SIMD3<Float>(-0.07, 0.75, 0)), held = simd_float4x4(translation: joints.places[chest]) * simd_float4x4(joints.turns[chest])
+        let bundle = held * (loads[.bundle]?.simdTransform ?? matrix_identity_float4x4)
+        lies = (0...PackRules.most).map { count in
+            let sticks = PackKit.points(count).map { simd_make_float3(bundle * SIMD4($0, 1)) }
+            // At the top it stands off a little: that is where their head turns. And with one stick or two under it, it does not lie as they do.
+            var lie = torso.lying(along: up, at: taken - up * 0.45, wide: 0.022, long: 0.62, over: tied + sticks) { min(max($0 + 0.05, -0.05), 0.18) }
+            lie.columns.3 -= lie.columns.1 * (Self.taken - 0.45) + lie.columns.2 * (Spear.thick / 2 + 0.002)
+            return held.inverse * lie
+        }
+        for (node, lie) in [(axe, hung), (loop, hung), (spear, lies[0])] {
+            node.simdTransform = lie
             node.isHidden = true
             person.bones[chest].addChildNode(node)
         }
+        for node in [spit, meat] {
+            // Behind them, for when all there is has to be shown once: see `show`.
+            node.simdPosition = SIMD3(0, 1, -0.3)
+            node.isHidden = true
+            person.node.addChildNode(node)
+        }
+    }
+
+    /// How they have the spear in their hand, in the space of the chest. `nil` as long as it hangs on their back.
+    var held: simd_float4x4? { didSet { spear.simdTransform = held ?? slung } }
+
+    /// How the spear hangs there now, in the space of the chest.
+    var slung: simd_float4x4 {
+        let low = min(Int(high), lies.count - 2), part = high - Float(low), (a, b) = (lies[low], lies[low + 1])
+        guard part > 0 else { return a }
+        var lie = simd_float4x4(simd_slerp(simd_quatf(a), simd_quatf(b), part))
+        lie.columns.3 = simd_mix(a.columns.3, b.columns.3, SIMD4(repeating: part))
+        return lie
+    }
+
+    /// With one stick more under it, or one less, it is over there a moment later.
+    /// - Returns: whether it has not been there yet.
+    func settle(_ seconds: Double) -> Bool {
+        let there = Float(shown.wood), most = Float(seconds) * 8
+        guard high != there else { return false }
+        high += min(max(there - high, -most), most)
+        return true
     }
 
     /// What they have there now.
-    /// - Parameter isMade: whether they are done with making their axe. Until then there is as much of it to be
-    ///   seen as there is in their hands.
-    func show(_ carried: Stock, hasAxe: Bool = false, isMade: Bool = true) {
-        for supply in Supply.allCases {
-            let now = min(max(carried[supply], 0), PackRules.most)
-            guard now != shown[supply] else { continue }
-            shown[supply] = now
-            loads[supply]?.geometry = kit.geometry(supply, now) ?? loads[supply]?.geometry
-            loads[supply]?.isHidden = now == 0
-            straps[supply]?.isHidden = now == 0
+    /// - Parameters:
+    ///   - tool: the one that they are not done with making. Until then there is as much of it to be
+    ///     seen as there is in their hands.
+    ///   - isRehearsal: nobody is looking yet, and whatever else they can have in their hands is there as well.
+    func show(_ carried: Stock, tools: Set<Tool> = [], making tool: Tool? = nil, isRehearsal: Bool = false) {
+        if roast == nil { (spit.isHidden, meat.isHidden) = (!isRehearsal, !isRehearsal) }
+        let before = shown
+        for supply in Supply.allCases { shown[supply] = min(max(carried[supply], 0), PackRules.most) }
+        for load in PackKit.Load.allCases {
+            let now = load.count(in: shown)
+            guard now != load.count(in: before) else { continue }
+            loads[load]?.geometry = kit.geometry(load, now) ?? loads[load]?.geometry
+            loads[load]?.isHidden = now == 0
+            straps[load]?.isHidden = now == 0
         }
-        (axe.isHidden, loop.isHidden) = (!hasAxe || !isMade && making == nil, !hasAxe)
-        straps[.stone]?.isHidden = shown.stone == 0 && !hasAxe
+        let hasAxe = tools.contains(.axe)
+        if spear.isHidden {
+            high = Float(shown.wood)
+            spear.simdTransform = held ?? slung
+        }
+        (axe.isHidden, loop.isHidden, spear.isHidden) = (!hasAxe || tool == .axe && making == nil, !hasAxe, !tools.contains(.spear) || tool == .spear && making == nil)
+        straps[.sack]?.isHidden = PackKit.Load.sack.count(in: shown) == 0 && !hasAxe
     }
 
     // MARK: - The straps
@@ -164,10 +242,13 @@ private struct Torso {
     /// How something stiff lies on their back that goes this way, through there: on the two
     /// places that stand out the most, one above its middle and one below. Its y is the way it
     /// goes and its −z the way off their back.
-    /// - Parameter shape: what of it is where, in the space this gives, if it is not flat on that side.
-    func lying(along way: SIMD3<Float>, at middle: SIMD3<Float>, wide: Float, long: Float, as shape: [SIMD3<Float>]? = nil) -> simd_float4x4 {
+    /// - Parameters:
+    ///   - shape: what of it is where, in the space this gives, if it is not flat on that side.
+    ///   - more: what else there is on their back by then.
+    ///   - leaning: how far it leans back, if it is not as far as it would by itself.
+    func lying(along way: SIMD3<Float>, at middle: SIMD3<Float>, wide: Float, long: Float, as shape: [SIMD3<Float>]? = nil, over more: [SIMD3<Float>] = [], leaning: (Float) -> Float = { $0 }) -> simd_float4x4 {
         let across = simd_normalize(simd_cross(way, SIMD3(0, 0, 1))), off = simd_normalize(simd_cross(way, across)) * (simd_cross(way, across).z > 0 ? -1 : 1), side = simd_cross(way, -off)
-        let near = own.compactMap { point -> SIMD3<Float>? in
+        let near = (own + more).compactMap { point -> SIMD3<Float>? in
             let from = point - middle, at = SIMD3(simd_dot(from, side), simd_dot(from, way), simd_dot(from, off))
             return abs(at.x) < wide && abs(at.y) < long && at.z > 0 ? at : nil
         }
@@ -177,13 +258,10 @@ private struct Torso {
             let over = shape.filter { abs($0.x - point.x) < 0.02 && abs($0.y - point.y) < 0.02 }.map(\.z).max()
             return over.map { SIMD2(point.y, point.z + $0 + 0.004) }
         }
+        func height(_ slope: Float) -> Float { under.map { $0.y - slope * $0.x }.max() ?? 0 }
         // The two that everything else is under the line through.
-        var best = (height: Float.infinity, slope: Float(0))
-        for slope in stride(from: Float(-0.5), through: 0.5, by: 0.01) {
-            let height = under.map { $0.y - slope * $0.x }.max() ?? 0
-            if height < best.height { best = (height, slope) }
-        }
-        let up = simd_normalize(way + off * best.slope), out = simd_normalize(off - way * best.slope), at = middle + off * best.height
+        let slopes = stride(from: Float(-0.5), through: 0.5, by: 0.01).map { (slope: $0, height: height($0)) }
+        let slope = leaning(slopes.min { $0.height < $1.height }!.slope), up = simd_normalize(way + off * slope), out = simd_normalize(off - way * slope), at = middle + off * height(slope)
         return simd_float4x4(SIMD4(simd_cross(up, -out), 0), SIMD4(up, 0), SIMD4(-out, 0), SIMD4(at, 1))
     }
 

@@ -278,6 +278,32 @@ extension Shaders {
     _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
     """
 
+    /// A piece of meat, dark red with a little fat in it, and over a fire brown, and black where it sticks out. What a bite has left is lighter.
+    ///
+    /// roastLook: x how brown it is, 0 to 1.
+    static let roast = """
+    #pragma arguments
+    texture2d<float> roastNoise;
+    float4 roastLook;
+    float4 personSun;
+    #pragma declaration
+    \(fold)
+    #pragma body
+    constexpr sampler fsHard(filter::linear, mip_filter::linear, address::repeat);
+    float3 fsBroad = roastNoise.sample(fsHard, in.fsUV.xy * float2(1.0, 0.55)).rgb, fsFine = roastNoise.sample(fsHard, in.fsUV.xy * float2(2.0, 1.1) + 0.31).rgb;
+    float fsFat = smoothstep(0.80, 0.97, fsBroad.b) * 0.55;
+    float3 fsRaw = mix(mix(float3(0.120, 0.016, 0.015), float3(0.225, 0.040, 0.034), fsFine.g), float3(0.46, 0.31, 0.24), fsFat);
+    float fsHere = smoothstep(0.0, 0.42, roastLook.x * 1.30 - fsBroad.r * 0.55 - fsFine.g * 0.30);
+    float fsBlack = smoothstep(0.62, 0.95, fsFine.r * 0.55 + fsBroad.g * 0.35 + roastLook.x * 0.25) * smoothstep(0.6, 1.0, roastLook.x);
+    float3 fsDone = mix(mix(float3(0.150, 0.052, 0.018), float3(0.300, 0.130, 0.045), fsFine.g), float3(0.022, 0.011, 0.007), fsBlack);
+    float3 fsC = mix(mix(fsRaw, fsDone, fsHere), mix(float3(0.40, 0.17, 0.11), float3(0.52, 0.27, 0.18), fsBroad.b), in.fsLook.y);
+    _surface.diffuse = float4(fsC * in.fsLook.x, 1.0);
+    _surface.roughness = mix(0.30, mix(0.38, 0.62, fsBlack), fsHere) + 0.12 * fsBroad.r;
+    _surface.metalness = 0.0;
+    float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
+    _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
+    """
+
     /// For what a fire is made of. How light it is goes by where it is in the fire, and not by where
     /// that is: a stone in somebody's hand is the same stone.
     static let fireShape = solidShape(tint: "fsRoll(floor(_geometry.position.xz * 1.3))", heat: "fsPack.y")
@@ -451,10 +477,10 @@ extension Shaders {
     fsAt.xz += fsBend * (fsTall * fsLean * fsRise * fsRise) + fsAcross * (_geometry.position.x * fsWide);
     float3 fsBlow = fsWind(fsAt, float3(fsSpot.x, 0.0, fsSpot.y), fsRise * 0.85, windClock);
     fsAt += fsBlow * fsTall * 1.5;
-    // Bends away from whoever is walking through it.
-    float2 fsFrom = fsAt.xz - plantReach.xy;
-    float fsPush = smoothstep(0.70, 0.12, length(fsFrom)) * fsRise;
-    fsAt.xz += normalize(fsFrom + 1e-4) * fsPush * 0.30;
+    // Bends away from whoever is walking through it, both edges of it the same way: right under them each edge has a way of its own.
+    float2 fsFrom = fsAt.xz - fsAcross * (_geometry.position.x * fsWide) - plantReach.xy;
+    float fsNear = length(fsFrom), fsPush = smoothstep(0.70, 0.12, fsNear) * fsRise;
+    fsAt.xz += fsFrom / max(fsNear, 0.12) * fsPush * 0.30;
     fsAt.y -= fsPush * fsTall * 0.55;
     out.fsBlade = float4(fsRise, fsS.broad * 0.65 + fsB.y * 0.35, step(0.86, fsB.w) + fsS.sand * 0.75, fsS.wood);
     out.fsOut = normalize(fsS.up * (0.75 + fsAway * 0.05) + float3(fsBend.x, 0.0, fsBend.y) * (0.30 * fsRise) + float3(fsAcross.x, 0.0, fsAcross.y) * _geometry.position.x * 0.38);

@@ -247,7 +247,7 @@ struct IslandDeerTests: DrivesAnIsland {
         let range = try range(), herd = range.isle.terrain.definition.herds[0], left = 0.55
         try #require(simd_distance(herd.place(at: left), herd.place(at: Cinema.titleHour)) > 30, "they are at the same place at both hours")
         range.engine.wake(now: range.engine.wallClock().addingTimeInterval(-left * SessionClock.dayLength))
-        range.engine.fauna.settle(day: 0, hour: left, among: .none, camps: [])
+        range.engine.fauna.settle(dawn: Date(timeIntervalSinceReferenceDate: 0), hour: left, among: .none, camps: [])
         range.isle.wait(0.5) { false }
         let before = simd_distance(range.middle(of: 0), herd.place(at: Cinema.titleHour))
         try #require(before > 24, "they are there already")
@@ -269,7 +269,7 @@ struct IslandDeerTests: DrivesAnIsland {
     @Test func onAnotherDayTheyAreSomewhereElse() throws {
         let terrain = try island()
         func places(on day: Int) -> [SIMD2<Double>] {
-            IslandEngine(terrain: terrain, store: nil, worldID: nil, isDressed: false, opening: .title, day: day).fauna.life.deer.map(\.place)
+            IslandEngine(terrain: terrain, store: nil, worldID: nil, isDressed: false, opening: .title, dawn: Date(timeIntervalSinceReferenceDate: Double(day))).fauna.life.deer.map(\.place)
         }
         let one = places(on: 40), again = places(on: 40), other = places(on: 41)
         #expect(one == again && zip(one, other).allSatisfy { simd_distance($0, $1) > 0.2 })

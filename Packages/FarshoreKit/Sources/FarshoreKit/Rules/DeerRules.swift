@@ -16,6 +16,7 @@ enum DeerRules {
         case .walks: attention = abs(side) > 2.4 ? 0.65 : 0.85
         case .minds, .flees: attention = 1
         case .looks: attention = 1.15
+        case .falls: return 0
         }
         return known * attention * (isDark ? 0.8 : 1) * (1 + 0.35 * nerves)
     }
@@ -34,6 +35,18 @@ enum DeerRules {
     /// Metres. Nearer than that nobody gets who is on their feet.
     static let tooNear = 4.0
 
+    // MARK: - One that has been hit
+
+    /// Seconds until all of it is on the ground.
+    static let falling = 1.7
+    /// And from when somebody has taken it until there is another one in its place: three days for whoever is there all the time.
+    static let away: TimeInterval = 3 * SessionClock.dayLength
+
+    /// Which of those that somebody has taken there are not at that moment.
+    static func missing(_ taken: [Int: Date], at now: Date) -> Set<Int> {
+        Set(taken.filter { (0..<away).contains(now.timeIntervalSince($0.value)) }.keys)
+    }
+
     // MARK: - How fast
 
     static let walk = 1.08, trot = 3.4, canter = 4.8, flight = 8.3
@@ -50,6 +63,8 @@ enum DeerRules {
 
     /// Metres a second that it gets faster every second, and slower: at ease, and running for its life.
     static let ease = (faster: 1.6, slower: 2.2), haste = (faster: 9.0, slower: 5.0)
+    /// And falling.
+    static let sliding = 9.0
 
     /// Radians a second that it can turn at that speed. It wheels round on the spot, and at a gallop it takes some metres.
     static func turning(_ speed: Double) -> Double { 5.0 / (1 + speed * 0.32) }
@@ -58,9 +73,15 @@ enum DeerRules {
 
     /// What there is to be heard, how far, and how much of a fright it is.
     enum Racket: Sendable {
-        /// An axe going into a tree, and a tree coming down.
-        case chopping, tree
-        var reach: Double { self == .chopping ? 60 : 45 }
+        /// An axe going into a tree, a tree coming down, and a spear that hits something close by.
+        case chopping, tree, spear
+        var reach: Double {
+            switch self {
+            case .chopping: return 60
+            case .tree: return 45
+            case .spear: return 16
+            }
+        }
         var fright: Double { self == .chopping ? 0.55 : 1 }
     }
 }

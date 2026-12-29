@@ -54,12 +54,12 @@ public final class SurvivalDriver {
 
     /// - Parameter owned: everything that has been gathered and not used, by the store. All of
     ///   it is on their back when a session begins.
-    /// - Parameter hasAxe: by the store as well.
-    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double, owned: Stock = .none, hasAxe: Bool = false) {
+    /// - Parameter tools: by the store as well.
+    public init(fires: [FirePosition], points: [ForagePoint], seaLevel: Double, owned: Stock = .none, tools: Set<Tool> = []) {
         hearths = fires.map { Hearth($0, left: FireRules.full) }
         self.points = points
         self.seaLevel = seaLevel
-        belongings = Belongings(owned: owned, hasAxe: hasAxe)
+        belongings = Belongings(owned: owned, tools: tools)
     }
 
     /// Replaces the fires warmth is measured against — the whole set, not a
@@ -167,6 +167,27 @@ public final class SurvivalDriver {
         return true
     }
 
+    /// The meat of a deer goes into their sack, as much of it as there is room for. `false`, and nothing at all has changed, if that is
+    /// none, or if it could not be written down: `keep` does that.
+    @discardableResult
+    public func takeMeat(keep: (Stock) -> Bool = { _ in true }) -> Bool {
+        let much = Stock(meat: min(MeatRules.pieces, PackRules.most - belongings.carried.meat))
+        guard much.meat > 0, keep(much) else { return false }
+        gain(much)
+        return true
+    }
+
+    /// They roast a piece of it on that fire, and eat it. `false`, and nothing at all has changed, if they have none, if they are not hungry,
+    /// if it does not burn, or if it could not be written down that there is one less: `spend` does that.
+    @discardableResult
+    public func roast(on fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard let hearth = hearths.first(where: { $0.fire.id == fire }), !hearth.isOut, MeatRules.isHungry(state),
+              belongings.carried.covers(MeatRules.helping), spend(MeatRules.helping) else { return false }
+        use(MeatRules.helping)
+        state = SurvivalRules.satisfy(state, .food, by: MeatRules.fills)
+        return true
+    }
+
     /// A log on that fire. `false`, and nothing at all has changed, if not all of it goes on, or if it could
     /// not be written down that there is one less: `keep` does that.
     @discardableResult
@@ -176,15 +197,42 @@ public final class SurvivalDriver {
         return true
     }
 
-    /// They make themselves an axe. `false`, and nothing at all has changed, if they have one, if
+    /// They make themselves one of those. `false`, and nothing at all has changed, if they have one, if
     /// they have too little for it, or if it could not be written down: `spend` does that.
+    ///
+    /// Another spear can be made as soon as theirs has come down somewhere. It is instead of that one.
     @discardableResult
-    public func makeAxe(spend: (Stock) -> Bool = { _ in true }) -> Bool {
-        guard !belongings.hasAxe, belongings.carried.covers(AxeRules.price), spend(AxeRules.price) else { return false }
-        use(AxeRules.price)
-        belongings.hasAxe = true
+    public func make(_ tool: Tool, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        var isAnother = false
+        if tool == .spear, case .lies? = belongings.thrown { isAnother = true }
+        guard isAnother || !belongings.tools.contains(tool), belongings.carried.covers(tool.price), spend(tool.price) else { return false }
+        use(tool.price)
+        belongings.tools.insert(tool)
+        if isAnother { belongings.thrown = nil }
         return true
     }
+
+    /// Their spear is in the air. `false` if they have none on them.
+    public func throwSpear() -> Bool {
+        guard belongings.atHand.contains(.spear) else { return false }
+        belongings.thrown = .flies
+        return true
+    }
+
+    #if DEBUG
+    /// They have one, for a picture, or have had nothing to eat for a while.
+    func own(_ tool: Tool) { belongings.tools.insert(tool) }
+    func starve() { state.food = min(state.food, 0.4) }
+    #endif
+
+    /// And this is where it is to be found.
+    public func spearCameDown(at spot: SIMD2<Double>) { belongings.thrown = .lies(spot) }
+
+    /// It is on its way down once more, and nobody gets it before it is there.
+    public func spearComesOff() { if belongings.thrown != nil { belongings.thrown = .flies } }
+
+    /// It is on their back again.
+    public func takeSpear() { belongings.thrown = nil }
 
     /// That much of what they had is gone, or has come to them. Whoever says so has written it
     /// down already.

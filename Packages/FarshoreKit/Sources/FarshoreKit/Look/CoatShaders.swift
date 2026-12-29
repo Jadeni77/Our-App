@@ -9,18 +9,19 @@ enum Coat {
         material.setValue(Textures.property(Textures.color("deer", in: bundle)), forKey: "coatColor")
         material.setValue(Textures.property(Textures.data("deer-n", in: bundle)), forKey: "coatShape")
         // Nowhere, until somebody says.
-        material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "coatSun")
+        for light in ["coatSun", "coatGround"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: light) }
         return IslandLook.outdoors(material, surface: Shaders.coat, geometry: Shaders.personShape)
     }
 }
 
 extension Shaders {
-    /// coatSun: which way the sun is, or the moon.
+    /// coatSun: which way the sun is, or the moon. coatGround: what the ground throws back of its light.
     static let coat = """
     #pragma arguments
     texture2d<float> coatColor;
     texture2d<float> coatShape;
     float4 coatSun;
+    float4 coatGround;
     #pragma declaration
     \(relief)
     \(fold)
@@ -41,6 +42,11 @@ extension Shaders {
     float fsThin = smoothstep(0.5, 1.0, fsBend) * fsBehind(_surface.view, fsSun);
     _surface.normal = normalize(mix(fsN, _surface.view, max(fsEdge, fsThin)));
     _surface.diffuse = float4(fsC, 1.0);
+    // What faces the ground sees less of the sky, and more of the ground in the sun, which is warm. Without that the white underneath them would be
+    // as blue in the shade as the sky.
+    float fsUnder = 0.5 - 0.5 * dot(fsN, scn_frame.viewTransform[1].xyz);
+    _surface.ambientOcclusion = 1.0 - 0.6 * fsUnder;
+    _surface.emission = float4(fsC * coatGround.rgb * fsUnder, 1.0);
     // An eye is a mirror as big as a dot from a few steps away, and would flash like one.
     float fsFar = saturate(length(_surface.position) / 12.0);
     _surface.roughness = clamp(fsK.b, mix(0.08, 0.35, fsFar), 1.0);

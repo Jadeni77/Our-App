@@ -12,8 +12,10 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case water, food, warmth
     /// That a fire has to be looked after.
     case fire
-    /// That an axe can be made, and what it is good for.
-    case axe
+    /// That an axe can be made, and what it is good for. The same for a spear.
+    case axe, spear
+    /// That meat has to be roasted.
+    case meat
     /// That logs can be a shelter.
     case shelter
 
@@ -22,6 +24,13 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
         case .water: self = .water
         case .food: self = .food
         case .warmth: self = .warmth
+        }
+    }
+
+    init(_ tool: Tool) {
+        switch tool {
+        case .axe: self = .axe
+        case .spear: self = .spear
         }
     }
 }
@@ -46,7 +55,7 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe, .shelter: return false
+        case .water, .food, .warmth, .fire, .axe, .spear, .meat, .shelter: return false
         }
     }
 
@@ -56,7 +65,8 @@ enum LessonRules {
         let taught = Set(Need.allCases.filter { learned.contains(Lesson($0)) })
         if let need = NeedSignalRules.needForFirstTimeCard(state: needs, taught: taught) { return Lesson(need) }
         if isFireLow, !learned.contains(.fire) { return .fire }
-        if offer.tap == .makeAxe, !learned.contains(.axe) { return .axe }
+        if case .make(let tool)? = offer.tap, !learned.contains(Lesson(tool)) { return Lesson(tool) }
+        if case .takeMeat? = offer.tap, !learned.contains(.meat) { return .meat }
         return offer.hold == .buildShelter && !learned.contains(.shelter) ? .shelter : nil
     }
 

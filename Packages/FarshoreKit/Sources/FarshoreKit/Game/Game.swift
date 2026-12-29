@@ -58,9 +58,13 @@ final class Game {
     /// Whether they are leaning on a button that has to be held, and have been for long
     /// enough to mean it.
     private(set) var isHolding = false
+    /// Whether a finger is on their spear: see `aim`.
+    private(set) var isAiming = false
     /// What the button has to say for itself, for a moment after a press that did nothing.
     private(set) var reply: Reply?
     enum Reply: Hashable {
+        /// They were to aim their spear, and it was let go of before they had drawn back.
+        case aim
         /// It has to be held, and was let go of.
         case hold
         /// There is too little of something for it.
@@ -114,7 +118,7 @@ final class Game {
     @ObservationIgnored private let container: ModelContainer?
     /// Times as long as everything takes. Only a test is in a hurry.
     @ObservationIgnored private let pace: Double
-    @ObservationIgnored private var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
+    @ObservationIgnored private(set) var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
     @ObservationIgnored private var practice = Practice()
     @ObservationIgnored private var hintTask: Task<Void, Never>?
     @ObservationIgnored private var momentTask: Task<Void, Never>?
@@ -165,7 +169,7 @@ final class Game {
             let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
             return SCNTransaction.workedOff {
                 IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
-                             who: who, opening: .title, day: SessionClock.number(of: Date()), sound: sound) { news in self?.hear(news) }
+                             who: who, opening: .title, dawn: Date(), sound: sound) { news in self?.hear(news) }
             }
         }.value
         guard let built else { phase = .failed; return }
@@ -246,8 +250,8 @@ final class Game {
             card = lesson
             letGo()
         }
-        // What it says is about what is on it.
-        if news.offer != before.offer, !isRehearsing { reply = nil }
+        // What it says is about what is on it. Their spear has a button of its own.
+        if news.offer != before.offer, reply != .aim, !isRehearsing { reply = nil }
         goOnHolding(for: news.offer)
         if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
         listenToHeart()
@@ -388,10 +392,7 @@ final class Game {
 
     /// The looking finger has moved this far, in points.
     func turn(by moved: SIMD2<Double>) {
-        let turned = LookFinger.turn(moved, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
-        look.heading += turned.heading
-        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
-        practice.turned += abs(turned.heading) + abs(turned.pitch)
+        practice.turned += look(by: moved)
         send(isLooking: true)
         learn()
     }
@@ -399,12 +400,26 @@ final class Game {
     /// It has let go, at this many points a second. The view goes on turning for
     /// a moment, the way anything with weight does.
     func stopTurning(at speed: SIMD2<Double>) {
-        if !isStill {
-            let turned = LookFinger.turn(speed * 0.11, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
-            look.heading += min(max(turned.heading, -0.7), 0.7)
-            look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
-        }
+        if !isStill { look(by: speed * 0.11, atMost: 0.7) }
         send(isLooking: false)
+    }
+
+    /// - Parameter most: no farther to a side than that, in radians.
+    /// - Returns: how far a finger has turned it that has moved so far.
+    @discardableResult private func look(by moved: SIMD2<Double>, atMost most: Double = .infinity) -> Double {
+        let turned = LookFinger.turn(moved * steadiness, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
+        // While they draw back the view comes up that far by itself. Held up any sooner it would be there all at once.
+        let isReady = if case .aims(isReady: true, _) = island.aim { true } else { false }
+        look.heading += min(max(turned.heading, -most), most)
+        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), isReady ? FollowCamera.lowestAim : FollowCamera.pitchRange.upperBound)
+        return abs(turned.heading) + abs(turned.pitch)
+    }
+
+    /// How far the view turns under a finger, of how far it does as a rule. Whoever aims wants to hit something small, and least of all to get past it
+    /// once it is in the middle.
+    private var steadiness: Double {
+        guard case .aims(_, let isOnADeer) = island.aim else { return 1 }
+        return isOnADeer ? 0.3 : 0.5
     }
 
     private func send(isLooking: Bool) {
@@ -420,6 +435,35 @@ final class Game {
     private func letGo() {
         push(.zero)
         letGoOfTheButton()
+        putItAway()
+    }
+
+    // MARK: - Their spear
+
+    /// A finger comes down on it. As long as that stays on the glass they aim, and wherever it goes it turns the view.
+    func aim() {
+        letGoOfTheButton()
+        reply = nil
+        isAiming = true
+        haptics.play(.light)
+        ask(.aim)
+    }
+
+    /// It leaves the glass, and they throw. If they have not drawn back by then they do not.
+    func throwIt() {
+        guard isAiming else { return }
+        isAiming = false
+        send(isLooking: false)
+        if case .aims(isReady: true, _) = island.aim { haptics.play(.done) } else if island.aim != .none { answer(.aim) }
+        ask(.letGo)
+    }
+
+    /// It was taken off the glass. Nobody has let go of anything.
+    func putItAway() {
+        guard isAiming else { return }
+        isAiming = false
+        send(isLooking: false)
+        ask(.lower)
     }
 
     /// Seconds that something has to be held for.
@@ -519,12 +563,21 @@ final class Game {
         case .takeBack:
             haptics.play(.done)
             ask(.takeBack)
+        case .takeSpear:
+            haptics.play(.done)
+            ask(.takeSpear)
+        case .takeMeat(let deer):
+            haptics.play(.done)
+            ask(.takeMeat(deer))
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))
-        case .makeAxe:
+        case .roast(let fire):
+            haptics.play(.done)
+            ask(.roast(fire))
+        case .make(let tool):
             haptics.play(.heavy)
-            ask(.makeAxe)
+            ask(.make(tool))
         case .cutDown(let tree):
             haptics.play(.done)
             ask(.cutDown(tree))

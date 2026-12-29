@@ -106,9 +106,13 @@ struct ErrandTests {
     /// **Nobody kneels among the stones of a fire**, with a boot or with a knee. A thumb takes them as
     /// near to one as they can go. From there they take a step back first, and keep looking at it.
     @Test(arguments: Person.Who.allCases, [FireKit.radius + Obstacles.body, 1.3, 2.4]) func theirLegsStayOutOfAFire(who: Person.Who, away: Double) throws {
+        // Nor does anybody who roasts something over it.
+        for roasts in [false, true] { try theirLegsStayOut(who, away, roasts) }
+    }
+    private func theirLegsStayOut(_ who: Person.Who, _ away: Double, _ roasts: Bool) throws {
         let someone = try Someone(who), fire = Someone.start + SIMD2(0, away)
         someone.obstacles = Obstacles([Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius)])
-        someone.player.see(to: Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
+        someone.player.see(to: roasts ? .roasting(on: FirePosition(id: UUID(), x: fire.x, z: fire.y)) : Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
         var nearest = Double.infinity, aside = 0.0, got: [Double] = [], back = 0.0, slid = 0.0, steps = 0
         for i in 1...120 {
             let was = (place: someone.place, legs: someone.legs)
@@ -309,8 +313,8 @@ struct ErrandTests {
     @Test(arguments: Person.Who.allCases) func anAxeIsMadeRightHere(who: Person.Who) throws {
         let someone = try Someone(who), player = someone.player, place = SIMD2(30.0, 35.0)
         player.place(x: place.x, z: place.y, facing: 1.1, on: someone.terrain)
-        player.see(to: .making(for: AxeRules.price))
-        #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == .none - AxeRules.price, "it is on their back still")
+        player.see(to: .making(.axe))
+        #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == .none - Tool.axe.price, "it is on their back still")
         #expect(someone.go(0.3).isEmpty && player.errands.first?.missing == Stock.none, "they have taken it down")
         let start = try #require(someone.go(5).first).after
         var wanted: [(what: Noise, at: Double)] = [(.wood, 0), (.clack, Making.stone)]
@@ -324,7 +328,7 @@ struct ErrandTests {
     /// on their back before they have gone far.
     @Test(arguments: [0.4, 1.9, 3.0]) func whoWalksOffIsDoneWithTheirAxeOnTheWay(after seconds: Double) throws {
         let someone = try Someone(), all = 2 + Making.pulls.count
-        someone.player.see(to: .making(for: AxeRules.price))
+        someone.player.see(to: .making(.axe))
         someone.go(seconds)
         let before = someone.heard.count
         someone.go(Someone.frame * 2, input: SIMD2(0, -1))
@@ -332,6 +336,87 @@ struct ErrandTests {
         someone.go(1.2, input: SIMD2(0, -1))
         #expect(someone.heard.count == all && someone.player.errands.isEmpty && someone.player.person?.hands?.isAtWork == false)
         #expect(simd_distance(someone.place, Someone.start) > 2, "they go where they are pushed")
+    }
+
+    // MARK: - A deer
+
+    /// One that lies there, with its belly to the west: its legs are at its place, and the rest of it beside that.
+    private static let deer: Deer = {
+        var deer = Deer(id: 7, kind: .doe, herd: 0, place: SIMD2(32, 36), heading: 0, doing: .falls(9))
+        deer.minds = SIMD2(40, 36)
+        return deer
+    }()
+
+    /// They kneel beside it on the side of it that they come from, as near to its middle as they are, and with none of them in it.
+    @Test(arguments: [-1.0, 1], [-0.9, -0.05, 0, 0.9]) func besideADeer(side: Double, ahead: Double) throws {
+        let trunk = Self.deer.trunk, out = SIMD2(trunk.along.y, -trunk.along.x) * side
+        let errand = Errand.carving(Self.deer, from: trunk.middle + out * 1.6 + trunk.along * ahead, on: Ground.flat(), among: .none), stand = try #require(errand.stand)
+        #expect(abs(simd_dot(stand - trunk.middle, out) - Deer.Trunk.thick - PlayerNode.arm) < 0.01, "\(stand)")
+        for spot in [stand, errand.spot] { #expect(abs(simd_dot(spot - trunk.middle, trunk.along) - min(max(ahead, -0.08), 0.08)) < 0.01, "\(spot)") }
+        #expect(abs(simd_dot(errand.spot - trunk.middle, out)) < 0.01)
+    }
+
+    /// If there is no room there, because of a tree or because it is too steep, they do it from where they get to, and not from its other side: it is in their way.
+    @Test(arguments: [false, true]) func besideADeerWithNoRoom(isSteep: Bool) throws {
+        let trunk = Self.deer.trunk, out = SIMD2(trunk.along.y, -trunk.along.x), there = trunk.middle + out * (Deer.Trunk.thick + PlayerNode.arm)
+        let terrain = isSteep ? Ground.drawn(seaLevel: 2) { x, _ in 50 + max((x - trunk.middle.x) * out.x - 0.6, 0) * 4 } : Ground.flat(), tree = Obstacles(isSteep ? [] : [Obstacle(x: there.x, z: there.y, radius: 0.1, top: 9)])
+        #expect(Errand.carving(Self.deer, from: trunk.middle + out * 1.6, on: terrain, among: tree).stand == nil)
+        #expect(Errand.carving(Self.deer, from: trunk.middle - out * 1.6, on: terrain, among: tree).stand != nil)
+    }
+
+    /// **Whoever was offered it gets it**: with no room beside it, and with something on the way there that they do not get past, they do it from where they get to.
+    @Test(arguments: [false, true]) func whateverIsInTheWayTheyGetToADeer(isOnTheWay: Bool) throws {
+        let someone = try Someone(), trunk = Self.deer.trunk, out = SIMD2(trunk.along.y, -trunk.along.x), from = trunk.middle + out * 1.95
+        let body = [-0.22, 0, 0.22].map { Obstacle(x: trunk.middle.x + trunk.along.x * $0, z: trunk.middle.y + trunk.along.y * $0, radius: 0.12, top: 0.3) }
+        let wall = (isOnTheWay ? [-0.5, 0, 0.5] : [0]).map { (along: Double) -> Obstacle in
+            let at = trunk.middle + out * (isOnTheWay ? 1.36 : 0.9) + trunk.along * along
+            return Obstacle(x: at.x, z: at.y, radius: 0.3, top: 9)
+        }
+        someone.obstacles = Obstacles(body + wall)
+        someone.player.place(x: from.x, z: from.y, facing: 0, on: someone.terrain)
+        let errand = Errand.carving(Self.deer, from: from, on: someone.terrain, among: someone.obstacles)
+        #expect((errand.stand != nil) == isOnTheWay)
+        someone.player.see(to: errand)
+        for _ in 0..<200 where someone.player.prey == nil { someone.go(Someone.frame) }
+        #expect(someone.player.prey == 7, "they never have their hands on it")
+        #expect(simd_distance(someone.place, trunk.middle) < 2, "\(someone.place)")
+    }
+
+    // MARK: - A piece of meat
+
+    /// **Roasting is heard as it is seen**: a stick out of the bundle, fat in the flames for as long as the meat is over them, every
+    /// bite, and the stick going back to the others.
+    @Test(arguments: Person.Who.allCases) func roastingIsHeardAsItIsSeen(who: Person.Who) throws {
+        let someone = try Someone(who)
+        someone.player.see(to: .roasting(on: Self.place))
+        let start = try #require(someone.go(14).first).after
+        var wanted: [(what: Noise, at: ClosedRange<Double>)] = [(.wood, -0.04...0.04)]
+        for _ in Roasting.drips { wanted.append((.sizzle, Roasting.over)) }
+        for bite in Roasting.bites { wanted.append((.bite, (bite - 0.14)...bite)) }
+        wanted.append((.wood, (Roasting.seconds - 0.04)...(Roasting.seconds + 0.04)))
+        #expect(someone.heard.map(\.what) == wanted.map(\.what))
+        for (heard, wanted) in zip(someone.heard, wanted) { #expect(wanted.at.contains(heard.at - start), "\(heard.what) after \(heard.at - start) s") }
+        #expect(someone.player.errands.isEmpty)
+    }
+
+    /// **Whoever walks off takes it out of the flames**, and there is nothing more of that to be heard. The stick goes back to the others all the same.
+    @Test(arguments: [2.9, 4.0, 6.0]) func whoWalksOffTakesItOutOfTheFlames(after seconds: Double) throws {
+        let someone = try Someone()
+        someone.player.see(to: .roasting(on: Self.place))
+        #expect(someone.go(seconds).count == 1)
+        let before = someone.heard.count
+        #expect(before > 0 && before < Roasting.drips.count + 2)
+        someone.go(2, input: SIMD2(0, -1))
+        #expect(someone.heard.dropFirst(before).map(\.what) == [.wood] && someone.player.errands.isEmpty, "\(someone.heard)")
+    }
+
+    /// Whoever had not got to it yet has eaten it as well. That is all there is to be heard of it.
+    @Test func inPassingItIsOnlyEaten() throws {
+        let someone = try Someone()
+        someone.player.see(to: .roasting(on: Self.place))
+        #expect(someone.go(0.3).isEmpty)
+        someone.go(2, input: SIMD2(0, -1))
+        #expect(Set(someone.heard.map(\.what)) == [.bite] && Set(someone.heard.map(\.at)).count == 1 && someone.player.errands.isEmpty, "\(someone.heard)")
     }
 
     // MARK: - Off again
@@ -379,7 +464,7 @@ struct ErrandTests {
         #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.06)
 
         let maker = try Someone(nil)
-        maker.player.see(to: .making(for: AxeRules.price))
+        maker.player.see(to: .making(.axe))
         maker.go(0.1)
         #expect(maker.player.errands.isEmpty && Set(maker.heard.map(\.what)) == [.wood, .clack, .cord] && maker.place == Someone.start)
     }

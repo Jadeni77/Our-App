@@ -13,7 +13,8 @@ import os
 ///
 /// time, x, z, heading, pitch, facing, near (metres to the camera), walk (how
 /// far the stick is pushed), who (0 or 1), act (1 gathers, 2 lays a fire),
-/// forage (stand at that bush or spring), hold (lean on the button), left (1 for
+/// forage (stand at that bush or spring), stay (1: they are where the last pose left them, and at what they do there,
+/// and only the view turns to that heading), hold (lean on the button), left (1 for
 /// left-handed mode, 0 for the other, and it stays as it is set), stats. water,
 /// food and warmth say how much of each is left, wood and stone how many of them are
 /// carried, axe 1 or 0 whether they have one, and fuel how many seconds are left in every
@@ -21,8 +22,11 @@ import os
 /// and dropped that what they left behind is lying so many metres in front of them. shelter says
 /// of how many logs one stands there, `away` metres ahead of them and turned by `slant`, and log 1 that there is
 /// one more that they take on their shoulder: give it a `wait` of 5. As with clearing, only the first pose can say
-/// so. deer says how many of them are `away` metres ahead of them, and does what those are at: graze, look, walk or run. reply is
-/// what the button has to say: hold, wood, stone or both. screen is what is over it —
+/// so. deer says how many of them are `away` metres ahead of them, and does what those are at: graze, look, walk, run,
+/// or lie there after a spear has hit them. carve 1 has them take the meat of the one within their reach: give it a `wait`
+/// of 1 to 4. roast 1 has them roast a piece of it at the fire that they stand at: that takes 9. aim 1 has them aim their
+/// spear at whatever is in the middle of the picture, and 2 throw it as well: give it a `wait` of 3, or of 6. reply is what
+/// the button has to say: hold, wood, stone or both. screen is what is over it —
 /// see `Game.show`, where "bare" is the title with no title on it; hint and
 /// moment are the line of text. ef, er, eu, af, ar, au and fov move the title's
 /// camera — see `Staging` — and hour is what time it is there. clearing leaves

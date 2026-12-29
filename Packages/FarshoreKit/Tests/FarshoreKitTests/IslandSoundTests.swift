@@ -176,7 +176,7 @@ struct IslandSoundTests {
         let isle = try Isle(), landing = isle.terrain.landing
         isle.stand(landing.x, landing.z + 14)
         isle.go(0.2)
-        isle.engine.ask(.makeAxe)
+        isle.engine.ask(.make(.axe))
         let heard = isle.go(6), when = heard.indices.filter { !heard[$0].isEmpty }, all = Array(heard.joined())
         #expect(all == [.wood, .clack] + Array(repeating: .cord, count: 5), "\(all)")
         let times = when.map { Double($0 - when[0]) / 30 }, cord = times.dropFirst(2)

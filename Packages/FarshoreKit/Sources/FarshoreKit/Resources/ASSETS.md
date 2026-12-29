@@ -36,6 +36,7 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 | `person-m.body`, `person-m-*.jpg`, `person-m-opacity.png` | Microsoft Rocketbox — `Male_Adult_05`, and the motion clips `people.py` names | MIT |
 | the strokes of an axe in `person-f.body` and `person-m.body` | Carnegie Mellon University — Graphics Lab Motion Capture Database, subject 80, trial 71, as the BVH that Bruce Hahne made of it: `80_71.bvh`, at `https://github.com/una-dinosauria/cmu-mocap` | free for any use, with thanks |
 | how they lie asleep in the same two files | the same database, subject 114, trial 2: `114_02.bvh`, at the same place | the same |
+| how they throw a spear in the same two files | the same database, subject 111, trial 33: `111_33.bvh`, at the same place | the same |
 | `sack.jpg`, `sack-n.jpg`, for what they carry stones in and the straps | Poly Haven — `hessian_380` | CC0 |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 
@@ -90,6 +91,17 @@ in the credits. Do not take that away while there is a deer on the island.
 | `sound-cord.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-snort.m4a` | Radio Aporee `aporee_33770_38848` — soma611 | public domain |
 | `sound-hooves.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-sizzle.m4a` | Wikimedia Commons — `Water_vaporizing_on_hot_stones.ogg`, by natalie, Freesound 414767 — samarobryn | public domain, CC0 |
+| `sound-bite.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala, Freesound 119765 — spenceomatic, Radio Aporee `aporee_21933_25483` — Matthes | public domain, CC0 |
+| `sound-swish.m4a` | Freesound 205109 — floft | CC0 |
+| `sound-thunk.m4a` | Radio Aporee `aporee_47547_54025` — martinpufin, Radio Aporee `aporee_54309_62127` — Peter Cusack, Freesound 59319 — vibe_crc | public domain, CC0 |
+| `sound-stab.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound, Freesound 59319 — vibe_crc | public domain, CC0 |
+| `sound-clatter.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound, Freesound 59319 — vibe_crc | CC0 |
+| `sound-pole.m4a` | Freesound 59319 — vibe_crc, Freesound 556042 — Nox_Sound | CC0 |
+| `sound-splash.m4a` | Freesound 342932 — ryansitz | CC0 |
+| `sound-struck.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
+| `sound-collapse.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-pull.m4a` | Freesound 556002 — Nox_Sound, Freesound 556042 — Nox_Sound, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-heart-one.m4a`, `sound-heart-two.m4a` | Freesound 249716 — daandraait | CC0 |
@@ -136,7 +148,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `island.py` | the island | `numba` |
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
-| `people.py` | `person-*` | Rocketbox FBX and TGA, `80_71.bvh` and `114_02.bvh`; `bpy` |
+| `people.py` | `person-*` | Rocketbox FBX and TGA, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
 | `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |

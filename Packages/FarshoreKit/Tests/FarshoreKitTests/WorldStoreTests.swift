@@ -444,18 +444,59 @@ struct WorldStoreTests {
     @Test func anAxeIsTheirsForGood() throws {
         let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
         try store.gather(Stock(wood: 3, stone: 1), worldID: world, now: now)
-        #expect(try store.hasAxe(worldID: world) == false)
-        try store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: world, now: now)
+        #expect(try store.tools(worldID: world).isEmpty)
+        try store.make(.axe, for: Stock(wood: 2, stone: 1), worldID: world, now: now)
         let next = WorldStore(context: ModelContext(container))
-        #expect(try next.hasAxe(worldID: world) && !next.hasAxe(worldID: UUID()))
+        #expect(try next.tools(worldID: world) == [.axe] && next.tools(worldID: UUID()).isEmpty)
         // It is neither wood nor stone, and what it was made of is used up.
         #expect(try next.stock(worldID: world) == Stock(wood: 1))
+    }
+
+    /// And a spear, which can be made again when they have left theirs behind. That is the same one, for as much again.
+    @Test func aSpearIsWrittenDownAsOften() throws {
+        let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
+        try store.gather(Stock(wood: 8, stone: 4), worldID: world, now: now)
+        try store.make(.axe, for: Tool.axe.price, worldID: world, now: now)
+        #expect(try store.tools(worldID: world) == [.axe])
+        for n in 1...2 {
+            try store.make(.spear, for: Tool.spear.price, worldID: world, now: now + Double(n))
+            let next = WorldStore(context: ModelContext(container))
+            #expect(try next.tools(worldID: world) == [.axe, .spear])
+            #expect(try next.stock(worldID: world) == Stock(wood: 6 - 3 * n, stone: 3 - n))
+        }
+    }
+
+    // MARK: - A deer
+
+    /// **A deer that somebody has taken is gone for a while.** Which one it was is written down, and when.
+    @Test func aDeerThatWasTakenIsWrittenDown() throws {
+        let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
+        try store.take(Stock(meat: 4), ofDeer: 7, worldID: world, now: now - 100)
+        try store.take(Stock(meat: 2), ofDeer: 0, worldID: world, now: now - 50)
+        let next = WorldStore(context: ModelContext(container))
+        #expect(try next.takenDeer(worldID: world) == [7: now - 100, 0: now - 50])
+        #expect(try next.takenDeer(worldID: UUID()).isEmpty)
+        // A deer is no piece of meat, and no tool either.
+        #expect(try next.stock(worldID: world) == Stock(meat: 6))
+        #expect(try next.tools(worldID: world).isEmpty)
+        // Another one has come in its place, and that was taken as well.
+        try next.take(Stock(meat: 1), ofDeer: 7, worldID: world, now: now)
+        #expect(try next.takenDeer(worldID: world) == [7: now, 0: now - 50])
+        try next.spend(Stock(meat: 5), worldID: world, now: now)
+        #expect(try next.stock(worldID: world) == Stock(meat: 2))
+    }
+
+    /// The phone goes flat, and there is meat for nothing, or a deer is gone and nobody has had anything of it.
+    @Test func aDeerAndItsMeatAreOneSave() throws {
+        let (store, container) = try storeAndContainer(), saves = Saves(in: container)
+        try store.take(Stock(meat: 4), ofDeer: 3, worldID: UUID(), now: Date())
+        #expect(saves.all == [["FarshoreGather", "FarshoreGather"]])
     }
 
     /// The phone goes flat, and there is an axe for nothing, or no axe and the sticks are gone.
     @Test func anAxeAndWhatItIsMadeOfAreOneSave() throws {
         let (store, container) = try storeAndContainer(), saves = Saves(in: container)
-        try store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: UUID(), now: Date())
+        try store.make(.axe, for: Stock(wood: 2, stone: 1), worldID: UUID(), now: Date())
         #expect(saves.all == [["FarshoreGather", "FarshoreSpend", "FarshoreSpend"]])
     }
 
@@ -646,8 +687,8 @@ struct WorldStoreSaveFailureTests {
     @Test func anAxeThatWasNotSavedWasNotMade() throws {
         let kept = try unwritable()
         for _ in 0..<2 {
-            #expect(throws: (any Error).self) { try kept.store.makeAxe(for: Stock(wood: 2, stone: 1), worldID: kept.worldID, now: Date()) }
-            #expect(try kept.store.hasAxe(worldID: kept.worldID) == false)
+            #expect(throws: (any Error).self) { try kept.store.make(.axe, for: Stock(wood: 2, stone: 1), worldID: kept.worldID, now: Date()) }
+            #expect(try kept.store.tools(worldID: kept.worldID).isEmpty)
             #expect(try kept.store.stock(worldID: kept.worldID) == .none)
         }
     }

@@ -292,4 +292,61 @@ struct SunlightTests {
         let hard = Double(steps.filter { $0 > 0.09 }.count) / Double(steps.count)
         #expect(hard < 0.12, "\(hard)")
     }
+
+    /// **What is white underneath a deer is not blue in the shade.** By the light of the sky alone it would be, and one that lies there with its belly to
+    /// whoever is looking was a blue blot in the grass. The ground in the sun is as bright as the sky, and warm.
+    @Test(arguments: [0.10, 0.36, 0.62]) func theBellyOfADeerIsNotBlue(_ hour: Double) throws {
+        let under = try shade(at: hour).under
+        #expect(under.z < under.x * 0.93 && under.z > under.x * 0.7, "\(under)")
+    }
+
+    /// And at night that is the light of the moon, as blue as it is and no more of it than there is: nothing about them glows.
+    @Test func noDeerGlowsAtNight() throws {
+        let seen = try shade(at: 0.86), below = seen.under.sum(), above = seen.over.sum()
+        #expect(below < above * 0.97, "\(below) below and \(above) above")
+        #expect(seen.under.z > seen.under.x * 1.1, "\(seen.under)")
+    }
+
+    /// The colour of the side in the shade of a ball that wears what a doe has on her belly: of what looks down there, and of what looks up.
+    private func shade(at hour: Double) throws -> (under: SIMD3<Double>, over: SIMD3<Double>) {
+        let doe = try #require(Figure(named: "deer-doe", in: .module)), coat = Coat.material(in: .module)
+        let belly = try #require(doe.points.indices.first {
+            abs(doe.points[$0].x) < 0.04 && (-0.35 ... -0.10).contains(doe.points[$0].z) && doe.points[$0].y > 0.4 && doe.normals[$0].y < -0.9
+        })
+        // Round and round, from the top down, with next to nothing of the picture on it: that has to have a way it runs.
+        let many = 48, spots = (0...many).flatMap { down in (0...many).map { SIMD2(Float($0), Float(down)) / Float(many) } }
+        let points = spots.map { SIMD3(sin($0.y * .pi) * sin($0.x * 2 * .pi), cos($0.y * .pi), sin($0.y * .pi) * cos($0.x * 2 * .pi)) }
+        let indices = (0..<many).flatMap { down in (0..<many).flatMap { along -> [UInt32] in
+            let a = UInt32(down * (many + 1) + along), b = a + UInt32(many + 1)
+            return [a, b, a + 1, a + 1, b, b + 1]
+        } }
+        let ball = SCNGeometry(sources: [.points(points), .normals(points), .uvs(spots.map { doe.uvs[belly] + ($0 - 0.5) * 0.004 })],
+                               elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
+        ball.materials = [coat]
+        let scene = SCNScene(), eye = SCNNode(), node = SCNNode(geometry: ball), renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        let atmosphere = Atmosphere(scene: scene, terrain: Ground.flat(), ground: SCNMaterial(), in: .module)
+        atmosphere.dress(coat)
+        eye.camera = SCNCamera()
+        IslandLook.configure(camera: eye.camera!)
+        eye.camera?.bloomIntensity = 0
+        eye.camera?.fieldOfView = 20
+        [eye, node].forEach(scene.rootNode.addChildNode)
+        let key = SkyState(timeOfDay: hour).key, away = simd_normalize(SIMD3(-key.x, 0, -key.z))
+        node.simdPosition = SIMD3(0, 52, 0)
+        eye.simdPosition = node.simdPosition + away * 7
+        eye.simdLook(at: node.simdPosition)
+        atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
+        atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
+        (renderer.scene, renderer.pointOfView) = (scene, eye)
+        let across = 200, image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: across, height: across), antialiasingMode: .none).cgImage)
+        var bytes = [UInt8](repeating: 0, count: across * across * 4)
+        CGContext(data: &bytes, width: across, height: across, bitsPerComponent: 8, bytesPerRow: across * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: across, height: across))
+        // The ball is 164 dots high: these are 35 to 55 degrees above and below its middle.
+        func mean(_ rows: Range<Int>) -> SIMD3<Double> {
+            let dots = rows.flatMap { y in (80..<120).map { x in (y * across + x) * 4 } }
+            return dots.map { SIMD3(Double(bytes[$0]), Double(bytes[$0 + 1]), Double(bytes[$0 + 2])) / 255 }.reduce(.zero, +) / Double(dots.count)
+        }
+        return (mean(147..<167), mean(33..<53))
+    }
 }

@@ -833,6 +833,25 @@ struct FirelightTests {
         #expect(try firelight(clearing, behind, from: behind + SIMD3(0, 2, 0), body: body) < (try firelight(clearing, behind, from: behind + SIMD3(0, 2, 0))) * 0.1)
     }
 
+    /// **On their knees they are as wide down there as those are from their feet.** The shadow of whoever knelt at a fire began a step behind them.
+    @Test func whoeverKneelsDarkensTheGroundTheyKneelOn() throws {
+        let clearing = Clearing(), place = SIMD3<Float>(0, 0, 2)
+        clearing.stand(solid(), at: .zero, facing: SIMD3(0, 1, 0), size: 30)
+        /// How much of the light there is left on the ground that far from their middle.
+        func light(_ away: SIMD3<Float>, _ tall: Float) throws -> Double {
+            let spot = place + away, from = spot + SIMD3(0, 2, 0), body = SIMD4(Clearing.floor + place, tall)
+            return try firelight(clearing, spot, from: from, body: body) / firelight(clearing, spot, from: from)
+        }
+        let kneeling: Float = 1.15, standing: Float = 1.75
+        for away in [SIMD3<Float>(0.2, 0, 0.05), SIMD3(-0.2, 0, 0.05), SIMD3(0, 0, 0.22)] {
+            let left = try light(away, kneeling)
+            #expect(left < 0.35, "\(away): \(left)")
+        }
+        let beside = try light(SIMD3(0.2, 0, 0.05), standing), ahead = try light(SIMD3(0, 0, -0.45), kneeling)
+        #expect(beside > 0.75, "whoever stands is no wider than their legs: \(beside)")
+        #expect(ahead > 0.9, "and the fire is in front of them: \(ahead)")
+    }
+
     /// **Nobody stands in their own light, and what is on their back does.** By night a bundle
     /// had bright seams in it, from a fire on the other side of whoever carried it. But when
     /// they turn round, there is nothing between the fire and what they carry, however close to

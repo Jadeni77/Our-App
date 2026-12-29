@@ -25,6 +25,20 @@ import Testing
         }
     }
 
+    /// Its skin as it is held just now, in the world: every so many points of it, and the bone that each hangs on most.
+    private func skin(_ body: DeerBody, every: Int = 7) -> [(at: SIMD3<Float>, bone: String)] {
+        let figure = body.model.figure, moves = zip(body.bones, figure.unposed).map { bone, unposed in bone.simdWorldTransform * unposed }
+        return stride(from: 0, to: figure.points.count, by: every).map { i in
+            let holds = figure.holds[i], weights = figure.weights[i], point = SIMD4(figure.points[i], 1)
+            var at = SIMD4<Float>.zero, most = 0
+            for k in 0..<4 {
+                at += moves[Int(holds[k])] * point * weights[k]
+                if weights[k] > weights[most] { most = k }
+            }
+            return (SIMD3(at.x, at.y, at.z), figure.bones[Int(holds[most])].name)
+        }
+    }
+
     /// Two skins, and never both or neither.
     @Test func fromAfarItHasAnotherSkin() throws {
         let body = try body(), deer = deer(.minds(9))
@@ -294,19 +308,28 @@ import Testing
         }
     }
 
+    /// One that is not on the island any more is not to be seen on it, and the others are where they are. It can come back.
+    @Test func whoIsNotThereIsNotSeen() throws {
+        let deer = (0..<3).map { Deer(id: $0, kind: .doe, herd: 0, place: SIMD2(10 + 3 * Double($0), 20), heading: 0.7, doing: .grazes(9)) }
+        let nodes = try #require(WildlifeNodes(deer, in: .module))
+        func show(_ some: [Int]) -> [Float?] {
+            nodes.show(some.map { deer[$0] }, seconds: Self.picture, eye: SIMD3(16, 6, 20)) { _ in 5 }
+            return nodes.bodies.map { $0.node.isHidden ? nil : $0.node.simdPosition.x }
+        }
+        #expect(show([0, 1, 2]) == [10, 13, 16])
+        #expect(show([0, 2]) == [10, nil, 16])
+        #expect(show([2]) == [nil, nil, 16])
+        #expect(show([0, 1, 2]) == [10, 13, 16])
+        #expect(nodes.body(of: 1) === nodes.bodies[1] && nodes.body(of: 7) == nil)
+    }
+
     /// SceneKit leaves out what it takes to be out of sight, and it goes by a box. So no part of one is ever outside its own.
     @Test(arguments: Deer.Kind.allCases) func allOfItIsInItsBox(kind: Deer.Kind) throws {
-        let body = try body(kind), figure = body.model.figure, box = body.near.boundingBox, low = SIMD3<Float>(box.min), high = SIMD3<Float>(box.max)
+        let body = try body(kind), box = body.near.boundingBox, low = SIMD3<Float>(box.min), high = SIMD3<Float>(box.max)
         var outside: [String] = []
         func look(_ what: String) {
-            var moves: [simd_float4x4] = []
-            for (bone, unposed) in zip(body.bones, figure.unposed) { moves.append(body.near.simdConvertTransform(bone.simdWorldTransform, from: nil) * unposed) }
-            // Every seventh point will do: there are thousands of them.
-            for i in stride(from: 0, to: figure.points.count, by: 7) {
-                var at = SIMD4<Float>.zero
-                let point = SIMD4(figure.points[i], 1)
-                for k in 0..<4 { at += moves[Int(figure.holds[i][k])] * point * figure.weights[i][k] }
-                let there = SIMD3(at.x, at.y, at.z)
+            for point in skin(body) {
+                let there = body.near.simdConvertPosition(point.at, from: nil)
                 if any(there .< low) || any(there .> high) { outside.append("\(what): \(there)") }
             }
         }
@@ -321,7 +344,145 @@ import Testing
             live(body, gone)
             if step % 4 == 0 { look("in flight") }
         }
+        for side in [1.0, -1] {
+            gone.minds = gone.place + SIMD2(cos(gone.heading), -sin(gone.heading)) * side
+            for step in 0..<60 {
+                gone.doing = .falls(Double(step) * Self.picture)
+                live(body, gone) { at in 5 + (at.x - 10) * 0.2 }
+                if step % 4 == 0 { look("falling") }
+            }
+        }
         #expect(outside.isEmpty, "\(outside.count): \(outside.prefix(3))")
+    }
+
+    // MARK: - It is hit
+
+    private static let hills: [@Sendable (SIMD2<Double>) -> Double] = [{ _ in 5 }, { 5 + ($0.x - 10) * 0.25 }, { 5 - ($0.x - 10) * 0.25 }, { 5 + ($0.y - 20) * 0.25 }, { 5 - ($0.y - 20) * 0.25 }]
+
+    /// It falls onto its side, on a hillside along that, and there it lies. Whatever it was at just before, there is no picture in between
+    /// in which it is suddenly somewhere else.
+    @Test(arguments: [Deer.Doing.grazes(9), .looks(1), .walks(.zero)], 0..<5) func itFallsAndLiesThere(before: Deer.Doing, hill: Int) throws {
+        let body = try body(), ground = Self.hills[hill]
+        var deer = deer(before)
+        live(body, deer, 2, ground: ground)
+        // All but the ends of its legs, which fold up in no time.
+        let slow = body.model.figure.bones.indices.filter { i in !["fore", "hind", "ear"].contains { body.model.figure.bones[i].name.hasPrefix($0) } }
+        var last = body.bones.map(\.simdWorldPosition), most: Float = 0
+        for step in 0..<75 {
+            deer.doing = .falls(Double(step) * Self.picture)
+            live(body, deer, ground: ground)
+            let now = body.bones.map(\.simdWorldPosition)
+            for i in slow { most = max(most, simd_distance(last[i], now[i])) }
+            last = now
+        }
+        #expect(most < 0.12, "\(most) m from one picture to the next")
+        let over = skin(body, every: 3).map { point in (point.at.y - Float(ground(SIMD2(Double(point.at.x), Double(point.at.z)))), point.bone) }
+        let deepest = over.map(\.0).min() ?? -1, trunk = over.filter { ["hips", "loin", "back"].contains($0.1) }.map(\.0)
+        #expect(deepest > -0.05 && deepest < 0.03, "\(deepest) m")
+        #expect(try #require(trunk.max()) < 0.42, "\(trunk.max() ?? 0) m")
+        for name in ["hips", "head", "forehoofL", "hindhoofL"] {
+            let low = try #require(over.filter { $0.1 == name }.map(\.0).min())
+            #expect(low < 0.16, "its \(name) is \(low) m off the ground")
+        }
+        deer.doing = .falls(9)
+        live(body, deer, 1, ground: ground)
+        #expect(body.bones.map(\.simdWorldPosition) == last)
+    }
+
+    /// **It falls away from whoever threw the spear**, and that is in the side that is up then. On its other side it lies as well as on this one.
+    @Test(arguments: Deer.Kind.allCases, [1.1, -1.1, 2.6, -2.6]) func itFallsAwayFromWhoeverHitIt(kind: Deer.Kind, way: Double) throws {
+        let body = try body(kind), turned = 0.7 + way
+        var deer = deer(.minds(9))
+        live(body, deer, 2)
+        // As far as that to its left, or to its right.
+        deer.minds = deer.place + SIMD2(sin(turned), cos(turned)) * 9
+        for step in 0..<75 {
+            deer.doing = .falls(Double(step) * Self.picture)
+            live(body, deer)
+        }
+        func at(_ name: String) throws -> SIMD3<Float> { body.bones[try #require(body.model.figure.bone(name))].simdWorldPosition }
+        let (hit, other) = way > 0 ? ("L", "R") : ("R", "L")
+        for bone in ["scapula", "femur"] { #expect(try at(bone + hit).y > at(bone + other).y + 0.08, "its \(bone)") }
+        let points = skin(body, every: 3).map(\.at.y), deepest = try #require(points.min())
+        #expect(deepest > 4.95 && deepest < 5.03 && points.filter { $0 < 5.05 }.count > 20, "\(deepest) m")
+    }
+
+    /// **It lies where the rules have it**, which know nothing of its body: that is where somebody walks round it, and where their hands go. By then
+    /// nothing of it moves any more.
+    @Test(arguments: Deer.Kind.allCases, [(1.1, 0.0), (-1.1, 0), (2.6, 0), (-2.6, 0), (1.1, 0.35), (-1.1, 0.35)]) func itLiesWhereTheRulesHaveIt(kind: Deer.Kind, from: (way: Double, slope: Double)) throws {
+        let body = try body(kind), turned = 0.7 + from.way
+        func ground(_ at: SIMD2<Double>) -> Double { 5 + (at.x - 10) * from.slope }
+        var deer = deer(.minds(9))
+        live(body, deer, 2, ground: ground)
+        deer.minds = deer.place + SIMD2(sin(turned), cos(turned)) * 9
+        func at(_ name: String) throws -> SIMD3<Float> { body.bones[try #require(body.model.figure.bone(name))].simdWorldPosition }
+        var step = 0
+        while !deer.isDown {
+            deer.doing = .falls(Double(step) * Self.picture)
+            live(body, deer, ground: ground)
+            step += 1
+        }
+        let trunk = deer.trunk, was = body.bones.map(\.simdWorldPosition)
+        for (bone, along) in [("hips", -Deer.Trunk.half), ("chest", Deer.Trunk.half)] {
+            let there = try at(bone), meant = trunk.middle + trunk.along * along, off = simd_distance(SIMD2(Double(there.x), Double(there.z)), meant)
+            #expect(off < 0.09, "its \(bone) are \(off) m from there")
+            // The skin over them is as high as somebody's hand is then.
+            let high = Double(there.y) - ground(SIMD2(Double(there.x), Double(there.z)))
+            #expect((0.09...0.22).contains(high), "\(high) m")
+        }
+        deer.doing = .falls(9)
+        live(body, deer, 0.5, ground: ground)
+        let went = zip(body.bones.map(\.simdWorldPosition), was).map { simd_distance($0, $1) }.max()!
+        #expect(went < 0.01, "it went on for \(went) m")
+    }
+
+    /// Where a spear hits it is where it is seen, whatever it does: `SpearRules` knows nothing of its body. A hand's breadth beside it is
+    /// beside it, and its legs and antlers do not count.
+    @Test(arguments: [Deer.Doing.grazes(9), .looks(1), .walks(.zero)]) func itIsHitWhereItIsSeen(doing: Deer.Doing) throws {
+        let body = try body(), terrain = Ground.drawn(seaLevel: 2) { _, _ in 5 }
+        var deer = deer(doing, at: SIMD2(30, 20))
+        if case .walks = doing { deer.speed = DeerRules.walk }
+        for _ in 0..<60 {
+            deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * deer.speed * Self.picture
+            live(body, deer)
+        }
+        let beside = SIMD3(cos(deer.heading), 0, -sin(deer.heading)), middle = SIMD3(deer.place.x, 0, deer.place.y)
+        let solid = ["hips", "loin", "back", "neck", "scapula", "femur", "head", "jaw"]
+        var (many, fat, beyond) = (0, 0, [String: Int]())
+        for (at, name) in skin(body, every: 5) {
+            guard solid.contains(where: name.hasPrefix) else { continue }
+            let there = SIMD3<Double>(at), side: Double = simd_dot(there - middle, beside)
+            many += 1
+            if !SpearRules.isStruck(deer, there, there, terrain) { beyond[name, default: 0] += 1 }
+            let off = there + beside * (side < 0 ? -0.32 - side : 0.32 - side)
+            if SpearRules.isStruck(deer, off, off, terrain) { fat += 1 }
+        }
+        #expect(many > 200)
+        #expect(beyond.values.reduce(0, +) < many / 30, "\(beyond) of \(many)")
+        #expect(fat == 0, "\(fat) of \(many)")
+    }
+
+    /// **It is heard as its side comes down on the ground**, once. One that has been lying there is not.
+    @Test(arguments: [1.0 / 60, 1.0 / 30, 0.1]) func itIsHeardAsItComesDown(picture: Double) throws {
+        let body = try body(), hips = try #require(body.model.figure.bone("hips"))
+        var deer = deer(.looks(1)), highs: [Float] = [], heard: [Int] = []
+        func live() -> Noise? { body.live(deer, seconds: picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) }
+        #expect(live() == nil)
+        for n in 0..<Int(3 / picture) {
+            deer.doing = .falls(Double(n) * picture)
+            if let noise = live() {
+                #expect(noise == .collapse)
+                heard.append(n)
+            }
+            highs.append(body.bones[hips].simdWorldPosition.y - 5)
+        }
+        let at = try #require(heard.first), lies = highs.last!, before = max(at - Int((0.12 / picture).rounded(.up)), 0)
+        #expect(heard.count == 1 && highs[at] - lies < 0.1 && highs[before] - lies > 0.12, "\(heard): \(highs[before]) m up, \(highs[at]) m, and \(lies) m in the end")
+        let other = try self.body()
+        #expect((0..<30).allSatisfy { n in
+            deer.doing = .falls(60 + Double(n) * picture)
+            return other.live(deer, seconds: picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) == nil
+        })
     }
 
     /// Running it is heard once in every stride, and walking not at all.
@@ -332,7 +493,7 @@ import Testing
             deer.speed = speed
             for _ in 0..<150 {
                 deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * speed * Self.picture
-                if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) { many += 1 }
+                if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) == .hooves { many += 1 }
             }
             return many
         }
@@ -349,7 +510,7 @@ import Testing
         deer.speed = speed
         for picture in 0..<150 {
             deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * speed * Self.picture
-            if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) { heard.append(picture) }
+            if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) == .hooves { heard.append(picture) }
             highs.append(hoofs(body)[0].y - 5)
         }
         // Once it is under way.

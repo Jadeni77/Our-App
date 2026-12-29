@@ -21,6 +21,7 @@ struct PlayView: View {
         .animation(.easeInOut(duration: 0.6), value: game.hint)
         .animation(.easeInOut(duration: 0.9), value: game.moment)
         .animation(.easeInOut(duration: 0.45), value: game.card)
+        .animation(.easeOut(duration: 0.2), value: game.island.aim)
     }
 
     /// Everything that comes and goes while they play.
@@ -48,9 +49,22 @@ struct PlayView: View {
                 }
             }
             .padding(.horizontal, 30)
-            .padding(.bottom, 20 + ActionButton.size + 18)
+            .padding(.bottom, 20 + ActionButton.size + 18 + (game.island.aim == .none ? 0 : SpearButton.size + 14))
             .allowsHitTesting(false)
             .animation(.easeInOut(duration: 0.35), value: game.isPackShown)
+
+            ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
+                Color.clear
+                if game.island.aim != .none { SpearButton(game: game, isLeftHanded: isLeftHanded).transition(.scale(scale: 0.7).combined(with: .opacity)) }
+            }
+            // Its middle is over the middle of the other one.
+            .padding(.horizontal, 22 + (ActionButton.size - SpearButton.size) / 2)
+            .padding(.bottom, 20 + ActionButton.size + 12)
+            .animation(.spring(duration: 0.32, bounce: 0.25), value: game.island.aim == .none)
+
+            if case .aims(let isReady, let isOnADeer) = game.island.aim {
+                AimDot(isReady: isReady, isOnADeer: isOnADeer).ignoresSafeArea().transition(.opacity).allowsHitTesting(false)
+            }
 
             if let hint = game.hint {
                 HintView(lesson: hint, isLeftHanded: isLeftHanded).transition(.opacity).allowsHitTesting(false)
@@ -191,6 +205,8 @@ struct LessonCard: View {
         case .warmth: symbol("flame")
         case .fire: Campfire(isLine: true).frame(width: 46)
         case .axe: StoneAxe().stroke(lineWidth: 1).aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
+        case .spear: StoneSpear().stroke(lineWidth: 1).aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 62).rotationEffect(.degrees(42))
+        case .meat: Haunch().stroke(lineWidth: 1).aspectRatio(Haunch.shape, contentMode: .fit).frame(width: 54).rotationEffect(.degrees(32))
         case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)
         default: symbol("drop")
         }

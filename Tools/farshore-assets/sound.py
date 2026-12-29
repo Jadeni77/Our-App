@@ -42,8 +42,10 @@ ENDLESS = {
 # name: how long each take is given, and then the takes. A take is one or more
 # pieces laid over each other: (recording, from, for how long, how many dB down,
 # how far in, what is cut off below and above, and how fast it is played. Half as
-# fast is an octave lower: a trunk breaks like a twig, only bigger. And from when there are four tenths
-# of a second of nothing but what goes on behind it, if that is to be taken out).
+# fast is an octave lower: a trunk breaks like a twig, only bigger. From when there are four tenths
+# of a second of nothing but what goes on behind it, if that is to be taken out. And how long it
+# takes to be all there: a blow does at once, and air does not). What is called `sound-` something
+# is one of these as it was cut before.
 SHORT = {
     "step-sand": (0.50, [[("564893", t, 0.46)] for t in (5.757, 6.730, 9.814, 10.837, 13.003, 14.068, 18.549, 20.750)]),
     "step-grass": (0.50, [[("556042", t, 0.48)] for t in (1.065, 2.125, 4.235, 6.325, 8.545, 12.475, 15.665, 16.835)]),
@@ -108,6 +110,31 @@ SHORT = {
     "hooves": (0.62, [[piece for n, (at, down) in enumerate(((0, 0), (0.055, 2), (0.248, 1), (0.281, 3)))
                        for piece in (("21933", 139.800, 0.16, down, at, 70, 500, speed), ("step-grass", 0.5 * ((take + 3 * n) % 8) + 0.02, 0.15, down + 5, at, 180, 3200, 0.8))]
                       for take, speed in ((0, 1.35), (1, 1.5), (4, 1.25), (6, 1.42))]),
+    # A spear through the air, for as long as an arm takes to throw it and a little longer: the wind, low at first and then higher.
+    "swish": (0.40, [[("sound-wind", t, 0.30, 0, 0, 260, 1100, 1, None, 0.13), ("sound-wind", t + 2, 0.22, 3, 0.035, 1100, 4200, 1.1, None, 0.10)] for t in (20.0, 31.0, 47.0)]),
+    # Its point into a trunk, which is a small axe, and the shaft that goes on shaking.
+    "thunk": (0.50, [[("47547", t, 0.22, 0, 0, 110, None, 1.22), ("54309", 135.505, 0.15, 7, 0, 90, 1400, 1.3), ("sound-knock", 0.5 * n + 0.02, 0.34, 9, 0.012, 260, 5200, 1.55)]
+                      for n, t in enumerate((142.968, 198.254, 184.375))]),
+    # Into the ground: a small dull blow, the grass round it, and the shaft again.
+    "stab": (0.45, [[("21933", 139.800, 0.16, 0, 0, 80, 700, speed), ("sound-step-grass", 0.5 * step + 0.02, 0.22, 7, 0, 300, None, 1.2), ("sound-knock", 0.5 * n + 0.02, 0.30, 11, 0.010, 300, 4200, 1.6)]
+                     for n, (step, speed) in enumerate(((1, 1.55), (4, 1.45), (6, 1.65)))]),
+    # On a rock: stone on stone, and wood that rings.
+    "clatter": (0.50, [[("sound-clack", 0.34 * n, 0.16, 0, 0, 300, None, 1.25), ("sound-knock", 0.5 * n + 0.02, 0.36, 3, 0.006, 300, 6000, 1.7), ("sound-clack", 0.34 * (n + 3), 0.10, 11, 0.115, 500, None, 1.4)] for n in range(3)]),
+    # All of it flat on the ground, one end before the other.
+    "pole": (0.55, [[("sound-knock", 0.5 * n + 0.02, 0.30, 0, 0, 160, 4200, 1.45), ("sound-knock", 0.5 * ((n + 1) % 3) + 0.02, 0.26, 4, 0.085, 200, 4200, 1.6), ("sound-step-grass", 0.5 * n + 1.02, 0.30, 9, 0.01, 300)] for n in range(2)]),
+    # Into the sea, and what it has thrown up coming down again.
+    "splash": (0.95, [[("sound-step-water", 0.7 * first + 0.02, 0.66, 0, 0, 110, None, 0.92), ("sound-step-water", 0.7 * second, 0.68, 6, 0.17, 400, None, 1.1)] for first, second in ((3, 5), (1, 4))]),
+    # Into a deer. Dull, short, and no more than that.
+    "struck": (0.35, [[("21933", 139.800, 0.16, 0, 0, 90, 650, speed), ("sound-cord", 0.6 * n + 0.05, 0.10, 12, 0.004, 400, 2400)] for n, speed in ((0, 1.75), (2, 1.6))]),
+    # And a deer on the ground: its hindquarters, the rest of it, and the grass under it.
+    "collapse": (0.90, [[("21933", 139.800, 0.20, 0, 0, 60, 460, 1.2), ("21933", 139.800, 0.20, 2, 0.16, 60, 520, 1.35), ("sound-step-grass", 0.52, 0.44, 8, 0.0, 200, None, 0.75), ("sound-step-grass", 2.52, 0.44, 8, 0.15, 200, None, 0.7)]]),
+    # Out of the ground, or up from it, by somebody who has got hold of it: grit, a little grass, and the wood in their hand.
+    "pull": (0.55, [[("sound-stone", 1.3 * n, 0.14, 4, 0, 300), ("sound-step-grass", 0.5 * step + 0.05, 0.36, 3, 0.05, 260, None, 0.85), ("42775", creak, 0.20, 7, 0.02, 260, 3000, 1.3)] for n, (step, creak) in enumerate(((3, 23.340), (7, 26.960)))]),
+    # Fat that drips into the flames: water on hot stones, and a fire that crackles faster than any does.
+    "sizzle": (1.10, [[("sound-hiss", 0.30 + 0.75 * n, 1.00, 0, 0, 1500, None, 1, None, 0.24), ("sound-fire", t, 1.30, 2, 0.12, 1800, None, 1.7, None, 0.05)] for n, t in enumerate((1.45, 26.05, 45.00))]),
+    # Teeth in meat with a crust on it, and a bit of it that comes off.
+    "bite": (0.42, [[("sound-cord", 0.6 * n + 0.02, 0.20, 3, 0, 700, 4200, 0.9, None, 0.05), ("sound-step-leaves", 0.5 * step + 0.05, 0.16, 0, 0.06, 900, 6500, 1.25), ("21933", 139.800, 0.12, 8, 0.10, 110, 700, 1.9)]
+                    for n, step in ((0, 2), (1, 4), (3, 6))]),
     "light": (1.60, [[("475879", 0.0, 1.35), ("414767", 11.0, 1.40, 4, 0.15, 200)]]),
     "hiss": (3.40, [[("hot_stones", 0.42, 3.35, 0, 0, 200)]]),
     "gull": (4.60, [[("538016", 8.36, 4.40, 0, 0, 500, 6500)], [("538016", 14.42, 4.50, 0, 0, 500, 6500)]]),
@@ -230,10 +257,10 @@ def main():
         for pieces in takes:
             take = np.zeros((room, 1))
             for piece in pieces:
-                key, start, seconds, down, at, low, high, speed, quiet = (*piece, *(0, 0, 60, None, 1, None)[len(piece) - 3:])
+                key, start, seconds, down, at, low, high, speed, quiet, rises = (*piece, *(0, 0, 60, None, 1, None, 0.004)[len(piece) - 3:])
                 part = read(source, key, start, seconds, 1, low, high)
                 if quiet is not None: part = without(read(source, key, quiet, 0.4, 1, low, high), part)
-                part = fade(part, 0.004, min(seconds * 0.45, 0.6))
+                part = fade(part, rises, min(seconds * 0.45, 0.6))
                 if speed != 1: part = played(part, speed)
                 part = part / np.sqrt((heard(part) ** 2).mean()) * 10 ** (-down / 20)
                 i = int(at * RATE); part = part[:room - i]; take[i:i + len(part)] += part

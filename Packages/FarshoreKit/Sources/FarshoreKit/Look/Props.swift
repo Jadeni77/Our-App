@@ -101,6 +101,15 @@ final class Props {
         return material
     }
 
+    /// Meat, as it is out of the sack. How brown it is has to be said: see `Harness.roast`.
+    func roast() -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .physicallyBased
+        material.setValue(noise, forKey: "roastNoise")
+        for key in ["roastLook", "personSun"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: key) }
+        return IslandLook.outdoors(material, surface: Shaders.roast, geometry: Shaders.carriedShape)
+    }
+
     func berries(reach: SIMD4<Float>) -> SCNMaterial {
         let material = SCNMaterial()
         material.lightingModel = .physicallyBased

@@ -356,18 +356,40 @@ public final class WorldStore {
         try commit()
     }
 
-    // MARK: - An axe
+    // MARK: - Tools
 
-    /// They have made one, of that much. One save, like everything that costs something.
-    public func makeAxe(for price: Stock, worldID: UUID, now: Date) throws {
-        context.insert(FarshoreGather(id: FarshoreGather.axeID(worldID: worldID), worldID: worldID, kind: FarshoreGather.axe, amount: 1, createdAt: now))
+    /// They have made one of those, of that much. One save, like everything that costs something.
+    public func make(_ tool: Tool, for price: Stock, worldID: UUID, now: Date) throws {
+        context.insert(FarshoreGather(id: FarshoreGather.toolID(tool, worldID: worldID), worldID: worldID, kind: tool.rawValue, amount: 1, createdAt: now))
         write(spent: price, worldID: worldID, now: now)
         try commit()
     }
 
-    public func hasAxe(worldID: UUID) throws -> Bool {
-        let axe = FarshoreGather.axe
-        return try context.fetchCount(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind == axe })) > 0
+    /// What they have made of all that there is to be made.
+    public func tools(worldID: UUID) throws -> Set<Tool> {
+        try Set(Tool.allCases.filter { tool in
+            let word = tool.rawValue
+            return try context.fetchCount(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind == word })) > 0
+        })
+    }
+
+    // MARK: - Deer
+
+    /// They have taken so much meat from that deer, and it is not on the island any more. One save: neither is there without the other.
+    public func take(_ meat: Stock, ofDeer id: Int, worldID: UUID, now: Date) throws {
+        context.insert(FarshoreGather(id: UUID(), worldID: worldID, kind: FarshoreGather.deer + String(id), amount: 1, createdAt: now))
+        write(gathered: meat, worldID: worldID, now: now)
+        try commit()
+    }
+
+    /// Which deer somebody has taken, and when. How long another one takes to come in its place is not for the store to say.
+    public func takenDeer(worldID: UUID) throws -> [Int: Date] {
+        let word = FarshoreGather.deer
+        let rows = try context.fetch(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind.starts(with: word) }))
+        return rows.reduce(into: [:]) { taken, row in
+            guard let id = Int(row.kind.dropFirst(word.count)) else { return }
+            taken[id] = max(taken[id] ?? row.createdAt, row.createdAt)
+        }
     }
 
     /// Tombstones, never deletes.

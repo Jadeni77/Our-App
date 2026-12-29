@@ -11,13 +11,14 @@ import UIKit
 /// be a surprise where it lands.
 ///
 /// And what you left where you fell has a sign over it, from wherever on the island you
-/// are. You did not choose the place, and it was dark.
+/// are. You did not choose the place, and it was dark. Your spear has one as well, where it has come down.
 final class Marks: SCNNode {
     let glint = SCNNode()
     let ring = SCNNode()
     let sign = SCNNode()
+    let spear = SCNNode()
     private let glow: SCNMaterial
-    private var seen = (glint: 0.0, ring: 0.0, sign: 0.0)
+    private var seen = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
     private var ringed: SIMD2<Double>?
 
     /// Metres above the ground, over each kind of thing.
@@ -30,12 +31,14 @@ final class Marks: SCNNode {
     }
     /// Over a fire that is out, and over what lies where they fell. The sign hangs higher: it
     /// is to be seen over grass and from far off. And on a trunk, above where they strike it.
-    private static let overAshes = 0.62, overTheBundle = 0.50, overALog = 0.16, signed = 1.0, onATrunk = 1.25
+    private static let overAshes = 0.62, overTheBundle = 0.50, overADeer = 0.62, overALog = 0.16, signed = 1.0, onATrunk = 1.25
+    /// Over the upper end of a spear, and how far off they are at most for whom there is a sign there. Nobody throws it as far as that.
+    private static let overASpear = (glint: 0.20, sign: 0.42), farthest = 60.0
 
     override init() {
         glow = Self.paint(UIColor(red: 1, green: 0.72, blue: 0.42, alpha: 1))
         super.init()
-        for (node, picture) in [(glint, Self.drawn()), (sign, Self.signpost())] {
+        for (node, picture) in [(glint, Self.drawn()), (sign, Self.signpost { SticksInABundle().path(in: $0).cgPath }), (spear, Self.signpost(Self.leaning))] {
             let plane = SCNPlane(width: 1, height: 1), mark = Self.paint(.white)
             mark.diffuse.contents = picture
             mark.readsFromDepthBuffer = false
@@ -43,10 +46,10 @@ final class Marks: SCNNode {
             node.geometry = plane
             node.constraints = [SCNBillboardConstraint()]
         }
-        sign.renderingOrder = 89
+        (sign.renderingOrder, spear.renderingOrder) = (89, 89)
         glint.renderingOrder = 90
         ring.renderingOrder = 55
-        for node in [glint, ring, sign] {
+        for node in [glint, ring, sign, spear] {
             node.opacity = 0
             node.castsShadow = false
             addChildNode(node)
@@ -62,11 +65,13 @@ final class Marks: SCNNode {
     ///   - tree: the one that they are at.
     ///   - log: where the one is that they are at, and how thick.
     ///   - dropped: where what they left behind is lying.
+    ///   - prey: the deer that lies there.
+    ///   - spear: where theirs is, if that is not on them: the middle of it, and how high its upper end is.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
     func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, log: (at: SIMD2<Double>, thick: Double)? = nil, dropped: SIMD2<Double>? = nil,
-              isHolding: Bool,
+              prey: Prey? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
-        var wanted = (glint: 0.0, ring: 0.0, sign: 0.0)
+        var wanted = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
         var around: SIMD2<Double>?
         func hang(_ node: SCNNode, _ height: Double, over at: SIMD2<Double>) {
             node.simdPosition = SIMD3(Float(at.x), Float(ground(at.x, at.y) + height), Float(at.y))
@@ -75,12 +80,14 @@ final class Marks: SCNNode {
         switch offer.tap {
         case .take(let point): about = (SIMD2(point.x, point.z), Self.height(over: point.kind))
         case .takeBack: about = dropped.map { ($0, Self.overTheBundle) }
+        case .takeMeat: about = prey.map { ($0.spot, Self.overADeer) }
         // A fire that burns can be seen to be what is meant.
         case .feed(let id, isOut: true), .burn(let id, isOut: true): about = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.overAshes) }
         case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
+        case .takeSpear: about = lying.map { (SIMD2($0.x, $0.z), $0.y - ground($0.x, $0.z) + Self.overASpear.glint) }
         // And of a shelter there is more to be seen than a light: see `Outlines`.
-        case .feed, .buildFire, .putOut, .makeAxe, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, nil: break
+        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, nil: break
         }
         if let about {
             wanted.glint = 1
@@ -90,6 +97,12 @@ final class Marks: SCNNode {
         if let dropped {
             wanted.sign = offer.tap == .takeBack ? 0 : 1
             hang(sign, Self.signed, over: dropped)
+        }
+        if let lying, simd_distance(SIMD3<Double>(eye), lying) < Self.farthest {
+            // What is in a deer that they are at is part of that.
+            let isMeant = if case .takeMeat? = offer.tap { prey?.hasSpear == true } else { offer.tap == .takeSpear }
+            wanted.spear = isMeant ? 0 : 1
+            spear.simdPosition = SIMD3(Float(lying.x), Float(lying.y + Self.overASpear.sign), Float(lying.z))
         }
         switch offer.hold {
         case .buildFire where isHolding: around = SIMD2(spot.x, spot.z)
@@ -107,12 +120,14 @@ final class Marks: SCNNode {
         seen.glint += (wanted.glint - seen.glint) * (1 - exp(-dt * 9))
         seen.ring += (wanted.ring - seen.ring) * (1 - exp(-dt * 7))
         seen.sign += (wanted.sign - seen.sign) * (1 - exp(-dt * 5))
+        seen.spear += (wanted.spear - seen.spear) * (1 - exp(-dt * 5))
         glint.opacity = CGFloat(seen.glint * (0.80 + 0.20 * sin(seconds * 2.6)))
         ring.opacity = CGFloat(seen.ring)
         sign.opacity = CGFloat(seen.sign * 0.92)
+        spear.opacity = CGFloat(seen.spear * 0.92)
         // The same size to the eye from wherever they are seen.
         glint.simdScale = SIMD3(repeating: simd_distance(eye, glint.simdWorldPosition) * (0.036 + 0.012 * Float(1 - seen.glint)))
-        sign.simdScale = SIMD3(repeating: simd_distance(eye, sign.simdWorldPosition) * 0.068)
+        for node in [sign, spear] { node.simdScale = SIMD3(repeating: simd_distance(eye, node.simdWorldPosition) * 0.068) }
     }
 
     // MARK: - What they look like
@@ -145,9 +160,9 @@ final class Marks: SCNNode {
         }
     }
 
-    /// The bundle, as it is on the button, on a dark disc and with a point under it that says
+    /// What it is about, as that is on the button, on a dark disc and with a point under it that says
     /// where: against the sky, sand and the night alike.
-    private static func signpost() -> UIImage {
+    private static func signpost(_ shape: (CGRect) -> CGPath) -> UIImage {
         picture(192) { c in
             let bone = UIColor(red: 0.972, green: 0.945, blue: 0.898, alpha: 1).cgColor, disc = CGRect(x: 34, y: 16, width: 124, height: 124)
             c.setFillColor(UIColor(white: 0.04, alpha: 0.58).cgColor)
@@ -157,11 +172,17 @@ final class Marks: SCNNode {
             c.setLineWidth(4)
             c.strokeEllipse(in: disc)
             c.setFillColor(bone)
-            c.addPath(SticksInABundle().path(in: disc.insetBy(dx: 27, dy: 27)).cgPath)
+            c.addPath(shape(disc.insetBy(dx: 27, dy: 27)))
             c.fillPath()
             c.addLines(between: [CGPoint(x: 84, y: 152), CGPoint(x: 108, y: 152), CGPoint(x: 96, y: 168)])
             c.fillPath()
         }
+    }
+
+    /// A spear from one corner of that to the other.
+    private static func leaning(in box: CGRect) -> CGPath {
+        let long = box.height * 1.36, wide = long * StoneSpear.shape * 1.25
+        return StoneSpear().path(in: CGRect(x: -wide / 2, y: -long / 2, width: wide, height: long)).applying(CGAffineTransform(translationX: box.midX, y: box.midY).rotated(by: 0.72)).cgPath
     }
 
     /// A hoop laid on whatever shape the ground is.

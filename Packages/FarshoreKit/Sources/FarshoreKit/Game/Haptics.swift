@@ -8,7 +8,7 @@ final class Haptics {
         case light
         /// Something done: picked, drunk, chosen.
         case done
-        /// Something made or unmade: a fire. A log let go of.
+        /// Something made or unmade: a fire. A log let go of. A deer that their spear has hit.
         case heavy
         /// One half of a heartbeat.
         case beat
@@ -37,6 +37,6 @@ final class Haptics {
 
     /// What of the island's news is felt.
     static func felt(from before: IslandReport, to news: IslandReport) -> [Tap] {
-        (news.strokes > before.strokes ? [.strike] : []) + (news.falls > before.falls ? [.crash] : []) + (news.thuds > before.thuds ? [.heavy] : [])
+        (news.strokes > before.strokes ? [.strike] : []) + (news.falls > before.falls ? [.crash] : []) + (news.thuds > before.thuds || news.hits > before.hits ? [.heavy] : [])
     }
 }
