@@ -392,10 +392,7 @@ final class Game {
 
     /// The looking finger has moved this far, in points.
     func turn(by moved: SIMD2<Double>) {
-        let turned = LookFinger.turn(moved * steadiness, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
-        look.heading += turned.heading
-        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), steadiness < 1 ? FollowCamera.lowestAim : FollowCamera.pitchRange.upperBound)
-        practice.turned += abs(turned.heading) + abs(turned.pitch)
+        practice.turned += look(by: moved)
         send(isLooking: true)
         learn()
     }
@@ -403,12 +400,19 @@ final class Game {
     /// It has let go, at this many points a second. The view goes on turning for
     /// a moment, the way anything with weight does.
     func stopTurning(at speed: SIMD2<Double>) {
-        if !isStill {
-            let turned = LookFinger.turn(speed * 0.11, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
-            look.heading += min(max(turned.heading, -0.7), 0.7)
-            look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
-        }
+        if !isStill { look(by: speed * 0.11, atMost: 0.7) }
         send(isLooking: false)
+    }
+
+    /// - Parameter most: no farther to a side than that, in radians.
+    /// - Returns: how far a finger has turned it that has moved so far.
+    @discardableResult private func look(by moved: SIMD2<Double>, atMost most: Double = .infinity) -> Double {
+        let turned = LookFinger.turn(moved * steadiness, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
+        // While they draw back the view comes up that far by itself. Held up any sooner it would be there all at once.
+        let isReady = if case .aims(isReady: true, _) = island.aim { true } else { false }
+        look.heading += min(max(turned.heading, -most), most)
+        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), isReady ? FollowCamera.lowestAim : FollowCamera.pitchRange.upperBound)
+        return abs(turned.heading) + abs(turned.pitch)
     }
 
     /// How far the view turns under a finger, of how far it does as a rule. Whoever aims wants to hit something small, and least of all to get past it

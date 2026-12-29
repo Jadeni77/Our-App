@@ -265,6 +265,43 @@ struct GameAndIslandTests {
         #expect(abs(lowest(.aims(isReady: true, isOnADeer: false)) - FollowCamera.lowestAim) < 1e-9)
     }
 
+    /// And the view does not go on turning much when that finger lets go, or it would be past the deer again.
+    @Test func theViewStopsSoonerWhileTheyAim() async throws {
+        let both = try Both()
+        await both.play()
+        func goesOn(_ aim: IslandReport.Aim) -> Double {
+            var island = both.game.island
+            island.aim = aim
+            both.game.hear(island)
+            let before = both.engine.told.heading
+            both.game.stopTurning(at: SIMD2(400, 0))
+            return both.engine.told.heading - before
+        }
+        let usual = goesOn(.none), slow = goesOn(.aims(isReady: true, isOnADeer: false))
+        #expect(abs(usual) > 0.1 && abs(slow) < abs(usual) * 0.6, "\(usual) and \(slow)")
+    }
+
+    /// Whoever looks at their own feet when they begin to aim has the view coming up from there. A finger that moves meanwhile does not have it up there all at once.
+    @Test func theViewComesUpSmoothlyWhenTheyAim() async throws {
+        let both = try Both()
+        both.engine.player.wear(try #require(Person(.woman, in: .module)))
+        await both.play()
+        func down() -> Double { -asin(Double(both.engine.camera.simdWorldFront.y)) }
+        for _ in 0..<60 { both.game.turn(by: SIMD2(0, 60)) }
+        await both.go(1.5)
+        #expect(down() > 1, "or this proves nothing")
+        both.game.aim()
+        var last = down(), most = 0.0
+        for n in 0..<60 {
+            both.game.turn(by: SIMD2(0, n.isMultiple(of: 2) ? 1 : -1))
+            await both.go(1.0 / 30)
+            most = max(most, abs(down() - last))
+            last = down()
+        }
+        #expect(both.game.island.aim == .aims(isReady: true, isOnADeer: false) && abs(last - FollowCamera.lowestAim) < 0.03, "\(last)")
+        #expect(most < 0.1, "it goes \(most) in one picture")
+    }
+
     /// From a finger on their spear to where it lies in the end: what the button does is what happens on the island.
     @Test func aFingerThatLeavesTheirSpearThrowsIt() async throws {
         let both = try Both()
