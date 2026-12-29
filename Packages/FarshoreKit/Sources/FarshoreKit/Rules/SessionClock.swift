@@ -46,9 +46,9 @@ public struct SessionClock: Sendable, Equatable {
         max(Int(now.timeIntervalSince(startedAt) / Self.dayLength), 0)
     }
 
-    /// Which day of the island that is, for what is another way every day: not since the clock started, but by the date, so that it is another one
-    /// the next time that somebody plays.
-    static func number(of date: Date) -> Int { Int(date.timeIntervalSinceReferenceDate / dayLength) }
+    /// Which morning of the island that is, for what is another way every time. It does not go by how long a day is: whoever sleeps the night through
+    /// or passes out has had a shorter one, and that is another morning all the same.
+    static func number(of dawn: Date) -> Int { Int(dawn.timeIntervalSinceReferenceDate) }
 
     public func isNight(at now: Date) -> Bool {
         timeOfDay(at: now) >= Self.duskFraction

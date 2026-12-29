@@ -139,7 +139,7 @@ struct GameAndIslandTests {
         await game.load()
         let engine = try #require(game.engine), places = engine.fauna.life.deer.map(\.place), after = SessionClock.number(of: Date())
         let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
-        let today = Set([before, after]).map { IslandEngine(terrain: terrain, store: nil, worldID: nil, opening: .title, day: $0).fauna.life.deer.map(\.place) }
+        let today = (before...after).map { IslandEngine(terrain: terrain, store: nil, worldID: nil, opening: .title, day: $0).fauna.life.deer.map(\.place) }
         #expect(places.count == 9 && today.contains(places))
     }
 

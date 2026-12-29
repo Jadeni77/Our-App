@@ -292,6 +292,19 @@ struct IslandDeerTests: DrivesAnIsland {
         #expect(isWhereTheDayBegins(range))
     }
 
+    /// **No morning is like the one before it**, however short the day was. Whoever sleeps the night through has one of a quarter of an hour, and whoever
+    /// passes out has less.
+    @Test func noMorningIsLikeTheOneBefore() throws {
+        let range = try range(), dawn = range.engine.wallClock()
+        var last = range.deer.map(\.place)
+        for minutes in [0.0, 1, 6, 21] {
+            range.engine.wake(now: dawn + minutes * 60)
+            let now = range.deer.map(\.place)
+            #expect(zip(last, now).allSatisfy { simd_distance($0, $1) > 0.2 }, "after \(minutes) minutes they stand where they stood the morning before")
+            last = now
+        }
+    }
+
     /// The night that somebody sleeps through goes by in a few seconds. Nobody sees or hears the deer race about in it, and in the morning they are
     /// where they would be.
     @Test func whoeverSleepsDoesNotNoticeThem() throws {

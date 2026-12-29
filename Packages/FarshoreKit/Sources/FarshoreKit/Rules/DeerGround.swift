@@ -76,7 +76,7 @@ struct DeerGround {
         for (way, _) in LocomotionRules.ways(round: move) {
             let end = obstacles.step(from: was, to: was + way, body: Self.body), gone = end - was, far = simd_length(gone)
             guard far > 0, simd_dot(gone / far, ahead) > 0.71 else { continue }
-            // A strip that is narrower than its stride it steps over: `room` does not see one either.
+            // A strip that is narrower than its stride it steps over. `room` looks once in every stride, and mostly does not see one either.
             if [0, Self.stride / 2, Self.stride].contains(where: { canStand(end + gone / far * $0, steepest: Self.steepest) }) { return end }
         }
         return was
