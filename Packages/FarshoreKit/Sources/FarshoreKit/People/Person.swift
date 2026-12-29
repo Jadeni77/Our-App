@@ -50,8 +50,9 @@ final class Person {
         var hasDrawn = false
         /// Whether an axe has just gone into the wood.
         var hasStruck = false
-        /// Whether a spear has just left their hand.
+        /// Whether a spear has just left their hand, and what there is to hear of it until then.
         var hasThrown = false
+        var noise: Noise?
     }
 
     /// Turned by whoever owns this to face the way they are going.
@@ -286,7 +287,7 @@ final class Person {
             heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
         }
         let ahead = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
-        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck, heard.hasThrown) = (news.isThere, news.hasDrawn, news.hasStruck, news.hasThrown) }
+        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck, heard.hasThrown, heard.noise) = (news.isThere, news.hasDrawn, news.hasStruck, news.hasThrown, news.noise) }
         pose = doing(pose, seconds)
         for i in pose.ankles.indices { pose.ankles[i].z += ahead[i] }
         look(&pose, toward, seconds)

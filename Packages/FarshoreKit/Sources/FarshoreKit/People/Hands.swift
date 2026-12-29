@@ -344,12 +344,13 @@ final class Hands {
     // MARK: - One picture
 
     /// - Returns: whether they have just got to it, whether they have just taken something off their
-    ///   back, whether an axe has just gone into the wood, and whether a spear has just left their hand.
-    func go(on seconds: Double, to aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool) {
+    ///   back, whether an axe has just gone into the wood, whether a spear has just left their hand, and what
+    ///   there is to hear of that.
+    func go(on seconds: Double, to aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool, noise: Noise?) {
         frame = seconds
         // Longer than the hand-over takes: the way to the next thing depends on where they were.
         if let since = before?.since { before = since > 1 ? nil : before.map { ($0.arms, $0.lean, since + seconds) } }
-        var fist: Float = 0, news = (isThere: false, hasDrawn: false, hasStruck: false, hasThrown: false)
+        var fist: Float = 0, news = (isThere: false, hasDrawn: false, hasStruck: false, hasThrown: false, noise: Noise?.none)
         if strokes != nil { return go(on: seconds, at: aim) }
         if cast != nil { return go(on: seconds, toward: aim) }
         if let (what, was) = work, let plan = Self.plan(what) {
@@ -362,7 +363,7 @@ final class Hands {
             bow = Self.bow(plan, now)
             let isOver = bow == 0 && now > max(plan.right.last?.at ?? 0, plan.left.last?.at ?? 0)
             work = isOver ? nil : (what, now)
-            news = (was < 0 && now >= 0, plan.from < 0 && was < plan.from && now >= plan.from, false, false)
+            news = (was < 0 && now >= 0, plan.from < 0 && was < plan.from && now >= plan.from, false, false, nil)
             if news.hasDrawn { isDrawing = true }
             if now >= plan.to { drop() }
             if what == .make { make(now) }
@@ -391,20 +392,20 @@ final class Hands {
     }
 
     /// The same, at a tree.
-    private func go(on seconds: Double, at aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool) {
-        guard var strokes, let chopping else { return (false, false, false, false) }
+    private func go(on seconds: Double, at aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool, noise: Noise?) {
+        guard var strokes, let chopping else { return (false, false, false, false, nil) }
         if let aim { trunk = (aim.at, aim.wide) }
         let news = strokes.go(on: seconds, rate: chopping.rate(at: strokes.beat))
         self.strokes = strokes
         if strokes.isOver { (self.strokes, trunk) = (nil, nil) }
         if strokes.drawn == 0 { made = nil }
         close(SIMD2(strokes.right > 0.9 ? 1 : 0, strokes.left > 0.9 ? 1 : 0), seconds)
-        return (news.isThere, false, news.hasStruck, false)
+        return (news.isThere, false, news.hasStruck, false, nil)
     }
 
     /// And with a spear.
-    private func go(on seconds: Double, toward aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool) {
-        guard var cast else { return (false, false, false, false) }
+    private func go(on seconds: Double, toward aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool, noise: Noise?) {
+        guard var cast else { return (false, false, false, false, nil) }
         if let lie = aim?.lie, let aim {
             lain = Chopping.Held(grip: aim.at, turn: simd_quatf(lie), right: simd_distance(aim.at, simd_make_float3(lie.columns.3)), left: 0)
         } else if let aim {
@@ -413,7 +414,7 @@ final class Hands {
         let news = cast.go(on: seconds)
         self.cast = cast.isOver ? nil : cast
         close(SIMD2(cast.isHeld ? 1 : 0, 0), seconds)
-        return (news.hasTaken, false, false, news.hasThrown)
+        return (news.hasTaken, false, false, news.hasThrown, news.noise)
     }
 
     /// From one place to another, and how much of the way.

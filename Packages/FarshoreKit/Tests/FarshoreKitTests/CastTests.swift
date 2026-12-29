@@ -114,6 +114,35 @@ struct CastTests {
         #expect(try #require(end.after) < 2.2 && end.thrown == 0)
     }
 
+    /// **It is heard as it comes off their back and as it goes back there, and through the air with the arm that throws it**: that is before they
+    /// have let go of it, and not at all if they never do.
+    @Test func itIsHeardAsItGoes() throws {
+        func heard(_ cast: inout Cast, for seconds: Double) -> [(what: Noise, at: Double)] {
+            var all: [(Noise, Double)] = []
+            for n in 0..<Int((seconds / Self.picture).rounded()) { if let noise = cast.go(on: Self.picture).noise { all.append((noise, Double(n + 1) * Self.picture)) } }
+            return all
+        }
+        var thrown = Cast(), hand = Cast()
+        let first = heard(&thrown, for: 2), taken = try #require(live(&hand, for: 2) { $0.hand == 1 }.after)
+        #expect(first.map(\.what) == [.cord] && abs(first[0].at - taken) < 0.001, "\(first), and their hand is on it after \(taken) s")
+        var other = thrown
+        thrown.letGo()
+        other.letGo()
+        let off = try #require(live(&other, for: 1) { $0.isAway }.after), swish = heard(&thrown, for: 3)
+        #expect(swish.map(\.what) == [.swish] && (0.07...0.16).contains(off - swish[0].at), "\(swish), and it is off after \(off) s")
+
+        var lowered = Cast()
+        _ = live(&lowered, for: 2)
+        lowered.lower()
+        var same = lowered
+        let there = try #require(live(&same, for: 3) { $0.drawn == 0 }.after), back = heard(&lowered, for: 3)
+        #expect(back.map(\.what) == [.cord] && abs(back[0].at - there) < 0.001, "\(back)")
+        // On the way from where it was it is not off their back, and what they pull it out of is heard elsewhere.
+        var fetched = Cast(fetching: false, in: 0.8)
+        let hung = heard(&fetched, for: 6)
+        #expect(hung.map(\.what) == [.cord] && hung[0].at > 1.6, "\(hung)")
+    }
+
     /// Nothing of it goes from one place to another at once, whatever they are asked for.
     @Test func nothingOfItJumps() {
         var random = SeededRandom(seed: 11), worst = (hand: Float(0), drawn: Float(0), body: Float(0), picture: 0.0), starts = 0.0

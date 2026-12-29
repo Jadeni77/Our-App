@@ -90,6 +90,15 @@ in the credits. Do not take that away while there is a deer on the island.
 | `sound-cord.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-snort.m4a` | Radio Aporee `aporee_33770_38848` — soma611 | public domain |
 | `sound-hooves.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-swish.m4a` | Freesound 205109 — floft | CC0 |
+| `sound-thunk.m4a` | Radio Aporee `aporee_47547_54025` — martinpufin, Radio Aporee `aporee_54309_62127` — Peter Cusack, Freesound 59319 — vibe_crc | public domain, CC0 |
+| `sound-stab.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound, Freesound 59319 — vibe_crc | public domain, CC0 |
+| `sound-clatter.m4a` | Freesound 556002 — Nox_Sound, Freesound 558472 — Nox_Sound, Freesound 59319 — vibe_crc | CC0 |
+| `sound-pole.m4a` | Freesound 59319 — vibe_crc, Freesound 556042 — Nox_Sound | CC0 |
+| `sound-splash.m4a` | Freesound 342932 — ryansitz | CC0 |
+| `sound-struck.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
+| `sound-collapse.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-pull.m4a` | Freesound 556002 — Nox_Sound, Freesound 556042 — Nox_Sound, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-heart-one.m4a`, `sound-heart-two.m4a` | Freesound 249716 — daandraait | CC0 |

@@ -160,10 +160,10 @@ struct Cast {
         hasLeft = true
     }
 
-    /// - Returns: whether they have just got hold of it, and whether they have just let go of it.
-    mutating func go(on seconds: Double) -> (hasTaken: Bool, hasThrown: Bool) {
-        guard waits <= 0 else { waits -= seconds; return (false, false) }
-        let hadIt = hand == 1, isComing = stage == .draws || stage == .takes, letsGo = isAway || stage == .lowers && drawn == 0
+    /// - Returns: whether they have just got hold of it, whether they have just let go of it, and what there is to hear of it.
+    mutating func go(on seconds: Double) -> (hasTaken: Bool, hasThrown: Bool, noise: Noise?) {
+        guard waits <= 0 else { waits -= seconds; return (false, false, nil) }
+        let hadIt = hand == 1, isComing = stage == .draws || stage == .takes, letsGo = isAway || stage == .lowers && drawn == 0, before = (drawn: drawn, picture: picture)
         ways.hand.go(to: letsGo ? 0 : 1, in: isAway ? Self.opens : letsGo ? Self.back : Self.reach, on: seconds)
         if hadIt, !isAway { ways.drawn.go(to: stage == .lowers ? 0 : 1, in: Self.draw, on: seconds) }
         if hadIt, isFetching {
@@ -187,7 +187,8 @@ struct Cast {
         }
         let hasThrown = stage == .throwsIt && !isAway && picture >= Throwing.letsGo
         if hasThrown { isAway = true }
-        return (isComing && !hadIt && hand == 1, hasThrown)
+        let hasTaken = isComing && !hadIt && hand == 1, isHung = before.drawn > 0 && drawn == 0, isOff = stage == .throwsIt && before.picture < Throwing.late && picture >= Throwing.late
+        return (hasTaken, hasThrown, isOff ? .swish : hasTaken && !isFetching || isHung ? .cord : nil)
     }
 
     /// On to that picture, forward or back.

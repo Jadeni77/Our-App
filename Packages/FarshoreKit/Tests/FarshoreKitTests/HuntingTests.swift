@@ -295,6 +295,33 @@ struct HuntingTests: DrivesAnIsland {
         for one in hunt.deer.dropFirst() { #expect(simd_distance(one.place, hunt.spot) > 10, "\(one.id) is at \(one.place) still") }
     }
 
+    // MARK: - What there is to hear of it
+
+    /// **It is heard where it is**: in their hands, and then over there. And a deer as it goes down.
+    @Test(arguments: [false, true]) func itIsHeardWhereItIs(isADeerThere: Bool) throws {
+        let hunt = try hunt(), isle = hunt.isle
+        func own() -> [Noise] { hunt.sound.own.filter { if case .step = $0 { false } else { true } } }
+        try hunt.stand(14, from: isADeerThere ? 1 : 0)
+        let before = own().count
+        try hunt.aim { isADeerThere ? SpearRules.middle(of: hunt.deer[0], on: isle.terrain) : hunt.ground(0) }
+        #expect(own().dropFirst(before) == [.cord])
+        hunt.engine.ask(.letGo)
+        try #require(isle.wait(3) { hunt.lies != nil } != nil)
+        isle.frame()
+        #expect(own().dropFirst(before) == [.cord, .swish])
+        let what: Noise = isADeerThere ? .struck : .stab, there = hunt.sound.sources(of: what).compactMap { $0 }
+        #expect(there.count == 1)
+        let source = try #require(there.first)
+        #expect(abs(source.away - 14) < 0.8 && abs(source.side) < 0.1, "\(source)")
+        #expect(hunt.sound.sources(of: isADeerThere ? .stab : .struck).isEmpty)
+        let down = isle.wait(3) { !hunt.sound.sources(of: .collapse).isEmpty }
+        isle.wait(1) { false }
+        guard isADeerThere else { #expect(down == nil); return }
+        let falls = hunt.sound.sources(of: .collapse).compactMap { $0 }, after = down ?? 0
+        #expect((0.7...1.1).contains(after) && falls.count == 1, "\(after) s")
+        #expect(abs(try #require(falls.first).away - 14) < 0.8)
+    }
+
     /// And if it comes down beside them they are away, all of them, and none is hurt.
     @Test func whatComesDownBesideThemDrivesThemAway() throws {
         let hunt = try hunt(), isle = hunt.isle
@@ -344,7 +371,8 @@ struct HuntingTests: DrivesAnIsland {
         let time = try #require(after, "they have not got it after 8 s")
         #expect((2.0...6).contains(time), "\(time) s")
         #expect(jump < 0.35, "one end of it goes \(jump) m in one picture")
-        #expect(hunt.sound.own.dropFirst(noises).filter { $0 == .wood }.count == 1, "\(hunt.sound.own.dropFirst(noises))")
+        let heard = hunt.sound.own.dropFirst(noises).filter { if case .step = $0 { false } else { true } }
+        #expect(heard == [.pull, .cord], "\(heard)")
         await landed()
         #expect(hunt.heard.last.aim == .atHand)
         // And they can throw it again.

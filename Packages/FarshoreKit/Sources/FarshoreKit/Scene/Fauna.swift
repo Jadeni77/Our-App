@@ -48,6 +48,6 @@ final class Fauna {
         nodes.root.isHidden = !isSeen
         // What there was to hear was in the last picture, and nothing has happened since.
         guard isSeen else { return noises = [] }
-        noises += nodes.show(life.deer, seconds: seconds, eye: eye) { [terrain = ground.terrain] in terrain.height(atX: $0.x, z: $0.y) }.map { (.hooves, $0.place) }
+        noises += nodes.show(life.deer, seconds: seconds, eye: eye) { [terrain = ground.terrain] in terrain.height(atX: $0.x, z: $0.y) }
     }
 }

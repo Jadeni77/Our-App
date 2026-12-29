@@ -33,6 +33,8 @@ final class DeerBody {
     static let full: Float = 26, again: Float = 23
     /// Farther off it is not drawn at all: it is as tall as a few dots there.
     static let gone: Float = 170
+    /// Seconds from when it is hit until its side comes down on the ground.
+    private static let lands = 0.92
 
     init(_ model: DeerModel, paint: SCNMaterial, startingAt clock: Double) {
         (self.model, self.clock) = (model, clock)
@@ -49,9 +51,9 @@ final class DeerBody {
 
     /// - Parameters:
     ///   - ground: how high it is there, in the world.
-    /// - Returns: whether it has just come down on its forelegs, running.
+    /// - Returns: what there is to hear of it: that it has just come down on its forelegs, running, or on its side.
     @discardableResult
-    func live(_ deer: Deer, seconds: Double, eye: SIMD3<Float>, ground: (SIMD2<Double>) -> Double) -> Bool {
+    func live(_ deer: Deer, seconds: Double, eye: SIMD3<Float>, ground: (SIMD2<Double>) -> Double) -> Noise? {
         let foot = ground(deer.place), at = SIMD3(Float(deer.place.x), Float(foot), Float(deer.place.y)), away = simd_distance(at, eye)
         node.simdTransform = simd_float4x4(simd_quatf(angle: Float(deer.heading), axis: SIMD3(0, 1, 0)))
         node.simdPosition = at
@@ -62,18 +64,18 @@ final class DeerBody {
         (near.isHidden, far.isHidden) = away < (near.isHidden ? Self.again : Self.full) ? (false, true) : (true, false)
         // It has been put there, and has not run all that way.
         if isNew { rest(deer) }
-        guard !node.isHidden else { return false }
+        guard !node.isHidden else { return nil }
         let way = deer.place - before.place, turned = deer.heading - before.heading, (sine, cosine) = (sin(deer.heading), cos(deer.heading))
         stance.leave(SIMD2(Float(way.x * cosine - way.y * sine), Float(way.x * sine + way.y * cosine)), turning: Float(turned))
         // From far off nobody sees every one of its steps.
         missed = (missed.seconds + seconds, missed.metres + simd_length(way), missed.turned + turned, missed.pictures + 1)
-        guard missed.pictures >= (away < 45 ? 1 : away < 90 ? 2 : 4), missed.seconds > 0 else { return false }
+        guard missed.pictures >= (away < 45 ? 1 : away < 90 ? 2 : 4), missed.seconds > 0 else { return nil }
         defer { missed = (0, 0, 0, 0) }
         if case .falls(let long) = deer.doing {
             fall(deer, long, foot, ground)
-            return false
+            return long >= Self.lands && long - missed.seconds < Self.lands ? .collapse : nil
         }
-        return move(deer, foot, ground)
+        return move(deer, foot, ground) ? .hooves : nil
     }
 
     /// Small, there, and with both skins, for a picture that nobody sees.

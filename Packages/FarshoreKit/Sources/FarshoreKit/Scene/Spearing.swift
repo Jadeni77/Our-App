@@ -9,6 +9,8 @@ import simd
 final class Spearing {
     let thrown: ThrownSpear
     private var ground: SpearRules.Ground
+    /// What there has been to hear of it since the last picture, and where. Not in their hands: that is `Cast`.
+    private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
     /// What is in the middle of the picture, as long as they aim.
     private(set) var sight: SpearRules.Hit?
 
@@ -59,6 +61,7 @@ final class Spearing {
         // In the one in which it leaves their hand it is still there.
         let events = isNew ? [] : thrown.step(seconds, on: ground, among: deer)
         isNew = false
+        noises = events.compactMap(Self.noise)
         let isAtIt = player.isAiming || player.isThrowing
         stays = player.isThrowing || thrown.isInTheAir ? Self.lingers : player.velocity == .zero ? max(stays - seconds, 0) : 0
         let isClose = isAtIt || stays > 0
@@ -70,6 +73,16 @@ final class Spearing {
         let seen = SpearRules.sight(from: shot.eye, along: simd_normalize(shot.aim - shot.eye), past: SIMD2(player.worldX, player.worldZ), on: ground, among: deer)
         (sight, player.mark) = (seen.on, seen.at)
         return events
+    }
+
+    static func noise(of event: ThrownSpear.Event) -> (what: Noise, at: SIMD2<Double>)? {
+        switch event {
+        case .hits(let into):
+            let what: Noise = switch into.what { case .ground: .stab; case .wood: .thunk; case .stone: .clatter; case .sea: .splash; case .deer: .struck }
+            return (what, SIMD2(into.at.x, into.at.z))
+        case .drops(let at): return (.pole, SIMD2(at.x, at.z))
+        case .lies: return nil
+        }
     }
 
     /// How they get it from where it is.

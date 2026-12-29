@@ -109,7 +109,7 @@ import Testing
 
     /// Sticks, stones, berries, one stick after the other on a fire, a dozen stones round one, and stroke after
     /// stroke at a tree: with one recording of it, that would soon be all there is to hear.
-    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
+    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord, .swish, .thunk, .stab, .clatter, .pull]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
         let takes = try samples(of: SoundGraph.takes(of: noise)), graph = try graph()
         #expect(takes.count > 1 && Set(takes).count == takes.count)
         let heard = try (0..<60).map { _ in try #require(graph.play(noise)) }
@@ -135,11 +135,28 @@ import Testing
         }
     }
 
-    /// **An axe is heard when it hits**, and has gone quiet before the next stroke comes down.
-    @Test func aStrokeIsHeardThereAndThen() throws {
-        for take in try samples(of: SoundGraph.takes(of: .chop)) {
+    /// **An axe is heard when it hits**, and has gone quiet before the next stroke comes down. And so is a spear, whatever that hits.
+    @Test(arguments: [Noise.chop, .thunk, .stab, .clatter, .struck]) func aStrokeIsHeardThereAndThen(_ noise: Noise) throws {
+        for take in try samples(of: SoundGraph.takes(of: noise)) {
             let peak = take.map(abs).max() ?? 0, begins = try #require(take.firstIndex { abs($0) > peak * 0.5 }), ends = try #require(take.lastIndex { abs($0) > peak * 0.05 })
             #expect(Double(begins) / SoundGraph.rate < 0.015 && Double(ends) / SoundGraph.rate < 0.4, "from \(begins) to \(ends)")
+        }
+    }
+
+    /// **A spear through the air is loudest as it leaves their hand**, and comes up until then: it is played as their arm sets off.
+    @Test func aSpearIsLoudestAsItLeavesTheirHand() throws {
+        var cast = Cast(), begins: Double?, leaves: Double?
+        for n in 0..<600 where leaves == nil {
+            if cast.isReady { cast.letGo() }
+            let news = cast.go(on: 1.0 / 120)
+            if news.noise == .swish { begins = Double(n) / 120 }
+            if news.hasThrown { leaves = Double(n) / 120 }
+        }
+        let after = try #require(leaves) - (try #require(begins)), part = Int(SoundGraph.rate / 50)
+        for take in try samples(of: SoundGraph.takes(of: .swish)) {
+            let loud = stride(from: 0, to: take.count - part, by: part).map { from in (take[from..<(from + part)].reduce(0) { $0 + $1 * $1 } / Float(part)).squareRoot() }, most = loud.max() ?? 0
+            let high = loud.indices.filter { loud[$0] > most * 0.8 }, middle = Double(high.reduce(0, +)) / Double(high.count) / 50
+            #expect(abs(middle - after) < 0.05 && loud[0] < most * 0.35, "it is off after \(after) s, and that is loudest after \(middle)")
         }
     }
 

@@ -309,6 +309,7 @@ public final class PlayerNode: SCNNode {
             let z = worldZ - Double(spot.x) * sine + Double(spot.y) * cosine
             return Float(terrain.height(atX: x, z: z) - foot)
         }
+        heard.noise.map { noises.append($0) }
         guard let first = errands.first, !first.goesOn else { return }
         if heard.hasDrawn || heard.isAtIt { errands[0].isDrawn = true }
         if heard.isAtIt { errands[0].grasp.map { person.hands?.take($0) } }

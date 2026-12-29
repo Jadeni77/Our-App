@@ -164,7 +164,7 @@ struct Errand {
 
     /// Getting it again from where that is.
     static func fetching(_ spear: SCNNode, _ way: Fetching) -> Errand {
-        Errand(act: way.isLow ? .pick : .fetch, spot: way.ahead, edge: 0, stand: way.stand, noises: [(.wood, 0)],
+        Errand(act: way.isLow ? .pick : .fetch, spot: way.ahead, edge: 0, stand: way.stand, noises: [(.pull, 0)],
                fetches: Grasp(node: spear, at: SIMD3(0, Float(way.grip), 0), along: nil, half: .zero))
     }
 

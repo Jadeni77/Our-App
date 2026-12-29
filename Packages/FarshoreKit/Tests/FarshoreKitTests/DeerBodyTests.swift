@@ -431,6 +431,29 @@ struct DeerBodyTests {
         #expect(fat == 0, "\(fat) of \(many)")
     }
 
+    /// **It is heard as its side comes down on the ground**, once. One that has been lying there is not.
+    @Test(arguments: [1.0 / 60, 1.0 / 30, 0.1]) func itIsHeardAsItComesDown(picture: Double) throws {
+        let body = try body(), hips = try #require(body.model.figure.bone("hips"))
+        var deer = deer(.looks(1)), highs: [Float] = [], heard: [Int] = []
+        func live() -> Noise? { body.live(deer, seconds: picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) }
+        #expect(live() == nil)
+        for n in 0..<Int(3 / picture) {
+            deer.doing = .falls(Double(n) * picture)
+            if let noise = live() {
+                #expect(noise == .collapse)
+                heard.append(n)
+            }
+            highs.append(body.bones[hips].simdWorldPosition.y - 5)
+        }
+        let at = try #require(heard.first), lies = highs.last!, before = max(at - Int((0.12 / picture).rounded(.up)), 0)
+        #expect(heard.count == 1 && highs[at] - lies < 0.1 && highs[before] - lies > 0.12, "\(heard): \(highs[before]) m up, \(highs[at]) m, and \(lies) m in the end")
+        let other = try self.body()
+        #expect((0..<30).allSatisfy { n in
+            deer.doing = .falls(60 + Double(n) * picture)
+            return other.live(deer, seconds: picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) == nil
+        })
+    }
+
     /// Running it is heard once in every stride, and walking not at all.
     @Test func itIsHeardOnceInAStride() throws {
         func heard(_ speed: Double, _ doing: Deer.Doing) throws -> Int {
@@ -439,7 +462,7 @@ struct DeerBodyTests {
             deer.speed = speed
             for _ in 0..<150 {
                 deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * speed * Self.picture
-                if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) { many += 1 }
+                if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) == .hooves { many += 1 }
             }
             return many
         }
@@ -456,7 +479,7 @@ struct DeerBodyTests {
         deer.speed = speed
         for picture in 0..<150 {
             deer.place += SIMD2(sin(deer.heading), cos(deer.heading)) * speed * Self.picture
-            if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) { heard.append(picture) }
+            if body.live(deer, seconds: Self.picture, eye: SIMD3(Float(deer.place.x), 6, Float(deer.place.y)), ground: { _ in 5 }) == .hooves { heard.append(picture) }
             highs.append(hoofs(body)[0].y - 5)
         }
         // Once it is under way.

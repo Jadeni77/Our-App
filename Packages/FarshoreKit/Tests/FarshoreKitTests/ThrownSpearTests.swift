@@ -237,6 +237,17 @@ struct ThrownSpearTests {
         #expect(thrown.go(1).lies.count == 1 && thrown.landing != nil)
     }
 
+    /// Whatever it comes down in is heard as what that is, and so is all of it on the ground, where that is. That it is to be found there is not.
+    @Test func whateverItHitsIsHeardAsThat() throws {
+        let at = SIMD3(31.0, 20, 24)
+        for (hit, noise) in [(SpearRules.Hit.ground, Noise.stab), (.wood, .thunk), (.stone, .clatter), (.sea, .splash), (.deer(3), .struck)] {
+            let heard = try #require(Spearing.noise(of: .hits(SpearRules.Landing(what: hit, at: at, out: SIMD3(0, 1, 0)))))
+            #expect(heard.what == noise && heard.at == SIMD2(31, 24), "\(hit): \(heard)")
+        }
+        let down = try #require(Spearing.noise(of: .drops(at)))
+        #expect(down.what == .pole && down.at == SIMD2(31, 24) && Spearing.noise(of: .lies(SIMD2(31, 24))) == nil)
+    }
+
     /// Whoever has it again has it, and it is not to be seen anywhere else.
     @Test func whoeverTakesItHasIt() throws {
         let thrown = Throw(at: SIMD3(32, 20, 22), on: try Self.ground()).go(3)
