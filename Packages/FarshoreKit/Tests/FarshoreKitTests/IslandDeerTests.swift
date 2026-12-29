@@ -344,6 +344,21 @@ struct IslandDeerTests: DrivesAnIsland {
         #expect(!site.engine.fauna.life.deer.contains(where: isRunning))
     }
 
+    /// **As long as a fire burns there they keep away, and once it is out they come back.** Nobody lives there any more.
+    @Test func onceAFireIsOutTheyComeBack() throws {
+        let terrain = try island(), camp = try camp(), place = terrain.definition.herds[0].place(at: 0)
+        try camp.store.place(kind: .campfire, x: place.x, z: place.y, worldID: camp.worldID, now: Date(timeIntervalSinceNow: -50))
+        let isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true), terrain, forage(on: terrain)), engine = isle.engine
+        isle.keepTime()
+        isle.pace = IslandEngine.maxFrameSeconds
+        func nearest() -> Double { engine.fauna.life.deer.map { simd_distance($0.place, place) }.min() ?? 0 }
+        let came = isle.wait(75) { nearest() < DeerGround.shy - 1 }
+        #expect(came == nil, "one of them comes there after \(came ?? 0) s")
+        engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: FireRules.full, isNight: false, now: isle.today)
+        #expect(engine.driver.hearths.allSatisfy { $0.isOut })
+        #expect(isle.wait(150) { nearest() < DeerGround.shy - 10 } != nil, "the nearest one is \(nearest()) m from there")
+    }
+
     /// With nothing to look at they are there all the same, and do the same.
     @Test func withoutAPictureOfThemTheyAreThereAllTheSame() throws {
         let terrain = try island(), engine = try makeEngine(terrain), renderer = frames()

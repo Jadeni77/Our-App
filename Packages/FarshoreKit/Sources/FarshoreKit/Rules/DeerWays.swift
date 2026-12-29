@@ -13,7 +13,7 @@ enum DeerWays {
     /// - Parameters:
     ///   - way: which way it meant to go until now.
     ///   - danger: where whoever is after it is.
-    ///   - others: the ones that run with it, and which way each of them means to go.
+    ///   - others: the ones that run with it, and which way each of them goes.
     ///   - vain: where it has just found out that there is no way.
     /// - Returns: `nil` if there is no way at all.
     static func running(_ me: Deer, meaning way: Double, from danger: SIMD2<Double>, with others: [(place: SIMD2<Double>, way: Double)],

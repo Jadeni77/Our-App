@@ -285,9 +285,8 @@ struct Wildlife: Sendable {
                 ?? ground.wayOut(from: me.place, past: bars) ?? way.heading
         } else {
             let danger = me.minds ?? me.place - SIMD2(sin(me.heading), cos(me.heading))
-            // Where they mean to go, and not where they are looking as they set off.
             let others = deer.indices.filter { $0 != i && deer[$0].herd == me.herd && isRunning($0) && simd_distance(deer[$0].place, me.place) < 30 }
-                .map { (place: deer[$0].place, way: minds[$0].way) }
+                .map { (place: deer[$0].place, way: deer[$0].heading) }
             // Done with running, it goes to where it can stand about.
             let rest = pace(i, ground) < DeerRules.canter && !ground.canStand(me.place) ? ground.wayOut(from: me.place, past: bars) : nil
             let way = rest ?? DeerWays.running(me, meaning: minds[i].way, from: danger, with: others, past: bars, not: minds[i].vain, on: ground)

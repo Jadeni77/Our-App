@@ -44,13 +44,14 @@ struct DeerPathTests {
         return at
     }
 
+    /// Forty-five metres from where that group is at that hour. The first of the eight sides is south of it, the third one east.
+    private static func side(_ side: Int, of herd: Int, hour: Double) -> SIMD2<Double> {
+        let way = Double(side) * .pi / 4
+        return herds[herd].place(at: hour) + SIMD2(sin(way), cos(way)) * 45
+    }
     /// Where somebody may come from who is after that group: from all around it, wherever they can be.
-    private static func sides(of herd: Int, hour: Double = 0.05) -> [SIMD2<Double>] {
-        let home = herds[herd].place(at: hour)
-        return (0..<8).map { side in
-            let way = Double(side) * .pi / 4
-            return home + SIMD2(sin(way), cos(way)) * 45
-        }.filter { spot in
+    private static func sides(of herd: Int) -> [SIMD2<Double>] {
+        (0..<8).map { side($0, of: herd, hour: 0.05) }.filter { spot in
             let isDry = island.terrain.height(atX: spot.x, z: spot.y) > island.terrain.definition.seaLevel - 0.5
             return isDry && LocomotionRules.canStand(atX: spot.x, z: spot.y, on: island.terrain) && island.isClear(spot, 0.4)
         }
@@ -58,17 +59,22 @@ struct DeerPathTests {
 
     // MARK: - Somebody is after them
 
-    /// **None of them ever stands there like a statue while it runs for its life**, whichever way it is chased and for how long. And as soon as there
-    /// is nobody after them any more it is over, wherever that was.
+    /// **None of them ever stands there like a statue while it runs for its life, and none runs round and round**, whichever way it is chased and for
+    /// how long. And as soon as there is nobody after them any more it is over, wherever that was.
     @Test(arguments: 0..<4) func whoeverIsAfterThemTheyGetOn(herd: Int) {
-        var longest = 0.0, where_ = "", left: [String] = []
+        var longest = 0.0, where_ = "", left: [String] = [], pictures = 0, isAsFarAsBefore = 0
         for (n, start) in Self.sides(of: herd).enumerated() {
             for day in 1...2 {
-                var wildlife = Wildlife(Self.herds, day: day, hour: 0.05, on: Self.island), still: [Int: Double] = [:]
+                var wildlife = Wildlife(Self.herds, day: day, hour: 0.05, on: Self.island), still: [Int: Double] = [:], trail: [Int: [SIMD2<Double>]] = [:]
                 chase(&wildlife, herd, from: start, seconds: 60) { before, after, _ in
                     for (was, deer) in zip(before, after) {
                         let isStill = flees(deer) && simd_distance(was.place, deer.place) < 0.3 * Self.picture
                         still[deer.id] = isStill ? still[deer.id, default: 0] + Self.picture : 0
+                        trail[deer.id] = flees(deer) ? trail[deer.id, default: []] + [deer.place] : []
+                        if let spots = trail[deer.id], case let then = spots.count - 1 - Int(3 / Self.picture), then >= 0 {
+                            pictures += 1
+                            if simd_distance(spots[then], deer.place) < 4 { isAsFarAsBefore += 1 }
+                        }
                         guard let long = still[deer.id], long > longest else { continue }
                         (longest, where_) = (long, "\(deer.id) from side \(n) on day \(day), at \(deer.place)")
                     }
@@ -78,6 +84,8 @@ struct DeerPathTests {
             }
         }
         #expect(longest < 0.7, "\(longest) s: \(where_)")
+        let share = Double(isAsFarAsBefore) / Double(max(pictures, 1))
+        #expect(share < 0.1, "in \(100 * share) % of the time they are where they were three seconds before")
         #expect(left.isEmpty, "\(left.count) still run from nobody: \(left.prefix(3))")
     }
 
@@ -99,9 +107,9 @@ struct DeerPathTests {
 
     /// **Nor do they after a minute of it**, when they have come to the cliffs. There are pockets in those where a way that looks like one is none, and
     /// whoever tried the same one again and again would stand there for half a minute, as they did in these.
-    @Test(arguments: [(0, 0.3, 1, 3), (0, 0.3, 2, 4), (1, 0.05, 3, 0), (1, 0.05, 3, 4), (1, 0.3, 3, 3)]) func theyGetOutOfThePocketsInTheCliffs(herd: Int, hour: Double, day: Int, side: Int) {
+    @Test(arguments: [(0, 0.05, 1, 7), (0, 0.05, 4, 1), (0, 0.3, 1, 4), (0, 0.3, 3, 3), (1, 0.05, 3, 5), (1, 0.3, 3, 5)]) func theyGetOutOfThePocketsInTheCliffs(herd: Int, hour: Double, day: Int, side: Int) {
         var wildlife = Wildlife(Self.herds, day: day, hour: hour, on: Self.island), still = [Double](repeating: 0, count: wildlife.deer.count), longest = 0.0
-        chase(&wildlife, herd, from: Self.sides(of: herd, hour: hour)[side], seconds: 90, hour: hour) { before, after, _ in
+        chase(&wildlife, herd, from: Self.side(side, of: herd, hour: hour), seconds: 90, hour: hour) { before, after, _ in
             for (was, deer) in zip(before, after) where deer.herd == herd {
                 still[deer.id] = flees(deer) && simd_distance(was.place, deer.place) < 0.001 ? still[deer.id] + Self.picture : 0
                 longest = max(longest, still[deer.id])
@@ -367,17 +375,14 @@ struct DeerPathTests {
         #expect(nearest > 27, "\(nearest) m")
     }
 
-    /// Low things and high ones, and a fire above all: they go round all of that.
-    @Test(arguments: [0.3, 0.6, 1.2, .infinity]) func inFlightTheyGoRoundThings(high: Double) {
+    /// Something that grows there or lies there, and a fire above all: they go round all of that.
+    @Test(arguments: [false, true]) func inFlightTheyGoRoundThings(isAFire: Bool) {
         let start = SIMD2(32.0, 44)
         for day in 1...8 {
             // Three of them across the way that it runs off, with room to go through between them.
-            let things = [SIMD2(26.0, 30), SIMD2(32, 28), SIMD2(38, 30)]
-            var ground = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: Obstacles(things.map { Obstacle(x: $0.x, z: $0.y, radius: 0.8, top: high) }))
-            if high < 0.5 {
-                ground.obstacles = .none
-                ground.obstacles.fires = things.map { Obstacle(x: $0.x, z: $0.y, radius: 0.8, top: high) }
-            }
+            let things = [SIMD2(26.0, 30), SIMD2(32, 28), SIMD2(38, 30)], round = things.map { Obstacle(x: $0.x, z: $0.y, radius: 0.8, top: 0.3) }
+            var ground = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: .none)
+            if isAFire { ground.obstacles.fires = round } else { ground.obstacles = Obstacles(round) }
             var wildlife = Wildlife([Herd([.doe, .doe], open: [SIMD2(32, 36)], shade: [SIMD2(32, 36)])], day: day, hour: 0, on: ground), nearest = Double.infinity, hasRun = false
             chase(&wildlife, 0, from: start + SIMD2(0, 14), seconds: 8, hour: 0, on: ground) { _, after, _ in
                 for deer in after {
