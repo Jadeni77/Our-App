@@ -247,8 +247,8 @@ struct GreeneryTests {
         #expect(abs(over[over.count / 2]) < 0.05, "\(over[over.count / 2]) m over the ground")
     }
 
-    /// It gives way to whoever stands in it, and every blade stays in one piece. The two edges of a blade right under them went to both sides of them: in every
-    /// other place there was a pale sheet at their feet, as wide as a hand and up to three times that.
+    /// It gives way to whoever stands in it, and every blade stays in one piece. The two edges of a blade right under them went to both sides of them: in nearly
+    /// every other place one of them was twice as wide as it is or more, and now and then a pale sheet as wide as a hand.
     @Test func grassGivesWayInOnePiece() throws {
         let field = try Field(), spots = (0..<48).map { Self.meadow + SIMD2(Float($0 % 8), Float($0 / 8)) * 0.37 }
         field.only(Shaders.bladeShape)
