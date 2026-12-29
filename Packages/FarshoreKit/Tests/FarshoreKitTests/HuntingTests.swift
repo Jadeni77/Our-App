@@ -107,7 +107,7 @@ struct HuntingTests: DrivesAnIsland {
         hunt.engine.ask(.letGo)
         try #require(isle.wait(1) { hunt.spear.isInTheAir } != nil)
         let after = try #require(isle.wait(9) { !hunt.spear.isInTheAir })
-        #expect(after > 2 && hunt.away < 2.4, "\(hunt.away) m after \(after) s")
+        #expect(after > 2 && hunt.engine.spearing.closeness > 0.99, "\(hunt.engine.spearing.closeness) after \(after) s")
     }
 
     /// Whoever walks off has seen enough of that, and looks where they go.
@@ -277,13 +277,15 @@ struct HuntingTests: DrivesAnIsland {
     @Test(arguments: [(0.0, 0.85, 0.11), (0.56, 0.35, 0.06)]) func whereverItIsHitItIsInThere(ahead: Double, up: Double, near: Double) throws {
         let hunt = try hunt(), isle = hunt.isle
         try hunt.stand(9, from: 1)
-        try hunt.aim {
+        func there() -> SIMD3<Double> {
             let deer = hunt.deer[0], at = deer.place + SIMD2(sin(deer.heading), cos(deer.heading)) * ahead
             return SIMD3(at.x, isle.terrain.height(atX: at.x, z: at.y) + up, at.y)
         }
+        try hunt.aim { there() }
         hunt.engine.ask(.letGo)
         try #require(isle.wait(3) { hunt.lies != nil } != nil)
         guard case .falls = hunt.deer[0].doing else { Issue.record("it stands there: \(hunt.deer[0].doing)"); return }
+        #expect(simd_distance(hunt.spear.point, there()) < 0.4, "it went in \(simd_distance(hunt.spear.point, there())) m from there")
         var most = try off(hunt)
         for _ in 0..<75 {
             isle.frame()
