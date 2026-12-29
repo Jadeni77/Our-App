@@ -407,6 +407,17 @@ struct WildlifeTests {
         }
     }
 
+    /// Somebody has built twice on the headland where a group lives, and nothing round there is far enough from both. Then it is as far off as it can be.
+    @Test func betweenTwoCampsTheyKeepAsFarOffAsTheyCan() {
+        let herds = IslandDefinition.farshore02.herds
+        var ground = Self.island, nearest = Double.infinity
+        ground.camps = [IslandDefinition.farshore02.landing!, SIMD2(184, 426), SIMD2(184, 390)]
+        for day in 1...6 {
+            for deer in Wildlife(herds, day: day, hour: 0, on: ground).deer { for camp in ground.camps { nearest = min(nearest, simd_distance(deer.place, camp)) } }
+        }
+        #expect(nearest > 24, "one of them begins its day \(nearest) m from where somebody lives")
+    }
+
     @Test func theSameDayTwiceIsTheSame() {
         func places(_ day: Int) -> [SIMD2<Double>] {
             var wildlife = Wildlife(IslandDefinition.farshore02.herds, day: day, hour: 0, on: Self.island)

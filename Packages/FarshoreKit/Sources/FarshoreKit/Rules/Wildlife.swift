@@ -239,17 +239,18 @@ struct Wildlife: Sendable {
         if !isGoing { graze(i, ground) }
     }
 
-    /// Where that group is at that hour. If somebody lives there by now it is the nearest place like it that is far enough from them.
+    /// Where that group is at that hour. If somebody lives there by now it is the nearest place like it that is far enough from them, and if there is
+    /// none, the one that is farthest from them.
     private func home(of herd: Herd, at hour: Double, on ground: DeerGround) -> SIMD2<Double> {
         let place = herd.place(at: hour), afar = DeerGround.afar, isGrass = ground.isGrass(place)
-        guard !ground.isWild(place, for: afar) else { return place }
-        for far in stride(from: 4.0, through: 72, by: 4) {
-            for n in 0..<16 {
-                let way = Double(n) * .pi / 8, there = place + SIMD2(sin(way), cos(way)) * far
-                if ground.isWild(there, for: afar), ground.isDry(there), ground.canStand(there), ground.isGrass(there) || !isGrass, ground.isClear(there, 1) { return there }
+        var best = place, most = ground.wildness(place)
+        for far in stride(from: 4.0, through: 72, by: 4) where most <= afar {
+            for n in 0..<16 where most <= afar {
+                let way = Double(n) * .pi / 8, there = place + SIMD2(sin(way), cos(way)) * far, wildness = ground.wildness(there)
+                if wildness > most, ground.isDry(there), ground.canStand(there), ground.isGrass(there) || !isGrass, ground.isClear(there, 1) { (best, most) = (there, wildness) }
             }
         }
-        return place
+        return best
     }
 
     /// Somewhere near there with room for a deer, something to eat if there is any, and nobody else.
