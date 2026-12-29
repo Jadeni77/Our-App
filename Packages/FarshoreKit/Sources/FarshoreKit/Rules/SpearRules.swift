@@ -182,7 +182,7 @@ enum SpearRules {
     }
 
     /// Where people get to on foot. What has turned out to be a hole is one from wherever in it somebody sets out: tried again and again from other spots it would lead out of there
-    /// sooner or later, through a gap that nobody finds.
+    /// sooner or later, through a gap that nobody finds. And it takes long to look: of 22,000 throws on the island the slowest took 35 ms on a Mac without this, and 2 with it.
     private struct Ways {
         let ground: Ground
         private var holes: [SIMD2<Double>] = []

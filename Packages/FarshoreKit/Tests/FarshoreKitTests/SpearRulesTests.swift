@@ -192,4 +192,22 @@ struct SpearRulesTests {
         #expect(high > 1.7 && high < 3, "\(high) m, and the sea is at 2")
         #expect(SpearRules.rest(SIMD2(30, 40), from: SIMD2(32, 30), on: ground) == SIMD2(30, 40))
     }
+
+    /// A hole with one gap in it, twenty centimetres wider than a body: from some spots in there a way out through that is found, and from others none. What lies there is
+    /// not left there, because nobody finds it either.
+    @Test func throughAGapThatNobodyFindsNobodyGetsToIt() {
+        let middle = SIMD2(30.0, 30.0), first: Double = atan2(1.1, 2.6), last: Double = 2 * .pi - atan2(0.7, 2.6)
+        var round = [SIMD2(2.6, 1.1), SIMD2(2.6, -0.7)]
+        for n in 1..<17 {
+            let way: Double = first + (last - first) * Double(n) / 17
+            round.append(SIMD2(cos(way), sin(way)) * 2.7)
+        }
+        let ground = Self.ground(trunks: round.map { off in Obstacle(x: middle.x + off.x, z: middle.y + off.y, radius: 0.5, top: 9) })
+        func leadsOut(_ z: Double) -> Bool { LocomotionRules.leadsAnywhere(fromX: middle.x, z: z, on: ground.terrain, among: ground.obstacles, trying: 0.5) }
+        #expect(!leadsOut(middle.y))
+        #expect(leadsOut(middle.y + 0.2))
+        let rest = SpearRules.rest(middle, from: SIMD2(30, 40), on: ground)
+        #expect(simd_distance(rest, middle) > 3, "it is \(simd_distance(rest, middle)) m from the middle of it")
+        #expect(rest.y < 35, "and as near to that as they get: \(rest)")
+    }
 }

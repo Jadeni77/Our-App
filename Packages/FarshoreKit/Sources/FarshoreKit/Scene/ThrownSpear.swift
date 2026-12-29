@@ -154,8 +154,8 @@ final class ThrownSpear: SCNNode {
             // Its other end is heavy.
             let down = simd_quatd(angle: 0.06, axis: simd_normalize(simd_cross(SIMD3(0, 1, 0), way) + SIMD3(1e-9, 0, 0))), high = into.at.y - ground.terrain.height(atX: spot.x, z: spot.y)
             var stuck = Stuck(at: into.at, from: lie, toward: down.inverse.act(way), deep: Self.deep.wood, quiver: (0.05, 11, 6))
-            let holds = high <= Self.reach && SpearRules.isInReach(spot, on: ground)
-            stuck.wood = Wood(into: into, place: place, holds: holds, wasThere: ground.isThere(into))
+            let holds = high <= Self.reach
+            stuck.wood = Wood(into: into, place: place, holds: holds)
             stage = .sticks(stuck)
             return holds ? [.lies(spot)] : []
         case .ground, .wood, .stone:
@@ -196,11 +196,10 @@ final class ThrownSpear: SCNNode {
         let into: SpearRules.Landing
         /// Where whoever threw it stood.
         let place: SIMD2<Double>
-        /// Whether it stays in there: not where nobody gets at it.
+        /// Whether it stays in there: not so high up that nobody gets at it.
         let holds: Bool
-        let wasThere: Bool
         /// Somebody has cut that tree down, or carried that log off.
-        func hasGone(_ ground: SpearRules.Ground) -> Bool { wasThere && !ground.isThere(into) }
+        func hasGone(_ ground: SpearRules.Ground) -> Bool { !ground.isThere(into) }
     }
 
     /// How it stays in what it came down in: from how it came in to how it stands there, back and forth, and less and less.
