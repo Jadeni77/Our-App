@@ -82,6 +82,22 @@ struct SuppliesTests {
         #expect(things.dropped?.stock == Stock(wood: 3))
     }
 
+    /// **A spear that was thrown is not on their back.** It is where it came down, whatever becomes of them.
+    @Test func aSpearIsWhereItCameDown() {
+        var things = Belongings(owned: Stock(wood: 3), tools: [.axe, .spear])
+        #expect(things.thrown == nil && things.atHand == [.axe, .spear])
+        things.thrown = .flies
+        #expect(things.atHand == [.axe] && things.tools == [.axe, .spear])
+        things.thrown = .lies(SIMD2(4, 5))
+        things.drop(atX: 10, z: 20)
+        #expect(things.thrown == .lies(SIMD2(4, 5)) && things.atHand == [.axe])
+        things.takeBack()
+        #expect(things.thrown == .lies(SIMD2(4, 5)), "that was the wood")
+        things.thrown = nil
+        #expect(things.atHand == [.axe, .spear])
+        #expect(Belongings(owned: .none).atHand == [])
+    }
+
     /// There is one bundle to look for and never two. Whoever goes down with nothing on
     /// them leaves the one they had where it was.
     @Test func theOldBundleJoinsTheNewOne() {

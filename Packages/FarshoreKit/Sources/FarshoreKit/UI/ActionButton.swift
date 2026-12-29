@@ -134,10 +134,12 @@ extension ContextualAction {
             case .pickUp(.stone): return "stone"
             }
         case .takeBack: return "takeBack"
+        case .takeSpear: return "takeSpear"
         case .feed(_, let isOut): return isOut ? "light" : "feed"
         case .buildFire: return "buildFire"
         case .putOut(_, let isOut): return isOut ? "remove" : "putOut"
         case .make(.axe): return "makeAxe"
+        case .make(.spear): return "makeSpear"
         case .cutDown: return "cutDown"
         case .stop: return "stop"
         case .lift: return "lift"
@@ -192,12 +194,14 @@ struct ActionGlyph: View {
             case .pickUp(.stone): Stone(hasEdge: true).aspectRatio(1.18, contentMode: .fit)
             }
         case .takeBack: SticksInABundle()
+        case .takeSpear: SpearBelow()
         case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
         case .buildFire: Campfire()
         case .putOut(_, let isOut):
             Group { if isOut { Campfire(hasFlame: false) } else { Image(systemName: "flame").resizable().scaledToFit() } }
                 .overlay { Capsule().frame(width: 2.5).rotationEffect(.degrees(45)).scaleEffect(1.12) }
         case .make(.axe): StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
+        case .make(.spear): SpearAcross()
         case .cutDown: FallingTree()
         case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
         case .lift: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).rotationEffect(.degrees(-22))

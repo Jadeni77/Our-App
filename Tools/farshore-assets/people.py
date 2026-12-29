@@ -8,9 +8,9 @@ two things the game needs to know: how fast each walk really travels, so that
 feet stay where they land, and where the lowest foot is in every frame.
 
 Needs Blender as a module (`bpy`), numpy and pillow. The figures and nearly all
-of the motion are Microsoft Rocketbox, MIT. Nobody in there swings an axe or
-lies down to sleep. Those are recordings of Carnegie Mellon's, `80_71.bvh` and
-`114_02.bvh`; see Resources/ASSETS.md.
+of the motion are Microsoft Rocketbox, MIT. Nobody in there swings an axe,
+throws a spear or lies down to sleep. Those are recordings of Carnegie Mellon's,
+`80_71.bvh`, `111_33.bvh` and `114_02.bvh`; see Resources/ASSETS.md.
 """
 import json, math, os, sys
 import bpy
@@ -29,8 +29,9 @@ MOVES = {
     "kneel": ("crouch_in", None, 1, False), "work": ("crouch_gestic", (40, 190), 2, True), "rise": ("crouch_out", None, 1, False),
 }
 # Out of another library: file, first and last frame, keep every nth, how many of them go by in a
-# second. It goes round from the moment the axe hits, through two strokes, to that moment again.
-BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84)}
+# second. The strokes go round from the moment the axe hits, through two of them, to that moment again.
+# Whoever throws stands, takes a step back, throws, and stands where they stood, on the same left foot.
+BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84), "throw": ("111_33.bvh", (604, 994), 2, 120)}
 # A recording of somebody lying on their right side, and the frame in which they lie as if asleep.
 ASLEEP = ("114_02.bvh", 270)
 # Which joint there turns which bone here.
@@ -242,6 +243,15 @@ def hinged(wr, s):
         else: far = mid
     c, n = math.cos(far), math.sin(far); wr[thigh] = onto(wr[thigh] @ bent(far), to) @ wr[thigh]; wr[calf] = wr[thigh] @ np.array([[c, -n, 0], [n, c, 0], [0, 0, 1]])
 
+def elbowed(wr, s):
+    """An elbow is a hinge as well. The recorded one is, but here it bends about an axis of its own, which is
+    30 or 40 degrees off that. So the upper arm turns about itself until that is right, and the forearm with
+    it. The elbow, the wrist and the hand stay where they are."""
+    upper, fore = (f"Bip01 {s} {b}" for b in ("UpperArm", "Forearm")); x, y, z = wr[upper].T @ wr[fore][:, 0]
+    bend, turn = math.atan2(math.hypot(y, z), x), math.atan2(-z, -y); c, n = math.cos(turn), math.sin(turn)
+    wr[upper] = wr[upper] @ np.array([[1, 0, 0], [0, c, -n], [0, n, c]]); c, n = math.cos(bend), math.sin(bend)
+    wr[fore] = wr[upper] @ np.array([[c, n, 0], [-n, c, 0], [0, 0, 1]])
+
 def lent(file):
     """Somebody else's movement on this body. Each bone turns as far from how it is when they stand
     straight as the joint did. An arm that hangs lower here than there is first lifted to where it was.
@@ -293,7 +303,7 @@ def borrowed(file, span, nth):
     for f in range(count):
         wr = {}
         for i, n in enumerate(names): wr[n] = quats[f][i] if parent[i] < 0 else wr[names[parent[i]]] @ quats[f][i]
-        for s in "LR": hinged(wr, s)
+        for s in "LR": hinged(wr, s); elbowed(wr, s)
         quats[f] = own(wr)
     return quats[:count], list(hips[:count])
 
@@ -422,7 +432,7 @@ for move, (file, span, nth, loops) in MOVES.items():
 
 for move, (file, span, nth, rate) in BORROWED.items():
     quats, places = borrowed(file, span, nth); places = np.array(places); places[:, [0, 2]] -= places.mean(0)[[0, 2]]
-    # Whoever chops has at least one foot on the ground.
+    # Whoever does either has at least one foot on the ground.
     low = np.array([lowest(q, p) for q, p in zip(quats, places)]); places[:, 1] -= low
     write(move, quats, places, rate / nth, True, 0.0)
     print(f"  {move}: {len(quats)} frames, {len(quats) * nth / rate:.2f} s, feet {low.min():+.3f} to {low.max():+.3f} m before", flush=True)

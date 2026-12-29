@@ -73,10 +73,13 @@ public enum PackRules {
 public enum Tool: String, CaseIterable, Sendable {
     /// A stone bound to the end of a stick, with the bark of another one.
     case axe
+    /// The same, on a pole that is as long as two of them.
+    case spear
 
     public var price: Stock {
         switch self {
         case .axe: return Stock(wood: 2, stone: 1)
+        case .spear: return Stock(wood: 3, stone: 1)
         }
     }
 }
@@ -100,11 +103,19 @@ public struct Belongings: Equatable, Sendable {
     public var tools: Set<Tool>
     /// There is one of these at the most. Two would be one to look for and one to forget.
     public private(set) var dropped: Dropped?
+    /// Where their spear is, if it is not on their back.
+    public var thrown: Thrown?
+    public enum Thrown: Equatable, Sendable {
+        case flies
+        /// It came down there.
+        case lies(SIMD2<Double>)
+    }
 
     public init(owned: Stock, tools: Set<Tool> = []) { (self.owned, self.tools) = (owned, tools) }
 
     /// What is on their back, and all that can be used.
     public var carried: Stock { (owned - (dropped?.stock ?? .none)).atLeastNothing }
+    public var atHand: Set<Tool> { thrown == nil ? tools : tools.subtracting([.spear]) }
 
     /// They have gone down there. What lay about from the last time is with it now.
     public mutating func drop(atX x: Double, z: Double) {

@@ -452,6 +452,20 @@ struct WorldStoreTests {
         #expect(try next.stock(worldID: world) == Stock(wood: 1))
     }
 
+    /// And a spear, which can be made again when they have left theirs behind. That is the same one, for as much again.
+    @Test func aSpearIsWrittenDownAsOften() throws {
+        let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
+        try store.gather(Stock(wood: 8, stone: 4), worldID: world, now: now)
+        try store.make(.axe, for: Tool.axe.price, worldID: world, now: now)
+        #expect(try store.tools(worldID: world) == [.axe])
+        for n in 1...2 {
+            try store.make(.spear, for: Tool.spear.price, worldID: world, now: now + Double(n))
+            let next = WorldStore(context: ModelContext(container))
+            #expect(try next.tools(worldID: world) == [.axe, .spear])
+            #expect(try next.stock(worldID: world) == Stock(wood: 6 - 3 * n, stone: 3 - n))
+        }
+    }
+
     /// The phone goes flat, and there is an axe for nothing, or no axe and the sticks are gone.
     @Test func anAxeAndWhatItIsMadeOfAreOneSave() throws {
         let (store, container) = try storeAndContainer(), saves = Saves(in: container)

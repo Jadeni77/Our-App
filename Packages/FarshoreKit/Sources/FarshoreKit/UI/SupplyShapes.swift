@@ -79,6 +79,63 @@ struct StoneAxe: Shape {
     }
 }
 
+/// A long straight stick with a stone point bound to it, standing up.
+struct StoneSpear: Shape {
+    /// Its width by its height.
+    static let shape: CGFloat = 0.155
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        var stick = Path()
+        stick.move(to: at(0.33, 0.2))
+        stick.addLine(to: at(0.67, 0.2))
+        stick.addQuadCurve(to: at(0.70, 0.99), control: at(0.60, 0.62))
+        stick.addQuadCurve(to: at(0.32, 0.99), control: at(0.51, 1.01))
+        stick.addQuadCurve(to: at(0.33, 0.2), control: at(0.25, 0.62))
+        stick.closeSubpath()
+        // Knapped: its edges are nearly straight, and it is not the same on either side.
+        var point = Path()
+        point.move(to: at(0.54, 0))
+        point.addQuadCurve(to: at(1, 0.178), control: at(0.86, 0.085))
+        point.addLine(to: at(0.72, 0.255))
+        point.addLine(to: at(0.28, 0.255))
+        point.addLine(to: at(0, 0.165))
+        point.addQuadCurve(to: at(0.54, 0), control: at(0.20, 0.08))
+        point.closeSubpath()
+        // The cord that holds it, twice round.
+        var cord = Path()
+        for y in [0.262, 0.314] {
+            cord.move(to: at(-0.1, y + 0.012))
+            cord.addLine(to: at(1.1, y - 0.012))
+        }
+        return stick.union(point).subtracting(cord.strokedPath(StrokeStyle(lineWidth: box.height * 0.02)))
+    }
+}
+
+/// The same from corner to corner, and a little beyond: it is long and thin, and as high as an axe it would be hard to see.
+struct SpearAcross: View {
+    var body: some View {
+        GeometryReader { box in
+            let high = min(box.size.width, box.size.height) * 1.36
+            StoneSpear().frame(width: high * StoneSpear.shape, height: high).rotationEffect(.degrees(42)).position(x: box.size.width / 2, y: box.size.height / 2)
+        }
+    }
+}
+
+/// The same as it lies on the ground, and an arrow that says that it is taken up: see `LogBelow`.
+struct SpearBelow: View {
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height), high = side * 1.30
+            ZStack {
+                Image(systemName: "arrow.up").resizable().fontWeight(.bold).scaledToFit().frame(height: side * 0.46).offset(x: -side * 0.08, y: -side * 0.22)
+                StoneSpear().frame(width: high * StoneSpear.shape, height: high).rotationEffect(.degrees(76)).offset(y: side * 0.26)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+}
+
 /// A slim tree on its way down, and its stump.
 struct FallingTree: Shape {
     func path(in box: CGRect) -> Path {
@@ -267,7 +324,7 @@ struct StockRow: View {
         switch action {
         case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
+        case .take, .takeBack, .takeSpear, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
         }
     }
 

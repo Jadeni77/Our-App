@@ -178,13 +178,31 @@ public final class SurvivalDriver {
 
     /// They make themselves one of those. `false`, and nothing at all has changed, if they have one, if
     /// they have too little for it, or if it could not be written down: `spend` does that.
+    ///
+    /// Another spear can be made as soon as theirs has come down somewhere. It is instead of that one.
     @discardableResult
     public func make(_ tool: Tool, spend: (Stock) -> Bool = { _ in true }) -> Bool {
-        guard !belongings.tools.contains(tool), belongings.carried.covers(tool.price), spend(tool.price) else { return false }
+        var isAnother = false
+        if tool == .spear, case .lies? = belongings.thrown { isAnother = true }
+        guard isAnother || !belongings.tools.contains(tool), belongings.carried.covers(tool.price), spend(tool.price) else { return false }
         use(tool.price)
         belongings.tools.insert(tool)
+        if isAnother { belongings.thrown = nil }
         return true
     }
+
+    /// Their spear is in the air. `false` if they have none on them.
+    public func throwSpear() -> Bool {
+        guard belongings.atHand.contains(.spear) else { return false }
+        belongings.thrown = .flies
+        return true
+    }
+
+    /// And this is where it is to be found.
+    public func spearCameDown(at spot: SIMD2<Double>) { belongings.thrown = .lies(spot) }
+
+    /// It is on their back again.
+    public func takeSpear() { belongings.thrown = nil }
 
     /// That much of what they had is gone, or has come to them. Whoever says so has written it
     /// down already.

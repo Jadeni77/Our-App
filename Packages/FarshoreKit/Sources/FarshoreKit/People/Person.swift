@@ -28,6 +28,8 @@ final class Person {
         case lift
         /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
         case chop
+        /// Drawing back their spear, on their feet as well, until they let go of it or lower it.
+        case aim
         /// Going down and not getting up.
         case fall
         /// Getting down in front of a shelter, and staying there until they lie in it. And getting up there again.
@@ -46,6 +48,8 @@ final class Person {
         var hasDrawn = false
         /// Whether an axe has just gone into the wood.
         var hasStruck = false
+        /// Whether a spear has just left their hand.
+        var hasThrown = false
     }
 
     /// Turned by whoever owns this to face the way they are going.
@@ -128,8 +132,9 @@ final class Person {
     /// asked on the way up, they go back down from there.
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
-        guard what != .chop else {
-            if actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
+        guard what != .chop, what != .aim else {
+            // Whoever still has their spear in their hand goes on with it from there, and does not stop first.
+            if what == .chop || hands?.cast == nil, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
             act = (what, 0, 0, true)
             hands?.begin(what, in: 0)
             return
@@ -155,6 +160,10 @@ final class Person {
     /// That was the last stroke: the axe goes back to where it was. When a tree goes over they watch it
     /// first.
     func finish(watching: Bool = false) { hands?.finish(after: watching ? 2.8 : 0.05) }
+
+    /// They let go of the spear, or put it back.
+    func letGo() { hands?.letGo() }
+    func lower() { hands?.lower() }
 
     /// Where the middle of a tree is best that is so thick, to be felled from where they stand: how far
     /// to their left, and how far in front of them.
@@ -214,7 +223,7 @@ final class Person {
         case .make: Making.seconds
         case .lift: 0.15
         case .wake: 0.5
-        case .chop, .fall, .bed: .infinity
+        case .chop, .aim, .fall, .bed: .infinity
         }
     }
 
@@ -274,7 +283,7 @@ final class Person {
             heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
         }
         let ahead = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
-        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck) = (news.isThere, news.hasDrawn, news.hasStruck) }
+        if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck, heard.hasThrown) = (news.isThere, news.hasDrawn, news.hasStruck, news.hasThrown) }
         pose = doing(pose, seconds)
         for i in pose.ankles.indices { pose.ankles[i].z += ahead[i] }
         look(&pose, toward, seconds)
@@ -333,7 +342,7 @@ final class Person {
         return SIMD2(Float(left[0]), Float(left[1])) * step.part
     }
 
-    /// Down on one knee, busy for a moment, and up again. Or at a tree.
+    /// Down on one knee, busy for a moment, and up again. Or at a tree, or with their spear.
     private func doing(_ pose: Figure.Pose, _ seconds: Double) -> Figure.Pose {
         guard let kneeling else { return pose }
         var wanted: Float = 0
@@ -345,6 +354,11 @@ final class Person {
             } else {
                 act = nil
             }
+        } else if act?.what == .aim, hands?.isAtWork == true {
+            wanted = 1
+        } else if act?.what == .aim {
+            // They stand on both feet again.
+            act = nil
         } else if var going = act, let (down, busy, up) = times(of: going.what) {
             going.elapsed += seconds
             if going.elapsed > down + busy + up {
@@ -368,6 +382,8 @@ final class Person {
                 actPose = actPose.map { goingOn(to: $0, seconds) }
             }
         }
+        // This one goes on while they go over to something else, or their arms would stop dead.
+        if act == nil || act?.what == .aim, let hands, let cast = hands.cast, let throwing = hands.throwing { actPose = goingOn(to: throwing.body(at: cast.picture, over: pose), seconds) }
         // From rest and back to rest, in about a quarter of a second. At full speed from the first
         // picture on, whoever walked off from their knees jumped up.
         let left = actWeight - wanted, push = actSpeed + 20 * left, fade = Float(exp(-20 * seconds))

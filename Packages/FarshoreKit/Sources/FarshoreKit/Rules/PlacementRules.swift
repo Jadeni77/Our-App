@@ -47,6 +47,8 @@ public enum ContextualAction: Hashable, Sendable {
     case take(ForagePoint)
     /// Everything that was left where they fell.
     case takeBack
+    /// The spear that they have thrown.
+    case takeSpear
     /// A stick on the fire. One that is out is lit by it, which is another word on the
     /// button and the same thing done.
     case feed(UUID, isOut: Bool)
@@ -74,7 +76,7 @@ public enum ContextualAction: Hashable, Sendable {
     /// all of them ask you to mean it.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .feed, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
+        case .take, .takeBack, .takeSpear, .feed, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
         case .buildFire, .putOut, .buildShelter, .takeLog: return true
         }
     }
@@ -84,7 +86,7 @@ public enum ContextualAction: Hashable, Sendable {
     public var waits: Bool {
         switch self {
         case .putDown, .burn: return true
-        case .take, .takeBack, .feed, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
+        case .take, .takeBack, .takeSpear, .feed, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
         }
     }
 
@@ -94,7 +96,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
         case .make(let tool): return tool.price
-        case .take, .takeBack, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return .none
+        case .take, .takeBack, .takeSpear, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return .none
         }
     }
 }
@@ -207,8 +209,8 @@ public enum PlacementRules {
     /// is meant: whoever wants another one takes a step toward it.
     ///
     /// It says what the place allows, and not whether they have what it takes. A button that
-    /// was not there could not tell anybody what is missing. An axe is the exception: whoever
-    /// has never had one is not waiting for it, and would be told about it wherever they stood.
+    /// was not there could not tell anybody what is missing. What they make for themselves is the exception: whoever
+    /// has never had an axe is not waiting for it, and would be told about it wherever they stood.
     ///
     /// **What can be done almost anywhere is only offered to whoever has stopped.** The button would
     /// come and go with every tree that they walk past.
@@ -219,12 +221,13 @@ public enum PlacementRules {
     ///   - point: the nearest thing in reach that there is something to be had from, and
     ///     room for.
     ///   - dropped: where what they left behind is lying.
+    ///   - tools: what they have made, and `thrown` is where the spear is that they have thrown.
     ///   - tree: the nearest in reach that can be cut down.
     ///   - log: the nearest in reach that they can get beside.
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are cutting down a tree already.
     public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
-                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, tools: Set<Tool>, isStanding: Bool, isCutting: Bool) -> Offer {
+                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
         let fires = hearths.map(\.fire)
@@ -235,6 +238,11 @@ public enum PlacementRules {
         if let point { near.append((Offer(tap: .take(point)), away(point.x, point.z))) }
         if let dropped, away(dropped.x, dropped.y) <= ProximityRules.reachDistance {
             near.append((Offer(tap: .takeBack), away(dropped.x, dropped.y)))
+        }
+        var isLeftBehind = false
+        if case .lies(let spot)? = thrown {
+            if away(spot.x, spot.y) <= ProximityRules.reachDistance { near.append((Offer(tap: .takeSpear), away(spot.x, spot.y))) }
+            isLeftBehind = away(spot.x, spot.y) > SpearRules.reach
         }
         if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
             near.append((Offer(tap: .feed(hearth.fire.id, isOut: hearth.isOut), hold: out), away(hearth.fire.x, hearth.fire.z)))
@@ -255,7 +263,8 @@ public enum PlacementRules {
         }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
         guard isStanding, !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else { return Offer(hold: held) }
-        return Offer(tap: Tool.allCases.first { !tools.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)
+        let made = isLeftBehind ? tools.subtracting([.spear]) : tools
+        return Offer(tap: Tool.allCases.first { !made.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)
     }
 
     /// The fire they are standing at, if all of a log still goes on it.

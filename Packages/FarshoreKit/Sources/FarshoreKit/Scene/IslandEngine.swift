@@ -85,6 +85,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case take(ForagePoint)
         /// What they left where they fell.
         case takeBack
+        /// Their spear, where it came down.
+        case takeSpear
         /// A stick on that fire.
         case feed(UUID)
         case build
@@ -111,7 +113,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .feed, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .takeBack, .takeSpear, .feed, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -741,6 +743,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.see(to: Errand(act: .gather, spot: SIMD2(dropped.x, dropped.z), edge: Heap.edge, reach: Heap.reach, noises: [(.wood, 0)], heap: dropped, brings: dropped.stock))
     }
 
+    /// The player asked for their spear, which lies there.
+    private func takeSpear() {
+        guard case .lies(let spot)? = driver.belongings.thrown, simd_distance(spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance else { return }
+        driver.takeSpear()
+        player.see(to: Errand(act: .gather, spot: spot, edge: 0, noises: [(.wood, 0)]))
+    }
+
     /// The player asked for one of those. It is theirs once it is written down, and not before.
     private func make(_ tool: Tool, now: Date) {
         guard driver.make(tool, spend: { price in written(tool.rawValue) { try $0.make(tool, for: price, worldID: $1, now: now) } }) else { return }
@@ -1068,7 +1077,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
         var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
-                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, isStanding: isStanding, isCutting: player.isFelling)
+                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling)
         if kept == nil { offer.hold = nil }
         return offer
     }
@@ -1510,6 +1519,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                                           brings: point.supply.map(Stock.one) ?? .none))
                 }
             case .takeBack: takeBack()
+            case .takeSpear: takeSpear()
             case .feed(let fire): feed(fire, now: now)
             case .build: build(now: now)
             case .putOut(let fire): putOut(fire, now: now)

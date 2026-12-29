@@ -120,6 +120,20 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做斧頭" } }
       }
     },
+    "farshore.action.makeSpear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Make spear" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做长矛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做長矛" } }
+      }
+    },
+    "farshore.action.takeSpear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take spear" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拿回长矛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拿回長矛" } }
+      }
+    },
     "farshore.action.cutDown" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Cut down tree" } },
@@ -246,6 +260,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "斧頭" } }
       }
     },
+    "farshore.pack.spear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Spear" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长矛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長矛" } }
+      }
+    },
     "farshore.pack.full" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can't carry more" } },
@@ -286,6 +307,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make an axe from two sticks and a stone. Use it to cut down slim trees." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用两根树枝和一块石头可以做一把斧头。\n有了斧头，就能砍倒细一点的树。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用兩根樹枝和一塊石頭可以做一把斧頭。\n有了斧頭，就能砍倒細一點的樹。" } }
+      }
+    },
+    "farshore.need.spear.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make a spear from three sticks and a stone. Hold its button to aim, and let go to throw it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用三根树枝和一块石头可以做一支长矛。\n按住长矛按钮瞄准，松手就能投出去。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用三根樹枝和一塊石頭可以做一支長矛。\n按住長矛按鈕瞄準，鬆手就能投出去。" } }
       }
     },
     "farshore.need.shelter.first" : {
@@ -888,6 +916,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "An axe takes 2 sticks and 1 stone, and never wears out. Next to a slim tree, tap the button to cut it down." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做一把斧头需要 2 根树枝和 1 块石头，做好后不会用坏。走到细一点的树旁，点一下按钮就能砍树。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做一把斧頭需要 2 根樹枝和 1 塊石頭，做好後不會用壞。走到細一點的樹旁，點一下按鈕就能砍樹。" } }
+      }
+    },
+    "farshore.guide.spear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A spear takes 3 sticks and 1 stone. Hold its button and drag to aim, and let go to throw it. Then walk over and pick it up again." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做一支长矛需要 3 根树枝和 1 块石头。按住长矛按钮并拖动来瞄准，松手投出。投出后记得走过去捡回来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做一支長矛需要 3 根樹枝和 1 塊石頭。按住長矛按鈕並拖動來瞄準，鬆手投出。投出後記得走過去撿回來。" } }
       }
     },
     "farshore.guide.logs" : {

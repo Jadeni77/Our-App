@@ -519,6 +519,9 @@ final class Game {
         case .takeBack:
             haptics.play(.done)
             ask(.takeBack)
+        case .takeSpear:
+            haptics.play(.done)
+            ask(.takeSpear)
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))

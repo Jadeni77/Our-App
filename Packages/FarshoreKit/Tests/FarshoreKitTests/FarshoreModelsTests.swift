@@ -135,6 +135,7 @@ struct FarshoreModelsTests {
     ///     uuid5(F0A25000-0000-4000-8000-000000000004, <that world id, uppercase>/659)
     ///     uuid5(F0A25000-0000-4000-8000-000000000005, <that tree's id, uppercase>/2)
     ///     uuid5(F0A25000-0000-4000-8000-000000000006, <that world id, uppercase>)
+    ///     uuid5(F0A25000-0000-4000-8000-000000000007, <that world id, uppercase>)
     ///
     /// If this fails, do not update the literals: a row already written under
     /// the old id can never be converged with one written under the new.
@@ -149,6 +150,7 @@ struct FarshoreModelsTests {
         #expect(tree == UUID(uuidString: "E7138DD5-D74E-523D-A6CB-525BE9D4382D"))
         #expect(FarshorePlacement.logID(2, of: tree) == UUID(uuidString: "0904B8E8-9260-5251-95E8-E63BBDAFD832"))
         #expect(FarshoreGather.toolID(.axe, worldID: world) == UUID(uuidString: "2AB6AC83-5EE4-5619-A7F4-3F4EEA5FB7D8"))
+        #expect(FarshoreGather.toolID(.spear, worldID: world) == UUID(uuidString: "CD80D2BD-C83E-5E96-BEC0-CF425B3B0888"))
     }
 
     /// **A placement is random unless it is told otherwise**, so a fire built

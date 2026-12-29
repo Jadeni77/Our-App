@@ -74,12 +74,24 @@ final class PackKit {
         return (whole.sources, [[solid[0]], solid] + Axe.turns.map { solid + [SCNGeometryElement(indices: Array(cord[..<$0]), primitiveType: .triangles)] })
     }()
 
+    /// Their spear: its stick, the stone and the cord.
+    private(set) lazy var spear: SCNGeometry = {
+        let spear = SCNGeometry(sources: Self.long.sources, elements: Self.long.elements)
+        spear.materials = [handle, stone, cloth]
+        return spear
+    }()
+    private static let long = shape(Spear.parts)
+
+    /// Where every point is of a bundle of so many, for what lies on it.
+    static func points(_ count: Int) -> [SIMD3<Float>] { count > 0 ? bundles[min(count, PackRules.most) - 1].flatMap(\.points) : [] }
+    private static let bundles = (1...PackRules.most).map { bundle($0) }
+
     /// Every bundle and every sack there can be, all made with the first of them.
     ///
     /// One takes a few thousandths of a second, which on a frame is a third of all there is. And
     /// it would be the frame in which a stick lands on the others.
     private static let shapes: [Supply: [(sources: [SCNGeometrySource], elements: [SCNGeometryElement])]] = [
-        .wood: (1...PackRules.most).map { shape(bundle($0)) }, .stone: (1...PackRules.most).map { shape([sack($0)]) }]
+        .wood: bundles.map { shape($0) }, .stone: (1...PackRules.most).map { shape([sack($0)]) }]
 
     /// - Parameter parts: what each of its materials is on.
     private static func shape(_ parts: [MeshPack.Mesh]) -> (sources: [SCNGeometrySource], elements: [SCNGeometryElement]) {

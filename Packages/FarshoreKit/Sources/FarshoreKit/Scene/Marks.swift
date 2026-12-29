@@ -80,7 +80,7 @@ final class Marks: SCNNode {
         case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
         // And of a shelter there is more to be seen than a light: see `Outlines`.
-        case .feed, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, nil: break
+        case .takeSpear, .feed, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, nil: break
         }
         if let about {
             wanted.glint = 1

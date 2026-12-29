@@ -473,6 +473,33 @@ struct SurvivalDriverTests {
         #expect(SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe]).belongings.tools == [.axe])
     }
 
+    /// Whoever has none throws none, and there is only the one.
+    @Test func aSpearGoesOutOfTheirHandAndComesBack() {
+        let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe, .spear])
+        for _ in 0..<2 {
+            #expect(driver.throwSpear() && driver.belongings.thrown == .flies)
+            #expect(!driver.throwSpear())
+            driver.spearCameDown(at: SIMD2(5, 6))
+            #expect(!driver.throwSpear() && driver.belongings.thrown == .lies(SIMD2(5, 6)))
+            driver.takeSpear()
+            #expect(driver.belongings.thrown == nil)
+        }
+        let other = SurvivalDriver(fires: [], points: [], seaLevel: 0, tools: [.axe])
+        #expect(!other.throwSpear() && other.belongings.thrown == nil)
+    }
+
+    /// Another one takes as much as the first did, and then the first is not to be found any more. While that
+    /// can still be had there is no other one, and one that could not be written down was not made.
+    @Test func anotherSpearIsInsteadOfTheFirst() {
+        let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 7, stone: 2), tools: [.axe, .spear])
+        #expect(!driver.make(.spear), "it is on their back")
+        #expect(driver.throwSpear() && !driver.make(.spear), "it is in the air")
+        driver.spearCameDown(at: SIMD2(5, 6))
+        #expect(!driver.make(.spear) { _ in false } && driver.belongings.thrown == .lies(SIMD2(5, 6)))
+        #expect(driver.make(.spear) && driver.belongings.thrown == nil && driver.belongings.carried == Stock(wood: 4, stone: 1))
+        #expect(!driver.make(.spear) && driver.belongings.carried == Stock(wood: 4, stone: 1))
+    }
+
     /// Where they go down, what they had stays: it cannot be used until they have been back for
     /// it. A blackout does not bring it back, and another session does.
     @Test func whatTheyHadLiesWhereTheyWentDown() {

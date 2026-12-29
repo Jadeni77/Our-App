@@ -151,7 +151,7 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…0007`.
+    /// fire anyone has written. The next derived thing takes `…0008`.
     ///
     /// **One known edge.** Put the spawn fire out, and if the island later has
     /// no fire burning at all (two devices can each put out a different fire
@@ -221,6 +221,7 @@ public final class FarshoreGather {
         let namespace: UUID
         switch tool {
         case .axe: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000006")!
+        case .spear: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000007")!
         }
         return uuidV5(namespace: namespace, name: worldID.uuidString)
     }
