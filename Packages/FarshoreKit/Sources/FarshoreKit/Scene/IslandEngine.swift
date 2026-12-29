@@ -493,7 +493,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Where they are at this hour, and none of them has seen anybody yet. That is for when nobody can see them go there.
     private func settleAnimals(_ now: Date) {
-        spearing.drop().map(driver.spearCameDown)
+        // What they were on their way to is theirs already.
+        if driver.belongings.thrown == nil { spearing.take() } else { spearing.drop().map(driver.spearCameDown) }
         fauna.settle(dawn: now, hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
     }
     /// Where somebody lives, as far as an animal can tell.
@@ -1619,6 +1620,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         fauna.show(seconds: dt, eye: camera.simdWorldPosition, isSeen: !isAsleep)
         struck.flatMap { fauna.nodes?.body(of: $0) }.map(spearing.stay)
         spearing.thrown.follow()
+        // One that was on the run when it was hit goes on for a bit, and the spear with it.
+        if spearing.prey != nil, case .lies(let spot)? = driver.belongings.thrown {
+            let point = SIMD2(spearing.thrown.point.x, spearing.thrown.point.z)
+            if simd_distance(point, spot) > 0.1 { driver.spearCameDown(at: point) }
+        }
     }
     private var wasAsleep = false
 

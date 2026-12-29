@@ -346,6 +346,26 @@ struct HuntingTests: DrivesAnIsland {
 
     // MARK: - What there is to hear of it
 
+    /// One that is on the run when it is hit goes on for a bit, and the spear with it. That is where it is to be found, and not where it hit.
+    @Test func inOneThatRunsItGoesAlong() throws {
+        let hunt = try hunt(), isle = hunt.isle, engine = hunt.engine
+        try hunt.stand(14, from: 0)
+        try hunt.aim { hunt.ground(0) + SIMD3(0, 0.5, 0) }
+        engine.ask(.letGo)
+        let from = isle.place
+        try #require(isle.wait(3) { hunt.thrown == .flies && hunt.spear.point.y - isle.terrain.height(atX: hunt.spear.point.x, z: hunt.spear.point.z) < 1.1 } != nil)
+        // Right in front of it by now, and away from them.
+        let point = SIMD2(hunt.spear.point.x, hunt.spear.point.z), way = simd_normalize(point - from)
+        var one = Deer(id: 4, kind: .doe, herd: 1, place: point + way * 0.75, heading: atan2(way.x, way.y), doing: .flees(2))
+        (one.speed, one.minds) = (8, from)
+        engine.fauna.pose([one])
+        try #require(isle.wait(3) { hunt.deer[0].isDown } != nil, "it was not hit")
+        isle.wait(1) { false }
+        let spear = SIMD2(hunt.spear.point.x, hunt.spear.point.z), off = simd_distance(try #require(hunt.lies), spear)
+        #expect(simd_distance(spear, point) > 1.5, "or this proves nothing")
+        #expect(off < 0.15, "it is \(off) m from where it is said to be")
+    }
+
     /// **It is heard where it is**: in their hands, and then over there. And a deer as it goes down.
     @Test(arguments: [false, true]) func itIsHeardWhereItIs(isADeerThere: Bool) throws {
         let hunt = try hunt(), isle = hunt.isle
@@ -528,10 +548,12 @@ struct HuntingTests: DrivesAnIsland {
         #expect(simd_distance(isle.place, from) > 1.5, "\(simd_distance(isle.place, from)) m")
     }
 
-    /// Whoever goes down on the way to it has it on their back when they wake up. Until then it is where it was.
-    @Test func whoGoesDownOnTheWayHasIt() throws {
-        let hunt = try hunt(), isle = hunt.isle
-        try hunt.lose(side: 3)
+    /// Whoever goes down on the way to it has it on their back when they wake up. Until then it is where it was: in the ground, or in a deer that they have no room for.
+    @Test(arguments: [false, true]) func whoGoesDownOnTheWayHasIt(isInADeer: Bool) async throws {
+        let hunt = try hunt(with: isInADeer ? Stock(meat: PackRules.most) : Stock(wood: 2)), isle = hunt.isle
+        if isInADeer { _ = try hunt.kill(from: 1) } else { try hunt.lose(side: 3) }
+        await landed()
+        #expect(hunt.heard.last.offer.tap == .takeSpear)
         hunt.engine.ask(.takeSpear)
         isle.wait(0.4) { false }
         hunt.engine.driver.step(playerX: 0, playerZ: 0, playerHeight: 100, dt: 1_000_000, isNight: true, now: isle.today)
@@ -540,7 +562,7 @@ struct HuntingTests: DrivesAnIsland {
         _ = try hunt.ends()
         hunt.engine.wake(now: isle.today)
         isle.wait(0.5) { false }
-        #expect(!hunt.engine.driver.state.isDead && hunt.spear.isHidden && !isle.harness.spear.isHidden && isle.harness.held == nil)
+        #expect(!hunt.engine.driver.state.isDead && hunt.thrown == nil && hunt.spear.isHidden && !isle.harness.spear.isHidden && isle.harness.held == nil)
     }
 
     // MARK: - It is theirs
