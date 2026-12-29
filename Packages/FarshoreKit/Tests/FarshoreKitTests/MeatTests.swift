@@ -168,6 +168,12 @@ struct MeatTests: DrivesAnIsland {
         isle.wait(1) { false }
         await landed()
         #expect(hunt.deer.map(\.id) == [deer.id] && hunt.heard.last.offer.tap == nil && hunt.heard.last.noRoomFor == .meat)
+        // Four metres from it that is nothing to them.
+        let place = isle.place, off = place + simd_normalize(place - deer.trunk.middle) * 4
+        hunt.player.place(x: off.x, z: off.y, facing: 0, on: isle.terrain)
+        isle.wait(0.5) { false }
+        await landed()
+        #expect(hunt.heard.last.noRoomFor == nil)
         // It is theirs from then on, whatever becomes of the deer.
         hunt.engine.wake(now: isle.today)
         isle.wait(0.5) { false }
