@@ -61,10 +61,13 @@ public final class TerrainNode: SCNNode {
     /// What a chunk is drawn from, and from how many metres away on.
     private typealias Level = (mesh: TerrainMeshBuilder.Mesh, from: Double)
 
-    /// The finest first. None for seabed too deep to be seen through the water.
+    /// So many metres down no ground is to be seen through the water. The sea sees to that.
+    static let unseen = 7.0
+
+    /// The finest first. None for seabed that lies deeper than that.
     private func levels(of index: ChunkIndex) -> [Level] {
         let full = TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: 1, skirt: 0.6), highest = full.points.map(\.y).max() ?? 0
-        guard Double(TerrainMeshBuilder.middle(of: index, in: terrain).y + highest) > terrain.definition.seaLevel - 7 else { return [] }
+        guard Double(TerrainMeshBuilder.middle(of: index, in: terrain).y + highest) > terrain.definition.seaLevel - Self.unseen else { return [] }
         return [(full, 0)] + Self.coarser.map { level in
             let lost = TerrainMeshBuilder.lost(from: index, in: terrain, everyNth: level.everyNth)
             return (TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth)),

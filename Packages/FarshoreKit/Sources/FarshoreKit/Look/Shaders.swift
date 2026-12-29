@@ -459,6 +459,8 @@ enum Shaders {
     // By how much water is looked through, and not by how deep it is: along
     // the surface even the shallows are solid colour.
     float clear = exp(-deep / max(v.y, 0.10) * 0.24);
+    // Far enough down there is no ground, and nobody may see that.
+    clear *= 1.0 - smoothstep(\(TerrainNode.unseen - 3), \(TerrainNode.unseen - 0.6), deep);
     float alpha = saturate(1.0 - clear * (1.0 - mirror));
     float3 c = mix(body, above, mirror) + glint * smoothstep(0.02, 0.35, deep);
     float3 white = float3(0.98, 0.97, 0.95);
