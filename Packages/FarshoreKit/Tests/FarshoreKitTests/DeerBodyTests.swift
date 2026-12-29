@@ -299,7 +299,8 @@ import Testing
         let body = try body(kind), figure = body.model.figure, box = body.near.boundingBox, low = SIMD3<Float>(box.min), high = SIMD3<Float>(box.max)
         var outside: [String] = []
         func look(_ what: String) {
-            let moves = zip(body.bones, figure.unposed).map { bone, unposed in body.near.simdConvertTransform(bone.simdWorldTransform, from: nil) * unposed }
+            var moves: [simd_float4x4] = []
+            for (bone, unposed) in zip(body.bones, figure.unposed) { moves.append(body.near.simdConvertTransform(bone.simdWorldTransform, from: nil) * unposed) }
             // Every seventh point will do: there are thousands of them.
             for i in stride(from: 0, to: figure.points.count, by: 7) {
                 var at = SIMD4<Float>.zero
