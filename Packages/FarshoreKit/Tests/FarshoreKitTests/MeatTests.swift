@@ -49,6 +49,19 @@ struct MeatTests: DrivesAnIsland {
         #expect(try Array(kept.store.takenDeer(worldID: kept.worldID).keys) == [deer.id])
     }
 
+    /// The player chooses who they are while somebody gets down beside it: whoever comes instead begins with that again, and takes it.
+    @Test func whoComesInsteadOfThemTakesIt() async throws {
+        let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine, deer = try hunt.kill()
+        await landed()
+        engine.ask(.takeMeat(deer.id))
+        try #require(isle.wait(5) { hunt.player.errands.first?.isBegun == true } != nil)
+        try #require(hunt.player.errands.first?.isReached == false, "or this proves nothing")
+        hunt.player.wear(try #require(Person(.man, in: .module)))
+        #expect(isle.wait(8) { engine.driver.belongings.carried.meat == MeatRules.pieces && hunt.player.errands.isEmpty } != nil, "they never get it")
+        await landed()
+        #expect(hunt.deer.isEmpty && hunt.thrown == nil && hunt.heard.last.aim == .atHand)
+    }
+
     /// Whoever is told that it is dark for a moment does not get a card to read just then.
     @Test func thatItIsDarkIsSaid() async throws {
         let hunt = try hunt(with: .none), deer = try hunt.kill()

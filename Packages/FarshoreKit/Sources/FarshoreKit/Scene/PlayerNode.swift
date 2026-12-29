@@ -60,6 +60,8 @@ public final class PlayerNode: SCNNode {
         addChildNode(person.node)
         person.node.simdOrientation = simd_quatf(angle: Float(facing), axis: SIMD3(0, 1, 0))
         if bed != nil { layDown() }
+        // Whoever comes instead of somebody who was just getting down beside a deer begins with that again.
+        if let first = errands.first, first.prey != nil, !first.isReached { errands[0].isBegun = false }
     }
 
     public func place(x: Double, z: Double, facing: Double? = nil, on terrain: Terrain) {
