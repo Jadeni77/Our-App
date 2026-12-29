@@ -9,6 +9,7 @@ import Testing
 ///
 /// Which of them it is, is in `HomeTests`, and how the title looks at one in `CinemaTests`.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandHomeTests: DrivesAnIsland {
     private func id(_ site: Site) throws -> UUID { try #require(site.shelters.all.first { $0.place == site.place }).id }
     private func home(_ engine: IslandEngine) -> UUID? { if case .shelter(let shelter) = engine.home { shelter.id } else { nil } }

@@ -8,6 +8,7 @@ import Testing
 ///
 /// When somebody can is in `SleepRulesTests`, how it gets dark before their eyes in `NightTests`, how they lie there in `SleepingTests`.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandSleepTests: DrivesAnIsland {
     private func hour(_ site: Site) -> Double { site.engine.clock.timeOfDay(at: site.isle.today) }
     private func day(_ site: Site) -> Int { site.engine.clock.day(at: site.isle.today) }

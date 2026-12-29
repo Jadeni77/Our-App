@@ -11,6 +11,7 @@ import Testing
 /// How much can be carried, what a stick is good for and what is in reach have their own
 /// suites. This one is about who is asked, and what is written down.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandSuppliesTests: DrivesAnIsland {
     private let renderer = SCNRenderer(device: nil, options: nil)
 

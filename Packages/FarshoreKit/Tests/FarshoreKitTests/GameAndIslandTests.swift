@@ -19,6 +19,7 @@ final class Finger: UITouch {
 ///
 /// Either side has its own tests, and passes them with nothing in between.
 @MainActor
+@Suite(.fewAtATime)
 struct GameAndIslandTests {
     /// Both of them, and the hand that turns the pages of the island.
     @MainActor private final class Both {

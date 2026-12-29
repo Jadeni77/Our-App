@@ -36,8 +36,9 @@ if wait $TESTS; then grep -E "Test run with" "$LOGS/tests" | tail -1
 else
   STATUS=1; echo "Tests FAILED:"
   # Xcode goes on with whatever is left, and counts only that.
-  if grep -q "^Restarting after" "$LOGS/tests"; then
-    echo "The test program stopped in the middle and was started again. The reason is in the newest xctest report in ~/Library/Logs/DiagnosticReports."
+  if grep -qE "^Restarting after|encountered an error" "$LOGS/tests"; then
+    echo "The test program stopped in the middle."
+    why_it_stopped "$LOGS/tests"
   fi
   errors_in "$LOGS/tests"; grep -E "✘ Test [a-z]|Test run with" "$LOGS/tests" | sort -u | head -30
 fi

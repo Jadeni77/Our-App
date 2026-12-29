@@ -9,6 +9,7 @@ import Testing
 /// What they do is tested where it is decided, in `WildlifeTests`, and what that looks like in `DeerBodyTests`. This is about what they are
 /// told, and whether what is to be seen and heard is what has become of it.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandDeerTests: DrivesAnIsland {
     /// Somebody on the island with the deer that it has, as a session begins.
     private struct Range {

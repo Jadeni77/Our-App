@@ -7,6 +7,7 @@ import Testing
 /// What the island says there is to hear, frame by frame, to somebody who writes
 /// it all down.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandSoundTests {
     /// An island with a body on it and nothing to look at.
     @MainActor private final class Isle {

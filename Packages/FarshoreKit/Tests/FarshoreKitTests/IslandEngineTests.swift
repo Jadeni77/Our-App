@@ -22,6 +22,7 @@ import Testing
 /// target builds in Swift 6 language mode, scene-graph objects are not
 /// `Sendable`, and scene work belongs on the main actor anyway.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandEngineTests: DrivesAnIsland {
     /// What has been said to a material about the light of the fires: where each
     /// is and how brightly it burns, and whoever stands in the way. The only place

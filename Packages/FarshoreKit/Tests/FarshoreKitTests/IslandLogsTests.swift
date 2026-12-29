@@ -11,6 +11,7 @@ import Testing
 /// of it on a fire in `BurningLogTests`. This one is about who is asked, what is written down, and what there is to see
 /// and hear of it meanwhile.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandLogsTests: DrivesAnIsland {
     /// Somebody at one of the logs of a tree that was cut down on another day. There may be a fire three steps away.
     private struct Woodpile {
