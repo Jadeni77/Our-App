@@ -334,6 +334,50 @@ struct ErrandTests {
         #expect(simd_distance(someone.place, Someone.start) > 2, "they go where they are pushed")
     }
 
+    // MARK: - A deer
+
+    /// One that lies there, with its belly to the west: its legs are at its place, and the rest of it beside that.
+    private static let deer: Deer = {
+        var deer = Deer(id: 7, kind: .doe, herd: 0, place: SIMD2(32, 36), heading: 0, doing: .falls(9))
+        deer.minds = SIMD2(40, 36)
+        return deer
+    }()
+
+    /// They kneel beside it on the side of it that they come from, as near to its middle as they are, and with none of them in it.
+    @Test(arguments: [-1.0, 1], [-0.9, -0.05, 0, 0.9]) func besideADeer(side: Double, ahead: Double) throws {
+        let trunk = Self.deer.trunk, out = SIMD2(trunk.along.y, -trunk.along.x) * side
+        let errand = Errand.carving(Self.deer, from: trunk.middle + out * 1.6 + trunk.along * ahead, on: Ground.flat(), among: .none), stand = try #require(errand.stand)
+        #expect(abs(simd_dot(stand - trunk.middle, out) - Deer.Trunk.thick - PlayerNode.arm) < 0.01, "\(stand)")
+        for spot in [stand, errand.spot] { #expect(abs(simd_dot(spot - trunk.middle, trunk.along) - min(max(ahead, -0.08), 0.08)) < 0.01, "\(spot)") }
+        #expect(abs(simd_dot(errand.spot - trunk.middle, out)) < 0.01)
+    }
+
+    /// If there is no room there, because of a tree or because it is too steep, they do it from where they get to, and not from its other side: it is in their way.
+    @Test(arguments: [false, true]) func besideADeerWithNoRoom(isSteep: Bool) throws {
+        let trunk = Self.deer.trunk, out = SIMD2(trunk.along.y, -trunk.along.x), there = trunk.middle + out * (Deer.Trunk.thick + PlayerNode.arm)
+        let terrain = isSteep ? Ground.drawn(seaLevel: 2) { x, _ in 50 + max((x - trunk.middle.x) * out.x - 0.6, 0) * 4 } : Ground.flat(), tree = Obstacles(isSteep ? [] : [Obstacle(x: there.x, z: there.y, radius: 0.1, top: 9)])
+        #expect(Errand.carving(Self.deer, from: trunk.middle + out * 1.6, on: terrain, among: tree).stand == nil)
+        #expect(Errand.carving(Self.deer, from: trunk.middle - out * 1.6, on: terrain, among: tree).stand != nil)
+    }
+
+    /// **Whoever was offered it gets it**: with no room beside it, and with something on the way there that they do not get past, they do it from where they get to.
+    @Test(arguments: [false, true]) func whateverIsInTheWayTheyGetToADeer(isOnTheWay: Bool) throws {
+        let someone = try Someone(), trunk = Self.deer.trunk, out = SIMD2(trunk.along.y, -trunk.along.x), from = trunk.middle + out * 1.95
+        let body = [-0.22, 0, 0.22].map { Obstacle(x: trunk.middle.x + trunk.along.x * $0, z: trunk.middle.y + trunk.along.y * $0, radius: 0.12, top: 0.3) }
+        let wall = (isOnTheWay ? [-0.5, 0, 0.5] : [0]).map { (along: Double) -> Obstacle in
+            let at = trunk.middle + out * (isOnTheWay ? 1.36 : 0.9) + trunk.along * along
+            return Obstacle(x: at.x, z: at.y, radius: 0.3, top: 9)
+        }
+        someone.obstacles = Obstacles(body + wall)
+        someone.player.place(x: from.x, z: from.y, facing: 0, on: someone.terrain)
+        let errand = Errand.carving(Self.deer, from: from, on: someone.terrain, among: someone.obstacles)
+        #expect((errand.stand != nil) == isOnTheWay)
+        someone.player.see(to: errand)
+        for _ in 0..<200 where someone.player.prey == nil { someone.go(Someone.frame) }
+        #expect(someone.player.prey == 7, "they never have their hands on it")
+        #expect(simd_distance(someone.place, trunk.middle) < 2, "\(someone.place)")
+    }
+
     // MARK: - A piece of meat
 
     /// **Roasting is heard as it is seen**: a stick out of the bundle, fat in the flames for as long as the meat is over them, every

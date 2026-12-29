@@ -518,8 +518,8 @@ public final class PlayerNode: SCNNode {
         let way = stand - place, away = max(simd_length(way), 1e-6), (tooNear, isBeside) = Self.offset(from: place, to: stand, beside: spot), isBack = isBeside && tooNear > 0
         let ahead = max(simd_dot(isBack ? simd_normalize(spot - place) : way / away, sight), 0)
         guard !hasGot(to: isBeside && abs(tooNear) < 0.1 ? 0 : away, ahead, dt) else {
-            // Not from anywhere: their hands are where they are, and so is what they go for.
-            if away < 0.3 { begin(terrain) } else { errands.removeFirst() }
+            // Not from anywhere: their hands are where they are, and so is what they go for. Only at a deer it does not matter so much.
+            if away < 0.3 { begin(terrain) } else if errands[0].prey != nil { errands[0].stand = nil } else { errands.removeFirst() }
             return .zero
         }
         person?.leave()

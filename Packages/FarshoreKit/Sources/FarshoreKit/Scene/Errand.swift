@@ -174,15 +174,15 @@ struct Errand {
                fetches: Grasp(node: spear, at: SIMD3(0, Float(way.grip), 0), along: nil, half: .zero))
     }
 
-    /// Taking the meat of a deer that lies there. They kneel beside it for that, on the side of it that they are on, or on the other one if there is no
-    /// room on this. If there is none at all they do it from where they get to.
+    /// Taking the meat of a deer that lies there. They kneel beside it for that, on the side of it that they are on. If there is no room there they do it from
+    /// where they get to: on the way to its other side it is in their way itself.
     static func carving(_ deer: Deer, from place: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Errand {
         let trunk = deer.trunk, off = place - trunk.middle, beside = SIMD2(trunk.along.y, -trunk.along.x) * (Deer.Trunk.thick + PlayerNode.arm)
         // Between its legs, if that is where they are.
         let spot = trunk.middle + trunk.along * min(max(simd_dot(off, trunk.along), -knees), knees)
-        let sides = simd_dot(off, beside) < 0 ? [spot - beside, spot + beside] : [spot + beside, spot - beside]
-        let stand = sides.first { LocomotionRules.canStand(atX: $0.x, z: $0.y, on: terrain) && obstacles.isClear(x: $0.x, z: $0.y, radius: Obstacles.body) }
-        return Errand(act: .gather, spot: spot, edge: Deer.Trunk.thick, stand: stand, reach: Reach(into: 0.08, above: 0.26, aside: 0.12), noises: [(.cord, 0)], prey: deer.id)
+        let stand = simd_dot(off, beside) < 0 ? spot - beside : spot + beside
+        let hasRoom = LocomotionRules.canStand(atX: stand.x, z: stand.y, on: terrain) && obstacles.isClear(x: stand.x, z: stand.y, radius: Obstacles.body)
+        return Errand(act: .gather, spot: spot, edge: Deer.Trunk.thick, stand: hasRoom ? stand : nil, reach: Reach(into: 0.08, above: 0.26, aside: 0.12), noises: [(.cord, 0)], prey: deer.id)
     }
     /// How far from the middle of it that is at most, in metres.
     private static let knees = 0.08
