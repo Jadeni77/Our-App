@@ -24,17 +24,21 @@ struct Listener {
     }
 
     func ear(at place: SIMD2<Double>, looking heading: Double, hour: Double, hearths: [Hearth], swimming: Double = 0) -> SoundMix.Ear {
-        let right = SIMD2(-cos(heading), sin(heading)), above = terrain.height(atX: place.x, z: place.y) - terrain.definition.seaLevel
+        let above = terrain.height(atX: place.x, z: place.y) - terrain.definition.seaLevel
         let sea = shore.heard(fromX: place.x, z: place.y, height: max(above, 0) + Self.ears)
-        func source(_ spot: SIMD2<Double>) -> SoundMix.Source {
-            let off = spot - place, away = (off * off).sum().squareRoot()
-            return SoundMix.Source(away: away, side: away > 0 ? (off * right).sum() / away : 0)
-        }
+        func source(_ spot: SIMD2<Double>) -> SoundMix.Source { self.source(spot, at: place, looking: heading) }
         let burning = hearths.filter { !$0.isOut }.map { (from: source(SIMD2($0.fire.x, $0.fire.z)), left: $0.left) }.min { $0.from.away < $1.from.away }
-        return SoundMix.Ear(hour: hour, sea: .init(away: sea.away, side: (sea.toward * right).sum()),
+        return SoundMix.Ear(hour: hour, sea: .init(away: sea.away, side: (sea.toward * Self.right(of: heading)).sum()),
                             spring: springs.map(source).min { $0.away < $1.away }, fire: burning?.from, blaze: FireRules.strength(burning?.left ?? 0),
                             wood: cover.wood(atX: place.x, z: place.y), height: above, swimming: swimming)
     }
+
+    /// Something over there.
+    func source(_ spot: SIMD2<Double>, at place: SIMD2<Double>, looking heading: Double) -> SoundMix.Source {
+        let off = spot - place, away = (off * off).sum().squareRoot()
+        return SoundMix.Source(away: away, side: away > 0 ? (off * Self.right(of: heading)).sum() / away : 0)
+    }
+    private static func right(of heading: Double) -> SIMD2<Double> { SIMD2(-cos(heading), sin(heading)) }
 
     /// What a foot comes down on there. The picture of the ground was drawn before
     /// there was a spring in it.

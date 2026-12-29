@@ -55,6 +55,17 @@ struct ObstaclesTests {
         #expect(walk(obstacles, from: stuck, by: SIMD2(0, -0.09), times: 20).y < stuck.y - 1)
     }
 
+    /// So does whoever else is about, wherever they are by then.
+    @Test func whoeverElseIsAboutIsInTheWayToo() {
+        var obstacles = Obstacles.none
+        for x in [5.0, 9] {
+            obstacles.others = [Obstacle(x: x, z: 5, radius: 0.32)]
+            let end = walk(obstacles, from: SIMD2(x, 3), by: SIMD2(0, 0.09), times: 100)
+            #expect(end.y < 4.4 && !obstacles.isClear(x: x + 0.5, z: 5, radius: body))
+        }
+        #expect(obstacles.isClear(x: 5, z: 5, radius: body))
+    }
+
     @Test func aFireStopsYouTooAndStopsStoppingYouWhenItIsOut() {
         var obstacles = Obstacles.none
         obstacles.fires = [Obstacle(x: 5, z: 5, radius: 0.8)]

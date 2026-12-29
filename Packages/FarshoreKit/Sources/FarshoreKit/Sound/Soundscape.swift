@@ -15,7 +15,7 @@ final class Soundscape: Loudspeaker, @unchecked Sendable {
         var volume = 0.0
         var cover = SoundMix.Cover.open
         /// Since the last time anybody looked.
-        var noises: [Noise] = []
+        var noises: [(what: Noise, from: SoundMix.Source?)] = []
         /// Behind another app, or behind a call.
         var isAway = false, isInterrupted = false
         /// Whether everything made so far is good for nothing any more.
@@ -55,7 +55,7 @@ final class Soundscape: Loudspeaker, @unchecked Sendable {
 
     // MARK: - What it is told
 
-    func play(_ noise: Noise) { wanted.withLock { $0.noises.append(noise) } }
+    func play(_ noise: Noise, from source: SoundMix.Source?) { wanted.withLock { $0.noises.append((noise, source)) } }
     func hear(_ ear: SoundMix.Ear) { wanted.withLock { $0.ear = ear } }
     func turn(to volume: Double) { wanted.withLock { $0.volume = volume } }
     func put(_ cover: SoundMix.Cover) { wanted.withLock { $0.cover = cover } }
@@ -117,7 +117,10 @@ final class Soundscape: Loudspeaker, @unchecked Sendable {
         graph.volume = wanted.volume
         graph.cover = wanted.cover
         graph.advance(by: seconds, for: wanted.ear)
-        for noise in wanted.noises { graph.play(noise) }
+        for noise in wanted.noises where noise.from.map({ $0.away <= SoundMix.carries(noise.what) }) ?? true {
+            let there = noise.from.map(SoundMix.reaching) ?? SoundMix.Level(loud: 1)
+            graph.play(noise.what, loud: there.loud, side: there.pan)
+        }
     }
 
     private func start(_ graph: SoundGraph, after seconds: Double) -> Bool {

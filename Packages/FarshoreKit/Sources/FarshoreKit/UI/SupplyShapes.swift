@@ -135,6 +135,39 @@ struct CutLog: Shape {
     }
 }
 
+/// The head of a buck, looking at whoever looks at it.
+struct Buck: Shape {
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height), corner = CGPoint(x: box.midX - side / 2, y: box.midY - side / 2)
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: corner.x + x * side, y: corner.y + y * side) }
+        var head = Path()
+        head.move(to: at(0.385, 0.50))
+        head.addQuadCurve(to: at(0.615, 0.50), control: at(0.50, 0.445))
+        head.addQuadCurve(to: at(0.645, 0.655), control: at(0.655, 0.57))
+        head.addCurve(to: at(0.582, 0.88), control1: at(0.633, 0.76), control2: at(0.588, 0.79))
+        head.addCurve(to: at(0.418, 0.88), control1: at(0.572, 1.0), control2: at(0.428, 1.0))
+        head.addCurve(to: at(0.355, 0.655), control1: at(0.412, 0.79), control2: at(0.367, 0.76))
+        head.addQuadCurve(to: at(0.385, 0.50), control: at(0.345, 0.57))
+        head.closeSubpath()
+        // One side of it. The other is the same the other way round.
+        var ear = Path()
+        ear.move(to: at(0.36, 0.585))
+        ear.addQuadCurve(to: at(0.045, 0.475), control: at(0.17, 0.44))
+        ear.addQuadCurve(to: at(0.345, 0.675), control: at(0.13, 0.665))
+        ear.closeSubpath()
+        var antler = Path()
+        antler.move(to: at(0.435, 0.50))
+        antler.addCurve(to: at(0.255, 0.035), control1: at(0.40, 0.36), control2: at(0.055, 0.40))
+        antler.move(to: at(0.245, 0.315))
+        antler.addQuadCurve(to: at(0.395, 0.135), control: at(0.375, 0.27))
+        antler.move(to: at(0.185, 0.245))
+        antler.addQuadCurve(to: at(0.045, 0.13), control: at(0.085, 0.225))
+        let half = ear.union(antler.strokedPath(StrokeStyle(lineWidth: side * 0.07, lineCap: .round, lineJoin: .round)))
+        let other = half.applying(CGAffineTransform(translationX: 2 * box.midX, y: 0).scaledBy(x: -1, y: 1))
+        return head.union(half).union(other)
+    }
+}
+
 /// A post, and logs that lean side by side on what it holds up.
 struct LeanTo: Shape {
     func path(in box: CGRect) -> Path {

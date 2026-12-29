@@ -291,12 +291,15 @@ struct SleepingTests {
         #expect(!plot.player.isAsleep && !person.isAsleep && person.node.simdPosition == .zero && simd_distance(person.node.simdTransform.columns.1, SIMD4(0, 1, 0, 0)) < 1e-5)
     }
 
-    /// Whoever is asleep goes nowhere, however long somebody pushes the stick.
+    /// Whoever is asleep goes nowhere, however long somebody pushes the stick, and however fast they were on the way there.
     @Test func whoeverIsAsleepStaysThere() throws {
         let plot = try plot()
+        // Away from it: there they get up some speed.
+        plot.go(1, input: SIMD2(0, 1), heading: plot.player.facing + .pi)
+        try #require(plot.player.pace > 1)
         plot.player.lie(at: plot.bare.spot(0, -0.2), facing: plot.place.yaw, on: plot.terrain)
         let before = plot.own
         plot.go(1, input: SIMD2(0, 1), heading: 1)
-        #expect(plot.own == before && plot.player.isAsleep && plot.player.velocity == .zero)
+        #expect(plot.own == before && plot.player.isAsleep && plot.player.velocity == .zero && plot.player.pace == 0)
     }
 }

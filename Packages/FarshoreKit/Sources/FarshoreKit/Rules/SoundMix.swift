@@ -23,6 +23,8 @@ enum Noise: Hashable, Sendable {
     case ram, knock
     /// A cord pulled round a stick and a stone.
     case cord
+    /// A deer that blows the air out of its nose, so that all the others know. And one stride of it, running.
+    case snort, hooves
     case gull, owl
     /// A finger on the glass, and the two halves of a heartbeat. These are nearer
     /// than the island is, and nothing muffles them.
@@ -33,8 +35,8 @@ enum Noise: Hashable, Sendable {
     var takes: Int {
         switch self {
         case .step: return 8
-        case .stick, .cord: return 4
-        case .clack, .chop: return 6
+        case .stick, .cord, .hooves: return 4
+        case .clack, .chop, .snort: return 6
         case .feed, .crack, .ram, .knock: return 3
         case .pick, .stone, .gull, .log: return 2
         default: return 1
@@ -156,10 +158,22 @@ enum SoundMix {
         case .crown: return times(-3)
         case .thud: return times(-2)
         case .cord: return times(-10)
+        // As loud as that from a few steps away, and they are never as near as that for long.
+        case .snort: return times(-4)
+        case .hooves: return times(-7)
         case .gull, .owl: return times(-7)
         case .tap: return times(-15)
         case .heartOne, .heartTwo: return times(-3)
         }
+    }
+
+    /// Metres from which a short sound can be heard at all. From farther off it is lost in the wind, and takes no voice from one that is not.
+    static func carries(_ noise: Noise) -> Double { noise == .snort ? 90 : 45 }
+
+    /// How much of a short sound gets here from over there, and in which ear: up to a few steps away all of it, and half of it from twice as far.
+    static func reaching(from source: Source) -> Level {
+        let near = 8.0
+        return Level(loud: near / max(source.away, near), pan: pan(source))
     }
 
     /// Decibels, the way ears count, as something to multiply by.

@@ -165,7 +165,7 @@ final class Game {
             let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
             return SCNTransaction.workedOff {
                 IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
-                             who: who, opening: .title, sound: sound) { news in self?.hear(news) }
+                             who: who, opening: .title, day: SessionClock.number(of: Date()), sound: sound) { news in self?.hear(news) }
             }
         }.value
         guard let built else { phase = .failed; return }

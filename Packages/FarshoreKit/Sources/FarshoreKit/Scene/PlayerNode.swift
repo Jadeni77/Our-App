@@ -19,6 +19,8 @@ public final class PlayerNode: SCNNode {
 
     private(set) var person: Person?
     private(set) var velocity: SIMD2<Double> = .zero
+    /// Metres a second that they really get on. A slope, the water or a rock in their way has a say in that, and none in how fast they mean to go.
+    private(set) var pace = 0.0
     /// How far the ground has turned them aside from the way they want to go. It follows the
     /// steps slowly, because each of them finds its own way along a wall.
     private var aside = 0.0
@@ -219,7 +221,7 @@ public final class PlayerNode: SCNNode {
                      obstacles: Obstacles = .none) {
         guard bed == nil else {
             soak(spent ?? dt, terrain)
-            (noises, hits) = ([], [])
+            (noises, hits, pace) = ([], [], 0)
             heard = person?.live(travelled: 0, seconds: dt, gaze: 0) { _ in 0 } ?? Person.Sounds()
             return
         }
@@ -243,6 +245,10 @@ public final class PlayerNode: SCNNode {
         var turn = 0.0
         if velocity != .zero { for _ in 0..<Int(steps) { turn = walk(dt / steps, terrain, obstacles) } }
         keepOff(obstacles, dt, terrain)
+        // What the ground says was covered, not what the thumb asked for, so
+        // that a slope, or a tree, slows the legs with the rest of them.
+        let covered = SIMD2(worldX, worldZ) - before
+        pace = dt > 0 ? min(simd_length(covered) / dt, simd_length(velocity)) : 0
         settle(on: terrain)
         soak(dt, terrain)
 
@@ -262,9 +268,6 @@ public final class PlayerNode: SCNNode {
         // Meaning to go is walking off. Not having come to a stop yet is not.
         if asked != .zero { person.leave() }
         person.node.simdOrientation = simd_quatf(angle: Float(facing), axis: SIMD3(0, 1, 0))
-        // What the ground says was covered, not what the thumb asked for, so
-        // that a slope, or a tree, slows the legs with the rest of them.
-        let covered = SIMD2(worldX, worldZ) - before
         let sine = sin(facing), cosine = cos(facing), foot = terrain.height(atX: worldX, z: worldZ)
         // Until it is off the ground they do not take it along when they turn.
         if let log, log.carrying.isLying { self.log!.carrying.lies(person.node.simdWorldTransform.inverse * log.lie) }

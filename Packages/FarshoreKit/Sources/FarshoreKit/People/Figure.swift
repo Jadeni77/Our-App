@@ -1,9 +1,9 @@
 import Foundation
 import simd
 
-/// A person: bones, skin, and every way they can move.
+/// A person or a deer: bones, skin, and every way they can move.
 ///
-/// Read from a `.body` file, which `Tools/farshore-assets/people.py` writes.
+/// Read from a `.body` file, which `Tools/farshore-assets/people.py` and `deer/make.py` write.
 /// The game drives the bones itself rather than handing clips to SceneKit's
 /// animation players, because the two things that make somebody look as if they
 /// are really there both need it: a stride exactly as long as the ground
@@ -17,6 +17,8 @@ struct Figure {
         let parent: Int
         /// From the parent's joint, in the parent's own frame.
         let offset: SIMD3<Float>
+        /// Which of `Pose.slides` is how far it is from there, for one that gives. None of a person's does.
+        var slide: Int?
     }
 
     /// How each bone is turned within its parent, where the hips are, and where the ankles
@@ -24,11 +26,20 @@ struct Figure {
     struct Pose {
         var hips: SIMD3<Float>
         var turns: [simd_quatf]
-        /// The left one and the right one, in the figure's own space. As recorded they are where
+        /// The left one and the right one, in the figure's own space, and of a deer all four hooves, those in front first. As recorded they are where
         /// the turns put them. Half way to another pose they belong half way between, and
         /// `Footing` bends the legs until they are there. By the turns alone the feet would slide,
         /// and be up to 15 centimetres in the ground between two poses that are both on it.
         var ankles: [SIMD3<Float>]
+        /// How far the joints that give are from where they are as a rule. Empty if none of them is: a deer's neck only stretches
+        /// when it gets down to the grass.
+        var slides: [SIMD3<Float>] = []
+
+        /// Where a joint is in its parent's own frame.
+        func offset(of bone: Int, in bones: [Bone]) -> SIMD3<Float> {
+            guard let slide = bones[bone].slide, slides.indices.contains(slide) else { return bones[bone].offset }
+            return bones[bone].offset + slides[slide]
+        }
 
         /// On the way to another pose: 0 is here, 1 is there.
         func toward(_ other: Pose, _ t: Float) -> Pose {
@@ -38,6 +49,12 @@ struct Figure {
             mixed.hips = simd_mix(hips, other.hips, SIMD3(repeating: t))
             for i in ankles.indices { mixed.ankles[i] = simd_mix(ankles[i], other.ankles[i], SIMD3(repeating: t)) }
             for i in turns.indices { mixed.turns[i] = Figure.between(turns[i], other.turns[i], t) }
+            if !slides.isEmpty || !other.slides.isEmpty {
+                mixed.slides = (0..<max(slides.count, other.slides.count)).map { i in
+                    let (here, there) = (slides.isEmpty ? .zero : slides[i], other.slides.isEmpty ? .zero : other.slides[i])
+                    return simd_mix(here, there, SIMD3(repeating: t))
+                }
+            }
             return mixed
         }
     }
@@ -52,11 +69,13 @@ struct Figure {
         /// Frame by frame, every bone in order.
         let turns: [simd_quatf]
         let bones: [Bone]
-        /// Which of the bones are the feet, left and right.
+        /// Which of the bones are the feet: `Figure.feet`.
         let feet: [Int]
         /// How far from where the turns put it each of them belongs, frame by frame. Empty if it is
         /// there that they belong.
         var shifts: [[SIMD3<Float>]] = []
+        /// `Pose.slides`, frame by frame. Empty if nothing gives.
+        var slides: [[SIMD3<Float>]] = []
 
         var seconds: Double { Double(loops ? frames : max(frames - 1, 1)) / fps }
         /// Metres from one left footfall to the next.
@@ -89,7 +108,7 @@ struct Figure {
         func pose(through: Double) -> Pose { pose(at: through * seconds) }
 
         func frame(_ n: Int) -> Pose {
-            Pose(hips: hips[n], turns: Array(turns[(n * bones.count)..<((n + 1) * bones.count)]), ankles: [])
+            Pose(hips: hips[n], turns: Array(turns[(n * bones.count)..<((n + 1) * bones.count)]), ankles: [], slides: slides.isEmpty ? [] : slides[n])
         }
     }
 
@@ -143,7 +162,11 @@ struct Figure {
         }
     }
 
-    private static func bone(_ name: String, in bones: [Bone]) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name } }
+    /// What anybody stands on: a person has the first two, and a deer the others.
+    static let feet = ["L Foot", "R Foot", "forehoofL", "forehoofR", "hindhoofL", "hindhoofR"]
+
+    /// People's are called what the studio called them.
+    private static func bone(_ name: String, in bones: [Bone]) -> Int? { bones.firstIndex { $0.name == "Bip01 " + name || $0.name == name } }
 
     typealias Joints = (turns: [simd_quatf], places: [SIMD3<Float>])
 
@@ -154,7 +177,7 @@ struct Figure {
         var turns = pose.turns, places = [SIMD3<Float>](repeating: pose.hips, count: bones.count)
         for (i, bone) in bones.enumerated() where bone.parent >= 0 {
             turns[i] = turns[bone.parent] * pose.turns[i]
-            places[i] = places[bone.parent] + turns[bone.parent].act(bone.offset)
+            places[i] = places[bone.parent] + turns[bone.parent].act(pose.offset(of: i, in: bones))
         }
         return (turns, places)
     }
@@ -225,12 +248,14 @@ extension Figure {
 extension Figure {
     private struct Header: Decodable {
         struct Bone: Decodable { let name: String; let parent: Int; let offset: [Float] }
-        struct Clip: Decodable { let name: String; let frames: Int; let fps: Double; let loops: Bool; let speed: Double; let at: Int }
+        struct Clip: Decodable { let name: String; let frames: Int; let fps: Double; let loops: Bool; let speed: Double; let at: Int; let slidesAt: Int? }
         let bones: [Bone]
         let vertices, indices, indicesAt, inverseAt, lids, lidsAt: Int
         let parts: [Part]
         let clips: [Clip]
         let height: Double
+        /// The bones that give.
+        let slides: [Int]?
     }
 
     /// Bytes each: a point, a normal, a texture coordinate, four weights, four bones.
@@ -251,13 +276,17 @@ extension Figure {
               let head = try? JSONDecoder().decode(Header.self, from: data.subdata(in: 8..<start)) else { return nil }
         // A file cut short must be refused here: past this line every read
         // trusts the header.
-        let room = data.count - start, count = head.bones.count
+        let room = data.count - start, count = head.bones.count, slides = head.slides ?? []
         guard count > 0, head.vertices * Self.vertexSize <= room, head.indicesAt + head.indices * 2 <= room,
               head.inverseAt + count * 64 <= room, head.lidsAt + head.lids * Self.lidSize <= room,
               head.bones.enumerated().allSatisfy({ $0.element.offset.count == 3 && $0.element.parent < $0.offset }),
-              head.clips.allSatisfy({ $0.frames > 0 && $0.at + $0.frames * (12 + count * 8) <= room }) else { return nil }
+              head.clips.allSatisfy({ $0.frames > 0 && $0.at + $0.frames * (12 + count * 8) <= room }),
+              head.clips.allSatisfy({ clip in clip.slidesAt.map { $0 + clip.frames * slides.count * 12 <= room } ?? true }),
+              slides.allSatisfy((0..<count).contains) else { return nil }
 
-        let bones = head.bones.map { Bone(name: $0.name, parent: $0.parent, offset: SIMD3($0.offset[0], $0.offset[1], $0.offset[2])) }
+        let bones = head.bones.enumerated().map { i, bone in
+            Bone(name: bone.name, parent: bone.parent, offset: SIMD3(bone.offset[0], bone.offset[1], bone.offset[2]), slide: slides.firstIndex(of: i))
+        }
         self.bones = bones
         parts = head.parts
         height = head.height
@@ -288,7 +317,7 @@ extension Figure {
                 let at = head.lidsAt + n * Self.lidSize
                 return (Int(raw.loadUnaligned(fromByteOffset: start + at, as: UInt32.self)), SIMD3(f32(at + 4), f32(at + 8), f32(at + 12)))
             }.filter { $0.point < head.vertices }
-            let feet = ["L Foot", "R Foot"].compactMap { Self.bone($0, in: bones) }
+            let feet = Self.feet.compactMap { Self.bone($0, in: bones) }
             for clip in head.clips {
                 let turnsAt = clip.at + clip.frames * 12
                 clips[clip.name] = Clip(
@@ -298,7 +327,15 @@ extension Figure {
                         let at = turnsAt + i * 8
                         return simd_quatf(vector: simd_normalize(SIMD4(i16(at), i16(at + 2), i16(at + 4), i16(at + 6))))
                     },
-                    bones: bones, feet: feet)
+                    bones: bones, feet: feet,
+                    slides: clip.slidesAt.map { at in
+                        (0..<clip.frames).map { frame in
+                            slides.indices.map { slide in
+                                let at = at + (frame * slides.count + slide) * 12
+                                return SIMD3(f32(at), f32(at + 4), f32(at + 8))
+                            }
+                        }
+                    } ?? [])
             }
         }
         self.points = points

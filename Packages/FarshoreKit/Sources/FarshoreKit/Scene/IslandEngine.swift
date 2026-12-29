@@ -157,6 +157,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The trees that can be cut down, and what there is of those that were. There are none where there is
     /// nothing to be seen of them. Not `private`, for the same reason as the fires.
     let woodcutting: Woodcutting?
+    /// Not `private`, for the same reason either.
+    let fauna: Fauna
     /// What cannot be walked through: the trunks and stones, which never
     /// change, and the fires, which do.
     private(set) var obstacles: Obstacles
@@ -288,8 +290,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// `isDressed: false` leaves out everything that is only there to be looked
     /// at — ground, woods, people — and all of the rules in. It is how a test
     /// can drive thirty of these in the time one takes to load.
+    ///
+    /// - Parameter day: which one it is, for the animals: see `SessionClock.number`.
     init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, isDressed: Bool = true,
-         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, sound: Loudspeaker? = nil,
+         who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, day: Int = 0, sound: Loudspeaker? = nil,
          report: @escaping @MainActor (IslandReport) -> Void = { _ in }) {
         self.report = report
         let kept = store.flatMap { store in worldID.map { (store: store, worldID: $0) } }
@@ -305,9 +309,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         yields = forage.map { SIMD2($0.x, $0.z) }
         let terrain = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
         self.terrain = terrain
+        let cover = isDressed || sound != nil ? GroundCover.load(for: terrain, from: .module) : nil
         heard = sound.map { sound in
             let springs = forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) }
-            return (by: sound, from: Listener(on: terrain, springs: springs, cover: GroundCover.load(for: terrain, from: .module)))
+            return (by: sound, from: Listener(on: terrain, springs: springs, cover: cover))
         }
         // **The driver is built from what the store says is alight, never from a
         // spawn fire that `setFires` corrects later.** Built that way, frame one
@@ -352,6 +357,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         (heap, beside) = (Heap(props.map { PackKit($0, in: .module) }), Heap(props.map { PackKit($0, in: .module) }))
         obstacles.fires = Self.stones(of: fires)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), hasAxe: Self.hasAxe(kept))
+        fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), day: day, hour: cinema.hour ?? 0, isDressed: isDressed, in: .module)
         outlook = terrain.definition.outlook
         inbox = OSAllocatedUnfairLock(initialState: Inbox(framing: framing))
 
@@ -367,6 +373,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let woodcutting {
             woodcutting.nodes.outdoors.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(woodcutting.nodes)
+        }
+        if let deer = fauna.nodes {
+            atmosphere.dress(deer.coat)
+            scene.rootNode.addChildNode(deer.root)
         }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
@@ -452,6 +462,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         clock = SessionClock(startedAt: now)
     }
 
+    /// Where they are at this hour, and none of them has seen anybody yet. That is for when nobody can see them go there.
+    private func settleAnimals(_ now: Date) {
+        fauna.settle(day: SessionClock.number(of: now), hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
+    }
+    /// Where somebody lives, as far as an animal can tell.
+    private var camps: [SIMD2<Double>] { Self.camps(driver, woodcutting) }
+    private static func camps(_ driver: SurvivalDriver, _ woodcutting: Woodcutting?) -> [SIMD2<Double>] {
+        let shelters = woodcutting?.nodes.shelters.all ?? []
+        return driver.hearths.filter { !$0.isOut }.map { SIMD2($0.fire.x, $0.fire.z) } + shelters.map { SIMD2($0.place.x, $0.place.z) }
+    }
+
     /// You went out. You woke at your shelter, or at the fire, at dawn.
     ///
     /// **Death costs the session, not the island (F3), and the clock is where
@@ -474,6 +495,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     func wake(now: Date, heading: Double = 0) {
         findHome()
         beginDay(now: now)
+        settleAnimals(now)
         settleIn(heading: heading)
         // In a shelter it is a morning like any other: they have been asleep in there. If something in front of it lets nobody out, they are beside it already.
         if case .shelter(let shelter) = home {
@@ -950,10 +972,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             switch event {
             case .strikes:
                 strokes += 1
+                fauna.hear(.chopping, at: SIMD2(player.worldX, player.worldZ))
                 heard?.by.play(.chop)
             case .falls(let what):
                 if what == .lands {
                     falls += 1
+                    fauna.hear(.tree, at: SIMD2(player.worldX, player.worldZ))
                     jolt.hit()
                 }
                 if let noise = Self.noise(of: what) { heard?.by.play(noise) }
@@ -1175,6 +1199,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 settleFires()
             }
             cinema.go(to: inbox.framing, from: isCut ? nil : shown, over: inbox.glide)
+            // Where they are on the title is where the day begins for them, so on the way from there into the game there is nothing to put right.
+            if wasPlaying { settleAnimals(now) }
         }
         cinema.advance(by: dt)
         guard cinema.isPlaying, !wasPlaying else { return }
@@ -1215,6 +1241,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             let place = SIMD3<Float>(eye + (aim - eye) * 3)
             woodcutting?.nodes.rehearse(at: place)
             placementNodes.rehearse(at: place)
+            fauna.nodes?.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
         guard cinema.isPlaying else { return camera.show(shot.clear(of: terrain)) }
@@ -1252,6 +1279,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                              z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
                              facing: stage["facing"] ?? turned, on: terrain)
             }
+            if let many = stage["deer"] { herd(Int(many), stage) }
         }
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
@@ -1266,6 +1294,25 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
         if stage["hold"] != nil { inbox.isHolding = true }
     }
+    /// So many deer ahead of them, side by side and no two of them turned the same way.
+    private func herd(_ many: Int, _ stage: Stage) {
+        let way = stage["heading"] ?? player.facing, ahead = SIMD2(sin(way), cos(way)), right = SIMD2(-ahead.y, ahead.x)
+        let here = SIMD2(player.worldX, player.worldZ), away = stage["away"] ?? 8, middle = Double(many - 1) / 2
+        var deer = Array(fauna.life.deer.prefix(many))
+        for n in deer.indices {
+            deer[n].place = here + ahead * (away + 1.3 * Double(n % 2))
+            deer[n].place += right * ((Double(n) - middle) * 2.3)
+            deer[n].heading = way + [1.35, -0.6, 2.5][n % 3]
+            switch stage.word("does") {
+            case "look": (deer[n].doing, deer[n].minds) = (.looks(0), here)
+            case "walk": deer[n].doing = .walks(deer[n].place + ahead * 20)
+            case "run": (deer[n].doing, deer[n].minds) = (.flees(0), here)
+            default: deer[n].doing = .grazes(1e6)
+            }
+        }
+        fauna.pose(deer)
+    }
+
     /// A shelter in front of them that so many logs are in already, and one more beside them if it is for them. They are from the trees
     /// that are the farthest from there.
     private func raise(_ many: Int, _ stage: Stage) {
@@ -1322,7 +1369,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let spent = cinema.isPlaying ? sleep(inbox, dt, now) : dt
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
-        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: obstacles)
+        var solid = obstacles
+        solid.others = fauna.life.bodies(round: SIMD2(player.worldX, player.worldZ))
+        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: solid)
         frame(inbox, dt)
 
         let wasDown = isDown
@@ -1346,6 +1395,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // With the picture standing still for whoever wants that, the stars go by, and the clouds do not race.
         weather += inbox.isStill ? dt : max(dt * cinema.haste, spent)
         light(hour, seen, seconds: time - began, dt: dt, spent: spent)
+        live(hour, dt)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
@@ -1389,6 +1439,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let lens = camera.camera { IslandLook.see(cinema.isPlaying ? NeedSignalRules.sight(needs) : .init(), dark: night?.dark ?? 0, through: lens) }
     }
 
+    /// The animals' share of a frame. Nobody sees any of them asleep, and that night goes by in a few seconds: they are somewhere else when it is
+    /// over.
+    private func live(_ hour: Double, _ dt: Double) {
+        guard framesDrawn >= Self.framesUnseen else { return }
+        let isAsleep = night?.isAsleep ?? false, isThere = cinema.isPlaying && !driver.state.isDead
+        if wasAsleep, !isAsleep { settleAnimals(lastSeen ?? wallClock()) }
+        wasAsleep = isAsleep
+        if !isAsleep {
+            let somebody = isThere ? Wildlife.Somebody(place: SIMD2(player.worldX, player.worldZ), speed: player.pace) : nil
+            fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps)
+        }
+        fauna.show(seconds: dt, eye: camera.simdWorldPosition, isSeen: !isAsleep)
+    }
+    private var wasAsleep = false
+
     /// Tells whoever makes the sound what there is to hear now, and what has just
     /// been done to hear.
     private func sound(_ hour: Double, _ seen: [Hearth]) {
@@ -1396,6 +1461,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let place = SIMD2(player.worldX, player.worldZ), body = player.heard, heading = night.flatMap { $0.isAsleep ? $0.view.heading : nil } ?? look.heading
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
         for noise in Set(player.noises) { heard.by.play(noise) }
+        for noise in fauna.noises { heard.by.play(noise.what, from: heard.from.source(noise.at, at: place, looking: heading)) }
         heard.by.hear(heard.from.ear(at: place, looking: heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }

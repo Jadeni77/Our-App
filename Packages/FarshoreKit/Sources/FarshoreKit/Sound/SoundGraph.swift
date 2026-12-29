@@ -17,7 +17,8 @@ final class SoundGraph {
     static let rate = 44_100.0
     /// One of each, for whoever has to go through them all.
     static let everyNoise: [Noise] = GroundCover.Kind.allCases.map { .step($0, hurry: 0) }
-        + [.pick, .drink, .stick, .stone, .clack, .feed, .wood, .light, .hiss, .chop, .crack, .crown, .thud, .cord, .gull, .owl, .tap, .heartOne, .heartTwo]
+        + [.pick, .drink, .stick, .stone, .clack, .feed, .wood, .light, .hiss, .chop, .crack, .crown, .thud, .log, .ram, .knock, .cord,
+           .snort, .hooves, .gull, .owl, .tap, .heartOne, .heartTwo]
 
     let engine = AVAudioEngine()
     var cover = SoundMix.Cover.open
@@ -202,7 +203,8 @@ final class SoundGraph {
     var sounding: [SoundMix.Level] { (voices + close).filter { $0.busyUntil > clock }.map(\.level) }
 }
 
-private extension Noise {
+extension Noise {
+    /// What its recordings are called.
     var file: String {
         switch self {
         case .step(let kind, _): return "sound-step-\(kind.rawValue)"
@@ -223,6 +225,8 @@ private extension Noise {
         case .ram: return "sound-ram"
         case .knock: return "sound-knock"
         case .cord: return "sound-cord"
+        case .snort: return "sound-snort"
+        case .hooves: return "sound-hooves"
         case .gull: return "sound-gull"
         case .owl: return "sound-owl"
         case .tap: return "sound-tap"
@@ -232,7 +236,7 @@ private extension Noise {
     }
 
     /// Nearer than the island, and never muffled.
-    var isClose: Bool { [.tap, .heartOne, .heartTwo].contains(self) }
+    fileprivate var isClose: Bool { [.tap, .heartOne, .heartTwo].contains(self) }
 }
 
 /// A recording that goes round for ever. Read from its file as it is played: six

@@ -778,6 +778,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "角色" } }
       }
     },
+    "farshore.credits.animals" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Animals" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "动物" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "動物" } }
+      }
+    },
     "farshore.credits.motion" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Motion capture" } },
@@ -846,6 +853,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Eat red berries. Picked bushes grow back after a while." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "红色浆果可以吃，采完后过一段时间会再长出来。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "紅色漿果可以吃，採完後過一段時間會再長出來。" } }
+      }
+    },
+    "farshore.guide.deer" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Deer graze in the open early and late in the day. To get close, walk slowly while they eat and stop when they look up." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "清晨和傍晚，鹿会到开阔的地方吃草。想靠近它们，就趁它们低头吃草时慢慢走，它们抬头时停下别动。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "清晨和傍晚，鹿會到開闊的地方吃草。想靠近牠們，就趁牠們低頭吃草時慢慢走，牠們抬頭時停下別動。" } }
       }
     },
     "farshore.guide.supplies" : {

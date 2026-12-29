@@ -65,6 +65,16 @@ import Testing
 
     // MARK: - The files
 
+    /// **Whatever was recorded is there to be heard.** A noise that is missing from the list of all of them is not read, and says nothing
+    /// for good: nobody but an ear would ever notice.
+    @Test func everyRecordingThereIsBelongsToSomethingThatIsPlayed() throws {
+        let folder = try #require(Bundle.module.resourceURL), all = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        let files = Set(all.filter { $0.hasPrefix("sound-") }.map { $0.replacingOccurrences(of: ".m4a", with: "") })
+        let played = Set(SoundGraph.everyNoise.map(\.file) + SoundMix.Bed.allCases.map { "sound-\($0.rawValue)" })
+        #expect(files.count > 30)
+        #expect(files == played, "\(files.symmetricDifference(played).sorted())")
+    }
+
     /// A long recording has eight footsteps in it, one after another in slots of
     /// one length. Counted wrong, each would begin in the middle of another.
     @Test(arguments: SoundGraph.everyNoise) func everyTakeBeginsWithItsSoundAndEndsInSilence(_ noise: Noise) throws {

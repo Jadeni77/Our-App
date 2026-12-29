@@ -31,6 +31,8 @@ public struct Obstacles: Sendable {
     private var standing: [SIMD2<Int>: [Obstacle]] = [:]
     /// Fires come and go, and there are never more than three.
     public var fires: [Obstacle] = []
+    /// Whoever else is about. For somebody those are the animals that are near, and for an animal it is them.
+    public var others: [Obstacle] = []
 
     public init(_ all: [Obstacle]) { all.forEach { add($0) } }
 
@@ -91,7 +93,7 @@ public struct Obstacles: Sendable {
     /// The one it is deepest inside, so that sorting out the worst of them
     /// comes first.
     private func blocking(_ at: SIMD2<Double>, _ body: Double, _ above: Double = 0) -> Obstacle? {
-        let near = (standing[Self.cell(at.x, at.y)] ?? []) + fires
+        let near = (standing[Self.cell(at.x, at.y)] ?? []) + fires + others
         return near
             .map { ($0, $0.radius + body - hypot(at.x - $0.x, at.y - $0.z)) }
             .filter { $0.1 > 0 && $0.0.top > above }

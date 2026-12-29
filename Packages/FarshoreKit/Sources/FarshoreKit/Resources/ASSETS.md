@@ -5,8 +5,9 @@ Every third-party file is listed here with its source and licence. A file not
 listed here does not ship.
 
 Few sources, on purpose: **Poly Haven** for everything that grows, lies about or
-is walked on, **Microsoft Rocketbox** for the people, **Freesound** for most of
-what is heard, and **Noto** for the lettering. One scanned library for the whole
+is walked on, **Microsoft Rocketbox** for the people, two works from **Sketchfab**
+for the deer, **Freesound** for most of what is heard, and **Noto** for the
+lettering. One scanned library for the whole
 island is what keeps it from looking like a pile of other people's games.
 
 None of these files is the original. Each is made from the originals by the
@@ -44,6 +45,18 @@ the app beside the files it covers. Do not remove it while either person is here
 **Carnegie Mellon asks for two sentences**, and they are on the credits page: The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
 What was recorded may go into anything that is sold, and may not be sold as it is.
 
+## The animals
+
+| File | Made from | Licence |
+|---|---|---|
+| `deer-buck.body`, `deer-doe.body`, `deer.jpg`, `deer-n.jpg` | the body, and its share of the relief: "Little Buck 2.0" by TheCaitasaurus, at `https://sketchfab.com/3d-models/little-buck-20-339b8902625e4f458882aeb764ecfb0c`; the head, the antlers, the hair and the colours of the face: "Mounted Deer by Leonard Dunalp" by Andre Bond Sr., at `https://sketchfab.com/3d-models/mounted-deer-by-leonard-dunalp-cc7dfa9255384129814b563f27b9722d` | CC BY 4.0 |
+| how they walk, trot and run, in the same two bodies | Eadweard Muybridge — *Animal Locomotion*, 1887: the goat that walks, the fallow deer that trots and the Virginia deer that gallops, as the Wellcome Collection has them | public domain |
+| `Deer-LICENSE.txt` | written here | what the two works ask to have said |
+
+**CC BY asks for who made it, where it is, its licence, and that it was
+changed.** The app says so on the page of licences, and names all three of them
+in the credits. Do not take that away while there is a deer on the island.
+
 ## The sound
 
 | File | Made from | Licence |
@@ -75,6 +88,8 @@ What was recorded may go into anything that is sold, and may not be sold as it i
 | `sound-ram.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 59319 — vibe_crc, Freesound 119765 — spenceomatic, Freesound 556002 — Nox_Sound | public domain, CC0 |
 | `sound-knock.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-cord.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
+| `sound-snort.m4a` | Radio Aporee `aporee_33770_38848` — soma611 | public domain |
+| `sound-hooves.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-heart-one.m4a`, `sound-heart-two.m4a` | Freesound 249716 — daandraait | CC0 |
@@ -122,6 +137,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
 | `people.py` | `person-*` | Rocketbox FBX and TGA, `80_71.bvh` and `114_02.bvh`; `bpy` |
+| `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
 | `sound.py` | `sound-*` | the recordings; `ffmpeg` and macOS's `afconvert` |

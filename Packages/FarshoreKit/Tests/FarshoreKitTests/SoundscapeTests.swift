@@ -31,6 +31,36 @@ import UIKit
 
     // MARK: - What is wanted
 
+    /// A deer that snorts over there on the left is heard over there on the left.
+    @Test func whatHappensSomewhereElseIsHeardFromThere() throws {
+        func level(from source: SoundMix.Source?) throws -> SoundMix.Level {
+            let scape = scape()
+            scape.turn(to: 1)
+            go(scape)
+            scape.play(.snort, from: source)
+            go(scape)
+            return try #require(scape.graph?.sounding.first)
+        }
+        let here = try level(from: nil), there = try level(from: .init(away: 40, side: -1))
+        #expect(here.pan == 0 && there.pan < -0.3)
+        #expect(there.loud < here.loud * 0.5 && there.loud > 0, "\(there.loud) of \(here.loud)")
+    }
+
+    /// There are only so many voices, and what nobody would hear does not get one.
+    @Test func whatIsTooFarAwayTakesNoVoice() {
+        func isHeard(_ noise: Noise, from away: Double) -> Bool {
+            let scape = scape()
+            scape.turn(to: 1)
+            go(scape)
+            scape.play(noise, from: .init(away: away))
+            go(scape)
+            return scape.graph?.sounding.isEmpty == false
+        }
+        #expect(isHeard(.hooves, from: 30) && !isHeard(.hooves, from: 70))
+        // The one is a warning to everybody, and the other is not.
+        #expect(isHeard(.snort, from: 70) && !isHeard(.snort, from: 140))
+    }
+
     /// Turned all the way down it costs nothing, and not only sounds of nothing.
     @Test func thereIsNoSoundUntilSomebodyWantsIt() {
         let scape = scape()

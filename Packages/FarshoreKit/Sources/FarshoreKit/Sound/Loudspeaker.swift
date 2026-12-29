@@ -8,10 +8,15 @@ import Foundation
 protocol Loudspeaker: AnyObject, Sendable {
     /// From here on there is something to hear.
     func begin()
-    func play(_ noise: Noise)
+    /// - Parameter source: where it is heard from, or `nil` for what they do themselves.
+    func play(_ noise: Noise, from source: SoundMix.Source?)
     /// What there is to hear from where the player is now.
     func hear(_ ear: SoundMix.Ear)
     /// 0 to 1, as the slider in the settings has it.
     func turn(to volume: Double)
     func put(_ cover: SoundMix.Cover)
+}
+
+extension Loudspeaker {
+    func play(_ noise: Noise) { play(noise, from: nil) }
 }
