@@ -225,6 +225,9 @@ struct WildlifeTests {
         wildlife.hear(.chopping, at: Self.middle + SIMD2(0, 90))
         wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
         #expect(!wildlife.deer.contains(where: looks), "nobody hears an axe that far")
+        wildlife.hear(.spear, at: Self.middle + SIMD2(0, 30))
+        for _ in 0..<30 { wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow) }
+        #expect(!wildlife.deer.contains(where: flees), "a spear that comes down that far off")
         wildlife.hear(.tree, at: Self.middle + SIMD2(0, 30))
         for _ in 0..<30 { wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow) }
         #expect(wildlife.deer.allSatisfy(flees))

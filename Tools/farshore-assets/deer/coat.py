@@ -202,7 +202,10 @@ def white(coat):
     """The belly, the armpits, the inside of the legs, and the rump beside the tail."""
     y, z, ragged = coat.y, coat.z, coat.ragged
     edge = 0.16 * ragged + 0.05 * coat.soft
-    belly = smooth(0.30, 0.52, -coat.up + edge) * smooth(-0.62, -0.50, z) * smooth(0.075, 0.01, z + 0.02 * ragged)
+    # From the side hardly any of the belly's white is to be seen: it begins where the skin faces the ground, and comes up
+    # only at the groin and behind the elbows.
+    higher = 0.24 * np.maximum(smooth(-0.32, -0.50, z), smooth(-0.14, 0.02, z))
+    belly = smooth(0.60, 0.86, -coat.up + edge + higher) * smooth(-0.62, -0.50, z) * smooth(0.075, 0.01, z + 0.02 * ragged)
     belly = belly * smooth(0.40, 0.8, coat.trunk + coat.thigh + coat.arm) * smooth(0.47, 0.50, y)
     hind = smooth(0.22, 0.55, -coat.outward + edge) * (coat.thigh + 0.9 * coat.hind).clip(0, 1)
     hind = hind * smooth(0.36, 0.46, y + 0.03 * ragged)

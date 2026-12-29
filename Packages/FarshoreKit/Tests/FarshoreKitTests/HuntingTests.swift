@@ -69,8 +69,8 @@ struct HuntingTests: DrivesAnIsland {
         #expect(hunt.heard.last.aim == .aims(isReady: true, isOnADeer: false) && hunt.heard.last.offer == .nothing)
         engine.ask(.letGo)
         try #require(isle.wait(1) { hunt.thrown == .flies } != nil, "it never left their hand")
-        // Where it was in their hand it is now, and there only.
-        let palm = isle.palms[0], lie = hunt.spear.lie, near = stride(from: Float(0), through: Spear.long, by: 0.02).map { simd_distance(simd_make_float3(lie * SIMD4(0, $0, 0, 1)), palm) }.min()!
+        // Where it was in their hand it is now, and there only. By where they have hold of it, and not by any place along it: it goes off along itself.
+        let palm = isle.palms[0], hold = simd_make_float3(hunt.spear.lie * SIMD4(0, Spear.grip, 0, 1)), near = simd_distance(hold, palm)
         #expect(!hunt.spear.isHidden && isle.harness.spear.isHidden && near < 0.06, "\(near) m from their hand")
         let after = try #require(isle.wait(3) { hunt.lies != nil })
         #expect((0.5...1.2).contains(after), "\(after) s")
