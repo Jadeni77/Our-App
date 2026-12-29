@@ -24,9 +24,11 @@ public struct IslandDefinition: Sendable, Equatable {
     public let outlook: Double
     /// The deer that live there, group by group.
     public let herds: [Herd]
+    /// And the gulls.
+    public let flocks: [Flock]
 
     public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double,
-                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = []) {
+                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = [], flocks: [Flock] = []) {
         self.assetName = assetName
         self.cellSize = cellSize
         self.heightScale = heightScale
@@ -34,6 +36,7 @@ public struct IslandDefinition: Sendable, Equatable {
         self.landing = landing
         self.outlook = outlook
         self.herds = herds
+        self.flocks = flocks
     }
 
     /// A crescent bay that faces the sunset, a headland either side of it,
@@ -61,5 +64,18 @@ public struct IslandDefinition: Sendable, Equatable {
                                                         Herd([.buck], open: [SIMD2(178, 170), SIMD2(160, 169)], shade: [SIMD2(172, 152)]),
                                                         // The southern headland.
                                                         Herd([.doe, .doe], open: [SIMD2(188, 430), SIMD2(166, 436)], shade: [SIMD2(172, 404)]),
+                                                    ],
+                                                    flocks: [
+                                                        // Both arms of the bay, in sight of the landing.
+                                                        Flock(4, places: [.init(sand: SIMD2(214, 236), sea: SIMD2(178, 256)), .init(sand: SIMD2(190, 210), sea: SIMD2(160, 238)),
+                                                                          .init(sand: SIMD2(168, 190), sea: SIMD2(140, 220))]),
+                                                        Flock(5, places: [.init(sand: SIMD2(223, 304), sea: SIMD2(184, 292)), .init(sand: SIMD2(214, 330), sea: SIMD2(174, 322)),
+                                                                          .init(sand: SIMD2(203, 350), sea: SIMD2(164, 337))]),
+                                                        // The beach in the south.
+                                                        Flock(4, places: [.init(sand: SIMD2(257, 400), sea: SIMD2(262, 441)), .init(sand: SIMD2(230, 405), sea: SIMD2(236, 446)),
+                                                                          .init(sand: SIMD2(210, 422), sea: SIMD2(228, 459))]),
+                                                        // And the one in the southeast.
+                                                        Flock(4, places: [.init(sand: SIMD2(388, 334), sea: SIMD2(421, 359)), .init(sand: SIMD2(372, 347), sea: SIMD2(386, 386)),
+                                                                          .init(sand: SIMD2(356, 356), sea: SIMD2(362, 397))]),
                                                     ])
 }

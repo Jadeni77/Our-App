@@ -18,7 +18,7 @@ final class SoundGraph {
     /// One of each, for whoever has to go through them all.
     static let everyNoise: [Noise] = GroundCover.Kind.allCases.map { .step($0, hurry: 0) }
         + [.pick, .drink, .stick, .stone, .clack, .feed, .wood, .light, .hiss, .chop, .crack, .crown, .thud, .log, .ram, .knock, .cord, .sizzle, .bite,
-           .snort, .hooves, .swish, .thunk, .stab, .clatter, .splash, .struck, .pole, .pull, .collapse, .gull, .owl, .tap, .heartOne, .heartTwo]
+           .snort, .hooves, .swish, .thunk, .stab, .clatter, .splash, .struck, .pole, .pull, .collapse, .gull, .wings, .owl, .tap, .heartOne, .heartTwo]
 
     let engine = AVAudioEngine()
     var cover = SoundMix.Cover.open
@@ -38,7 +38,7 @@ final class SoundGraph {
     private let close = (0..<2).map { _ in Voice() }
     private let takes: [String: [AVAudioPCMBuffer]]
 
-    private var calls: Calls
+    private var owl: Owl
     private var random: SeededRandom
     private var last: [String: Int] = [:]
     /// Seconds of sound made so far.
@@ -52,7 +52,7 @@ final class SoundGraph {
 
     /// Reads every short sound there is, which takes a tenth of a second or so.
     init(seed: UInt64, isDrawnByHand: Bool = false) {
-        calls = Calls(seed: seed)
+        owl = Owl(seed: seed)
         random = SeededRandom(seed: seed &+ 1)
         loops = SoundMix.Bed.allCases.compactMap(Loop.init)
         takes = Dictionary(uniqueKeysWithValues: Self.everyNoise.map { ($0.file, Self.takes(of: $0)) })
@@ -142,7 +142,7 @@ final class SoundGraph {
         guard engine.isRunning else { return }
         clock += seconds
         for loop in loops { loop.advance(by: seconds, toward: SoundMix.level(of: loop.bed, for: ear)) }
-        if cover == .open, let call = calls.next(after: seconds, for: ear) { play(call.noise, loud: call.loud, side: call.side) }
+        if cover == .open, let call = owl.next(after: seconds, for: ear) { play(.owl, loud: call.loud, side: call.side) }
 
         let wanted = SoundMix.through(cover, swimming: ear.swimming), part = Pace.part(Pace.putting(cover), in: seconds)
         loud += (wanted.loud - loud) * part
@@ -239,6 +239,7 @@ extension Noise {
         case .pull: return "sound-pull"
         case .collapse: return "sound-collapse"
         case .gull: return "sound-gull"
+        case .wings: return "sound-wings"
         case .owl: return "sound-owl"
         case .tap: return "sound-tap"
         case .heartOne: return "sound-heart-one"

@@ -101,6 +101,11 @@ SHORT = {
                      for t, again, at, speed in ((11.122, 11.392, 0.085, 0.80), (2.531, 13.648, 0.070, 0.86), (13.648, 2.531, 0.100, 0.76))]),
     # Cord pulled round a stick.
     "cord": (0.60, [[("437356", t, 0.42, 0, 0, 900), ("42775", creak, 0.24, 5, 0.12, 300, None, 1.35)] for t, creak in ((3.30, 23.340), (3.82, 23.620), (4.30, 26.960), (4.62, 29.420))]),
+    # A gull that takes off. Every beat of its wings is a gust, a little later than the one before, as it is seen to, and
+    # softer with every beat that takes it away.
+    "wings": (2.10, [[gust for n, at in enumerate((0.16, 0.42, 0.68, 0.95, 1.24, 1.57)) for gust in (
+        ("sound-wind", t + 1.3 * n, 0.20, 2.2 * n, at, 150, 1200, 1, None, 0.08), ("sound-wind", t + 1.3 * n + 0.6, 0.14, 7 + 2.8 * n, at + 0.02, 1200, 5000, 1.15, None, 0.05))]
+        for t in (15.0, 27.0, 52.0)]),
     # A deer that has seen somebody blows the air out of its nose, so that all the others know. It did so
     # fifteen times and more in a wood in New Jersey, at whoever had come to record a sand plant. That hums.
     "snort": (0.80, [[("33770", t, 0.66, 0, 0, 350, None, 1, t - 0.45)] for t in (435.775, 414.555, 398.915, 425.135, 402.025, 392.285)]),

@@ -138,7 +138,7 @@ final class Props {
 
     /// One frame. `player` is where the leaves have to part for the camera.
     func apply(eye: SIMD3<Float>, player: SIMD3<Float>, seconds: Double, sky: SkyState) {
-        let wind = NSValue(scnVector4: SCNVector4(Float(seconds), 1, 0.86, -0.51))
+        let wind = NSValue(scnVector4: SCNVector4(Float(seconds), 1, Float(Breeze.way.x), Float(Breeze.way.y)))
         let around = NSValue(scnVector4: SCNVector4(SIMD4(sky.environment * SIMD3<Float>(0.36, 0.42, 0.52), 0)))
         let from = NSValue(scnVector4: SCNVector4(SIMD4(eye, 0)))
         let focus = NSValue(scnVector4: SCNVector4(SIMD4(player + SIMD3(0, 1.1, 0), 0)))

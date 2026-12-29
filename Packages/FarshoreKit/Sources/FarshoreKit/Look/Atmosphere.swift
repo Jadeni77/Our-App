@@ -19,7 +19,7 @@ final class Atmosphere {
     private let terrain: Terrain
     private weak var scene: SCNScene?
     /// Everything that fades into the distance and is lit by the fires, how much
-    /// light comes through it from behind, and whether it is what a deer wears.
+    /// light comes through it from behind, and whether it is what an animal wears.
     private var outdoors: [ObjectIdentifier: Outdoors] = [:]
     private typealias Outdoors = (material: SCNMaterial, through: Float, isCoat: Bool)
     /// What whoever is playing is made of, and what they carry.
@@ -87,7 +87,8 @@ final class Atmosphere {
     /// Give this material the air. Safe to call twice.
     func dress(_ material: SCNMaterial) {
         // Everything that is painted as a leaf is as thin as one.
-        let isLeaf = material.shaderModifiers?[.lightingModel] == Shaders.leafLight, isCoat = material.shaderModifiers?[.surface] == Shaders.coat
+        let isLeaf = material.shaderModifiers?[.lightingModel] == Shaders.leafLight, surface = material.shaderModifiers?[.surface]
+        let isCoat = surface == Shaders.coat || surface == Shaders.plumage
         let thing: Outdoors = (material, isLeaf ? 0.8 : 0, isCoat)
         guard outdoors.updateValue(thing, forKey: ObjectIdentifier(material)) == nil else { return }
         // No fire, until somebody says.
@@ -184,6 +185,7 @@ final class Atmosphere {
         set(thing.material, "coatSun", SIMD4(state.key, 0))
         // Of grass and sand, less what lies in the shadow of whoever stands there.
         set(thing.material, "coatGround", SIMD4(state.keyColor * state.onTheGround * SIMD3(0.30, 0.27, 0.19), 0))
+        set(thing.material, "coatKey", SIMD4(state.keyColor * (state.keyIntensity / 1000), 0))
     }
 
     private func fillAir(_ material: SCNMaterial) {

@@ -137,11 +137,20 @@ struct SoundMixTests {
 
     /// The farther away it happens the less of it gets here, without an end to it, and it is heard where it is.
     @Test func whatHappensFartherAwayIsSofter() {
-        let levels = stride(from: 0.0, through: 120, by: 2).map { SoundMix.reaching(from: .init(away: $0, side: 0.5)) }
-        #expect(levels.first?.loud == 1 && zip(levels, levels.dropFirst()).allSatisfy { $0.loud >= $1.loud })
-        let near = SoundMix.reaching(from: .init(away: 10)).loud, far = SoundMix.reaching(from: .init(away: 40)).loud
-        #expect(far < near / 2 && far > 0.05, "\(near) and \(far)")
-        #expect(SoundMix.reaching(from: .init(away: 20, side: 1)).pan > 0.3 && SoundMix.reaching(from: .init(away: 20, side: -1)).pan < -0.3)
+        for noise in [Noise.thunk, .gull] {
+            let levels = stride(from: 0.0, through: 160, by: 2).map { SoundMix.reaching(noise, from: .init(away: $0, side: 0.5)) }
+            #expect(levels.first?.loud == 1 && zip(levels, levels.dropFirst()).allSatisfy { $0.loud >= $1.loud })
+            let near = SoundMix.reaching(noise, from: .init(away: 20)).loud, far = SoundMix.reaching(noise, from: .init(away: 80)).loud
+            #expect(far < near / 2 && far > 0.05, "\(near) and \(far)")
+            #expect(SoundMix.reaching(noise, from: .init(away: 20, side: 1)).pan > 0.3 && SoundMix.reaching(noise, from: .init(away: 20, side: -1)).pan < -0.3)
+        }
+    }
+
+    /// **A gull is heard all over the bay**, where nothing else that short is heard any more.
+    @Test func aGullIsHeardFromFarAway() {
+        #expect(SoundMix.carries(.gull) > 150 && SoundMix.carries(.wings) < 50)
+        let gull = SoundMix.reaching(.gull, from: .init(away: 100)).loud, wings = SoundMix.reaching(.wings, from: .init(away: 100)).loud
+        #expect(gull > 2 * wings && gull < 0.25, "\(gull) and \(wings)")
     }
 
     /// A mixer turns things down and never up, and asked to it says nothing.
@@ -175,38 +184,29 @@ struct SoundMixTests {
     }
 }
 
-/// The birds that are heard one at a time.
-struct CallsTests {
-    /// Everything called in so many minutes of standing in one place.
-    private func heard(minutes: Double, seed: UInt64 = 7, _ change: (inout SoundMix.Ear) -> Void) -> [(at: Double, call: Calls.Call)] {
-        var calls = Calls(seed: seed), ear = SoundMix.Ear(), all: [(Double, Calls.Call)] = []
-        change(&ear)
+/// The one bird that is heard and never seen.
+struct OwlTests {
+    /// Everything it called in so many minutes of standing in one place.
+    private func heard(minutes: Double, seed: UInt64 = 7, _ ear: SoundMix.Ear = SoundMix.Ear(hour: 0.86, sea: .init(away: 10), wood: 1)) -> [(at: Double, call: Owl.Call)] {
+        var owl = Owl(seed: seed), all: [(Double, Owl.Call)] = []
         for frame in 0..<Int(minutes * 60 * 30) {
-            if let call = calls.next(after: 1.0 / 30, for: ear) { all.append((Double(frame) / 30, call)) }
+            if let call = owl.next(after: 1.0 / 30, for: ear) { all.append((Double(frame) / 30, call)) }
         }
         return all
     }
 
-    @Test func gullsCallByDayByTheSea() {
-        let calls = heard(minutes: 20) { $0.hour = 0.4; $0.sea = .init(away: 10) }
-        #expect((12...60).contains(calls.count), "\(calls.count)")
-        #expect(calls.allSatisfy { $0.call.noise == .gull })
-        #expect(heard(minutes: 20) { $0.hour = 0.4; $0.sea = .init(away: 400) }.isEmpty)
-    }
-
     @Test func anOwlCallsByNightInTheWood() {
-        let calls = heard(minutes: 20) { $0.hour = 0.86; $0.wood = 1; $0.sea = .init(away: 10) }
+        let calls = heard(minutes: 20)
         #expect((6...40).contains(calls.count), "\(calls.count)")
-        #expect(calls.allSatisfy { $0.call.noise == .owl })
-        #expect(heard(minutes: 20) { $0.hour = 0.86; $0.sea = .init(away: 10) }.isEmpty, "out on the sand")
+        #expect(heard(minutes: 20, SoundMix.Ear(hour: 0.86, sea: .init(away: 10))).isEmpty, "out on the sand")
+        #expect(heard(minutes: 20, SoundMix.Ear(hour: 0.4, wood: 1)).isEmpty, "by day")
     }
 
-    /// Now and then, and never the same way twice: a call every thirty seconds
+    /// Now and then, and never the same way twice: a call every minute
     /// from the same place would be a machine.
     @Test func noTwoCallsAreAlike() {
-        let calls = heard(minutes: 30) { $0.hour = 0.4; $0.sea = .init(away: 10) }
-        let waits = zip(calls, calls.dropFirst()).map { $1.at - $0.at }
-        #expect(waits.allSatisfy { $0 > 12 })
+        let calls = heard(minutes: 60), waits = zip(calls, calls.dropFirst()).map { $1.at - $0.at }
+        #expect(waits.allSatisfy { $0 > 30 })
         #expect((waits.max() ?? 0) > (waits.min() ?? 0) * 1.5)
         #expect(Set(calls.map { Int($0.call.side * 10) }).count > 5)
         #expect(Set(calls.map { Int($0.call.loud * 20) }).count > 5)
@@ -216,8 +216,8 @@ struct CallsTests {
     /// Not at once, every time the game is opened.
     @Test func theFirstIsNotRightAway() {
         for seed in 1...20 {
-            let first = heard(minutes: 3, seed: UInt64(seed)) { $0.hour = 0.4; $0.sea = .init(away: 10) }.first
-            #expect((first?.at ?? 0) > 6, "seed \(seed)")
+            let first = heard(minutes: 4, seed: UInt64(seed)).first
+            #expect((first?.at ?? 0) > 12, "seed \(seed)")
         }
     }
 }

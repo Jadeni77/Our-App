@@ -277,17 +277,17 @@ import Testing
         #expect(graph.going == [.surf, .wind, .birds])
     }
 
-    /// A gull is somewhere above the bay without anybody asking for one, now on this
+    /// An owl is somewhere in the wood without anybody asking for one, now on this
     /// side and now on that, and as far away as it is.
-    @Test func gullsAreHeardWithoutBeingAskedFor() throws {
-        let graph = try graph(seed: 5), ear = SoundMix.Ear(hour: 0.4, sea: .init(away: 10))
-        // The same birds, watched by somebody else.
-        var birds = Calls(seed: 5), calls = 0
-        for _ in 0..<(150 * 30) {
+    @Test func anOwlIsHeardWithoutBeingAskedFor() throws {
+        let graph = try graph(seed: 5), ear = SoundMix.Ear(hour: 0.86, wood: 1)
+        // The same one, watched by somebody else.
+        var owl = Owl(seed: 5), calls = 0
+        for _ in 0..<(300 * 30) {
             graph.advance(by: 1.0 / 30, for: ear)
-            guard let call = birds.next(after: 1.0 / 30, for: ear) else { continue }
+            guard let call = owl.next(after: 1.0 / 30, for: ear) else { continue }
             calls += 1
-            let heard = try #require(graph.sounding.first), meant = SoundMix.level(of: .gull) * call.loud
+            let heard = try #require(graph.sounding.first), meant = SoundMix.level(of: .owl) * call.loud
             #expect(graph.sounding.count == 1)
             #expect(abs(heard.pan - call.side) < 1e-6)
             // Nobody does anything twice quite as loud.

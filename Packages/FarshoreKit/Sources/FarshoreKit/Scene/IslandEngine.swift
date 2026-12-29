@@ -399,6 +399,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             atmosphere.dress(deer.coat)
             scene.rootNode.addChildNode(deer.root)
         }
+        if let gulls = fauna.birds {
+            [gulls.plumage.stands, gulls.plumage.flies].forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(gulls.root)
+        }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
         (heap.outdoors + beside.outdoors).forEach(atmosphere.dress)
@@ -828,6 +832,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func throwIt() {
         guard player.heard.hasThrown, driver.throwSpear() else { return }
         spearing.fly(from: player)
+        fauna.seeThrow(from: SIMD2(player.worldX, player.worldZ))
     }
 
     /// The spear's share of a frame, once the animals are where they are in it.
@@ -1389,6 +1394,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             woodcutting?.nodes.rehearse(at: place)
             placementNodes.rehearse(at: place)
             fauna.nodes?.rehearse(at: place)
+            fauna.birds?.rehearse(at: place)
             spearing.thrown.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
