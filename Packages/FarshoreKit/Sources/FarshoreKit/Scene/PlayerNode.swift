@@ -227,13 +227,15 @@ public final class PlayerNode: SCNNode {
     /// Where they would come to a stop if they were to now.
     var halt: SIMD2<Double> { SIMD2(worldX, worldZ) + velocity * (LocomotionRules.answering / nimble) }
 
-    /// How fast they get going, come to a stop and turn round, of how fast they do without a log.
-    private var nimble: Double { carried == nil ? 1 : 0.35 }
+    /// How fast they get going, come to a stop and turn round, of how fast they do without a log on their shoulder, or a spear out in front of them.
+    private var nimble: Double { carried == nil && person?.hands?.cast?.isSwung != true ? 1 : 0.35 }
     /// How much of what the thumb asks for their feet do. As long as a log takes both of their feet they stand, and nobody runs with
     /// one. What they are asked to do with it comes before the thumb, for a moment, and so does going to bed: they come to a stop for that.
     private var share: Double {
         let first = errands.first, isAsked = (first?.waited ?? .infinity) < Self.patience
         if first?.bed != nil, isAsked { return 0 }
+        // Out of the ground with it first, and then off.
+        if person?.hands?.cast?.isStuck == true { return 0 }
         guard let carrying = log?.carrying, carrying.isHeld else { return 1 }
         return first?.haul != nil && isAsked ? 0 : carrying.pace * LogRules.pace / LocomotionRules.walkSpeed
     }
@@ -318,7 +320,7 @@ public final class PlayerNode: SCNNode {
     private func take(_ errand: Errand, _ person: Person?) {
         let own = (person?.node.simdWorldTransform ?? simdWorldTransform).inverse
         switch errand.haul {
-        case .lifts(let name, let load, let lie, _)?: log = (name, lie, Carrying(load, lying: own * lie))
+        case .lifts(let name, let load, let lie)?: log = (name, lie, Carrying(load, lying: own * lie))
         case .takes(_, let name, let load, let seat, let isThinUp)?:
             log = (name, seat.lie, Carrying(load, outOf: seat.kind, lying: own * seat.lie, isThinUp: isThinUp, on: simd_make_float3(own * SIMD4(seat.on, 1))))
             self.seat = seat
@@ -354,7 +356,7 @@ public final class PlayerNode: SCNNode {
             return errand.isBegun || next.isAtIt ? way : next.way
         }
         // Beside a log they turn to it, and until then they look where they go.
-        if case .lifts(_, _, _, let stand)? = errand.haul, !errand.isBegun, !Self.offset(from: place, to: stand, beside: errand.spot).isBeside { return stand - place }
+        if let stand = errand.stand, !errand.isBegun, !Self.offset(from: place, to: stand, beside: errand.spot).isBeside { return stand - place }
         guard let thick = errand.tree?.thick else { return way }
         let best = stand(by: thick), near = 1 - simd_smoothstep(1.0, 1.6, simd_length(way))
         return LocomotionRules.turned(way, by: -atan2(best.x, best.y) * near)
@@ -374,7 +376,12 @@ public final class PlayerNode: SCNNode {
             return Hands.Aim(at: person.node.simdConvertPosition(SIMD3<Float>(mark), from: nil), along: person.node.simdConvertVector(way, from: nil))
         }
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
-        if case .lifts(_, let load, let lie, _)? = errand.haul {
+        if let spear = errand.fetches {
+            var aim = spear.aim(for: person.node)
+            aim.lie = person.node.simdWorldTransform.inverse * spear.node.simdWorldTransform
+            return aim
+        }
+        if case .lifts(_, let load, let lie)? = errand.haul {
             let own = person.node.simdWorldTransform.inverse * lie
             return Hands.Aim(at: simd_make_float3(own * SIMD4(load.at(0).at, 1)), log: Carrying(load, lying: own))
         }
@@ -397,6 +404,7 @@ public final class PlayerNode: SCNNode {
         if !next.isBegun || next.bed != nil { errands[0].waited += dt }
         guard !next.isBegun else { return .zero }
         if let site = next.site { return onward(round: site, dt, terrain) }
+        if let stand = next.stand { return onward(to: stand, dt, terrain) }
         if let haul = next.haul { return onward(for: haul, dt, terrain) }
         // For that one place is as good as another.
         if next.tool != nil {
@@ -496,21 +504,24 @@ public final class PlayerNode: SCNNode {
         return way / away * speed
     }
 
-    /// The same for a log: beside the middle of it to lift it, and up to a fire with it. To put it down they only turn round.
+    /// The same for what they stand somewhere for: beside the middle of a log to lift it, or where they can get at their spear.
+    private func onward(to stand: SIMD2<Double>, _ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
+        let place = SIMD2(worldX, worldZ), sight = SIMD2(sin(facing), cos(facing)), spot = errands[0].spot
+        let way = stand - place, away = max(simd_length(way), 1e-6), (tooNear, isBeside) = Self.offset(from: place, to: stand, beside: spot), isBack = isBeside && tooNear > 0
+        let ahead = max(simd_dot(isBack ? simd_normalize(spot - place) : way / away, sight), 0)
+        guard !hasGot(to: isBeside && abs(tooNear) < 0.1 ? 0 : away, ahead, dt) else {
+            // Not from anywhere: their hands are where they are, and so is what they go for.
+            if away < 0.3 { begin(terrain) } else { errands.removeFirst() }
+            return .zero
+        }
+        person?.leave()
+        if isBack { person?.stepBack(by: tooNear) }
+        return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.15)) * ahead
+    }
+
+    /// The same for a log that they have: up to a fire with it. To put it down they only turn round.
     private func onward(for haul: Errand.Haul, _ dt: Double, _ terrain: Terrain) -> SIMD2<Double> {
         let place = SIMD2(worldX, worldZ), sight = SIMD2(sin(facing), cos(facing)), spot = errands[0].spot
-        if case .lifts(_, _, _, let stand) = haul {
-            let way = stand - place, away = max(simd_length(way), 1e-6), (tooNear, isBeside) = Self.offset(from: place, to: stand, beside: spot), isBack = isBeside && tooNear > 0
-            let ahead = max(simd_dot(isBack ? simd_normalize(spot - place) : way / away, sight), 0)
-            guard !hasGot(to: isBeside && abs(tooNear) < 0.1 ? 0 : away, ahead, dt) else {
-                // Not from anywhere: their hands are where they are, and so is the log.
-                if away < 0.3 { begin(terrain) } else { errands.removeFirst() }
-                return .zero
-            }
-            person?.leave()
-            if isBack { person?.stepBack(by: tooNear) }
-            return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.15)) * ahead
-        }
         let way = spot - place, away = max(simd_length(way), 1e-6), left = away - errands[0].edge - kneeling - 0.1, isFire = errands[0].edge > 0
         let ahead = simd_dot(way / away, sight)
         // They slow down before they are there: nobody stops dead with that on their shoulder.

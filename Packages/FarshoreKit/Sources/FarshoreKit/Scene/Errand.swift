@@ -1,4 +1,5 @@
 import Foundation
+import SceneKit
 import simd
 
 /// Something they have been asked to do with their hands, down on one knee or with an axe.
@@ -13,6 +14,8 @@ struct Errand {
     var spot: SIMD2<Double>
     /// How far its edge is from the middle of it.
     let edge: Double
+    /// Where they stand for it, with their face to it. `nil` if one side of it is as good as another.
+    var stand: SIMD2<Double>?
     /// Where their hands go: so far in from the edge, so far above the ground, and so far to
     /// either side for what takes both. `nil` for what they do as it was recorded.
     var reach: Reach?
@@ -54,6 +57,8 @@ struct Errand {
     struct Trunk: Equatable { let name: Int, thick: Double }
     /// They throw their spear at what they aim at: see `PlayerNode.mark`. It is not they either who say when.
     var isThrow = false
+    /// They get it again from there, and take it by that. Until their hand is on it, it is not on them.
+    var fetches: Grasp?
     /// Whether it goes on until they are told that it is enough.
     var goesOn: Bool { tree != nil || isThrow }
     /// Whether they have been told that, and whether they have walked off from it. The axe, or the spear,
@@ -63,8 +68,8 @@ struct Errand {
     /// What they do with a log.
     var haul: Haul?
     enum Haul {
-        /// They take it from where it lies, and stand beside the middle of it for that.
-        case lifts(LogName, Carrying.Load, lie: simd_float4x4, from: SIMD2<Double>)
+        /// They take it from where it lies.
+        case lifts(LogName, Carrying.Load, lie: simd_float4x4)
         /// The one on their shoulder goes there, or onto that fire, or into a shelter.
         case puts(FelledTree.Log), burns(UUID), builds(Site)
         /// They take the last one out of a shelter again, with that end up.
@@ -132,7 +137,7 @@ struct Errand {
     /// A log onto their shoulder. They stand there for it, next to the middle of it.
     static func lifting(_ log: Logs.Log, from spot: SIMD2<Double>) -> Errand {
         let lying = log.lying
-        return Errand(act: .lift, spot: lying.middle, edge: lying.thick, noises: [(.wood, 0)], haul: .lifts(log.name, log.load, lie: log.lie, from: spot))
+        return Errand(act: .lift, spot: lying.middle, edge: lying.thick, stand: spot, noises: [(.wood, 0)], haul: .lifts(log.name, log.load, lie: log.lie))
     }
 
     /// Off their shoulder again, onto the ground there.
@@ -156,6 +161,12 @@ struct Errand {
 
     /// Throwing their spear, right where they are.
     static func aiming() -> Errand { Errand(act: .aim, spot: .zero, edge: 0, isThrow: true) }
+
+    /// Getting it again from where that is.
+    static func fetching(_ spear: SCNNode, _ way: Fetching) -> Errand {
+        Errand(act: way.isLow ? .pick : .fetch, spot: way.ahead, edge: 0, stand: way.stand, noises: [(.wood, 0)],
+               fetches: Grasp(node: spear, at: SIMD3(0, Float(way.grip), 0), along: nil, half: .zero))
+    }
 
     /// Making one of those, right where they are: see `PlayerNode.onward`.
     static func making(_ tool: Tool) -> Errand {

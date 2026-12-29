@@ -49,6 +49,7 @@ final class ThrownSpear: SCNNode {
     /// How it is just now, in the world: along y from its blunt end to its point.
     var lie: simd_float4x4 { simdTransform }
     var point: SIMD3<Double> { Self.point(of: lie) }
+    var blunt: SIMD3<Double> { Self.point(of: lie, up: 0) }
     var isInTheAir: Bool { if case .flies = stage { true } else { false } }
 
     /// Off it goes, from how it lay in their hand.

@@ -30,6 +30,8 @@ final class Person {
         case chop
         /// Drawing back their spear, on their feet as well, until they let go of it or lower it.
         case aim
+        /// Getting it from where it is, on their feet, or off the ground.
+        case fetch, pick
         /// Going down and not getting up.
         case fall
         /// Getting down in front of a shelter, and staying there until they lie in it. And getting up there again.
@@ -132,7 +134,7 @@ final class Person {
     /// asked on the way up, they go back down from there.
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
-        guard what != .chop, what != .aim else {
+        guard what != .chop, what != .aim, what != .fetch else {
             // Whoever still has their spear in their hand goes on with it from there, and does not stop first.
             if what == .chop || hands?.cast == nil, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
             act = (what, 0, 0, true)
@@ -217,13 +219,14 @@ final class Person {
     static func busy(_ what: Act) -> Double {
         switch what {
         case .stick, .stoke: 0.35
+        case .pick: 0.2
         case .stone: 0.4
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
         case .make: Making.seconds
         case .lift: 0.15
         case .wake: 0.5
-        case .chop, .aim, .fall, .bed: .infinity
+        case .chop, .aim, .fetch, .fall, .bed: .infinity
         }
     }
 
@@ -354,9 +357,9 @@ final class Person {
             } else {
                 act = nil
             }
-        } else if act?.what == .aim, hands?.isAtWork == true {
+        } else if act?.what == .aim || act?.what == .fetch, hands?.isAtWork == true {
             wanted = 1
-        } else if act?.what == .aim {
+        } else if act?.what == .aim || act?.what == .fetch {
             // They stand on both feet again.
             act = nil
         } else if var going = act, let (down, busy, up) = times(of: going.what) {
@@ -383,7 +386,7 @@ final class Person {
             }
         }
         // This one goes on while they go over to something else, or their arms would stop dead.
-        if act == nil || act?.what == .aim, let hands, let cast = hands.cast, let throwing = hands.throwing { actPose = goingOn(to: throwing.body(at: cast.picture, over: pose), seconds) }
+        if act == nil || act?.what == .aim || act?.what == .fetch, let hands, let cast = hands.cast, let throwing = hands.throwing { actPose = goingOn(to: throwing.body(at: cast.picture, over: pose), seconds) }
         // From rest and back to rest, in about a quarter of a second. At full speed from the first
         // picture on, whoever walked off from their knees jumped up.
         let left = actWeight - wanted, push = actSpeed + 20 * left, fade = Float(exp(-20 * seconds))

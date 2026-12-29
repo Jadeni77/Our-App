@@ -465,6 +465,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         beside.show(nil, on: terrain)
     }
 
+    /// All that is in their way, the deer as well.
+    private var solid: Obstacles {
+        var solid = obstacles
+        solid.others = fauna.life.bodies(round: SIMD2(player.worldX, player.worldZ))
+        return solid
+    }
+
     /// What is solid about a fire.
     private static func stones(of fires: [FirePosition]) -> [Obstacle] {
         fires.map { Obstacle(x: $0.x, z: $0.z, radius: FireKit.radius, top: 0.3) }
@@ -762,8 +769,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func takeSpear() {
         guard case .lies(let spot)? = driver.belongings.thrown, simd_distance(spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance else { return }
         driver.takeSpear()
-        spearing.thrown.take()
-        player.see(to: Errand(act: .gather, spot: spot, edge: 0, noises: [(.wood, 0)]))
+        player.see(to: .fetching(spearing.thrown, spearing.way(for: player, on: terrain, among: solid)))
     }
 
     /// The player asked for one of those. It is theirs once it is written down, and not before.
@@ -784,8 +790,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     // MARK: - Their spear
 
-    /// What there is on their back, or in their hand.
-    private var atHand: Set<Tool> { driver.belongings.thrown == nil ? tools : tools.subtracting([.spear]) }
+    /// What there is on their back, or in their hand. Their spear is not before they have got to it.
+    private var atHand: Set<Tool> { driver.belongings.thrown == nil && !isFetching ? tools : tools.subtracting([.spear]) }
+    private var isFetching: Bool { player.errands.contains { $0.fetches != nil && !$0.isReached } }
 
     /// Whether they could aim it now. That takes hands, and nothing in them that they need both for.
     private var canAim: Bool {
@@ -1240,6 +1247,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let isSeen = framesDrawn >= Self.framesUnseen, missing = player.errands.reduce(Stock.none) { $0 + $1.missing }
         guard !player.isAsleep else { player.person?.harness?.show(.none); return }
         player.person?.harness?.show(isSeen ? carried - missing : Stock(wood: PackRules.most, stone: PackRules.most), tools: isSeen ? atHand : Set(Tool.allCases), making: player.errands.lazy.compactMap(\.tool).first)
+        // What they have again is not over there.
+        if driver.belongings.thrown == nil, !isFetching { spearing.thrown.take() }
         heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
     }
 
@@ -1450,8 +1459,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let spent = cinema.isPlaying ? sleep(inbox, dt, now) : dt
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
-        var solid = obstacles
-        solid.others = fauna.life.bodies(round: SIMD2(player.worldX, player.worldZ))
         // Whoever lets go of their spear and pushes the stick in one and the same picture throws it first.
         let stick = isPlaying && !inbox.asked.contains(.letGo) ? inbox.input : .zero
         player.step(input: spearing.feet(stick, of: player), heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: solid)

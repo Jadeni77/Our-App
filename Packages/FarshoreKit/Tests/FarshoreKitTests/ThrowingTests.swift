@@ -100,25 +100,13 @@ struct ThrowingTests {
 
     /// **It goes past them and not through them**, nor through what they have on their back.
     @Test(arguments: Person.Who.allCases, ways) func itGoesThroughNothing(_ who: Person.Who, _ to: (up: Float, wood: Int)) throws {
-        let thrower = try Thrower(who, up: to.up, wood: to.wood), figure = thrower.person.figure
+        let thrower = try Thrower(who, up: to.up, wood: to.wood), flesh = Flesh(thrower.somebody)
         thrower.cast()
         let taken = thrower.looks.firstIndex { $0.heard.isAtIt }, away = try #require(thrower.away), first = try #require(taken)
-        // Skin and clothes, as the bone has them that they go with the most. The arm that throws it is about it anyway.
-        var parts: [(name: String, bone: Int, points: [SIMD3<Float>])] = []
-        for name in ["Head", "Neck", "Spine2", "Spine1", "Spine", "Pelvis", "L Clavicle", "R Clavicle", "L UpperArm", "L Forearm", "R UpperArm", "R Thigh", "L Thigh"] {
-            let bone = thrower.somebody.bone(name), own = figure.points.indices.filter { i in (0..<4).contains { figure.holds[i][$0] == UInt16(bone) && figure.weights[i][$0] > 0.55 } }
-            parts.append((name, bone, stride(from: 0, to: own.count, by: 4).map { simd_make_float3(figure.unposed[bone] * SIMD4(figure.points[own[$0]], 1)) }))
-        }
         var skin = (off: Float.infinity, what: ""), axe = skin
         for i in (first + 4)...away {
-            let look = thrower.looks[i], (low, high) = (look.spear(0), look.spear(Spear.long))
-            for (name, bone, points) in parts {
-                let back = look.joints.turns[bone].inverse, a = back.act(low - look.joints.places[bone]), b = back.act(high - look.joints.places[bone])
-                for point in points {
-                    let off = distance(point, a, b)
-                    if off < skin.off { skin = (off, "\(off) m from their \(name) in picture \(i), \(first) to \(away)") }
-                }
-            }
+            let look = thrower.looks[i], (low, high) = (look.spear(0), look.spear(Spear.long)), near = flesh.apart(look, low, high)
+            if near.off < skin.off { skin = (near.off, "\(near.off) m from their \(near.name) in picture \(i), \(first) to \(away)") }
             for up in stride(from: Float(0), through: Axe.long, by: 0.04) {
                 let off = distance(simd_make_float3(look.axe * SIMD4(0, up, 0, 1)), low, high)
                 if off < axe.off { axe = (off, "\(off) m from their axe in picture \(i), \(first) to \(away)") }

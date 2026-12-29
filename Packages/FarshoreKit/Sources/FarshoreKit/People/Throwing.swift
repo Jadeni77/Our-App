@@ -69,13 +69,20 @@ struct Throwing {
     }
 }
 
-/// How far somebody has got with throwing their spear: off their back, over their shoulder, and away. Or back to where it was.
+/// How far somebody has got with throwing their spear: off their back, over their shoulder, and away. Or back to where it was. And with getting it
+/// again from where it came down: out of that, over their shoulder, and onto their back.
 ///
 /// As with `Strokes`, all of it goes on from where it is, whatever they are asked for and whenever.
 struct Cast {
-    private enum Stage { case draws, throwsIt, lowers }
+    private enum Stage { case takes, draws, throwsIt, lowers }
     private var stage = Stage.draws
-    private var ways = (hand: Slide(), drawn: Slide(), body: Slide())
+    private var ways = (hand: Slide(), drawn: Slide(), body: Slide(), raised: Slide(), lifted: Slide())
+    /// Whether they get it from where it is, and whether it lies flat on the ground there. For how many seconds they do not reach for it yet, how
+    /// much of the way out of what it is in, or up from the ground, is behind it, and how much of the way from there to over their shoulder.
+    private(set) var isFetching = false, isLow = false
+    private var waits = 0.0
+    var raised: Float { ways.raised.at }
+    var lifted: Float { ways.lifted.at }
     /// How far their right hand is on its way to the spear, how far that is on its way from their back to where it is thrown from, and how
     /// much of them minds what they throw it at.
     var hand: Float { ways.hand.at }
@@ -91,16 +98,34 @@ struct Cast {
 
     /// Seconds until their hand is on it, and beside them again, until it is over their shoulder, or on their back, and until they look at
     /// what they throw it at. And until the hand that has let go of it is where it was recorded.
-    private static let reach = 0.50, back = 0.56, draw = 0.55, turn = 0.50, opens = 0.22
+    static let reach = 0.50
+    private static let back = 0.56, draw = 0.55, turn = 0.50, opens = 0.22
+    /// Until it is out of the ground, or up from it as they get up themselves. And until it is over their shoulder from there. None of that waits for
+    /// what is before it to be over: how much of it is, when it goes over their shoulder, and how much of that when it goes onto their back.
+    private static let pulls = 0.32, rises = 0.80, lifts = 0.81
+    private static let pulled: Float = 0.52, risen: Float = 0.85, over: Float = 0.82
     /// How much faster the pictures may go by a second later. No arm sets off all at once.
     private static let haste = 800.0
 
+    init() {}
+
+    /// They get it from where it is, and have their hand on it so many seconds from now.
+    init(fetching isLow: Bool, in seconds: Double) {
+        (stage, isFetching, self.isLow, waits) = (.takes, true, isLow, max(seconds - Self.reach, 0))
+        ways.drawn = Slide(at: 1)
+    }
+
+    /// Whether it is not in their hand yet.
+    var isReaching: Bool { stage == .takes && hand < 1 }
+    /// Whether they have their hand on it, and it is not out of what it is in yet, or not up from the ground. And whether it is on its way onto their back from there.
+    var isStuck: Bool { isFetching && hand == 1 && raised < 1 }
+    var isSwung: Bool { isFetching && hand == 1 && drawn > 0 }
     /// Whether it goes off if they let go of it now.
     var isReady: Bool { stage == .draws && waited > 0 }
     /// Whether they are not back on both feet yet, with the spear on their back, or without one.
     var isAtWork: Bool {
         switch stage {
-        case .draws: return true
+        case .takes, .draws: return true
         case .throwsIt: return picture < Throwing.stands
         case .lowers: return drawn > 0 || picture > Throwing.begins + 4
         }
@@ -124,8 +149,9 @@ struct Cast {
     }
 
     mutating func again() {
-        guard stage == .lowers else { return }
-        (stage, waited) = (.draws, 0)
+        // What they have fetched is on their back first.
+        guard stage == .lowers, !isFetching || drawn == 0 else { return }
+        (stage, waited, isFetching) = (.draws, 0, false)
     }
 
     /// Off again, to somewhere else.
@@ -136,11 +162,18 @@ struct Cast {
 
     /// - Returns: whether they have just got hold of it, and whether they have just let go of it.
     mutating func go(on seconds: Double) -> (hasTaken: Bool, hasThrown: Bool) {
-        let hadIt = hand == 1, isDrawing = stage == .draws, letsGo = isAway || stage == .lowers && drawn == 0
+        guard waits <= 0 else { waits -= seconds; return (false, false) }
+        let hadIt = hand == 1, isComing = stage == .draws || stage == .takes, letsGo = isAway || stage == .lowers && drawn == 0
         ways.hand.go(to: letsGo ? 0 : 1, in: isAway ? Self.opens : letsGo ? Self.back : Self.reach, on: seconds)
         if hadIt, !isAway { ways.drawn.go(to: stage == .lowers ? 0 : 1, in: Self.draw, on: seconds) }
-        ways.body.go(to: isAway || stage == .lowers ? 0 : 1, in: Self.turn, on: seconds)
+        if hadIt, isFetching {
+            ways.raised.go(to: 1, in: isLow ? Self.rises : Self.pulls, on: seconds)
+            if raised > (isLow ? Self.risen : Self.pulled) { ways.lifted.go(to: 1, in: Self.lifts, on: seconds) }
+        }
+        ways.body.go(to: isAway || isFetching || stage == .lowers ? 0 : 1, in: Self.turn, on: seconds)
         switch stage {
+        case .takes:
+            if lifted > Self.over { stage = .lowers }
         case .draws where waited > 0 || drawn == 1 && picture == Throwing.drawn:
             // Nobody stands like that without moving at all.
             waited += seconds
@@ -154,7 +187,7 @@ struct Cast {
         }
         let hasThrown = stage == .throwsIt && !isAway && picture >= Throwing.letsGo
         if hasThrown { isAway = true }
-        return (isDrawing && !hadIt && hand == 1, hasThrown)
+        return (isComing && !hadIt && hand == 1, hasThrown)
     }
 
     /// On to that picture, forward or back.

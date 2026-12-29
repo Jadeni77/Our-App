@@ -72,6 +72,11 @@ final class Spearing {
         return events
     }
 
+    /// How they get it from where it is.
+    func way(for player: PlayerNode, on terrain: Terrain, among obstacles: Obstacles) -> Fetching {
+        Fetching(blunt: thrown.blunt, point: thrown.point, from: SIMD2(player.worldX, player.worldZ), on: terrain, among: obstacles)
+    }
+
     /// It is in that one from now on, and goes wherever it goes. What counts as a hit is a little more than there is of a deer, and one that is only just in
     /// that is moved into its body.
     func stay(in body: DeerBody) {

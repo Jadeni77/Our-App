@@ -110,6 +110,9 @@ final class Harness {
         }
     }
 
+    /// How they have the spear in their hand, in the space of the chest. `nil` as long as it hangs on their back.
+    var held: simd_float4x4? { didSet { spear.simdTransform = held ?? slung } }
+
     /// How the spear hangs there now, in the space of the chest.
     var slung: simd_float4x4 {
         let low = min(Int(high), lies.count - 2), part = high - Float(low), (a, b) = (lies[low], lies[low + 1])
@@ -143,7 +146,7 @@ final class Harness {
         let hasAxe = tools.contains(.axe)
         if spear.isHidden {
             high = Float(shown.wood)
-            spear.simdTransform = slung
+            spear.simdTransform = held ?? slung
         }
         (axe.isHidden, loop.isHidden, spear.isHidden) = (!hasAxe || tool == .axe && making == nil, !hasAxe, !tools.contains(.spear))
         straps[.stone]?.isHidden = shown.stone == 0 && !hasAxe

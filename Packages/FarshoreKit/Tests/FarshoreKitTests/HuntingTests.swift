@@ -69,6 +69,49 @@ struct HuntingTests: DrivesAnIsland {
             try #require(isle.wait(3) { player.isReady } != nil, "they never drew back")
             look(at: there, for: 0.6)
         }
+        /// It has come down over there, where nobody is, and they stand two metres from it, on one of the four sides of it that there is room on.
+        func lose(side: Int) throws {
+            try stand(12, from: 0)
+            try aim { self.ground(0) }
+            engine.ask(.letGo)
+            try #require(isle.wait(3) { lies != nil } != nil)
+            try come(side: side)
+        }
+        func come(side: Int) throws {
+            let spot = try #require(lies), solid = engine.obstacles
+            func isOpen(_ way: Double) -> Bool {
+                [0.5, 1, 1.5, 2].allSatisfy { (off: Double) -> Bool in
+                    let at = spot + SIMD2(sin(way), cos(way)) * off
+                    return solid.isClear(x: at.x, z: at.y, radius: Obstacles.body)
+                }
+            }
+            let all: [Double] = (0..<32).map { Double($0) * .pi / 16 }, ways = all.filter(isOpen)
+            try #require(ways.count > 8, "there is no room round it")
+            let way = ways[side * ways.count / 4]
+            player.place(x: spot.x + 2 * sin(way), z: spot.y + 2 * cos(way), facing: way + .pi, on: isle.terrain)
+            engine.write { ($0.heading, $0.pitch) = (way + .pi, 0) }
+            isle.wait(0.5) { false }
+        }
+        /// Where its two ends are, over there or on them, whichever there is to see. It is never in both places, and never in neither.
+        func ends() throws -> [SIMD3<Double>] {
+            let own = isle.harness.spear
+            try #require(own.isHidden != spear.isHidden, own.isHidden ? "it is nowhere" : "there are two of it")
+            let lie = own.isHidden ? spear.lie : own.simdWorldTransform
+            return [0, Spear.long].map { SIMD3<Double>(simd_make_float3(lie * SIMD4(0, $0, 0, 1))) }
+        }
+        /// How far either of its ends gets from one picture to the next at most until it hangs on their back.
+        func watch(_ seconds: Double = 8) throws -> (jump: Double, after: Double?) {
+            var last = try ends(), most = 0.0, time = 0.0
+            while time < seconds {
+                isle.frame()
+                time += isle.pace
+                let now = try ends()
+                most = max(most, zip(now, last).map { simd_distance($0, $1) }.max()!)
+                last = now
+                if spear.isHidden, isle.harness.held == nil, player.errands.isEmpty { return (most, time) }
+            }
+            return (most, nil)
+        }
         /// So far beyond the deer, or before them, on the ground.
         func ground(_ off: Double) -> SIMD3<Double> {
             let at = spot + SIMD2(sin(way), cos(way)) * off
@@ -263,6 +306,93 @@ struct HuntingTests: DrivesAnIsland {
         isle.wait(2.5) { false }
         #expect(hunt.deer.count == 3 && hunt.deer.allSatisfy { simd_distance($0.place, hunt.spot) > 8 })
         #expect(!hunt.deer.contains { if case .falls = $0.doing { true } else { false } })
+    }
+
+    // MARK: - Getting it back
+
+    /// **They go up to it, take hold of it where it is, and hang it on their back**, from wherever they come. It is theirs from the tap on, and it is
+    /// never anywhere else all at once.
+    @Test(arguments: 0..<4) func theyGetItBack(side: Int) async throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.lose(side: side)
+        await landed()
+        #expect(hunt.heard.last.offer.tap == .takeSpear && hunt.heard.last.aim == .none)
+        let before = hunt.spear.lie, noises = hunt.sound.own.count
+        hunt.engine.ask(.takeSpear)
+        isle.frame()
+        // It may still quiver.
+        #expect(hunt.thrown == nil && !hunt.spear.isHidden && simd_distance(hunt.spear.lie.columns.3, before.columns.3) < 0.02, "they have it before they are there")
+        let (jump, after) = try hunt.watch()
+        let time = try #require(after, "they have not got it after 8 s")
+        #expect((2.0...6).contains(time), "\(time) s")
+        #expect(jump < 0.35, "one end of it goes \(jump) m in one picture")
+        #expect(hunt.sound.own.dropFirst(noises).filter { $0 == .wood }.count == 1, "\(hunt.sound.own.dropFirst(noises))")
+        await landed()
+        #expect(hunt.heard.last.aim == .atHand)
+        // And they can throw it again.
+        try hunt.aim { hunt.ground(2) }
+    }
+
+    /// What lies flat on the ground they get down for.
+    @Test(arguments: 0..<4) func theyPickItUp(side: Int) throws {
+        let hunt = try hunt(), isle = hunt.isle, terrain = isle.terrain
+        try hunt.lose(side: side)
+        let spot = try #require(hunt.lies), low = SIMD3(spot.x, terrain.height(atX: spot.x, z: spot.y) + 0.015, spot.y), off = SIMD2(spot.x + 1, spot.y + 1)
+        let along = simd_normalize(SIMD3(off.x, terrain.height(atX: off.x, z: off.y) + 0.015, off.y) - low)
+        hunt.spear.simdTransform = simd_float4x4(translation: SIMD3<Float>(low - along * Double(Spear.long) / 2)) * simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: SIMD3<Float>(along)))
+        hunt.engine.ask(.takeSpear)
+        var lowest = Double.infinity
+        isle.wait(3) {
+            guard let person = hunt.player.person, let head = person.figure.bone("Head") else { return false }
+            lowest = min(lowest, Double(person.bones[head].simdWorldPosition.y) - terrain.height(atX: hunt.player.worldX, z: hunt.player.worldZ))
+            return hunt.player.errands.first?.isReached == true
+        }
+        #expect(lowest < 1.1, "their head is \(lowest) m up")
+        let (jump, after) = try hunt.watch()
+        #expect(after != nil && jump < 0.35, "after \(after ?? 0) s, and one end of it goes \(jump) m in one picture")
+    }
+
+    /// **Whoever walks off before they have it has it all the same.** It was theirs, and nobody has to go and look for it.
+    @Test(arguments: [0.1, 0.5]) func whoWalksOffHasItOnTheirBack(after: Double) throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.lose(side: 1)
+        hunt.engine.ask(.takeSpear)
+        isle.wait(after) { false }
+        #expect(!hunt.spear.isHidden && isle.harness.spear.isHidden)
+        hunt.engine.write { $0.input = SIMD2(0, -1) }
+        isle.wait(0.2) { false }
+        #expect(hunt.player.errands.isEmpty && hunt.spear.isHidden && !isle.harness.spear.isHidden && isle.harness.held == nil)
+    }
+
+    /// **And whoever does with their hand on it takes it along.** It is out of the ground first, and nobody whirls round with it.
+    @Test func whoWalksOffWithItTakesItAlong() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.lose(side: 2)
+        hunt.engine.ask(.takeSpear)
+        try #require(isle.wait(6) { hunt.player.errands.first?.isReached == true } != nil)
+        let from = isle.place, facing = hunt.player.facing
+        hunt.engine.write { $0.input = SIMD2(0, -1) }
+        isle.wait(0.25) { false }
+        #expect(simd_distance(isle.place, from) < 0.02 && abs(hunt.player.facing - facing) < 0.05, "they are off with it in the ground")
+        let (jump, after) = try hunt.watch(4)
+        #expect(after != nil && jump < 0.6, "after \(after ?? 0) s, and one end of it goes \(jump) m in one picture")
+        isle.wait(1) { false }
+        #expect(simd_distance(isle.place, from) > 1.5, "\(simd_distance(isle.place, from)) m")
+    }
+
+    /// Whoever goes down on the way to it has it on their back when they wake up. Until then it is where it was.
+    @Test func whoGoesDownOnTheWayHasIt() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.lose(side: 3)
+        hunt.engine.ask(.takeSpear)
+        isle.wait(0.4) { false }
+        hunt.engine.driver.step(playerX: 0, playerZ: 0, playerHeight: 100, dt: 1_000_000, isNight: true, now: isle.today)
+        isle.wait(3) { false }
+        #expect(hunt.engine.driver.state.isDead && hunt.player.errands.isEmpty && hunt.thrown == nil)
+        _ = try hunt.ends()
+        hunt.engine.wake(now: isle.today)
+        isle.wait(0.5) { false }
+        #expect(!hunt.engine.driver.state.isDead && hunt.spear.isHidden && !isle.harness.spear.isHidden && isle.harness.held == nil)
     }
 
     // MARK: - It is theirs

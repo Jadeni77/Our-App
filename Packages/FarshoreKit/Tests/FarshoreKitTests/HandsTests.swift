@@ -126,6 +126,33 @@ import Testing
     }
 }
 
+/// What there is of somebody that something long could go through: skin and clothes, as the bone has them that they go with the most. But for the right
+/// forearm and the hand on it: those are about it anyway.
+@MainActor struct Flesh {
+    private var parts: [(name: String, bone: Int, points: [SIMD3<Float>])] = []
+
+    init(_ somebody: Handy) {
+        let figure = somebody.person.figure
+        for name in ["Head", "Neck", "Spine2", "Spine1", "Spine", "Pelvis", "L Clavicle", "R Clavicle", "L UpperArm", "L Forearm", "R UpperArm", "R Thigh", "L Thigh"] {
+            let bone = somebody.bone(name), own = figure.points.indices.filter { i in (0..<4).contains { figure.holds[i][$0] == UInt16(bone) && figure.weights[i][$0] > 0.55 } }
+            parts.append((name, bone, stride(from: 0, to: own.count, by: 4).map { simd_make_float3(figure.unposed[bone] * SIMD4(figure.points[own[$0]], 1)) }))
+        }
+    }
+
+    /// How near something comes to it in that picture that goes from there to there, and to what of it.
+    func apart(_ look: Handy.Look, _ low: SIMD3<Float>, _ high: SIMD3<Float>) -> (off: Float, name: String) {
+        var near = (off: Float.infinity, name: "")
+        for (name, bone, points) in parts {
+            let back = look.joints.turns[bone].inverse, a = back.act(low - look.joints.places[bone]), b = back.act(high - look.joints.places[bone])
+            for point in points {
+                let off = distance(point, a, b)
+                if off < near.off { near = (off, name) }
+            }
+        }
+        return near
+    }
+}
+
 /// How far a spot is from the line between two others.
 func distance(_ spot: SIMD3<Float>, _ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float {
     let way = b - a, part = min(max(simd_dot(spot - a, way) / simd_length_squared(way), 0), 1)
