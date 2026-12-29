@@ -80,6 +80,23 @@ struct GullsTests {
         #expect(most <= 2 && whole.count >= 3, "\(most), \(whole)")
     }
 
+    /// **Where somebody lives none of them does**, neither as the day begins nor after something has frightened them.
+    @Test func theyKeepAwayFromWhereSomebodyLives() {
+        var shore = Self.beach, kept: Set<Int> = []
+        shore.camps = [Self.place(180).sand + SIMD2(9, 5)]
+        func nearest(_ gulls: Gulls) -> Double { gulls.all.filter { !$0.isAloft }.map { simd_distance($0.place, shore.camps[0]) }.min() ?? 99 }
+        for day in 1...10 {
+            var gulls = some(day: day, on: shore)
+            #expect(nearest(gulls) > 14, "day \(day): \(nearest(gulls)) m")
+            let first = home(of: gulls)
+            gulls.hear(.tree, at: first + SIMD2(6, first.y > 180 ? 20 : -20))
+            pass(&gulls, 100, on: shore)
+            #expect(nearest(gulls) > 14, "day \(day), after a tree has come down: \(nearest(gulls)) m")
+            if simd_distance(home(of: gulls), first) > 30 { kept.insert(day) }
+        }
+        #expect(kept.count > 7, "they have not gone anywhere")
+    }
+
     /// By night they stand where they are, and one that was up comes down.
     @Test func byNightTheyStand() {
         var gulls = some()

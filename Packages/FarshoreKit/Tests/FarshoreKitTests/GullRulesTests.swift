@@ -47,7 +47,7 @@ struct GullRulesTests {
             most = max(most, abs(one.bank))
             worst = max(worst, abs(needs - one.bank))
             #expect(one.bank * side >= -0.03, "it leans the other way")
-            #expect(abs(one.bank - was.bank) <= GullRules.roll * Self.picture + 1e-9, "it falls over")
+            #expect(abs(one.bank - was.bank) < 3 * Self.picture, "it falls over")
         }
         #expect(worst < 0.03, "\(worst)")
         #expect((0.4...GullRules.steepest).contains(most), "\(most)")
@@ -100,7 +100,40 @@ struct GullRulesTests {
         #expect((0.8...2.2).contains(seconds), "\(seconds)")
     }
 
+    /// **It works to get up**, and once it is as high as it wants to be it glides. Its wings begin and end with small beats.
+    @Test func itBeatsItsWingsToGetUp() {
+        var one = gull(), jump = 0.0, atWork = 0.0, atRest = 1.0
+        for n in 0..<450 {
+            let was = one.beats
+            one.fly(0, to: 38, at: GullRules.cruise, up: 2.2, seconds: Self.picture)
+            jump = max(jump, abs(one.beats - was))
+            if n == 60 { atWork = one.beats }
+            atRest = one.beats
+        }
+        #expect(atWork > 0.95 && atRest < 0.05, "\(atWork), \(atRest)")
+        #expect(jump < 0.25, "\(jump) of it from one picture to the next")
+    }
+
     // MARK: - The way down
+
+    /// It glides down, and leans into the bend that there is in its way: all of that a little at a time.
+    @Test func itGlidesDown() {
+        var one = gull(high: 19, heading: 0.1), seconds = 0.0, jump = (bank: 0.0, beats: 0.0), most = 0.0, beating = 0.0
+        (one.beats, one.bank) = (1, 0.3)
+        one.doing = .lands(Gull.Descent(of: one, to: SIMD3(30, 12.6, 26)))
+        while case .lands(let descent) = one.doing, descent.left > 0, seconds < 30 {
+            let was = one
+            one.land(descent, seconds: Self.picture)
+            seconds += Self.picture
+            jump = (max(jump.bank, abs(one.bank - was.bank)), max(jump.beats, abs(one.beats - was.beats)))
+            if seconds > 0.3 { most = max(most, one.bank) }
+            if seconds > 1.2 { beating = max(beating, one.beats) }
+        }
+        #expect(jump.bank < 3 * Self.picture && jump.beats < 0.25, "\(jump)")
+        #expect((0.08...0.6).contains(most), "\(most)")
+        #expect(beating < 0.05 && seconds < 12, "\(beating), \(seconds) s")
+    }
+
 
     /// **It comes down where it was going to stand**, on a way without a corner in it, slower and slower.
     @Test func theWayDownEndsWhereItWillStand() {
