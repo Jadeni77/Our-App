@@ -30,7 +30,7 @@ struct GullFigureTests {
     }
 
     @Test func aGullHasEveryMoveTheGameAsksFor() throws {
-        let both: [(figure: Figure, moves: [String], near: Int, far: Int)] = [(try stands(), Self.onItsFeet, 5_000, 900), (try flies(), Self.inTheAir, 7_200, 2_900)]
+        let both: [(figure: Figure, moves: [String], near: Int, far: Int)] = [(try stands(), Self.onItsFeet, 5_000, 900), (try flies(), Self.inTheAir, 7_000, 2_900)]
         for (figure, moves, most, fewer) in both {
             for move in moves { #expect(figure.clips[move] != nil, "it cannot \(move)") }
             #expect(figure.clips.count == moves.count)
