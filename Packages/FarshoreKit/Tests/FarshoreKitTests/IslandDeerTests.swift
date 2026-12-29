@@ -150,6 +150,26 @@ struct IslandDeerTests: DrivesAnIsland {
         return Deer(id: 0, kind: .doe, herd: 0, place: place, heading: 0, doing: .grazes(1e6))
     }
 
+    /// **Nobody walks through a deer.** This one is right in front of them, and it is gone before they get any nearer.
+    @Test func nobodyWalksThroughADeer() throws {
+        let range = try range(), isle = range.isle, engine = range.engine
+        try range.stand(20, from: isle.place)
+        isle.wait(0.5) { false }
+        let way = player(engine)
+        engine.write { $0.input = SIMD2(0, 1) }
+        isle.wait(0.5) { false }
+        engine.fauna.pose([Deer(id: 0, kind: .buck, herd: 0, place: isle.place + way * 0.7, heading: 0, doing: .grazes(1e6))])
+        var nearest = Double.infinity
+        isle.wait(2) {
+            nearest = min(nearest, simd_distance(isle.place, range.deer[0].place))
+            return false
+        }
+        #expect(nearest > 0.6, "\(nearest) m")
+        #expect(isRunning(range.deer[0]))
+    }
+    /// Which way they are facing.
+    private func player(_ engine: IslandEngine) -> SIMD2<Double> { SIMD2(sin(engine.player.facing), cos(engine.player.facing)) }
+
     /// Whoever is on the title only stands there, and whoever has gone down is no trouble either.
     @Test func onlyWhoeverIsAboutIsNoticed() throws {
         let title = try range(opening: .title)
@@ -226,11 +246,14 @@ struct IslandDeerTests: DrivesAnIsland {
         let range = try range(), herd = range.isle.terrain.definition.herds[0], left = 0.55
         try #require(simd_distance(herd.place(at: left), herd.place(at: Cinema.titleHour)) > 30, "they are at the same place at both hours")
         range.engine.wake(now: range.engine.wallClock().addingTimeInterval(-left * SessionClock.dayLength))
+        range.engine.fauna.settle(day: 0, hour: left, among: .none, camps: [])
         range.isle.wait(0.5) { false }
+        let before = simd_distance(range.middle(of: 0), herd.place(at: Cinema.titleHour))
+        try #require(before > 24, "they are there already")
         range.engine.write { ($0.framing, $0.glide) = (.title, 0) }
         range.isle.wait(0.2) { false }
         let off = simd_distance(range.middle(of: 0), herd.place(at: Cinema.titleHour))
-        #expect(!range.engine.cinema.isPlaying && off < 24, "\(off) m")
+        #expect(!range.engine.cinema.isPlaying && off < 24, "\(off) m, and \(before) before")
     }
 
     /// The first picture of the title already has them where they are with somebody living there.

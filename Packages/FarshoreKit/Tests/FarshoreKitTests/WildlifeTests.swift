@@ -240,7 +240,8 @@ struct WildlifeTests {
         }
         var wildlife = Wildlife(IslandDefinition.farshore02.herds, day: day, hour: 0, on: ground), random = SeededRandom(seed: UInt64(day) &* 77)
         // Somebody who runs from one group to the next, and at them.
-        let steps = [SIMD2(0, 0)] + (0..<16).map { SIMD2(sin(Double($0) * .pi / 8), cos(Double($0) * .pi / 8)) * 0.7 }
+        var steps = [SIMD2<Double>.zero]
+        for i in 0..<16 { let way = Double(i) * .pi / 8; steps.append(SIMD2(sin(way), cos(way)) * 0.7) }
         var at = landing, prey = 0, left = 0.0, wrong: [String] = [], slid = Set<Int>()
         for step in 0..<Int(150 / Self.picture) {
             let before = wildlife.deer

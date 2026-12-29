@@ -12,7 +12,7 @@ struct DeerGround {
 
     /// How much room a deer takes up, from the middle. It is longer than that, and goes round things all of its length.
     static let body = 0.32
-    /// The steepest ground that it stands about on, in metres up for every one along. Running for its life it goes wherever whoever is after it can go.
+    /// The steepest ground that it stands about on, in metres up for every one along. It gets on wherever whoever is after it can go.
     static let level = 0.8, steepest = LocomotionRules.steepest
     /// Metres of water that it goes through, and metres that it gets over with one step, whatever is in between.
     private static let wading = 0.15, stride = 0.7
@@ -51,18 +51,18 @@ struct DeerGround {
     }
 
     /// How far it can go that way before something is in its way, up to so far.
-    func room(from at: SIMD2<Double>, along heading: Double, upTo far: Double, steepest: Double = level, past bars: [Bar] = []) -> Double {
-        rooms(from: at, along: heading, upTo: far, steepest: steepest, past: bars).all
+    func room(from at: SIMD2<Double>, along heading: Double, upTo far: Double, past bars: [Bar] = []) -> Double {
+        rooms(from: at, along: heading, upTo: far, past: bars).all
     }
 
     /// The same, and how far of that it is on ground that is no trouble to it.
-    func rooms(from at: SIMD2<Double>, along heading: Double, upTo far: Double, steepest: Double, past bars: [Bar]) -> (all: Double, level: Double) {
+    func rooms(from at: SIMD2<Double>, along heading: Double, upTo far: Double, past bars: [Bar]) -> (all: Double, level: Double) {
         let way = SIMD2(sin(heading), cos(heading)), far = bars.reduce(far) { min($0, $1.room(from: at, along: way)) }
         var gone = Self.stride, level: Double?
         while gone <= far {
             let there = at + way * gone, steep = steepness(there)
             if steep >= Self.level, level == nil { level = gone - Self.stride }
-            guard steep < steepest, depth(there) <= 0, isClear(there, Self.body + 0.12) else { return (gone - Self.stride, level ?? gone - Self.stride) }
+            guard steep < Self.steepest, depth(there) <= 0, isClear(there, Self.body + 0.12) else { return (gone - Self.stride, level ?? gone - Self.stride) }
             gone += Self.stride
         }
         return (far, level ?? far)
@@ -70,12 +70,12 @@ struct DeerGround {
 
     /// Where a step really ends: beside whatever is in the way, or along the edge of where it can go.
     /// - Parameter ahead: which way it is looking. It does not go sideways: rather than that it stays where it is, and wheels round.
-    func step(from was: SIMD2<Double>, by move: SIMD2<Double>, facing ahead: SIMD2<Double>, steepest: Double) -> SIMD2<Double> {
+    func step(from was: SIMD2<Double>, by move: SIMD2<Double>, facing ahead: SIMD2<Double>) -> SIMD2<Double> {
         for (way, _) in LocomotionRules.ways(round: move) {
             let end = obstacles.step(from: was, to: was + way, body: Self.body), gone = end - was, far = simd_length(gone)
             guard far > 0, simd_dot(gone / far, ahead) > 0.71 else { continue }
             // A strip that is narrower than its stride it steps over: `room` does not see one either.
-            if [0, Self.stride / 2, Self.stride].contains(where: { canStand(end + gone / far * $0, steepest: steepest) }) { return end }
+            if [0, Self.stride / 2, Self.stride].contains(where: { canStand(end + gone / far * $0, steepest: Self.steepest) }) { return end }
         }
         return was
     }
@@ -85,7 +85,7 @@ struct DeerGround {
         for far in Swift.stride(from: Self.stride, through: 14, by: Self.stride) {
             for n in 0..<24 {
                 let heading = Double(n) * .pi / 12, there = at + SIMD2(sin(heading), cos(heading)) * far
-                if canStand(there), room(from: at, along: heading, upTo: far, steepest: Self.steepest, past: bars) == far { return heading }
+                if canStand(there), room(from: at, along: heading, upTo: far, past: bars) == far { return heading }
             }
         }
         return nil

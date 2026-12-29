@@ -1369,7 +1369,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let spent = cinema.isPlaying ? sleep(inbox, dt, now) : dt
 
         let isPlaying = cinema.isPlaying && !driver.state.isDead
-        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: obstacles)
+        var solid = obstacles
+        solid.others = fauna.life.bodies(round: SIMD2(player.worldX, player.worldZ))
+        player.step(input: isPlaying ? inbox.input : .zero, heading: look.heading, dt: dt, spent: spent, terrain: terrain, obstacles: solid)
         frame(inbox, dt)
 
         let wasDown = isDown

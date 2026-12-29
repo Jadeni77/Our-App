@@ -22,7 +22,7 @@ enum DeerWays {
         let theirs = others.reduce(SIMD2<Double>.zero) { $0 + SIMD2(sin($1.way), cos($1.way)) }, along = atan2(theirs.x, theirs.y)
         let together = simd_length(theirs) > 0.1 ? 0.6 : 0
         return best(from: me.heading, or: way, not: vain) { heading in
-            let (room, level) = ground.rooms(from: me.place, along: heading, upTo: sight.running, steepest: DeerGround.steepest, past: bars)
+            let (room, level) = ground.rooms(from: me.place, along: heading, upTo: sight.running, past: bars)
             guard room > 0.6 else { return nil }
             // Round in a bow, and not back again a moment later.
             var worth = 1.3 * cos(heading - away) + together * cos(heading - along) + 0.4 * cos(heading - me.heading) + 0.3 * cos(heading - way)
@@ -38,11 +38,11 @@ enum DeerWays {
     }
 
     /// Which way one walks that wants to go that way, and has so far to go.
-    static func walking(_ me: Deer, toward straight: Double, _ far: Double, past bars: [DeerGround.Bar], not vain: [Double], steepest: Double, on ground: DeerGround) -> Double? {
+    static func walking(_ me: Deer, toward straight: Double, _ far: Double, past bars: [DeerGround.Bar], not vain: [Double], on ground: DeerGround) -> Double? {
         let sight = min(far, sight.walking)
-        if !isVain(straight, vain), ground.room(from: me.place, along: straight, upTo: sight, steepest: steepest, past: bars) > sight - 0.71 { return straight }
+        if !isVain(straight, vain), ground.room(from: me.place, along: straight, upTo: sight, past: bars) > sight - 0.71 { return straight }
         return best(from: straight, or: nil, not: vain) { heading in
-            let room = ground.room(from: me.place, along: heading, upTo: self.sight.walking, steepest: steepest, past: bars)
+            let room = ground.room(from: me.place, along: heading, upTo: self.sight.walking, past: bars)
             return room > 0.6 ? cos(heading - straight) + 0.3 * cos(heading - me.heading) + room * 0.25 : nil
         }
     }
@@ -53,11 +53,13 @@ enum DeerWays {
     ///   - way: the one that it has chosen already. Between two rocks there may be no other, and as it turns there it must not lose it again.
     ///   - worth: `nil` if it leads nowhere.
     private static func best(from first: Double, or way: Double?, not vain: [Double], _ worth: (Double) -> Double?) -> Double? {
-        var best: (heading: Double, worth: Double)?
-        for heading in (0..<24).map({ first + Double($0) * .pi / 12 }) + [way].compactMap({ $0 }) {
-            if !isVain(heading, vain), let found = worth(heading), found > best?.worth ?? -.infinity { best = (heading, found) }
+        var ways: [Double] = (0..<24).map { first + Double($0) * .pi / 12 }
+        if let way { ways.append(way) }
+        var best: Double?, most = -Double.infinity
+        for heading in ways where !isVain(heading, vain) {
+            if let found = worth(heading), found > most { (best, most) = (heading, found) }
         }
-        return best?.heading
+        return best
     }
     private static func isVain(_ heading: Double, _ vain: [Double]) -> Bool { vain.contains { cos(heading - $0) > 0.98 } }
 

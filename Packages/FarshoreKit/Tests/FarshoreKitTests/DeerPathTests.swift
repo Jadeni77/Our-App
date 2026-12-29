@@ -11,7 +11,7 @@ struct DeerPathTests {
     private func flees(_ deer: Deer) -> Bool { if case .flees = deer.doing { true } else { false } }
     private func turned(_ now: Deer, since was: Deer) -> Double { abs((now.heading - was.heading).remainder(dividingBy: 2 * .pi)) }
 
-    /// Somebody who runs after the nearest of a group, as whoever plays does it: round trees, and not up a cliff.
+    /// Somebody who runs after the nearest of a group, as whoever plays does it: round trees and the deer themselves, and not up a cliff.
     ///
     /// - Parameter each: what there was before that picture and what there is after it, and where they are by then.
     /// - Returns: where that has got them to.
@@ -23,7 +23,7 @@ struct DeerPathTests {
             let before = wildlife.deer, group = before.filter { $0.herd == herd }.map(\.place)
             let next = group.min { simd_distance($0, at) < simd_distance($1, at) } ?? at, way = next - at, far = simd_length(way)
             let velocity = far > 0.3 ? way / far * LocomotionRules.walkSpeed : .zero
-            at = Self.walk(from: at, velocity * picture, on: ground)
+            at = Self.walk(from: at, velocity * picture, past: wildlife.bodies(round: at), on: ground)
             wildlife.step(picture, hour: hour, near: Wildlife.Somebody(place: at, speed: simd_length(velocity)), on: ground)
             each(before, wildlife.deer, at)
         }
@@ -31,11 +31,13 @@ struct DeerPathTests {
     }
 
     /// One step of theirs, as `PlayerNode` takes it.
-    private static func walk(from at: SIMD2<Double>, _ step: SIMD2<Double>, on ground: DeerGround) -> SIMD2<Double> {
+    private static func walk(from at: SIMD2<Double>, _ step: SIMD2<Double>, past deer: [Obstacle], on ground: DeerGround) -> SIMD2<Double> {
         guard step != .zero else { return at }
+        var obstacles = ground.obstacles
+        obstacles.others = deer
         let deepest = ground.terrain.definition.seaLevel - LocomotionRules.wadingDepth
         for (way, _) in LocomotionRules.ways(round: step) {
-            let end = ground.obstacles.step(from: at, to: at + way)
+            let end = obstacles.step(from: at, to: at + way)
             guard simd_dot(end - at, step) > 0, ground.terrain.height(atX: end.x, z: end.y) > deepest, LocomotionRules.canStand(atX: end.x, z: end.y, on: ground.terrain) else { continue }
             return end
         }
@@ -87,29 +89,94 @@ struct DeerPathTests {
             return Obstacle(x: at.x, z: at.y, radius: 0.4)
         }
     }
-    /// Ten metres wide and thirty deep, and open towards the south.
-    private static let alley = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: Obstacles(
-        fence(from: SIMD2(27, 12), to: SIMD2(27, 42)) + fence(from: SIMD2(37, 12), to: SIMD2(37, 42)) + fence(from: SIMD2(27, 12), to: SIMD2(37, 12))))
+    /// Thirty metres deep, and open towards the south.
+    private static func alley(_ wide: Double) -> DeerGround {
+        let west = 32 - wide / 2, east = 32 + wide / 2
+        let sides = fence(from: SIMD2(west, 12), to: SIMD2(west, 42)) + fence(from: SIMD2(east, 12), to: SIMD2(east, 42))
+        return DeerGround(terrain: Ground.flat(), cover: nil, obstacles: Obstacles(sides + fence(from: SIMD2(west, 12), to: SIMD2(east, 12))))
+    }
     private func one(at place: SIMD2<Double>) -> [Herd] { [Herd([.doe], open: [place], shade: [place])] }
 
-    /// One in a blind alley, with somebody in the mouth of it: it comes out past them, and not through them.
-    @Test func whoIsCorneredBreaksOut() {
-        for day in 1...6 {
-            var wildlife = Wildlife(one(at: SIMD2(32, 18)), day: day, hour: 0, on: Self.alley), nearest = Double.infinity, isOut = false
-            chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 25, hour: 0, on: Self.alley) { _, after, at in
+    /// **Nor do they after a minute of it**, when they have come to the cliffs. There are pockets in those where a way that looks like one is none, and
+    /// whoever tried the same one again and again would stand there for half a minute, as they did in these.
+    @Test(arguments: [(0, 0.3, 1, 3), (0, 0.3, 2, 4), (1, 0.05, 3, 0), (1, 0.05, 3, 4), (1, 0.3, 3, 3)]) func theyGetOutOfThePocketsInTheCliffs(herd: Int, hour: Double, day: Int, side: Int) {
+        var wildlife = Wildlife(Self.herds, day: day, hour: hour, on: Self.island), still = [Double](repeating: 0, count: wildlife.deer.count), longest = 0.0
+        chase(&wildlife, herd, from: Self.sides(of: herd, hour: hour)[side], seconds: 90, hour: hour) { before, after, _ in
+            for (was, deer) in zip(before, after) where deer.herd == herd {
+                still[deer.id] = flees(deer) && simd_distance(was.place, deer.place) < 0.001 ? still[deer.id] + Self.picture : 0
+                longest = max(longest, still[deer.id])
+            }
+        }
+        #expect(longest < 2, "one of them stands there for \(longest) s")
+    }
+
+    /// One in a blind alley, with somebody in the mouth of it: it comes out past them, and not through them. Where there is hardly room for the two
+    /// of them side by side it brushes past.
+    @Test(arguments: [(10.0, 1.2), (5, 0.43), (3, 0.43), (2.2, 0.43)]) func whoIsCorneredBreaksOut(wide: Double, near: Double) {
+        let alley = Self.alley(wide), end = SIMD2(32.0, 18)
+        for heading in 1...6 {
+            var wildlife = Wildlife(one(at: end), day: 1, hour: 0, on: alley), nearest = Double.infinity, isOut = false
+            wildlife.put([Deer(id: heading, kind: .doe, herd: 0, place: end, heading: Double(heading), doing: .grazes(1e6))])
+            chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 30, hour: 0, on: alley) { _, after, at in
                 nearest = min(nearest, simd_distance(after[0].place, at))
                 isOut = isOut || after[0].place.y > 43
             }
-            #expect(isOut && nearest > 1.2, "on day \(day) it is \(isOut ? "out" : "in there"), and came as near as \(nearest) m")
+            #expect(isOut, "looking \(heading) it is still in there")
+            #expect(nearest > near, "looking \(heading) it comes as near as \(nearest) m")
         }
+    }
+
+    /// Whoever only walks on while one of them brushes past them walks on, and is not thrown aside by it.
+    @Test(arguments: [3.0, 2.2]) func whoeverTheyBrushPastWalksOn(wide: Double) {
+        let alley = Self.alley(wide), end = SIMD2(32.0, 18), step = SIMD2(0, -LocomotionRules.walkSpeed * Self.picture)
+        var most = 0.0, nearest = Double.infinity
+        for heading in 1...12 {
+            var wildlife = Wildlife(one(at: end), day: 1, hour: 0, on: alley), at = SIMD2(31.6 + Double(heading) / 15, 46)
+            wildlife.put([Deer(id: heading, kind: .doe, herd: 0, place: end, heading: Double(heading), doing: .grazes(1e6))])
+            for _ in 0..<Int(20 / Self.picture) {
+                let was = at
+                at = Self.walk(from: at, step, past: wildlife.bodies(round: at), on: alley)
+                wildlife.step(Self.picture, hour: 0, near: Wildlife.Somebody(place: at, speed: LocomotionRules.walkSpeed), on: alley)
+                most = max(most, simd_distance(was, at))
+                nearest = min(nearest, simd_distance(wildlife.deer[0].place, at))
+            }
+        }
+        #expect(nearest < 0.6, "none of them came near")
+        #expect(most < simd_length(step) * 1.05, "\(most) m in one picture")
+    }
+
+    /// Two on a ledge that has only one way out, out of breath, and each of them a little in the way of the other: one goes first.
+    @Test(arguments: [30.0, 60, 120]) func nobodyWaitsForOneThatWaitsForThem(pictures: Double) {
+        let danger = SIMD2(414.46, 223.02), ledge = [(SIMD2(450.89, 208.56), -1.31), (SIMD2(450.70, 209.39), Double.pi)]
+        var wildlife = Wildlife(Self.herds, day: 1, hour: 0.3, on: Self.island)
+        wildlife.put(ledge.enumerated().map { Deer(id: $0, kind: .doe, herd: 1, place: $1.0, heading: $1.1, speed: 0.5, doing: .flees(15), fear: 1, minds: danger) })
+        for _ in 0..<Int(4 * pictures) { wildlife.step(1 / pictures, hour: 0.3, near: Wildlife.Somebody(place: danger, speed: 2.8), on: Self.island) }
+        for (deer, was) in zip(wildlife.deer, ledge) {
+            let far = simd_distance(deer.place, was.0)
+            #expect(far > 6, "\(deer.id) has got \(far) m away")
+        }
+    }
+
+    /// Two that stand back to back set off, and do not throw each other forward.
+    @Test func nobodyIsThrownForwardByOneBehindThem() {
+        let ground = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: .none), danger = SIMD2(20.0, 32)
+        var wildlife = Wildlife(one(at: SIMD2(32, 32)), day: 1, hour: 0, on: ground), most = 0.0
+        wildlife.put([0, 1].map { Deer(id: $0, kind: .doe, herd: 0, place: SIMD2(32, 32 + 0.5 * Double($0)), heading: $0 == 0 ? .pi : 0, doing: .flees(0), fear: 1, minds: danger) })
+        for _ in 0..<15 {
+            let before = wildlife.deer
+            wildlife.step(Self.picture, hour: 0, near: Wildlife.Somebody(place: danger, speed: 2.8), on: ground)
+            for (was, deer) in zip(before, wildlife.deer) { most = max(most, simd_distance(was.place, deer.place) - deer.speed * Self.picture) }
+        }
+        #expect(most < 0.02, "\(most) m farther than its legs take it")
     }
 
     /// It slows down before a wall. And if it has run against something all the same it gets up speed again from there.
     @Test func nobodyGallopsIntoAWall() {
+        let alley = Self.alley(10)
         var stops = 0, most = 0.0
         for day in 1...12 {
-            var wildlife = Wildlife(one(at: SIMD2(32, 18)), day: day, hour: 0, on: Self.alley), paces: [Double] = [], since = 0
-            chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 25, hour: 0, on: Self.alley) { before, after, _ in
+            var wildlife = Wildlife(one(at: SIMD2(32, 18)), day: day, hour: 0, on: alley), paces: [Double] = [], since = 0
+            chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 25, hour: 0, on: alley) { before, after, _ in
                 paces = paces.suffix(3) + [simd_distance(before[0].place, after[0].place) / Self.picture]
                 since += 1
                 guard paces.count == 4 else { return }
@@ -343,6 +410,27 @@ struct DeerPathTests {
         #expect(lost.isEmpty, "\(lost.count): \(lost.prefix(3))")
     }
 
+    /// It goes home the way it came, but not twice round a ring that it has run twice.
+    @Test func theyDoNotGoRoundInRingsAgainOnTheirWayHome() {
+        let home = SIMD2(150.0, 150), ground = WildlifeTests.meadow, picture = 0.05
+        var wildlife = Wildlife(one(at: home), day: 1, hour: 0, on: ground), ran = 0.0, long = 0.0
+        /// Lets one picture go by.
+        /// - Returns: how far that has got it.
+        func go(_ somebody: SIMD2<Double>?) -> Double {
+            let was = wildlife.deer[0].place
+            wildlife.step(picture, hour: 0, near: somebody.map { Wildlife.Somebody(place: $0, speed: 2.8) }, on: ground)
+            return simd_distance(was, wildlife.deer[0].place)
+        }
+        // Somebody is always right behind it, on the outside of a ring round its home.
+        for _ in 0..<Int(70 / picture) {
+            let me = wildlife.deer[0].place, out = me - home, far = max(simd_length(out), 0.1)
+            let way = simd_normalize(SIMD2(out.y, -out.x) / far + out / far * min(max((45 - far) / 15, -1), 1))
+            ran += go(me - way * 9)
+        }
+        while simd_distance(wildlife.deer[0].place, home) > 16, long < 900 { long += go(nil) }
+        #expect(ran > 520 && long < 360, "it ran \(ran) m, and walks \(long) m until it is home")
+    }
+
     /// It goes home the way it came. But if somebody has built there meanwhile it goes round them, and does not try to get through again and again.
     @Test func whoeverHasBuiltOnTheirWayHomeIsLeftAlone() {
         let home = SIMD2(150.0, 90), picture = 0.05
@@ -455,7 +543,7 @@ struct DeerPathTests {
                 let turn = random.nextDouble() * 2 * .pi
                 (wait, goal) = (8 + 14 * random.nextDouble(), camp + SIMD2(sin(turn), cos(turn)) * (2 + 6 * random.nextDouble()))
             }
-            at = Self.walk(from: at, velocity * picture, on: ground)
+            at = Self.walk(from: at, velocity * picture, past: wildlife.bodies(round: at), on: ground)
             snorts += wildlife.step(picture, hour: Double(step) * picture / SessionClock.dayLength, near: Wildlife.Somebody(place: at, speed: simd_length(velocity)), on: ground).count
         }
         #expect(snorts <= 2, "\(snorts) times on one day")
