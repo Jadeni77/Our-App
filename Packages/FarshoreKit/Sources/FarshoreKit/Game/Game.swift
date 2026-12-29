@@ -169,7 +169,7 @@ final class Game {
             let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
             return SCNTransaction.workedOff {
                 IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
-                             who: who, opening: .title, day: SessionClock.number(of: Date()), sound: sound) { news in self?.hear(news) }
+                             who: who, opening: .title, dawn: Date(), sound: sound) { news in self?.hear(news) }
             }
         }.value
         guard let built else { phase = .failed; return }
@@ -562,9 +562,15 @@ final class Game {
         case .takeSpear:
             haptics.play(.done)
             ask(.takeSpear)
+        case .takeMeat(let deer):
+            haptics.play(.done)
+            ask(.takeMeat(deer))
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))
+        case .roast(let fire):
+            haptics.play(.done)
+            ask(.roast(fire))
         case .make(let tool):
             haptics.play(.heavy)
             ask(.make(tool))

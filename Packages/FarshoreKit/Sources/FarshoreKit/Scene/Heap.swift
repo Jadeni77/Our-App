@@ -6,7 +6,7 @@ import simd
 final class Heap: SCNNode {
     /// `nil` in an engine that nobody looks at.
     private let kit: PackKit?
-    let loads: [Supply: SCNNode]
+    let loads: [PackKit.Load: SCNNode]
     /// Their axe and their spear, if those are not on their back either. Nobody lays them on the ground: they are where somebody else says.
     let tools: [Tool: SCNNode]
     private(set) var lying: Dropped?
@@ -20,7 +20,7 @@ final class Heap: SCNNode {
 
     init(_ kit: PackKit?) {
         self.kit = kit
-        loads = Dictionary(uniqueKeysWithValues: Supply.allCases.map { ($0, SCNNode(geometry: kit?.geometry($0, 1))) })
+        loads = Dictionary(uniqueKeysWithValues: PackKit.Load.allCases.map { ($0, SCNNode(geometry: kit?.geometry($0, 1))) })
         tools = Dictionary(uniqueKeysWithValues: Tool.allCases.map { ($0, SCNNode(geometry: kit?.tools[$0]?.last)) })
         super.init()
         for node in [self] + tools.values { node.isHidden = true }
@@ -41,13 +41,13 @@ final class Heap: SCNNode {
         isHidden = dropped == nil
         guard let dropped else { return }
         let way = SIMD2(sin(Self.turned), cos(Self.turned))
-        for (supply, load) in loads {
-            let many = min(dropped.stock[supply], PackRules.most)
+        for (what, load) in loads {
+            let many = what.count(in: dropped.stock)
             load.isHidden = many == 0
-            load.geometry = kit?.geometry(supply, many) ?? load.geometry
+            load.geometry = kit?.geometry(what, many) ?? load.geometry
             // The neck of the sack points another way, and is as far up as the middle of the bundle.
-            let aside = supply == .wood ? .zero : SIMD2(-way.y, way.x) * Self.beside + way * 0.12
-            load.simdTransform = Self.laid(at: SIMD2(dropped.x, dropped.z) + aside, pointing: supply == .wood ? way : simd_normalize(way + SIMD2(-way.y, way.x) * 0.5), on: terrain)
+            let aside = what == .bundle ? .zero : SIMD2(-way.y, way.x) * Self.beside + way * 0.12
+            load.simdTransform = Self.laid(at: SIMD2(dropped.x, dropped.z) + aside, pointing: what == .bundle ? way : simd_normalize(way + SIMD2(-way.y, way.x) * 0.5), on: terrain)
         }
     }
 

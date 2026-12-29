@@ -466,6 +466,33 @@ struct WorldStoreTests {
         }
     }
 
+    // MARK: - A deer
+
+    /// **A deer that somebody has taken is gone for a while.** Which one it was is written down, and when.
+    @Test func aDeerThatWasTakenIsWrittenDown() throws {
+        let (store, container) = try storeAndContainer(), world = UUID(), now = Date()
+        try store.take(Stock(meat: 4), ofDeer: 7, worldID: world, now: now - 100)
+        try store.take(Stock(meat: 2), ofDeer: 0, worldID: world, now: now - 50)
+        let next = WorldStore(context: ModelContext(container))
+        #expect(try next.takenDeer(worldID: world) == [7: now - 100, 0: now - 50])
+        #expect(try next.takenDeer(worldID: UUID()).isEmpty)
+        // A deer is no piece of meat, and no tool either.
+        #expect(try next.stock(worldID: world) == Stock(meat: 6))
+        #expect(try next.tools(worldID: world).isEmpty)
+        // Another one has come in its place, and that was taken as well.
+        try next.take(Stock(meat: 1), ofDeer: 7, worldID: world, now: now)
+        #expect(try next.takenDeer(worldID: world) == [7: now, 0: now - 50])
+        try next.spend(Stock(meat: 5), worldID: world, now: now)
+        #expect(try next.stock(worldID: world) == Stock(meat: 2))
+    }
+
+    /// The phone goes flat, and there is meat for nothing, or a deer is gone and nobody has had anything of it.
+    @Test func aDeerAndItsMeatAreOneSave() throws {
+        let (store, container) = try storeAndContainer(), saves = Saves(in: container)
+        try store.take(Stock(meat: 4), ofDeer: 3, worldID: UUID(), now: Date())
+        #expect(saves.all == [["FarshoreGather", "FarshoreGather"]])
+    }
+
     /// The phone goes flat, and there is an axe for nothing, or no axe and the sticks are gone.
     @Test func anAxeAndWhatItIsMadeOfAreOneSave() throws {
         let (store, container) = try storeAndContainer(), saves = Saves(in: container)

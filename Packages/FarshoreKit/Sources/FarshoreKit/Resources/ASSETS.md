@@ -90,6 +90,8 @@ in the credits. Do not take that away while there is a deer on the island.
 | `sound-cord.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-snort.m4a` | Radio Aporee `aporee_33770_38848` — soma611 | public domain |
 | `sound-hooves.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-sizzle.m4a` | Wikimedia Commons — `Water_vaporizing_on_hot_stones.ogg`, by natalie, Freesound 414767 — samarobryn | public domain, CC0 |
+| `sound-bite.m4a` | Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala, Freesound 119765 — spenceomatic, Radio Aporee `aporee_21933_25483` — Matthes | public domain, CC0 |
 | `sound-swish.m4a` | Freesound 205109 — floft | CC0 |
 | `sound-thunk.m4a` | Radio Aporee `aporee_47547_54025` — martinpufin, Radio Aporee `aporee_54309_62127` — Peter Cusack, Freesound 59319 — vibe_crc | public domain, CC0 |
 | `sound-stab.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound, Freesound 59319 — vibe_crc | public domain, CC0 |

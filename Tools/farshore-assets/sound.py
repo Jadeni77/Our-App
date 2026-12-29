@@ -130,6 +130,11 @@ SHORT = {
     "collapse": (0.90, [[("21933", 139.800, 0.20, 0, 0, 60, 460, 1.2), ("21933", 139.800, 0.20, 2, 0.16, 60, 520, 1.35), ("sound-step-grass", 0.52, 0.44, 8, 0.0, 200, None, 0.75), ("sound-step-grass", 2.52, 0.44, 8, 0.15, 200, None, 0.7)]]),
     # Out of the ground, or up from it, by somebody who has got hold of it: grit, a little grass, and the wood in their hand.
     "pull": (0.55, [[("sound-stone", 1.3 * n, 0.14, 4, 0, 300), ("sound-step-grass", 0.5 * step + 0.05, 0.36, 3, 0.05, 260, None, 0.85), ("42775", creak, 0.20, 7, 0.02, 260, 3000, 1.3)] for n, (step, creak) in enumerate(((3, 23.340), (7, 26.960)))]),
+    # Fat that drips into the flames: water on hot stones, and a fire that crackles faster than any does.
+    "sizzle": (1.10, [[("sound-hiss", 0.30 + 0.75 * n, 1.00, 0, 0, 1500, None, 1, None, 0.24), ("sound-fire", t, 1.30, 2, 0.12, 1800, None, 1.7, None, 0.05)] for n, t in enumerate((1.45, 26.05, 45.00))]),
+    # Teeth in meat with a crust on it, and a bit of it that comes off.
+    "bite": (0.42, [[("sound-cord", 0.6 * n + 0.02, 0.20, 3, 0, 700, 4200, 0.9, None, 0.05), ("sound-step-leaves", 0.5 * step + 0.05, 0.16, 0, 0.06, 900, 6500, 1.25), ("21933", 139.800, 0.12, 8, 0.10, 110, 700, 1.9)]
+                    for n, step in ((0, 2), (1, 4), (3, 6))]),
     "light": (1.60, [[("475879", 0.0, 1.35), ("414767", 11.0, 1.40, 4, 0.15, 200)]]),
     "hiss": (3.40, [[("hot_stones", 0.42, 3.35, 0, 0, 200)]]),
     "gull": (4.60, [[("538016", 8.36, 4.40, 0, 0, 500, 6500)], [("538016", 14.42, 4.50, 0, 0, 500, 6500)]]),

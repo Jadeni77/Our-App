@@ -9,9 +9,9 @@ struct MarksTests {
     private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
 
     /// Long enough for what comes to have come and what goes to have gone.
-    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
+    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
         for frame in 0..<90 {
-            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, spear: spear, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, spear: spear, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
         }
     }
 
@@ -65,6 +65,22 @@ struct MarksTests {
         #expect(marks.sign.geometry?.firstMaterial?.readsFromDepthBuffer == false, "there are trees and hills in between")
         show(.nothing)
         #expect(marks.sign.opacity < 0.01)
+    }
+
+    /// A deer that lies there has the light over it. The spear in it is no other thing, and one that lies beside it is.
+    @Test func whatIsInADeerIsPartOfIt() {
+        let there = SIMD2(60.0, 90), spear = SIMD3(60.2, 7.3, 90)
+        func deer(_ hasSpear: Bool) -> Prey { Prey(id: 3, spot: there, hasSpear: hasSpear) }
+        show(Offer(tap: .takeMeat(3)), prey: deer(true), spear: spear, from: SIMD3(60, 8, 87))
+        #expect(isOver(marks.glint, there.x, there.y) && marks.spear.opacity < 0.01)
+        show(Offer(tap: .takeMeat(3)), prey: deer(false), spear: spear, from: SIMD3(60, 8, 87))
+        #expect(isOver(marks.glint, there.x, there.y) && marks.spear.opacity > 0.5)
+        // From farther off it is the spear that shows where it lies.
+        show(.nothing, prey: deer(true), spear: spear, from: SIMD3(60, 8, 60))
+        #expect(marks.glint.opacity < 0.01 && marks.spear.opacity > 0.5)
+        // And nobody needs telling which fire they roast it on.
+        show(Offer(tap: .roast(fire.id)))
+        #expect(marks.glint.opacity < 0.01)
     }
 
     /// **And so has their spear**, over the upper end of it, whether or not they have left anything else. From the other end of the island nobody looks

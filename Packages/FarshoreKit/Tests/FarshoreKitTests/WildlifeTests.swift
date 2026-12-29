@@ -383,11 +383,15 @@ struct WildlifeTests {
         for n in [0, 2] { #expect(simd_distance(wildlife.deer[n].place, hunter) > 40, "\(n)") }
     }
 
-    /// And there it lies, whoever comes and whatever there is to hear.
+    /// And there it lies, whoever comes and whatever there is to hear, and on the side that it fell on.
     @Test func whoLiesThereMindsNothing() {
         var wildlife = some([.doe])
         wildlife.strike(0, from: Self.middle + SIMD2(0, 12))
-        wildlife.hear(.tree, at: Self.middle)
+        let trunk = wildlife.deer[0].trunk
+        for n in 0..<8 {
+            wildlife.hear(.tree, at: Self.middle + SIMD2(sin(Double(n) * .pi / 4), cos(Double(n) * .pi / 4)) * 9)
+            #expect(wildlife.deer[0].trunk == trunk, "it turns over at a noise from side \(n)")
+        }
         live(&wildlife, from: Self.middle + SIMD2(0, 12), seconds: 10) { wildlife, at in
             let goal = wildlife.deer[0].place
             return simd_distance(goal, at) < 1 ? .zero : toward(goal, from: at, LocomotionRules.walkSpeed)
@@ -411,6 +415,43 @@ struct WildlifeTests {
         #expect(wildlife.deer[0].place == rest)
     }
 
+    /// **Where it lies it is in the way, and that is beside where it stood**: its trunk is, and its legs are not. Until it is down it is where its feet are.
+    @Test(arguments: [0.0, 1.3, 2.9, 4.4]) func itIsInTheWayWhereItLies(way: Double) throws {
+        var wildlife = some([.doe])
+        let hunter = Self.middle + SIMD2(sin(way), cos(way)) * 12, place = wildlife.deer[0].place
+        func isIn(_ at: SIMD2<Double>, _ body: Double = Obstacles.body) -> Bool {
+            var solid = Obstacles.none
+            solid.others = wildlife.bodies(round: hunter)
+            return !solid.isClear(x: at.x, z: at.y, radius: body)
+        }
+        wildlife.strike(0, from: hunter)
+        #expect(!wildlife.deer[0].isDown && isIn(place))
+        live(&wildlife, from: hunter, seconds: DeerRules.falling - 0.1) { _, _ in .zero }
+        #expect(!wildlife.deer[0].isDown && isIn(place))
+        live(&wildlife, from: hunter, seconds: 0.2) { _, _ in .zero }
+        try #require(wildlife.deer[0].isDown)
+        let trunk = wildlife.deer[0].trunk, legs = place - (trunk.middle - place)
+        for along in [-0.35, 0, 0.35] { #expect(isIn(trunk.middle + trunk.along * along), "\(along) m along it") }
+        #expect(!isIn(legs) && simd_distance(trunk.middle, hunter) > simd_distance(legs, hunter), "it lies on the side that it was hit in")
+        // Their boots are at its side then, and not in it: from there a hand gets to what is in it.
+        let out = SIMD2(trunk.along.y, -trunk.along.x), near = stride(from: 0.0, to: 1, by: 0.01).first { !isIn(trunk.middle + out * $0) }!
+        #expect((0.33...0.40).contains(near), "\(near) m from the middle of it")
+        // Whoever is in the middle of that by then is not thrown aside.
+        #expect(wildlife.bodies(round: trunk.middle).allSatisfy { $0.radius == 0 })
+    }
+
+    /// Whoever stands between two of them is at the nearer one, and knows which of them has their spear in it. While it falls nobody is at it yet.
+    @Test func theyAreAtTheNearestOne() throws {
+        var wildlife = four()
+        for n in [0, 2] { wildlife.strike(n, from: Self.middle + SIMD2(0, 12)) }
+        #expect(wildlife.prey(from: Self.middle, speared: 2) == nil)
+        live(&wildlife, from: Self.middle + SIMD2(0, 12), seconds: DeerRules.falling + 0.1) { _, _ in .zero }
+        for n in [0, 2] {
+            let there = wildlife.deer[n].trunk.middle, prey = try #require(wildlife.prey(from: there + SIMD2(0.3, 0), speared: 2))
+            #expect(prey.id == n && prey.hasSpear == (n == 2) && simd_distance(prey.spot, there) < 1)
+        }
+    }
+
     /// Once it has been taken there is none, and the others are who they were.
     @Test func whoIsTakenIsGone() {
         var wildlife = four()
@@ -419,6 +460,19 @@ struct WildlifeTests {
         #expect(wildlife.deer.map(\.id) == [0, 2, 3])
         live(&wildlife, from: Self.middle, seconds: 30) { _, _ in SIMD2(1, 0) }
         #expect(wildlife.deer.map(\.id) == [0, 2, 3] && wildlife.deer.map(\.herd) == [0, 0, 1])
+    }
+
+    /// **Each of the others still knows what it was about**: the two that have run come home, and the one that has heard nothing of it stays where it is.
+    @Test func whoIsLeftKnowsWhereItWasGoing() {
+        var wildlife = four()
+        wildlife.strike(1, from: Self.middle + SIMD2(0, 14))
+        live(&wildlife, from: Self.middle + SIMD2(0, 14), seconds: 12) { _, _ in .zero }
+        wildlife.take(1)
+        #expect([0, 1].allSatisfy { simd_distance(wildlife.deer[$0].place, Self.middle) > 40 })
+        var away = 0.0
+        live(&wildlife, from: SIMD2(280, 20), seconds: 200) { wildlife, _ in away = max(away, simd_distance(wildlife.deer[2].place, SIMD2(60, 60))); return .zero }
+        #expect(away < 12, "the buck goes \(away) m away from its meadow")
+        #expect([0, 1].allSatisfy { simd_distance(wildlife.deer[$0].place, Self.middle) < 12 })
     }
 
     /// The next day it is still missing. The others are where they would have been with it.

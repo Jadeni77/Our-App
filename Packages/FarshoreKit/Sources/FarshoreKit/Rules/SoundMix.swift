@@ -23,6 +23,8 @@ enum Noise: Hashable, Sendable {
     case ram, knock
     /// A cord pulled round a stick and a stone.
     case cord
+    /// Fat that drips into the flames from a piece of meat, and their teeth in that.
+    case sizzle, bite
     /// A deer that blows the air out of its nose, so that all the others know. And one stride of it, running.
     case snort, hooves
     /// Their spear through the air. Its point into a trunk, into the ground, on a rock, into the sea and into a deer. All of it flat on the
@@ -42,7 +44,7 @@ enum Noise: Hashable, Sendable {
         case .step: return 8
         case .stick, .cord, .hooves: return 4
         case .clack, .chop, .snort: return 6
-        case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter: return 3
+        case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter, .sizzle, .bite: return 3
         case .pick, .stone, .gull, .log, .splash, .struck, .pole, .pull: return 2
         default: return 1
         }
@@ -163,6 +165,9 @@ enum SoundMix {
         case .crown: return times(-3)
         case .thud: return times(-2)
         case .cord: return times(-10)
+        // The fire itself is as loud as this, and it has to be heard over that.
+        case .sizzle: return times(-7)
+        case .bite: return times(-12)
         // As loud as that from a few steps away, and they are never as near as that for long.
         case .snort: return times(-4)
         case .hooves: return times(-7)

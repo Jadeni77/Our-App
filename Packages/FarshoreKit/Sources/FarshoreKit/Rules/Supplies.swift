@@ -6,17 +6,17 @@ import Foundation
 /// them and never other ones.
 public enum Supply: String, CaseIterable, Sendable {
     case wood, stone
+    /// A piece of it, as it comes from a deer.
+    case meat
 }
 
-/// So many sticks and so many stones: what somebody has, or what something takes.
+/// So many sticks, so many stones and so much meat: what somebody has, or what something takes.
 public struct Stock: Hashable, Sendable {
     public var wood: Int
     public var stone: Int
+    public var meat: Int
 
-    public init(wood: Int = 0, stone: Int = 0) {
-        self.wood = wood
-        self.stone = stone
-    }
+    public init(wood: Int = 0, stone: Int = 0, meat: Int = 0) { (self.wood, self.stone, self.meat) = (wood, stone, meat) }
 
     public static let none = Stock()
 
@@ -31,12 +31,14 @@ public struct Stock: Hashable, Sendable {
             switch supply {
             case .wood: return wood
             case .stone: return stone
+            case .meat: return meat
             }
         }
         set {
             switch supply {
             case .wood: wood = newValue
             case .stone: stone = newValue
+            case .meat: meat = newValue
             }
         }
     }
@@ -48,10 +50,10 @@ public struct Stock: Hashable, Sendable {
 
     /// Records from two phones can add up to less than nothing (F5), and nobody has
     /// less than nothing.
-    public var atLeastNothing: Stock { Stock(wood: max(wood, 0), stone: max(stone, 0)) }
+    public var atLeastNothing: Stock { Stock(wood: max(wood, 0), stone: max(stone, 0), meat: max(meat, 0)) }
 
-    public static func + (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood + b.wood, stone: a.stone + b.stone) }
-    public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, stone: a.stone - b.stone) }
+    public static func + (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood + b.wood, stone: a.stone + b.stone, meat: a.meat + b.meat) }
+    public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, stone: a.stone - b.stone, meat: a.meat - b.meat) }
 }
 
 /// How much one person can carry.
@@ -64,6 +66,18 @@ public enum PackRules {
     public static let most = 8
 
     public static func hasRoom(for supply: Supply, beside carried: Stock) -> Bool { carried[supply] < most }
+}
+
+/// What there is to be had from a deer, and what it does for whoever eats it.
+public enum MeatRules {
+    /// So many pieces from one. Two deer are all that anybody can carry (`PackRules.most`).
+    public static let pieces = 4
+    /// One at a time is roasted, and eaten there and then. Raw it is no food.
+    public static let helping = Stock(meat: 1)
+    /// How much of all their hunger that stills.
+    public static let fills = 0.4
+    /// Whether they are hungry enough for one: half of it at the least does them good.
+    public static func isHungry(_ state: SurvivalState) -> Bool { state.food < 1 - fills / 2 }
 }
 
 /// What they make for themselves out of sticks and a stone. There is one of each, and it is theirs for good.

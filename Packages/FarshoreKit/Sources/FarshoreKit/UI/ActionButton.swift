@@ -131,10 +131,12 @@ extension ContextualAction {
             case .drink: return "drink"
             case .eat: return "eat"
             case .pickUp(.wood): return "stick"
-            case .pickUp(.stone): return "stone"
+            case .pickUp: return "stone"
             }
         case .takeBack: return "takeBack"
         case .takeSpear: return "takeSpear"
+        case .takeMeat: return "takeMeat"
+        case .roast: return "roast"
         case .feed(_, let isOut): return isOut ? "light" : "feed"
         case .buildFire: return "buildFire"
         case .putOut(_, let isOut): return isOut ? "remove" : "putOut"
@@ -252,10 +254,12 @@ struct ActionGlyph: View {
             case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
             case .eat: Berries()
             case .pickUp(.wood): Stick().aspectRatio(0.42, contentMode: .fit).rotationEffect(.degrees(38))
-            case .pickUp(.stone): Stone(hasEdge: true).aspectRatio(1.18, contentMode: .fit)
+            case .pickUp: Stone(hasEdge: true).aspectRatio(1.18, contentMode: .fit)
             }
         case .takeBack: SticksInABundle()
         case .takeSpear: SpearBelow()
+        case .takeMeat: Haunch().aspectRatio(Haunch.shape, contentMode: .fit).scaleEffect(1.14).rotationEffect(.degrees(32))
+        case .roast: HaunchOverAFire()
         case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
         case .buildFire: Campfire()
         case .putOut(_, let isOut):

@@ -128,6 +128,11 @@ public final class PlayerNode: SCNNode {
     /// left there floats at least as high as their knees.
     private static let shallow = 0.3
 
+    /// The deer that they have their hands on.
+    var prey: Int? { errands.first.flatMap { $0.isReached || $0.isBegun && person?.hands == nil ? $0.prey : nil } }
+    /// It is not there any more, or stays there after all.
+    func leavePrey() { errands.removeAll { $0.prey != nil } }
+
     /// Does something with their hands, after whatever else they have been asked to do. What they
     /// are on their way to already they do not go to twice.
     func see(to errand: Errand) {
@@ -260,9 +265,9 @@ public final class PlayerNode: SCNNode {
         // what they have in their hand they put away as they go.
         if asked != .zero {
             Errand.quiet(&errands)
-            for var errand in errands where !errand.isReached && !errand.goesOn && errand.haul == nil { noises += errand.go(on: 1) }
-            // A tree is not something that can be taken in passing, and a log is not either.
-            errands.removeAll { $0.goesOn ? !$0.isBegun : !$0.isReached }
+            for var errand in errands where !errand.isReached && !errand.goesOn && errand.haul == nil && errand.prey == nil { noises += errand.go(on: 1) }
+            // A tree is not something that can be taken in passing, and neither is a log, or a deer.
+            errands.removeAll { $0.goesOn ? !$0.isBegun : !$0.isReached || $0.prey != nil }
             for i in errands.indices where errands[i].goesOn { errands[i].isLeft = true }
         }
         let wanted = asked == .zero ? onward(dt, terrain) : asked
@@ -332,8 +337,8 @@ public final class PlayerNode: SCNNode {
     /// Done with the first of them: out of their hands and on their back in one and the same
     /// picture. With nobody to be seen there are no hands to wait for.
     private func finish() {
-        // It is not they who say when a night is over.
-        guard let first = errands.first, first.isBegun, first.bed == nil, person?.hands?.isAtWork != true else { return }
+        // It is not they who say when a night is over, or when a deer is not there any more.
+        guard let first = errands.first, first.isBegun, first.bed == nil, first.prey == nil, person?.hands?.isAtWork != true else { return }
         if let haul = first.haul {
             if haul.isLifting, log == nil { take(first, person) }
             // Rid of one they are when they have let go of it.
@@ -421,7 +426,7 @@ public final class PlayerNode: SCNNode {
         let way = next.spot - SIMD2(worldX, worldZ), away = max(simd_length(way), 1e-6), speed = simd_length(velocity)
         // A fire has stones round it, and nobody gets down with a boot in those: from there they
         // step back. On anything else they may be standing.
-        let isStone = next.fire != nil, isTree = next.tree != nil
+        let isStone = next.fire != nil || next.act == .roast, isTree = next.tree != nil
         let stand = next.tree.map { simd_length(self.stand(by: $0.thick)) } ?? next.edge + (isStone ? kneeling : Self.arm)
         let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
         (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + dt)

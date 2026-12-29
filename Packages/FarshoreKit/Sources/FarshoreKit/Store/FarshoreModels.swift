@@ -194,7 +194,7 @@ public final class FarshorePlacement {
 public final class FarshoreGather {
     public var id: UUID = UUID()
     public var worldID: UUID = UUID()
-    /// `Supply.rawValue`, or `Tool.rawValue`.
+    /// `Supply.rawValue`, or `Tool.rawValue`, or `deer` and which one.
     public var kind: String = ""
     public var amount: Int = 0
     public var createdAt: Date = Date.now
@@ -215,6 +215,9 @@ public final class FarshoreGather {
         self.amount = amount
         self.createdAt = createdAt
     }
+
+    /// A deer that somebody has taken, as the store keeps it: with its number behind that, as in `deer-4`.
+    static let deer = "deer-"
 
     /// The id of a tool. There is one of each, and it is theirs for good, whichever of their phones they made it on.
     static func toolID(_ tool: Tool, worldID: UUID) -> UUID {

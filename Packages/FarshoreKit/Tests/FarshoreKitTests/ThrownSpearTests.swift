@@ -44,8 +44,9 @@ struct ThrownSpearTests {
         func fastest(from n: Int = 1) -> Double {
             (max(n, 1)..<looks.count).flatMap { i in [0, 2 * half].map { simd_distance(Self.at(looks[i], $0), Self.at(looks[i - 1], $0)) / Self.frame } }.max() ?? 0
         }
-        /// How far the least of it is over the ground there.
-        var over: Double { stride(from: 0.0, through: 2 * half, by: 0.05).map { let at = Self.at(spear.lie, $0); return at.y - ground.terrain.height(atX: at.x, z: at.z) }.min()! }
+        /// How far all of it is over the ground there, from one end to the other, and the least of it.
+        var overs: [Double] { stride(from: 0.0, through: 2 * half, by: 0.05).map { let at = Self.at(spear.lie, $0); return at.y - ground.terrain.height(atX: at.x, z: at.z) } }
+        var over: Double { overs.min()! }
     }
     private static func ground(rising: Double = 0, sea: Double = 2, with things: [IslandThing] = [], _ more: [Obstacle] = []) throws -> SpearRules.Ground {
         let terrain = Ground.drawn(seaLevel: sea) { _, z in 20 + (z - 14) * rising }
@@ -123,6 +124,24 @@ struct ThrownSpearTests {
         #expect(thrown.lies.count == 1 && thrown.over > 0.2)
     }
 
+    /// One that only brushes the bark falls down beside the tree.
+    @Test func whatOnlyBrushesATrunkDoesNotStayInIt() throws {
+        var stays = 0, falls = 0
+        for turn in stride(from: 0.0, to: 1.5, by: 0.3) {
+            let tree = IslandThing(kind: .tall, x: 32, z: 22, turn: turn, scale: 1.9, variant: 0), ground = try Self.ground(with: [tree]), middle = try Self.middle(of: tree, at: 21.2, on: ground.terrain)
+            for n in -16...16 {
+                let thrown = Throw(at: SIMD3(middle.x + Double(n) * 0.0125, 21.2, middle.y), on: ground).go(4) { $0.landing != nil }
+                guard let into = thrown.landing, into.what == .wood else { continue }
+                let against = -simd_dot(thrown.way, into.out)
+                guard abs(against - 0.3) > 0.03 else { continue }
+                let isUp = thrown.go(3).point.y > 21
+                #expect(isUp == (against > 0.3), "\(n) with \(turn): \(against) against it")
+                (stays, falls) = (stays + (isUp ? 1 : 0), falls + (isUp ? 0 : 1))
+            }
+        }
+        #expect(stays > 50 && falls > 2, "\(stays) stay and \(falls) fall")
+    }
+
     /// Higher up nobody would get it again: it comes out and falls to the foot of the tree, and does not lie in that.
     @Test func fromHighUpItComesDown() throws {
         let tree = Self.thing(.tall), ground = try Self.ground(with: [tree]), middle = try Self.middle(of: tree, at: 23, on: ground.terrain)
@@ -142,6 +161,21 @@ struct ThrownSpearTests {
         #expect(simd_distance(thrown.lies[0].spot, SIMD2(32, 22)) < 2.2)
     }
 
+    /// Nor across anything else that stands there.
+    @Test func itLiesWhereThereIsRoomForIt() throws {
+        let tree = Self.thing(.tall), middle = try Self.middle(of: tree, at: 23, on: Self.ground().terrain)
+        /// All of it, seen from above.
+        func lies(_ more: [Obstacle] = []) throws -> [SIMD2<Double>] {
+            let thrown = Throw(at: SIMD3(middle.x, 23, middle.y), on: try Self.ground(with: [tree], more)).go(5)
+            try #require(thrown.landing?.what == .wood && thrown.lies.count == 1)
+            return stride(from: 0.0, through: 1.65, by: 0.05).map { let at = Throw.at(thrown.spear.lie, $0); return SIMD2(at.x, at.z) }
+        }
+        for part in [4, 16, 28] {
+            let stump = try lies()[part], near = try lies([Obstacle(x: stump.x, z: stump.y, radius: 0.15, top: 0.6)]).map { simd_distance($0, stump) }.min()!
+            #expect(near > 0.15, "it is \(near) m from the middle of a stump")
+        }
+    }
+
     // MARK: - Off a rock, and into the sea
 
     /// Stone does not hold it. It lies in front of it then, with all of its length on the ground.
@@ -149,8 +183,9 @@ struct ThrownSpearTests {
         let rock = Self.thing(.rock, scale: 1.1, variant: 3), ground = try Self.ground(rising: rising, with: [rock]), high = ground.terrain.height(atX: 32, z: 22)
         let thrown = Throw(at: SIMD3(32, high + 0.5, 22), on: ground).go(4)
         #expect(thrown.landing?.what == .stone)
-        let over = thrown.over - Double(Spear.thick) / 2
+        let over = thrown.over - Double(Spear.thick) / 2, most = thrown.overs.max()!
         #expect(thrown.lies.count == 1 && abs(over) < 0.02, "\(over) m over the ground")
+        #expect(most < 0.05, "one end of it is \(most) m up in the air")
         #expect(thrown.events.contains { if case .drops = $0.what { true } else { false } })
         for part in stride(from: 0.0, through: 1.6, by: 0.2) {
             let at = Throw.at(thrown.spear.lie, part)
@@ -208,7 +243,9 @@ struct ThrownSpearTests {
         let thrown = Throw(at: SIMD3(32, 19, 34), on: ground).go(4) { $0.landing != nil }
         let into = try #require(thrown.landing)
         #expect(into.what == .sea && abs(into.at.y - 19) < 1e-6 && abs(into.at.z - 34) < 0.2 && thrown.spear.isHidden)
-        thrown.go(1.2)
+        thrown.go(0.5)
+        #expect(thrown.spear.isHidden && thrown.lies.isEmpty, "it does not come up at once")
+        thrown.go(0.7)
         #expect(!thrown.spear.isHidden && abs(Throw.at(thrown.spear.lie, 0.83).y - 19) < 0.1 && abs(thrown.way.y) < 0.1, "it floats")
         #expect(thrown.lies.isEmpty)
         thrown.go(25)

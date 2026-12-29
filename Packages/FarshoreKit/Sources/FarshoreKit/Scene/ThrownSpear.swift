@@ -64,12 +64,29 @@ final class ThrownSpear: SCNNode {
     /// Somebody has it again.
     func take() { stage = .none }
 
+    /// To be seen there, for as long as nobody looks: see `IslandEngine.framesUnseen`.
+    func rehearse(at place: SIMD3<Float>) {
+        guard case .none = stage else { return }
+        simdTransform = simd_float4x4(translation: place)
+        isHidden = false
+    }
+
     func move(by way: SIMD3<Double>) { simdTransform = simd_float4x4(translation: SIMD3<Float>(way)) * simdTransform }
 
     /// It is in that from now on, wherever that goes.
     func stay(in node: SCNNode) { stage = .inside(node, node.simdWorldTransform.inverse * lie) }
     /// It goes along with what it is in, once that has moved.
     func follow() { if case .inside(let node, let within) = stage { simdTransform = node.simdWorldTransform * within } }
+
+    /// Down on the ground, from where it was, and as if it had never been in anything.
+    /// - Returns: where it lies.
+    func lie(on ground: SpearRules.Ground) -> SIMD2<Double> {
+        let middle = Self.middle(of: lie)
+        simdTransform = Self.lying(clearOf: SIMD3(0, 1, 0), from: middle, along: point - blunt, 0, on: ground)
+        stage = .lies
+        let spot = Self.middle(of: lie)
+        return SIMD2(spot.x, spot.z)
+    }
 
     // MARK: - One picture
 
@@ -102,9 +119,9 @@ final class ThrownSpear: SCNNode {
         case .floats(var drift):
             let wasThere = drift.isThere
             drift.since += seconds
-            (simdTransform, isHidden) = (drift.lie, drift.isUnder)
-            defer { isHidden = drift.isUnder }
+            simdTransform = drift.lie
             stage = .floats(drift)
+            isHidden = drift.isUnder
             return drift.isThere && !wasThere ? [.lies(drift.to)] : []
         }
     }

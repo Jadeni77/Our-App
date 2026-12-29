@@ -44,4 +44,17 @@ struct DeerRulesTests {
         #expect(zip(turns, turns.dropFirst()).allSatisfy { $0 > $1 })
         #expect(8.5 / DeerRules.turning(8.5) > 3, "metres round")
     }
+
+    // MARK: - One that somebody has taken
+
+    /// **For an hour there is none in its place.** That is three days of the island for whoever plays them, and tomorrow there are nine again.
+    @Test func forAnHourThereIsNoneInItsPlace() {
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func gone(_ ago: Double) -> Set<Int> { DeerRules.missing([4: now - ago], at: now) }
+        #expect(gone(0) == [4] && gone(60) == [4] && gone(3_599) == [4])
+        #expect(gone(3_601).isEmpty && gone(86_400).isEmpty)
+        // A clock that has been put back is no reason to have none.
+        #expect(gone(-5).isEmpty)
+        #expect(DeerRules.missing([:], at: now).isEmpty && DeerRules.missing([1: now - 10, 7: now - 9_000, 8: now], at: now) == [1, 8])
+    }
 }

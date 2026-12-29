@@ -9,8 +9,8 @@ import simd
 /// front of them, too, and it is smaller than a tree: the view goes farther round for it, and comes closer until
 /// they are done.
 struct Vantage {
-    /// What there is to be seen in front of them: a tree, or what they make.
-    enum Sight: Equatable, Sendable { case tree, hands(Tool) }
+    /// What there is to be seen in front of them: a tree, what they make, or what they roast.
+    enum Sight: Equatable, Sendable { case tree, hands(Tool), fire }
 
     /// Radians, to be added to where the finger says.
     private(set) var turned = 0.0
@@ -43,6 +43,10 @@ struct Vantage {
             let (side, round) = tool == .axe ? (1.0, 1.05) : (-1.0, 1.3)
             isClose = true
             way = abs(now) < round ? (now * side < -0.3 ? -round : round) * side - now : 0
+        case .fire:
+            // From either side, whichever it is on already, with the flames in front of them and their face between those and the view.
+            isClose = true
+            way = abs(now) < 1.25 ? (now < 0 ? -1.25 : 1.25) - now : 0
         }
         if way != 0 { (from, to, since) = (turned, turned + way, 0) }
     }

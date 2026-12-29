@@ -24,6 +24,8 @@ final class Person {
         case lay, clear
         /// Making one of those.
         case make(Tool)
+        /// Roasting a piece of meat over a fire, and eating it.
+        case roast
         /// A log off the ground and onto the shoulder.
         case lift
         /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
@@ -225,6 +227,7 @@ final class Person {
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
         case .make: Making.seconds
+        case .roast: Roasting.seconds
         case .lift: 0.15
         case .wake: 0.5
         case .chop, .aim, .fetch, .fall, .bed: .infinity

@@ -167,6 +167,27 @@ public final class SurvivalDriver {
         return true
     }
 
+    /// The meat of a deer goes into their sack, as much of it as there is room for. `false`, and nothing at all has changed, if that is
+    /// none, or if it could not be written down: `keep` does that.
+    @discardableResult
+    public func takeMeat(keep: (Stock) -> Bool = { _ in true }) -> Bool {
+        let much = Stock(meat: min(MeatRules.pieces, PackRules.most - belongings.carried.meat))
+        guard much.meat > 0, keep(much) else { return false }
+        gain(much)
+        return true
+    }
+
+    /// They roast a piece of it on that fire, and eat it. `false`, and nothing at all has changed, if they have none, if they are not hungry,
+    /// if it does not burn, or if it could not be written down that there is one less: `spend` does that.
+    @discardableResult
+    public func roast(on fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard let hearth = hearths.first(where: { $0.fire.id == fire }), !hearth.isOut, MeatRules.isHungry(state),
+              belongings.carried.covers(MeatRules.helping), spend(MeatRules.helping) else { return false }
+        use(MeatRules.helping)
+        state = SurvivalRules.satisfy(state, .food, by: MeatRules.fills)
+        return true
+    }
+
     /// A log on that fire. `false`, and nothing at all has changed, if not all of it goes on, or if it could
     /// not be written down that there is one less: `keep` does that.
     @discardableResult
@@ -199,8 +220,9 @@ public final class SurvivalDriver {
     }
 
     #if DEBUG
-    /// They have one, for a picture.
+    /// They have one, for a picture, or have had nothing to eat for a while.
     func own(_ tool: Tool) { belongings.tools.insert(tool) }
+    func starve() { state.food = min(state.food, 0.4) }
     #endif
 
     /// And this is where it is to be found.

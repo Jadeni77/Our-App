@@ -13,7 +13,7 @@ import UIKit
 /// reads. So this draws the whole island, dressed, the way the app does, and
 /// then reads the log.
 @MainActor
-@Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
+@Suite(.serialized, .fewAtATime, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
 struct IslandRenderTests {
     /// A picture, in a few numbers.
     private struct Seen {
@@ -90,8 +90,9 @@ struct IslandRenderTests {
         #expect(noon.magenta + midnight.magenta == 0, "the colour SceneKit draws what it could not compile")
 
         let log = try OSLogStore(scope: .currentProcessIdentifier)
+        // It gives back what was there before that as well, and that is about what other tests have drawn.
         let complaints = try log.getEntries(at: log.position(date: began), matching: NSPredicate(format: "subsystem == 'com.apple.scenekit'"))
-            .compactMap { ($0 as? OSLogEntryLog)?.composedMessage }
+            .filter { $0.date >= began }.compactMap { ($0 as? OSLogEntryLog)?.composedMessage }
             .filter { message in ["compil", "shader", "missing value"].contains { message.localizedCaseInsensitiveContains($0) } }
         #expect(complaints.isEmpty, "\(complaints.prefix(3).joined(separator: "\n"))")
 

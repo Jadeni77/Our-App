@@ -38,6 +38,8 @@ final class FireKit {
     /// Where a hand is that lays a stick on it: over the stones, and the end of the stick is in
     /// the middle.
     static let reach = Errand.Reach(into: 0.12, above: 0.34)
+    /// Where something is that is held over it: at the side of the flames, and as high as they are bright.
+    static let flames = Errand.Reach(into: 0.60, above: 0.60)
     /// And where their hands are that lay the stones of it or take them away.
     static let brim = Errand.Reach(into: 0.08, above: 0.16, aside: 0.17)
 

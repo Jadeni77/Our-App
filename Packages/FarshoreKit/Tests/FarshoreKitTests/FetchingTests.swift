@@ -96,6 +96,22 @@ struct FetchingTests {
         }
     }
 
+    /// Nor on the side of a cliff, for one that has come down at the foot of it.
+    @Test func theyStandWhereItIsLevel() {
+        let cliff = Ground.drawn { x, _ in 50 + max(x - 33, 0) * 3 }
+        for spear in Lying.all {
+            let way = Fetching(blunt: spear.blunt + SIMD3(0.5, 0, 0), point: spear.point + SIMD3(0.5, 0, 0), from: spear.from + SIMD2(0.5, 0), on: cliff, among: .none)
+            #expect(LocomotionRules.canStand(atX: way.stand.x, z: way.stand.y, on: cliff), "\(spear): at \(way.stand)")
+        }
+    }
+
+    /// **Away from its end, and not too near what holds it**, where it sticks out of a trunk.
+    @Test func theyTakeItInTheMiddleOfWhatSticksOut() {
+        let ones = Lying.all.filter { $0.up < 0.2 && $0.high > 0.5 }
+        #expect(ones.count == 12)
+        for spear in ones { #expect((0.3...0.7).contains(spear.way().grip), "\(spear): \(spear.way().grip) m from its end") }
+    }
+
     // MARK: - How they take it
 
     private nonisolated static let some: [Lying] = [Lying(up: 0.7, high: -0.11, side: 1.9), Lying(up: 0.7, high: -0.11, side: 5.0), Lying(up: 1.05, high: -0.11, side: 3.4), Lying(up: 1.45, high: -0.11, side: 0.3),

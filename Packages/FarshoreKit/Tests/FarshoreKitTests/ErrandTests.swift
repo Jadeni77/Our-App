@@ -334,6 +334,43 @@ struct ErrandTests {
         #expect(simd_distance(someone.place, Someone.start) > 2, "they go where they are pushed")
     }
 
+    // MARK: - A piece of meat
+
+    /// **Roasting is heard as it is seen**: a stick out of the bundle, fat in the flames for as long as the meat is over them, every
+    /// bite, and the stick going back to the others.
+    @Test(arguments: Person.Who.allCases) func roastingIsHeardAsItIsSeen(who: Person.Who) throws {
+        let someone = try Someone(who)
+        someone.player.see(to: .roasting(on: Self.place))
+        let start = try #require(someone.go(14).first).after
+        var wanted: [(what: Noise, at: ClosedRange<Double>)] = [(.wood, -0.04...0.04)]
+        for _ in Roasting.drips { wanted.append((.sizzle, Roasting.over)) }
+        for bite in Roasting.bites { wanted.append((.bite, (bite - 0.14)...bite)) }
+        wanted.append((.wood, (Roasting.seconds - 0.04)...(Roasting.seconds + 0.04)))
+        #expect(someone.heard.map(\.what) == wanted.map(\.what))
+        for (heard, wanted) in zip(someone.heard, wanted) { #expect(wanted.at.contains(heard.at - start), "\(heard.what) after \(heard.at - start) s") }
+        #expect(someone.player.errands.isEmpty)
+    }
+
+    /// **Whoever walks off takes it out of the flames**, and there is nothing more of that to be heard. The stick goes back to the others all the same.
+    @Test(arguments: [2.9, 4.0, 6.0]) func whoWalksOffTakesItOutOfTheFlames(after seconds: Double) throws {
+        let someone = try Someone()
+        someone.player.see(to: .roasting(on: Self.place))
+        #expect(someone.go(seconds).count == 1)
+        let before = someone.heard.count
+        #expect(before > 0 && before < Roasting.drips.count + 2)
+        someone.go(2, input: SIMD2(0, -1))
+        #expect(someone.heard.dropFirst(before).map(\.what) == [.wood] && someone.player.errands.isEmpty, "\(someone.heard)")
+    }
+
+    /// Whoever had not got to it yet has eaten it as well. That is all there is to be heard of it.
+    @Test func inPassingItIsOnlyEaten() throws {
+        let someone = try Someone()
+        someone.player.see(to: .roasting(on: Self.place))
+        #expect(someone.go(0.3).isEmpty)
+        someone.go(2, input: SIMD2(0, -1))
+        #expect(Set(someone.heard.map(\.what)) == [.bite] && Set(someone.heard.map(\.at)).count == 1 && someone.player.errands.isEmpty, "\(someone.heard)")
+    }
+
     // MARK: - Off again
 
     /// Nobody is ever kept from walking off. What they had not got to yet they take in passing.

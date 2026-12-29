@@ -31,7 +31,7 @@ struct SpearRulesTests {
     }
 
     /// **It goes where it is aimed at.** However far that is, the throw makes up for what it drops on the way.
-    @Test(arguments: [4.0, 8, 12, 18, 25], [-0.12, 0, 0.12]) func itGetsToWhatItIsThrownAt(away: Double, rising: Double) {
+    @Test(arguments: [4.0, 8, 12, 18, 25, SpearRules.reach], [-0.12, 0, 0.12]) func itGetsToWhatItIsThrownAt(away: Double, rising: Double) {
         let ground = Self.ground(rising: rising), at = Self.feet + SIMD2(0, away)
         for up in [0.3, 0.8, 1.6] {
             let spot = SIMD3(at.x, ground.terrain.height(atX: at.x, z: at.y) + up, at.y)
@@ -50,6 +50,17 @@ struct SpearRulesTests {
                 #expect(Self.thrown(at: spot, on: ground, among: [deer]).hit == .deer(4), "\(heading) rad, \(doing)")
             }
         }
+    }
+
+    /// The way out of it is the way that the spear has come. One that lies there already is not hit again.
+    @Test func itIsHitOnceAndFromWhereTheSpearComes() throws {
+        let ground = Self.ground(), deer = Self.deer(at: 9, facing: 0.4), spot = SpearRules.middle(of: deer, on: ground.terrain)
+        var spear = SpearRules.Flight(from: Self.hand(on: ground), toward: spot), into: SpearRules.Landing?, down = deer
+        for _ in 0..<60 where into == nil { into = spear.step(1.0 / 30, on: ground, among: [deer]) }
+        let landing = try #require(into), along = simd_dot(landing.out, simd_normalize(spear.velocity))
+        #expect(landing.what == .deer(4) && along < -0.99, "\(landing), \(along)")
+        down.doing = .falls(2)
+        #expect(Self.thrown(at: spot, on: ground, among: [down]).hit == .ground)
     }
 
     /// Over its back and between its legs is beside it.
@@ -90,6 +101,39 @@ struct SpearRulesTests {
         var ground = Self.ground()
         ground.obstacles.fires = [Obstacle(x: 32, z: 20, radius: 0.6, top: 0.3)]
         #expect(Self.thrown(at: SIMD3(32, 20.05, 19.9), on: ground).hit == .stone)
+    }
+
+    /// From above it comes down on top of a stump, and level it gets into the side of it.
+    @Test func ontoAStumpOrAgainstIt() throws {
+        let ground = Self.ground(trunks: [Obstacle(x: 32, z: 20, radius: 0.5, top: 0.4)])
+        let onto = try #require(ground.hit(SIMD3(32.1, 20.5, 20), SIMD3(32.1, 20.3, 20.05)))
+        #expect(onto.what == .wood && onto.out == SIMD3(0, 1, 0) && abs(onto.at.y - 20.4) < 1e-3, "\(onto)")
+        let against = try #require(ground.hit(SIMD3(32, 20.2, 19.45), SIMD3(32, 20.2, 19.55)))
+        #expect(against.what == .wood && against.out == SIMD3(0, 0, -1) && abs(against.at.z - 19.5) < 1e-3, "\(against)")
+    }
+
+    /// The sea has it where that is deep. Through water that nobody gets wet knees in it is in the ground.
+    @Test(arguments: [(1.0, SpearRules.Hit.sea, 20.0), (0.2, .ground, 19.8)]) func theSeaHasItWhereItIsDeep(deep: Double, what: SpearRules.Hit, high: Double) throws {
+        let ground = SpearRules.Ground(terrain: Ground.drawn(seaLevel: 20) { _, _ in 20 - deep }, obstacles: .none)
+        let into = try #require(ground.hit(SIMD3(32, 20.3, 20), SIMD3(32, 18, 21)))
+        #expect(into.what == what && abs(into.at.y - high) < 0.01, "\(into)")
+    }
+
+    /// Of a rock there is what is to be seen of it. What is under the ground stops nothing.
+    @Test(arguments: [(-0.3, SpearRules.Hit.ground), (0.1, .stone)]) func aRockIsThereAsFarAsItIsToBeSeen(high: Double, what: SpearRules.Hit) throws {
+        let rock = IslandThing(kind: .rock, x: 32, z: 20, turn: 0, scale: 1, variant: 0), flat = Skins.Shape([SIMD3(-1, 0, -1), SIMD3(1, 0, -1), SIMD3(0, 0, 1)], [0, 1, 2])
+        var ground = Self.ground(trunks: [rock.obstacle])
+        ground.skins = Skins([(thing: rock, stance: simd_float4x4(translation: SIMD3(32, Float(20 + high), 20)), what: .stone, shape: 0)], shapes: [flat])
+        let into = try #require(ground.hit(SIMD3(32, 20.2, 20), SIMD3(32, 19.5, 20)))
+        #expect(into.what == what && abs(into.at.y - 20 - max(high, 0)) < 0.01, "\(into)")
+    }
+
+    /// Where the ground is rock it does not get into that either.
+    @Test(arguments: [(0.3, SpearRules.Hit.ground), (1.5, .stone)]) func whereItIsSteepItIsRock(rising: Double, what: SpearRules.Hit) throws {
+        var ground = Self.ground(rising: rising)
+        ground.cover = GroundCover(width: 1, reach: 64, wood: [0], rock: [255])
+        let high = ground.terrain.height(atX: 32, z: 24)
+        #expect(try #require(ground.hit(SIMD3(32, high + 0.1, 24), SIMD3(32, high - 0.1, 24))).what == what)
     }
 
     /// Wherever it is thrown it comes down, and not far beyond where anything can be aimed at.

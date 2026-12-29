@@ -11,6 +11,8 @@ final class Spearing {
     private var ground: SpearRules.Ground
     /// What there has been to hear of it since the last picture, and where. Not in their hands: that is `Cast`.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
+    /// Which of the animals it is in.
+    private(set) var prey: Int?
     /// What is in the middle of the picture, as long as they aim.
     private(set) var sight: SpearRules.Hit?
 
@@ -50,7 +52,7 @@ final class Spearing {
     func fly(from player: PlayerNode) {
         guard let lie = player.person?.hands?.aimed, let mark = player.mark else { return }
         thrown.fly(from: lie, toward: mark, by: SIMD2(player.worldX, player.worldZ))
-        isNew = true
+        (isNew, prey) = (true, nil)
     }
 
     /// One picture of it, once everybody is where they are in that.
@@ -62,6 +64,7 @@ final class Spearing {
         let events = isNew ? [] : thrown.step(seconds, on: ground, among: deer)
         isNew = false
         noises = events.compactMap(Self.noise)
+        for case .hits(let into) in events { if case .deer(let id) = into.what { prey = id } }
         let isAtIt = player.isAiming || player.isThrowing
         stays = player.isThrowing || thrown.isInTheAir ? Self.lingers : player.velocity == .zero ? max(stays - seconds, 0) : 0
         let isClose = isAtIt || stays > 0
@@ -83,6 +86,20 @@ final class Spearing {
         case .drops(let at): return (.pole, SIMD2(at.x, at.z))
         case .lies: return nil
         }
+    }
+
+    /// Somebody has it again.
+    func take() {
+        thrown.take()
+        prey = nil
+    }
+
+    /// The animal that it was in is not there any more.
+    /// - Returns: where it lies now, if it was in one.
+    func drop() -> SIMD2<Double>? {
+        guard prey != nil else { return nil }
+        prey = nil
+        return thrown.lie(on: ground)
     }
 
     /// How they get it from where it is.

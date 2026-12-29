@@ -5,14 +5,16 @@ import Testing
 @testable import FarshoreKit
 
 /// What a deer looks like while it does what it does.
-struct DeerBodyTests {
+///
+/// On the main thread, because it makes shapes and what they are made of: see `SCNTransaction.workedOff`.
+@MainActor struct DeerBodyTests {
     private func body(_ kind: Deer.Kind = .doe) throws -> DeerBody {
         DeerBody(try #require(DeerModel(kind, in: .module)), paint: SCNMaterial(), startingAt: 3)
     }
     private func deer(_ doing: Deer.Doing, at place: SIMD2<Double> = SIMD2(10, 20), heading: Double = 0.7) -> Deer {
         Deer(id: 0, kind: .doe, herd: 0, place: place, heading: heading, doing: doing)
     }
-    private static let picture = 1.0 / 30
+    nonisolated private static let picture = 1.0 / 30
     private static let feet = ["forehoofL", "forehoofR", "hindhoofL", "hindhoofR"]
 
     /// Where its hooves are, in the world.
@@ -403,6 +405,35 @@ struct DeerBodyTests {
         for bone in ["scapula", "femur"] { #expect(try at(bone + hit).y > at(bone + other).y + 0.08, "its \(bone)") }
         let points = skin(body, every: 3).map(\.at.y), deepest = try #require(points.min())
         #expect(deepest > 4.95 && deepest < 5.03 && points.filter { $0 < 5.05 }.count > 20, "\(deepest) m")
+    }
+
+    /// **It lies where the rules have it**, which know nothing of its body: that is where somebody walks round it, and where their hands go. By then
+    /// nothing of it moves any more.
+    @Test(arguments: Deer.Kind.allCases, [(1.1, 0.0), (-1.1, 0), (2.6, 0), (-2.6, 0), (1.1, 0.35), (-1.1, 0.35)]) func itLiesWhereTheRulesHaveIt(kind: Deer.Kind, from: (way: Double, slope: Double)) throws {
+        let body = try body(kind), turned = 0.7 + from.way
+        func ground(_ at: SIMD2<Double>) -> Double { 5 + (at.x - 10) * from.slope }
+        var deer = deer(.minds(9))
+        live(body, deer, 2, ground: ground)
+        deer.minds = deer.place + SIMD2(sin(turned), cos(turned)) * 9
+        func at(_ name: String) throws -> SIMD3<Float> { body.bones[try #require(body.model.figure.bone(name))].simdWorldPosition }
+        var step = 0
+        while !deer.isDown {
+            deer.doing = .falls(Double(step) * Self.picture)
+            live(body, deer, ground: ground)
+            step += 1
+        }
+        let trunk = deer.trunk, was = body.bones.map(\.simdWorldPosition)
+        for (bone, along) in [("hips", -Deer.Trunk.half), ("chest", Deer.Trunk.half)] {
+            let there = try at(bone), meant = trunk.middle + trunk.along * along, off = simd_distance(SIMD2(Double(there.x), Double(there.z)), meant)
+            #expect(off < 0.09, "its \(bone) are \(off) m from there")
+            // The skin over them is as high as somebody's hand is then.
+            let high = Double(there.y) - ground(SIMD2(Double(there.x), Double(there.z)))
+            #expect((0.09...0.22).contains(high), "\(high) m")
+        }
+        deer.doing = .falls(9)
+        live(body, deer, 0.5, ground: ground)
+        let went = zip(body.bones.map(\.simdWorldPosition), was).map { simd_distance($0, $1) }.max()!
+        #expect(went < 0.01, "it went on for \(went) m")
     }
 
     /// Where a spear hits it is where it is seen, whatever it does: `SpearRules` knows nothing of its body. A hand's breadth beside it is

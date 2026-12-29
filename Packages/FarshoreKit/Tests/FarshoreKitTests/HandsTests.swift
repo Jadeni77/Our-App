@@ -441,7 +441,7 @@ struct HandsTests {
     /// their back, the way those lie, and no longer than they are. One picture later it is one of
     /// them, and nobody should see it jump.
     @Test(arguments: Person.Who.allCases) func aStickEndsUpInTheBundle(_ who: Person.Who) throws {
-        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.wood])
+        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.bundle])
         for angle in [0.2, 1.2, 2.4] as [Float] {
             somebody.stand()
             somebody.person.perform(.stick)
@@ -462,7 +462,7 @@ struct HandsTests {
     /// is, and there it is taken away in the same picture. The fire has it in the picture in which
     /// they are there, so in that one it is out of their hand.
     @Test(arguments: Person.Who.allCases) func aStickForAFireComesOutOfTheBundle(_ who: Person.Who) throws {
-        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.wood]), looks: [Handy.Look]
+        let somebody = try Handy(who), bundle = try #require(somebody.harness.loads[.bundle]), looks: [Handy.Look]
         var off = Float.infinity
         somebody.person.perform(.stoke)
         for _ in 0..<90 {

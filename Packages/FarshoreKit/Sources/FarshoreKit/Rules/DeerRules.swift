@@ -35,6 +35,18 @@ enum DeerRules {
     /// Metres. Nearer than that nobody gets who is on their feet.
     static let tooNear = 4.0
 
+    // MARK: - One that has been hit
+
+    /// Seconds until all of it is on the ground.
+    static let falling = 1.7
+    /// And from when somebody has taken it until there is another one in its place: three days for whoever is there all the time.
+    static let away: TimeInterval = 3 * SessionClock.dayLength
+
+    /// Which of those that somebody has taken there are not at that moment.
+    static func missing(_ taken: [Int: Date], at now: Date) -> Set<Int> {
+        Set(taken.filter { (0..<away).contains(now.timeIntervalSince($0.value)) }.keys)
+    }
+
     // MARK: - How fast
 
     static let walk = 1.08, trot = 3.4, canter = 4.8, flight = 8.3

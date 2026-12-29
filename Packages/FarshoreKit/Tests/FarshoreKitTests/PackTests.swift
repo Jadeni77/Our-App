@@ -19,17 +19,17 @@ private func places(_ geometry: SCNGeometry?) throws -> [SIMD3<Float>] {
     return try places(load.geometry).map { simd_make_float3(load.simdWorldTransform * SIMD4($0, 1)) }
 }
 
-/// Sticks in a bundle and stones in a sack, as they look.
+/// Sticks in a bundle, and stones and meat in a sack, as they look.
 @MainActor
 struct PackKitTests {
     /// **There are no numbers, so what is seen has to be right**: with each stick there is one
     /// more in the bundle, and those that were there lie as they lay.
     @Test func oneMoreStickIsOneMoreInTheBundle() throws {
         let kit = PackKit(try props(), in: .module)
-        #expect(kit.geometry(.wood, 0) == nil && kit.geometry(.stone, 0) == nil)
+        #expect(kit.geometry(.bundle, 0) == nil && kit.geometry(.sack, 0) == nil)
         // The sticks are the first thing it is made of, and the cords the second.
         func sticks(_ count: Int) throws -> [SIMD3<Float>] {
-            let geometry = try #require(kit.geometry(.wood, count)), all = try places(geometry)
+            let geometry = try #require(kit.geometry(.bundle, count)), all = try places(geometry)
             #expect(geometry.elements.count == 2)
             let faces = geometry.elements[0], used = faces.data.withUnsafeBytes { raw in Set((0..<faces.primitiveCount * 3).map { raw.loadUnaligned(fromByteOffset: $0 * faces.bytesPerIndex, as: UInt32.self) }) }
             return all.enumerated().filter { used.contains(UInt32($0.offset)) }.map(\.element)
@@ -50,37 +50,45 @@ struct PackKitTests {
         }
     }
 
-    /// Each stone makes the sack hang rounder.
+    /// Each stone makes the sack hang rounder, and so does each piece of meat.
     @Test func oneMoreStoneIsMoreInTheSack() throws {
         let kit = PackKit(try props(), in: .module)
         var before: Float = 0
-        for count in 1...PackRules.most {
-            let points = try places(kit.geometry(.stone, count)).filter { $0.y < -0.03 }
+        for count in 1...PackKit.Load.sack.most {
+            let points = try places(kit.geometry(.sack, count)).filter { $0.y < -0.03 }
             let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), room = (high.x - low.x) * (high.z - low.z)
             #expect(room > before, "\(count) stones take up \(room), one less \(before)")
             before = room
         }
+        #expect(kit.geometry(.sack, 40) === kit.geometry(.sack, PackKit.Load.sack.most))
+    }
+
+    /// What goes where, and how much of it that can be.
+    @Test func sticksGoIntoTheBundleAndTheRestIntoTheSack() {
+        let all = Stock(wood: 3, stone: 2, meat: 4)
+        #expect(PackKit.Load.bundle.count(in: all) == 3 && PackKit.Load.sack.count(in: all) == 6)
+        #expect(PackKit.Load.bundle.most == PackRules.most && PackKit.Load.sack.most == 2 * PackRules.most)
     }
 
     /// **Nothing is made while somebody is looking.** What the first of them was made of is what
     /// every other is made of. But it is a shape of its own with its own paint, because what is
     /// wet on the one is dry on the other.
-    @Test(arguments: Supply.allCases) func aSecondOneCostsNothing(_ supply: Supply) throws {
+    @Test(arguments: PackKit.Load.allCases) func aSecondOneCostsNothing(_ load: PackKit.Load) throws {
         let one = PackKit(try props(), in: .module), other = PackKit(try props(), in: .module)
-        for count in 1...PackRules.most {
-            let a = try #require(one.geometry(supply, count)), b = try #require(other.geometry(supply, count))
+        for count in 1...load.most {
+            let a = try #require(one.geometry(load, count)), b = try #require(other.geometry(load, count))
             #expect(a !== b && a.sources(for: .vertex)[0] === b.sources(for: .vertex)[0])
             #expect(zip(a.materials, b.materials).allSatisfy { $0 !== $1 } && a.materials.count == a.elements.count)
         }
     }
 
     /// It is made to lie on a back, or on the ground.
-    @Test(arguments: Supply.allCases, [1, 4, PackRules.most]) func itLiesAgainstWhatIsBehindIt(_ supply: Supply, _ count: Int) throws {
-        let points = try places(PackKit(try props(), in: .module).geometry(supply, count)), back = points.map(\.z).max()!
+    @Test(arguments: PackKit.Load.allCases, [1, 4, 8, 16]) func itLiesAgainstWhatIsBehindIt(_ load: PackKit.Load, _ count: Int) throws {
+        let points = try places(PackKit(try props(), in: .module).geometry(load, count)), back = points.map(\.z).max()!
         #expect(back < 0.025 && back > -0.02, "\(back)")
         #expect(points.map(\.z).min()! < -0.03)
         let long = points.map(\.y)
-        #expect(supply == .wood ? long.max()! < PackKit.half + 0.05 && long.min()! > -PackKit.half - 0.05 : long.min()! > -PackKit.deep - 0.02)
+        #expect(load == .bundle ? long.max()! < PackKit.half + 0.05 && long.min()! > -PackKit.half - 0.05 : long.min()! > -PackKit.deep - 0.02)
     }
 }
 
@@ -109,6 +117,15 @@ struct HarnessTests {
 
     private func body(_ person: Person) throws -> SCNNode {
         try #require(person.node.childNodes.first { $0.skinner != nil && $0.castsShadow })
+    }
+
+    /// The stone that they bring for it is the one that is in it afterwards.
+    @Test(arguments: Tool.allCases) func theStoneTheyBringIsTheOneThatGoesIn(tool: Tool) throws {
+        let harness = try someone(.woman).harness
+        harness.making = (tool, 1)
+        let stone = try #require(harness.chip(of: tool)), whole = try #require((tool == .axe ? harness.axe : harness.spear).geometry), (one, other) = (try places(stone), try places(whole))
+        #expect(whole.elements.count == 2 && stone.elements.map(\.data) == whole.elements.suffix(1).map(\.data))
+        #expect(one == other)
     }
 
     /// Whoever goes to bed wet is dry when they get up: it is a whole night for their clothes as well.
@@ -150,8 +167,8 @@ struct HarnessTests {
     /// so that the bundle and the sack are not in each other's way.
     @Test(arguments: Person.Who.allCases) func eachStrapGoesOverAShoulderToTheOtherHip(_ who: Person.Who) throws {
         let (person, harness) = try someone(who), tall = Float(person.tall)
-        for (supply, side) in [(Supply.wood, Float(1)), (.stone, -1)] {
-            let points = try posed(try #require(harness.straps[supply]))
+        for (load, side) in [(PackKit.Load.bundle, Float(1)), (.sack, -1)] {
+            let points = try posed(try #require(harness.straps[load]))
             let top = try #require(points.max { $0.y < $1.y }), bottom = try #require(points.min { $0.y < $1.y })
             #expect(top.x * side > 0.04 && bottom.x * side < -0.08, "\(top), \(bottom)")
             #expect(top.y > tall * 0.76 && top.y < tall * 0.88 && bottom.y > tall * 0.44 && bottom.y < tall * 0.62, "\(top.y / tall), \(bottom.y / tall)")
@@ -165,21 +182,21 @@ struct HarnessTests {
         if seconds > 0 { person.perform(.gather) }
         for _ in 0..<Int(seconds * 30) { person.live(travelled: 0, seconds: 1.0 / 30, gaze: 0) { _ in 0 } }
         let skin = try posed(try body(person), every: 5)
-        for supply in Supply.allCases {
-            let gaps = try posed(try #require(harness.straps[supply]), every: 41).map { place in skin.map { simd_distance_squared($0, place) }.min()!.squareRoot() }
-            #expect(gaps.max()! < 0.13, "the strap of the \(supply) is \(gaps.max()!) m off")
+        for load in PackKit.Load.allCases {
+            let gaps = try posed(try #require(harness.straps[load]), every: 41).map { place in skin.map { simd_distance_squared($0, place) }.min()!.squareRoot() }
+            #expect(gaps.max()! < 0.13, "the strap of the \(load) is \(gaps.max()!) m off")
         }
     }
 
     /// The bundle and the sack are behind them, and neither is in their back.
-    @Test(arguments: Person.Who.allCases) func whatTheyCarryIsOnTheirBack(_ who: Person.Who) throws {
+    @Test(arguments: Person.Who.allCases, [0, PackRules.most]) func whatTheyCarryIsOnTheirBack(_ who: Person.Who, meat: Int) throws {
         let (person, harness) = try someone(who)
-        harness.show(Stock(wood: PackRules.most, stone: PackRules.most))
+        harness.show(Stock(wood: PackRules.most, stone: PackRules.most, meat: meat))
         let skin = try posed(try body(person), every: 3)
-        for supply in Supply.allCases {
-            let at = try whole(harness.loads[supply]), middle = at.reduce(.zero, +) / Float(at.count)
+        for load in PackKit.Load.allCases {
+            let at = try whole(harness.loads[load]), middle = at.reduce(.zero, +) / Float(at.count)
             let back = try #require(skin.filter { abs($0.x - middle.x) < 0.07 && abs($0.y - middle.y) < 0.07 }.map(\.z).min())
-            #expect(middle.z < back - 0.02, "the \(supply) is at \(middle), their back at \(back)")
+            #expect(middle.z < back - 0.02, "the \(load) is at \(middle), their back at \(back)")
             #expect(middle.y > Float(person.tall) * 0.35 && middle.y < Float(person.tall) * 0.8)
         }
     }
@@ -229,7 +246,7 @@ struct HarnessTests {
     /// one as for the other.
     @Test func whoHasAnAxeIsSeenToHaveOne() throws {
         let (_, harness) = try someone(.woman)
-        let strap = try #require(harness.straps[.stone]), sack = try #require(harness.loads[.stone])
+        let strap = try #require(harness.straps[.sack]), sack = try #require(harness.loads[.sack])
         func seen() -> [Bool] { [harness.axe, harness.loop, strap, sack].map { !$0.isHidden } }
         #expect(seen() == [false, false, false, false])
         harness.show(.none, tools: [.axe])
@@ -260,7 +277,7 @@ struct HarnessTests {
         #expect(grip.x > shoulder.x && grip.x < 0, "\(grip), their shoulder at \(shoulder)")
         #expect(foot.y > tall * 0.3 && along.y > 0.9, "from \(foot) that way: \(along)")
         // What there is right under it, and how far off that it is.
-        let under = try posed(try body(person)) + (wood > 0 ? try some(try #require(harness.loads[.wood]), every: 1) : [])
+        let under = try posed(try body(person)) + (wood > 0 ? try some(try #require(harness.loads[.bundle]), every: 1) : [])
         let gaps = under.map { gap($0, foot, foot + along * Spear.long) - Spear.thick / 2 }.sorted()
         #expect(gaps[0] > -0.002 && gaps[0] < 0.015, "\(gaps[0]) m off")
     }
@@ -337,7 +354,7 @@ struct HarnessTests {
 
     /// The loop is round the handle and on the strap, or the axe would be held by nothing.
     @Test(arguments: Person.Who.allCases) func theAxeHangsFromTheStrap(_ who: Person.Who) throws {
-        let (_, harness) = try someone(who), loop = try whole(harness.loop), strap = try posed(try #require(harness.straps[.stone]))
+        let (_, harness) = try someone(who), loop = try whole(harness.loop), strap = try posed(try #require(harness.straps[.sack]))
         let lies = harness.axe.simdWorldTransform, foot = simd_make_float3(lies.columns.3), top = simd_make_float3(lies * SIMD4(0, Axe.long, 0, 1))
         let middle = loop.reduce(.zero, +) / Float(loop.count)
         // Below the hand that takes it from there.
@@ -349,26 +366,39 @@ struct HarnessTests {
     /// Nobody who carries nothing has an empty sack on them.
     @Test func nothingOfItIsSeenWithNothingInIt() throws {
         let (_, harness) = try someone(.woman)
-        func isSeen(_ supply: Supply) throws -> Bool {
-            let nodes = [try #require(harness.straps[supply]), try #require(harness.loads[supply])]
+        func isSeen(_ load: PackKit.Load) throws -> Bool {
+            let nodes = [try #require(harness.straps[load]), try #require(harness.loads[load])]
             #expect(nodes[0].isHidden == nodes[1].isHidden)
             return !nodes[0].isHidden
         }
-        #expect(try !isSeen(.wood) && !isSeen(.stone))
+        #expect(try !isSeen(.bundle) && !isSeen(.sack))
         harness.show(Stock(wood: 2))
-        #expect(try isSeen(.wood) && !isSeen(.stone))
-        harness.show(Stock(stone: 1))
-        #expect(try !isSeen(.wood) && isSeen(.stone))
-        harness.show(.none)
-        #expect(try !isSeen(.wood) && !isSeen(.stone))
+        #expect(try isSeen(.bundle) && !isSeen(.sack))
+        for one in [Stock(stone: 1), Stock(meat: 1)] {
+            harness.show(one)
+            #expect(try !isSeen(.bundle) && isSeen(.sack))
+            harness.show(.none)
+            #expect(try !isSeen(.bundle) && !isSeen(.sack))
+        }
+    }
+
+    /// A piece of meat instead of a stone is as much in the sack, and one more of the one or the other is more.
+    @Test func whatIsInTheSackIsSeenOnIt() throws {
+        let (_, harness) = try someone(.woman)
+        func shape(_ stock: Stock) -> SCNGeometry? {
+            harness.show(stock)
+            return harness.loads[.sack]?.geometry
+        }
+        let two = shape(Stock(stone: 2)), three = shape(Stock(stone: 2, meat: 1))
+        #expect(two !== three && three === shape(Stock(meat: 3)) && two === shape(Stock(stone: 1, meat: 1)))
     }
 
     /// Two phones can use the last of it before they hear of each other, and old stores can hold
     /// more than fits.
     @Test func itShowsWhatThereIsRoomFor() throws {
         let (_, harness) = try someone(.woman)
-        harness.show(Stock(wood: -2, stone: 40))
-        #expect(harness.shown == Stock(wood: 0, stone: PackRules.most))
+        harness.show(Stock(wood: -2, stone: 40, meat: 9))
+        #expect(harness.shown == Stock(wood: 0, stone: PackRules.most, meat: PackRules.most))
     }
 }
 
@@ -383,8 +413,8 @@ struct HeapTests {
         #expect(heap.isHidden)
         heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4)), on: terrain)
         #expect(!heap.isHidden)
-        for supply in Supply.allCases {
-            let at = try whole(heap.loads[supply]), middle = at.reduce(.zero, +) / Float(at.count)
+        for load in PackKit.Load.allCases {
+            let at = try whole(heap.loads[load]), middle = at.reduce(.zero, +) / Float(at.count)
             #expect(simd_distance(SIMD2(middle.x, middle.z), SIMD2(20, 30)) < 0.5)
             let over = at.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
             #expect(over.min()! > -0.04 && over.min()! < 0.02 && over.max()! < 0.25, "\(over.min()!) to \(over.max()!) over it")
@@ -408,16 +438,16 @@ struct HeapTests {
     @Test func onTheSeaItIsOnTheSea() throws {
         let heap = try heap(), terrain = Ground.drawn(seaLevel: 12) { _, _ in 8 }
         heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5)), on: terrain)
-        let bundle = try #require(heap.loads[.wood])
+        let bundle = try #require(heap.loads[.bundle])
         #expect(abs(bundle.simdWorldPosition.y - 12) < 0.05)
     }
 
     @Test func thereIsNothingInItThatTheyDidNotHave() throws {
         let heap = try heap(), terrain = Ground.flat()
         heap.show(Dropped(x: 20, z: 30, stock: Stock(stone: 2)), on: terrain)
-        #expect(heap.loads[.wood]?.isHidden == true && heap.loads[.stone]?.isHidden == false)
+        #expect(heap.loads[.bundle]?.isHidden == true && heap.loads[.sack]?.isHidden == false)
         heap.show(Dropped(x: 25, z: 30, stock: Stock(wood: 2)), on: terrain)
-        #expect(heap.loads[.wood]?.isHidden == false && heap.loads[.stone]?.isHidden == true)
+        #expect(heap.loads[.bundle]?.isHidden == false && heap.loads[.sack]?.isHidden == true)
     }
 
     /// They have it again, and then it is left there once more.

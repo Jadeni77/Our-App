@@ -30,13 +30,34 @@ struct LeftoversTests {
 /// The game draws all the time, and every picture works off whatever any thread has changed. A run of
 /// all tests can draw nothing for minutes, and threads end meanwhile. Among them are the test library's
 /// own, where it lets go of a suite and of all that was in there. So this does what a picture does.
+///
+/// It also stops a run that takes up far more than any should: that filled a whole disk before anybody noticed, and a machine with little memory
+/// stops it without a word. The likeliest reason is a suite with a whole island in each of its tests: see `FewAtATime`.
 enum Heartbeat {
+    private static let most = 3_000
+
     static let isOn: Bool = {
-        let heart = Thread { while true { SCNTransaction.workedOff {}; Thread.sleep(forTimeInterval: 0.05) } }
+        let heart = Thread {
+            while true {
+                SCNTransaction.workedOff {}
+                let taken = Self.taken
+                guard taken < most else { fatalError("The tests take up \(taken) MB. Which suite is not .fewAtATime?") }
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
         heart.name = "farshore.test.heartbeat"
         heart.start()
         return true
     }()
+
+    /// Megabytes, as the system counts them when it has too few.
+    static var taken: Int {
+        var info = task_vm_info_data_t(), many = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let answer = withUnsafeMutablePointer(to: &info) { info in
+            info.withMemoryRebound(to: integer_t.self, capacity: Int(many)) { task_info(task_self_trap(), task_flavor_t(TASK_VM_INFO), $0, &many) }
+        }
+        return answer == KERN_SUCCESS ? Int(info.phys_footprint / 1_048_576) : 0
+    }
 }
 
 /// Whether a thread has changed something since it last worked everything off itself.

@@ -134,6 +134,20 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拿回長矛" } }
       }
     },
+    "farshore.action.takeMeat" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take meat" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取肉" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取肉" } }
+      }
+    },
+    "farshore.action.roast" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Roast and eat" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "烤肉吃" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "烤肉吃" } }
+      }
+    },
     "farshore.action.throwSpear" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Throw spear" } },
@@ -260,6 +274,20 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "石頭：%1$lld/%2$lld" } }
       }
     },
+    "farshore.pack.meat" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Meat: %lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "肉：%lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "肉：%lld" } }
+      }
+    },
+    "farshore.pack.meat.of" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Meat: %1$lld of %2$lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "肉：%1$lld/%2$lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "肉：%1$lld/%2$lld" } }
+      }
+    },
     "farshore.pack.axe" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Axe" } },
@@ -321,6 +349,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make a spear from three sticks and a stone. Hold its button to aim, and let go to throw it." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用三根树枝和一块石头可以做一支长矛。\n按住长矛按钮瞄准，松手就能投出去。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用三根樹枝和一塊石頭可以做一支長矛。\n按住長矛按鈕瞄準，鬆手就能投出去。" } }
+      }
+    },
+    "farshore.need.meat.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A deer gives you 4 pieces of meat. When you're hungry, roast one at a burning fire." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "一头鹿能取 4 块肉。\n饿了的时候，在燃烧的火堆旁烤一块吃。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "一頭鹿能取 4 塊肉。\n餓了的時候，在燃燒的火堆旁烤一塊吃。" } }
       }
     },
     "farshore.need.shelter.first" : {
@@ -930,6 +965,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "A spear takes 3 sticks and 1 stone. Hold its button and drag to aim, and let go to throw it. Then walk over and pick it up again." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做一支长矛需要 3 根树枝和 1 块石头。按住长矛按钮并拖动来瞄准，松手投出。投出后记得走过去捡回来。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做一支長矛需要 3 根樹枝和 1 塊石頭。按住長矛按鈕並拖動來瞄準，鬆手投出。投出後記得走過去撿回來。" } }
+      }
+    },
+    "farshore.guide.meat" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A deer gives you 4 pieces of meat, and you can carry 8. When you're hungry, tap the button next to a burning fire to roast one and eat it. It fills you more than berries." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "一头鹿能取 4 块肉，最多带 8 块。饿了的时候，在燃烧的火堆旁点一下按钮就能烤一块吃，比浆果更能填饱肚子。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "一頭鹿能取 4 塊肉，最多帶 8 塊。餓了的時候，在燃燒的火堆旁點一下按鈕就能烤一塊吃，比漿果更能填飽肚子。" } }
       }
     },
     "farshore.guide.logs" : {

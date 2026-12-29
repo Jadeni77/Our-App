@@ -304,7 +304,55 @@ struct Campfire: View {
     @ViewBuilder private var stick: some View { if isLine { Stick().stroke(lineWidth: 1) } else { Stick() } }
 }
 
-/// So many sticks and so many stones, drawn and not counted: one for each that is there, and
+/// The leg of a deer as it is carried off: the face that it was cut off at, and the bone at the other end.
+struct Haunch: Shape {
+    /// Its width by its height, lying down.
+    static let shape: CGFloat = 1.62
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        let line = box.height
+        var meat = Path()
+        meat.move(to: at(0.16, 0.02))
+        meat.addCurve(to: at(0.74, 0.42), control1: at(0.40, -0.02), control2: at(0.56, 0.36))
+        meat.addLine(to: at(0.74, 0.62))
+        meat.addCurve(to: at(0.16, 0.98), control1: at(0.60, 0.80), control2: at(0.40, 1.04))
+        meat.addCurve(to: at(0.16, 0.02), control1: at(-0.05, 0.98), control2: at(-0.05, 0.02))
+        meat.closeSubpath()
+        var shaft = Path()
+        shaft.move(to: at(0.70, 0.52))
+        shaft.addLine(to: at(0.93, 0.52))
+        var bone = shaft.strokedPath(StrokeStyle(lineWidth: line * 0.15))
+        for y in [0.40, 0.64] as [CGFloat] {
+            let middle = at(0.945, y), r = line * 0.125
+            bone = bone.union(Path(ellipseIn: CGRect(x: middle.x - r, y: middle.y - r, width: 2 * r, height: 2 * r)))
+        }
+        // The face has a line round it, and the bone in the middle.
+        var face = Path()
+        face.move(to: at(0.175, 0.06))
+        face.addCurve(to: at(0.175, 0.94), control1: at(0.345, 0.10), control2: at(0.345, 0.90))
+        let core = Path(ellipseIn: CGRect(x: at(0.105, 0).x, y: at(0, 0.41).y, width: box.width * 0.085, height: box.height * 0.18))
+        let gap = meat.strokedPath(StrokeStyle(lineWidth: line * 0.11, lineJoin: .round))
+        return meat.subtracting(face.strokedPath(StrokeStyle(lineWidth: line * 0.065, lineCap: .round))).subtracting(core)
+            .union(bone.subtracting(meat).subtracting(gap))
+    }
+}
+
+/// What is done with it.
+struct HaunchOverAFire: View {
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height), wide = side * 0.98
+            ZStack {
+                Image(systemName: "flame.fill").resizable().scaledToFit().frame(height: side * 0.48).offset(x: -side * 0.13, y: side * 0.33)
+                Haunch().frame(width: wide, height: wide / Haunch.shape).rotationEffect(.degrees(-6)).offset(y: -side * 0.25)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+}
+
+/// So many sticks, stones and pieces of meat, drawn and not counted: one for each that is there, and
 /// the outline of one for each that is wanting.
 struct StockRow: View {
     let have: Stock
@@ -314,17 +362,18 @@ struct StockRow: View {
     /// Everything they have, and no more than could be carried.
     init(_ carried: Stock) {
         have = carried
-        places = Stock(wood: min(carried.wood, PackRules.most), stone: min(carried.stone, PackRules.most))
+        places = Supply.allCases.reduce(into: .none) { $0[$1] = min(carried[$1], PackRules.most) }
     }
 
     /// What the button has to show for what it uses up. For something that is built from so
     /// many of each, that many places. For a stick on a fire, all the sticks there are to put
-    /// on it, or the one that is missing.
+    /// on it, or the one that is missing. For a piece of meat over it, all the pieces there are.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
         case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .take, .takeBack, .takeSpear, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
+        case .roast: (have, places) = (carried, Stock(meat: min(carried.meat, PackRules.most)))
+        case .take, .takeBack, .takeSpear, .takeMeat, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
         }
     }
 
@@ -362,6 +411,7 @@ private struct SupplyMark: View {
         switch supply {
         case .wood: mark(Stick()).frame(width: 7.5, height: 18)
         case .stone: mark(Stone()).frame(width: 14, height: 12)
+        case .meat: mark(Haunch()).frame(width: 12.5 * Haunch.shape, height: 12.5)
         }
     }
 
@@ -381,8 +431,7 @@ struct PackView: View {
 
     var body: some View {
         VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 9) {
-            if carried.wood > 0 { StockRow(Stock(wood: carried.wood)) }
-            if carried.stone > 0 { StockRow(Stock(stone: carried.stone)) }
+            ForEach(Supply.allCases.filter { carried[$0] > 0 }, id: \.self) { supply in StockRow(Supply.allCases.reduce(into: .none) { $0[$1] = $1 == supply ? carried[$1] : 0 }) }
             if isFull { Text("farshore.pack.full", bundle: .module).lettering(17, .medium, relativeTo: .body).tracking(1).padding(.top, 2) }
         }
         .foregroundStyle(Theme.bone)

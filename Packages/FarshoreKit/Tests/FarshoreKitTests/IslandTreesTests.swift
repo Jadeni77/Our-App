@@ -10,6 +10,7 @@ import Testing
 /// How a tree is struck, how it falls and what there is to see of that have their own suites. This one is
 /// about who is asked, what is written down, and what the picture does meanwhile.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandTreesTests: DrivesAnIsland {
     /// Somebody at a tree, with an axe or without one.
     private struct Wood {

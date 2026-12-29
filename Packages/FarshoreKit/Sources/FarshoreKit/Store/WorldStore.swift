@@ -373,6 +373,25 @@ public final class WorldStore {
         })
     }
 
+    // MARK: - Deer
+
+    /// They have taken so much meat from that deer, and it is not on the island any more. One save: neither is there without the other.
+    public func take(_ meat: Stock, ofDeer id: Int, worldID: UUID, now: Date) throws {
+        context.insert(FarshoreGather(id: UUID(), worldID: worldID, kind: FarshoreGather.deer + String(id), amount: 1, createdAt: now))
+        write(gathered: meat, worldID: worldID, now: now)
+        try commit()
+    }
+
+    /// Which deer somebody has taken, and when. How long another one takes to come in its place is not for the store to say.
+    public func takenDeer(worldID: UUID) throws -> [Int: Date] {
+        let word = FarshoreGather.deer
+        let rows = try context.fetch(FetchDescriptor<FarshoreGather>(predicate: #Predicate { $0.worldID == worldID && $0.kind.starts(with: word) }))
+        return rows.reduce(into: [:]) { taken, row in
+            guard let id = Int(row.kind.dropFirst(word.count)) else { return }
+            taken[id] = max(taken[id] ?? row.createdAt, row.createdAt)
+        }
+    }
+
     /// Tombstones, never deletes.
     ///
     /// Looks the rows up by id in **this store's current context** instead of

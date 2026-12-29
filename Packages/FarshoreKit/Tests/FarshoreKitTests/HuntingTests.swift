@@ -9,122 +9,8 @@ import Testing
 /// How it flies is tested in `SpearRulesTests`, how it lies there in `ThrownSpearTests`, and how somebody throws it in `AimingTests` and `ThrowingTests`. This is
 /// about whether all of that is one thing when it is played.
 @MainActor
+@Suite(.fewAtATime)
 struct HuntingTests: DrivesAnIsland {
-    /// Somebody with a spear, in the open, and as many deer as a test wants, over there.
-    @MainActor private final class Hunt {
-        let isle: Isle, heard: Heard, sound: Recorder
-        /// Where the deer are, and which way that is from whoever hunts them.
-        private(set) var spot = SIMD2<Double>.zero, way = 0.0
-        var engine: IslandEngine { isle.engine }
-        var player: PlayerNode { engine.player }
-        var deer: [Deer] { engine.fauna.life.deer }
-        var spear: ThrownSpear { engine.spearing.thrown }
-        /// Where it is, if it is not on their back.
-        var thrown: Belongings.Thrown? { engine.driver.belongings.thrown }
-        var lies: SIMD2<Double>? { if case .lies(let spot)? = thrown { spot } else { nil } }
-        /// How far the camera is from their back.
-        var away: Double { simd_distance(SIMD3<Double>(engine.camera.simdWorldPosition), SIMD3(player.worldX, Double(player.position.y) + 1.5, player.worldZ)) }
-
-        init(_ isle: Isle, _ heard: Heard, _ sound: Recorder) {
-            (self.isle, self.heard, self.sound) = (isle, heard, sound)
-            isle.keepTime()
-        }
-
-        /// So many deer in the meadow, with their side to somebody who stands so far from there, and there is nothing between them.
-        func stand(_ away: Double, from many: Int, _ doing: Deer.Doing = .grazes(1e6)) throws {
-            let solid = engine.obstacles, terrain = isle.terrain
-            func at(_ way: Double, _ off: Double) -> SIMD2<Double> { spot - SIMD2(sin(way), cos(way)) * off }
-            spot = deer[0].place
-            let ways: StrideTo<Double> = stride(from: 0, to: 2 * .pi, by: 0.1)
-            way = try #require(ways.first { way in
-                stride(from: -6.0, through: away + 1, by: 0.5).allSatisfy { (off: Double) -> Bool in
-                    let there = at(way, off)
-                    return terrain.height(atX: there.x, z: there.y) > terrain.definition.seaLevel + 0.4 && solid.isClear(x: there.x, z: there.y, radius: 0.7)
-                }
-            }, "there is no way there")
-            var some = Array(deer.prefix(many))
-            for n in some.indices {
-                some[n].place = spot + SIMD2(cos(way), -sin(way)) * 3 * Double(n)
-                (some[n].heading, some[n].doing) = (way + .pi / 2, doing)
-            }
-            engine.fauna.pose(some)
-            let place = at(way, away)
-            player.place(x: place.x, z: place.y, facing: way, on: terrain)
-            engine.write { [way] in ($0.heading, $0.pitch) = (way, 0) }
-            isle.wait(0.5) { false }
-        }
-
-        /// Turns the view until that is in the middle of it, as somebody does with their thumb.
-        func look(at there: () -> SIMD3<Double>, for seconds: Double = 1.2) {
-            isle.wait(seconds) {
-                let off = simd_normalize(there() - SIMD3<Double>(engine.camera.simdWorldPosition))
-                engine.write { ($0.heading, $0.pitch, $0.isLooking) = (atan2(off.x, off.z), -asin(off.y), true) }
-                return false
-            }
-        }
-        /// They aim at that, and have drawn back.
-        func aim(at there: () -> SIMD3<Double>) throws {
-            engine.ask(.aim)
-            look(at: there, for: 0.6)
-            try #require(isle.wait(3) { player.isReady } != nil, "they never drew back")
-            look(at: there, for: 0.6)
-        }
-        /// It has come down over there, where nobody is, and they stand two metres from it, on one of the four sides of it that there is room on.
-        func lose(side: Int) throws {
-            try stand(12, from: 0)
-            try aim { self.ground(0) }
-            engine.ask(.letGo)
-            try #require(isle.wait(3) { lies != nil } != nil)
-            try come(side: side)
-        }
-        func come(side: Int) throws {
-            let spot = try #require(lies), solid = engine.obstacles
-            func isOpen(_ way: Double) -> Bool {
-                [0.5, 1, 1.5, 2].allSatisfy { (off: Double) -> Bool in
-                    let at = spot + SIMD2(sin(way), cos(way)) * off
-                    return solid.isClear(x: at.x, z: at.y, radius: Obstacles.body)
-                }
-            }
-            let all: [Double] = (0..<32).map { Double($0) * .pi / 16 }, ways = all.filter(isOpen)
-            try #require(ways.count > 8, "there is no room round it")
-            let way = ways[side * ways.count / 4]
-            player.place(x: spot.x + 2 * sin(way), z: spot.y + 2 * cos(way), facing: way + .pi, on: isle.terrain)
-            engine.write { ($0.heading, $0.pitch) = (way + .pi, 0) }
-            isle.wait(0.5) { false }
-        }
-        /// Where its two ends are, over there or on them, whichever there is to see. It is never in both places, and never in neither.
-        func ends() throws -> [SIMD3<Double>] {
-            let own = isle.harness.spear
-            try #require(own.isHidden != spear.isHidden, own.isHidden ? "it is nowhere" : "there are two of it")
-            let lie = own.isHidden ? spear.lie : own.simdWorldTransform
-            return [0, Spear.long].map { SIMD3<Double>(simd_make_float3(lie * SIMD4(0, $0, 0, 1))) }
-        }
-        /// How far either of its ends gets from one picture to the next at most until it hangs on their back.
-        func watch(_ seconds: Double = 8) throws -> (jump: Double, after: Double?) {
-            var last = try ends(), most = 0.0, time = 0.0
-            while time < seconds {
-                isle.frame()
-                time += isle.pace
-                let now = try ends()
-                most = max(most, zip(now, last).map { simd_distance($0, $1) }.max()!)
-                last = now
-                if spear.isHidden, isle.harness.held == nil, player.errands.isEmpty { return (most, time) }
-            }
-            return (most, nil)
-        }
-        /// So far beyond the deer, or before them, on the ground.
-        func ground(_ off: Double) -> SIMD3<Double> {
-            let at = spot + SIMD2(sin(way), cos(way)) * off
-            return SIMD3(at.x, isle.terrain.height(atX: at.x, z: at.y), at.y)
-        }
-    }
-
-    private func hunt(tools: Set<Tool> = [.axe, .spear], with stock: Stock = Stock(wood: 2)) throws -> Hunt {
-        let terrain = try island(), sound = Recorder(), heard = Heard()
-        let engine = makeEngine(terrain, camp: try camp(with: stock, tools: tools), isDressed: true, sound: sound, heard: heard)
-        return Hunt(try Isle(engine, terrain, forage(on: terrain)), heard, sound)
-    }
-
     // MARK: - Making one
 
     /// **A spear is made where everybody can see it.** It is theirs at once. There is more and more of it in their hands, the view is on that side of
@@ -152,6 +38,22 @@ struct HuntingTests: DrivesAnIsland {
         #expect(isle.wait(3) { player.errands.isEmpty && player.person?.isBusy != true } != nil && !harness.spear.isHidden && harness.held == nil)
         engine.ask(.aim)
         #expect(isle.wait(3) { player.isReady } != nil, "they cannot throw it")
+    }
+
+    /// It has been in the pictures that nobody sees, as everything has that can be somewhere on the island: the first time that the graphics chip meets a
+    /// thing it stops for a moment, and that would be as it leaves their hand.
+    @Test func whatFliesIsNotNewWhenItFlies() throws {
+        let terrain = try island(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), isle = try Isle(engine, terrain, forage(on: terrain), isShown: false), spear = engine.spearing.thrown
+        var seen = 0
+        for _ in 0..<IslandEngine.framesUnseen {
+            isle.frame()
+            guard !spear.isHidden, spear.geometry != nil, spear.parent != nil, let lens = engine.camera.camera else { continue }
+            let at = engine.camera.simdConvertPosition(spear.simdWorldPosition, from: nil)
+            seen += at.z < -Float(lens.zNear) && abs(at.x / at.z) < 0.3 && abs(at.y / at.z) < 0.3 ? 1 : 0
+        }
+        #expect(seen > 0)
+        isle.frame()
+        #expect(spear.isHidden && !isle.harness.spear.isHidden)
     }
 
     // MARK: - Aiming
@@ -197,6 +99,30 @@ struct HuntingTests: DrivesAnIsland {
         #expect(isle.wait(3) { hunt.away > 3.8 && abs(lens.fieldOfView - Shot.playing) < 0.01 } != nil, "and it never went back")
     }
 
+    /// For as long as it takes: one that is thrown up into the air is on its way for longer than any arm.
+    @Test func theViewStaysUntilItIsDown() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(14, from: 0)
+        try hunt.aim { hunt.ground(8) + SIMD3(0, 14, 0) }
+        hunt.engine.ask(.letGo)
+        try #require(isle.wait(1) { hunt.spear.isInTheAir } != nil)
+        let after = try #require(isle.wait(9) { !hunt.spear.isInTheAir })
+        #expect(after > 2 && hunt.away < 2.4, "\(hunt.away) m after \(after) s")
+    }
+
+    /// Whoever walks off has seen enough of that, and looks where they go.
+    @Test func whoeverWalksOffLooksWhereTheyGo() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(8, from: 0)
+        try hunt.aim { hunt.ground(0) }
+        hunt.engine.ask(.letGo)
+        try #require(isle.wait(4) { hunt.lies != nil && !hunt.player.isThrowing } != nil)
+        #expect(hunt.engine.spearing.closeness > 0.9)
+        hunt.engine.write { $0.input = SIMD2(0, -1) }
+        isle.wait(0.85) { false }
+        #expect(hunt.engine.spearing.closeness < 0.1, "\(hunt.engine.spearing.closeness)")
+    }
+
     /// Nobody aims at the ground between their feet, and when they are done the view is where the thumb has it.
     @Test func nobodyAimsBetweenTheirFeet() throws {
         let hunt = try hunt(), isle = hunt.isle
@@ -210,6 +136,23 @@ struct HuntingTests: DrivesAnIsland {
         #expect(abs(down() - FollowCamera.lowestAim) < 0.03, "\(down())")
         hunt.engine.ask(.lower)
         #expect(isle.wait(3) { down() > 0.95 } != nil)
+    }
+
+    /// Whoever aims again does not look first at what they aimed at before.
+    @Test func whoAimsAgainLooksWhereTheyAim() throws {
+        let hunt = try hunt(), isle = hunt.isle, player = hunt.player
+        try hunt.stand(12, from: 0)
+        try hunt.aim { hunt.ground(0) }
+        hunt.engine.ask(.lower)
+        try #require(isle.wait(3) { player.errands.isEmpty } != nil)
+        let way = hunt.way + 2
+        player.place(x: player.worldX, z: player.worldZ, facing: way, on: isle.terrain)
+        hunt.engine.write { ($0.heading, $0.pitch) = (way, 0) }
+        isle.wait(1) { false }
+        hunt.engine.ask(.aim)
+        var most = 0.0
+        isle.wait(1) { most = max(most, abs((player.facing - way).remainder(dividingBy: 2 * .pi))); return player.isReady }
+        #expect(player.isAiming && most < 0.1, "they turned \(most) rad away from it")
     }
 
     // MARK: - Their feet
@@ -305,23 +248,48 @@ struct HuntingTests: DrivesAnIsland {
         guard case .falls = hunt.deer[0].doing else { Issue.record("it stands there: \(hunt.deer[0].doing)"); return }
         await landed()
         #expect(hunt.heard.last.hits == 1)
-        let body = try #require(engine.fauna.nodes?.body(of: hunt.deer[0].id)), bones = ["hips", "loin", "back", "chest", "neck1"].compactMap(body.model.figure.bone).map { body.bones[$0] }
-        /// How far its point is from the middle of that deer.
-        func off() -> Double {
-            zip(bones, bones.dropFirst()).map { a, b in
-                let from = SIMD3<Double>(a.simdWorldPosition), way = SIMD3<Double>(b.simdWorldPosition) - from, part = min(max(simd_dot(hunt.spear.point - from, way) / simd_dot(way, way), 0), 1)
-                return simd_distance(from + way * part, hunt.spear.point)
-            }.min()!
-        }
-        let first = off(), before = hunt.spear.point
+        let first = try off(hunt), before = hunt.spear.point
         #expect(first < 0.11, "\(first) m")
         var most = 0.0
-        isle.wait(2.5) { most = max(most, abs(off() - first)); return false }
+        for _ in 0..<75 {
+            isle.frame()
+            most = max(most, abs(try off(hunt) - first))
+        }
         #expect(most < 0.05 && simd_distance(hunt.spear.point, before) > 0.2, "it goes along with it as that falls: \(most) m")
         // It stands up out of it, and not down into the ground.
         let end = SIMD3<Double>(simd_make_float3(hunt.spear.lie.columns.3))
         #expect(end.y > isle.terrain.height(atX: end.x, z: end.z) + 0.3, "\(end.y - isle.terrain.height(atX: end.x, z: end.z)) m")
         for one in hunt.deer.dropFirst() { #expect(simd_distance(one.place, hunt.spot) > 10, "\(one.id) is at \(one.place) still") }
+    }
+
+    /// How far the point of their spear is from the middle of that deer, wherever along it that is.
+    private func off(_ hunt: Hunt) throws -> Double {
+        let body = try #require(hunt.engine.fauna.nodes?.body(of: hunt.deer[0].id))
+        let line = ["hips", "loin", "back", "chest", "neck1", "neck2", "neck3", "head"].compactMap(body.model.figure.bone).map { SIMD3<Double>(body.bones[$0].simdWorldPosition) }
+        return zip(line, line.dropFirst()).map { from, to in
+            let way = to - from, part = min(max(simd_dot(hunt.spear.point - from, way) / simd_dot(way, way), 0), 1)
+            return simd_distance(from + way * part, hunt.spear.point)
+        }.min()!
+    }
+
+    /// **Wherever it is hit, the spear is in there, and stays there as it falls.** What counts is a little more than there is of a deer: here it is hit
+    /// over its back, and in the neck.
+    @Test(arguments: [(0.0, 0.85, 0.11), (0.56, 0.35, 0.06)]) func whereverItIsHitItIsInThere(ahead: Double, up: Double, near: Double) throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(9, from: 1)
+        try hunt.aim {
+            let deer = hunt.deer[0], at = deer.place + SIMD2(sin(deer.heading), cos(deer.heading)) * ahead
+            return SIMD3(at.x, isle.terrain.height(atX: at.x, z: at.y) + up, at.y)
+        }
+        hunt.engine.ask(.letGo)
+        try #require(isle.wait(3) { hunt.lies != nil } != nil)
+        guard case .falls = hunt.deer[0].doing else { Issue.record("it stands there: \(hunt.deer[0].doing)"); return }
+        var most = try off(hunt)
+        for _ in 0..<75 {
+            isle.frame()
+            most = max(most, try off(hunt))
+        }
+        #expect(most < near, "its point is up to \(most) m from the middle of it")
     }
 
     // MARK: - What there is to hear of it

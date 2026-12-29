@@ -42,7 +42,7 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
-        .make(.axe), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
+        .make(.axe), .make(.spear), .takeSpear, .takeMeat(0), .roast(UUID()), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
         .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp
     ]
 
@@ -83,6 +83,9 @@ struct WordsTests {
         #expect(try numbers("fire") == [FireRules.price.wood, FireRules.price.stone, PlacementRules.maxCampfires])
         #expect(try numbers("supplies") == [PackRules.most])
         #expect(try numbers("axe") == [Tool.axe.price.wood, Tool.axe.price.stone])
+        #expect(try numbers("spear") == [Tool.spear.price.wood, Tool.spear.price.stone])
+        #expect(try numbers("meat") == [MeatRules.pieces, PackRules.most])
+        #expect(try #require(words["farshore.need.meat.first"]).contains(" \(MeatRules.pieces) "))
         #expect(try numbers("logs") == [Int(LogRules.seconds / FireRules.secondsPerStick)])
         #expect(try numbers("shelter") == [ShelterRules.usual, ShelterRules.most])
         #expect(try #require(words["farshore.need.shelter.first"]).contains(" \(ShelterRules.usual) "))

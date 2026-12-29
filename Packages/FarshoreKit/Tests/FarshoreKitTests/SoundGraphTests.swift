@@ -109,7 +109,7 @@ import Testing
 
     /// Sticks, stones, berries, one stick after the other on a fire, a dozen stones round one, and stroke after
     /// stroke at a tree: with one recording of it, that would soon be all there is to hear.
-    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord, .swish, .thunk, .stab, .clatter, .pull]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
+    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord, .swish, .thunk, .stab, .clatter, .pull, .sizzle, .bite]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
         let takes = try samples(of: SoundGraph.takes(of: noise)), graph = try graph()
         #expect(takes.count > 1 && Set(takes).count == takes.count)
         let heard = try (0..<60).map { _ in try #require(graph.play(noise)) }
@@ -140,6 +140,25 @@ import Testing
         for take in try samples(of: SoundGraph.takes(of: noise)) {
             let peak = take.map(abs).max() ?? 0, begins = try #require(take.firstIndex { abs($0) > peak * 0.5 }), ends = try #require(take.lastIndex { abs($0) > peak * 0.05 })
             #expect(Double(begins) / SoundGraph.rate < 0.015 && Double(ends) / SoundGraph.rate < 0.4, "from \(begins) to \(ends)")
+        }
+    }
+
+    /// **A bite is loudest when the piece comes off**, a tenth of a second after it begins, and it is over before the next one.
+    @Test func aBiteIsLoudestWhenThePieceComesOff() throws {
+        let part = Int(SoundGraph.rate / 50)
+        for take in try samples(of: SoundGraph.takes(of: .bite)) {
+            let loud = stride(from: 0, to: take.count - part, by: part).map { from in (take[from..<(from + part)].reduce(0) { $0 + $1 * $1 } / Float(part)).squareRoot() }, most = loud.max() ?? 0
+            let high = loud.indices.filter { loud[$0] > most * 0.6 }, middle = Double(high.reduce(0, +)) / Double(high.count) / 50 + 0.01, ends = try #require(loud.lastIndex { $0 > most * 0.1 })
+            #expect(abs(middle - 0.1) < 0.045 && Double(ends) / 50 < 0.3, "it is loudest after \(middle) s, and over after \(Double(ends) / 50)")
+        }
+    }
+
+    /// Fat goes on hissing until the next drop of it, and nothing of that begins or ends all at once.
+    @Test func theFatHissesUntilTheNextOfIt() throws {
+        let part = Int(SoundGraph.rate / 50), next = zip(Roasting.drips.dropFirst(), Roasting.drips).map { $0 - $1 }.max()!
+        for take in try samples(of: SoundGraph.takes(of: .sizzle)) {
+            let loud = stride(from: 0, to: take.count - part, by: part).map { from in (take[from..<(from + part)].reduce(0) { $0 + $1 * $1 } / Float(part)).squareRoot() }, usual = loud.sorted()[loud.count / 2]
+            #expect(loud[0] < usual * 0.3 && loud[Int(next * 50)] > usual * 0.3 && loud.last! < usual * 0.3, "\(loud.map { ($0 / usual * 100).rounded() })")
         }
     }
 

@@ -80,6 +80,9 @@ struct Errand {
         var site: Site? { switch self { case .builds(let site), .takes(let site, _, _, _, _): site; case .lifts, .puts, .burns: nil } }
     }
 
+    /// The deer (`Deer.id`) whose meat they take. Nothing is theirs before they are at it, and what comes of it then is up to somebody else: see `Blink`.
+    var prey: Int?
+
     /// They go to bed in that shelter. What comes of it is up to somebody else: see `Night`.
     var bed: Site?
     /// The shelter that they go round to the front of, whatever it is that they do there.
@@ -125,9 +128,12 @@ struct Errand {
     }
 
     /// A fire that they have not done laying, and are to take apart again, has never burnt if they
-    /// walk off now: it neither catches nor hisses.
+    /// walk off now: it neither catches nor hisses. And meat that they take away from the flames does not
+    /// drip into them any more. Whoever had not got to it yet eats it in passing.
     static func quiet(_ errands: inout [Errand]) {
         for i in errands.indices {
+            let isReached = errands[i].isReached
+            if errands[i].act == .roast { errands[i].noises.removeAll { isReached ? $0.at < 1 : $0.what != .bite } }
             guard case .clears(let hearth)? = errands[i].fire, let laid = errands.firstIndex(where: { if case .lays(hearth.fire.id)? = $0.fire { true } else { false } }) else { continue }
             errands[laid].noises.removeAll { $0.what == .light }
             errands[i].noises.removeAll { $0.what == .hiss }
@@ -168,10 +174,31 @@ struct Errand {
                fetches: Grasp(node: spear, at: SIMD3(0, Float(way.grip), 0), along: nil, half: .zero))
     }
 
+    /// Taking the meat of a deer that lies there. They kneel beside it for that, on the side of it that they are on, or on the other one if there is no
+    /// room on this. If there is none at all they do it from where they get to.
+    static func carving(_ deer: Deer, from place: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Errand {
+        let trunk = deer.trunk, off = place - trunk.middle, beside = SIMD2(trunk.along.y, -trunk.along.x) * (Deer.Trunk.thick + PlayerNode.arm)
+        // Between its legs, if that is where they are.
+        let spot = trunk.middle + trunk.along * min(max(simd_dot(off, trunk.along), -knees), knees)
+        let sides = simd_dot(off, beside) < 0 ? [spot - beside, spot + beside] : [spot + beside, spot - beside]
+        let stand = sides.first { LocomotionRules.canStand(atX: $0.x, z: $0.y, on: terrain) && obstacles.isClear(x: $0.x, z: $0.y, radius: Obstacles.body) }
+        return Errand(act: .gather, spot: spot, edge: Deer.Trunk.thick, stand: stand, reach: Reach(into: 0.08, above: 0.26, aside: 0.12), noises: [(.cord, 0)], prey: deer.id)
+    }
+    /// How far from the middle of it that is at most, in metres.
+    private static let knees = 0.08
+
     /// Making one of those, right where they are: see `PlayerNode.onward`.
     static func making(_ tool: Tool) -> Errand {
         let cord = Making.pulls.map { (what: Noise.cord, at: $0 / Making.seconds) }
         return Errand(act: .make(tool), spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: tool.price, tool: tool)
+    }
+
+    /// Roasting a piece of meat over that one, and eating it.
+    static func roasting(on fire: FirePosition) -> Errand {
+        let drips = Roasting.drips.map { (what: Noise.sizzle, at: $0 / Roasting.seconds) }
+        // A bit of it is off when they have pulled at it for a tenth of a second.
+        let bites = Roasting.bites.map { (what: Noise.bite, at: ($0 - 0.1) / Roasting.seconds) }
+        return Errand(act: .roast, spot: SIMD2(fire.x, fire.z), edge: FireKit.radius, reach: FireKit.flames, noises: [(.wood, 0)] + drips + bites + [(.wood, 1)], uses: MeatRules.helping)
     }
 
     /// Laying a fire there, for so much.

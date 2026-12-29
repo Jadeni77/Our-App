@@ -94,8 +94,10 @@ extension Shaders {
     static let firelight = """
     \(fold)
     /// How much of a fire can be seen from there, past whoever stands in between.
-    /// They are as wide as people are at that height. A flame is not a point: the
-    /// nearer to it they stand, the softer the edge of the shadow.
+    /// They are as wide as people are at that height, and on their knees, which is
+    /// when their head is so low, wider near the ground: there their knees and feet
+    /// are, with room between them. A flame is not a point: the nearer to it they
+    /// stand, the softer the edge of the shadow.
     static float fsPast(float3 at, float3 fire, float4 body) {
         if (body.w <= 0.0) { return 1.0; }
         // Where the line from here to the fire comes nearest to the line from their
@@ -107,8 +109,9 @@ extension Shaders {
         s = saturate((b * t - c) / a);
         float3 gap = off + along * s;
         gap.y -= t * body.w;
-        float wide = mix(mix(0.13, 0.22, smoothstep(0.35, 0.72, t)), 0.095, smoothstep(0.80, 0.87, t));
-        float blur = 0.02 + 0.30 * s;
+        float knees = 1.0 - smoothstep(1.25, 1.50, body.w), up = smoothstep(0.35, 0.72, t);
+        float wide = mix(mix(mix(0.13, 0.30, knees), 0.22, up), 0.095, smoothstep(0.80, 0.87, t));
+        float blur = 0.02 + 0.10 * knees * (1.0 - up) + 0.30 * s;
         return smoothstep(wide - blur, wide + blur, length(gap));
     }
 

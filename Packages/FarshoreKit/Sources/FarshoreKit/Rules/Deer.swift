@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// A deer: where it is, which way it goes, and what it is about.
 ///
@@ -37,4 +38,32 @@ struct Deer: Identifiable, Sendable {
     var nerves = 0.0
     /// Where that is which it has noticed, for as long as it has.
     var minds: SIMD2<Double>?
+}
+
+/// One that a spear has hit.
+extension Deer {
+    /// Whether all of it is on the ground by now.
+    var isDown: Bool { if case .falls(let long) = doing { long >= DeerRules.falling } else { false } }
+
+    /// Whether it comes down on its left side. It is the one that is away from where the spear came from.
+    var fallsLeft: Bool {
+        let from = (minds ?? place) - place
+        return from.x * cos(heading) < from.y * sin(heading)
+    }
+
+    /// Its body as it lies on the ground, without its head and its legs: the middle of it, and which way its chest is from there.
+    struct Trunk: Equatable {
+        let middle, along: SIMD2<Double>
+        /// How far its hips and its chest are from the middle, and its back and its belly, in metres.
+        static let half = 0.28, thick = 0.20
+
+        /// The nearest there is of it.
+        func nearest(to place: SIMD2<Double>) -> SIMD2<Double> { middle + along * min(max(simd_dot(place - middle, along), -Self.half), Self.half) }
+    }
+    /// Where that is: beside where it stood. Only its legs are where its feet were.
+    var trunk: Trunk {
+        let along = SIMD2(sin(heading), cos(heading)), left = SIMD2(along.y, -along.x)
+        return Trunk(middle: place + left * (fallsLeft ? Self.beside : -Self.beside), along: along)
+    }
+    private static let beside = 0.32
 }

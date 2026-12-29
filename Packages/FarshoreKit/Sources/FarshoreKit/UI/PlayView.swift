@@ -206,6 +206,7 @@ struct LessonCard: View {
         case .fire: Campfire(isLine: true).frame(width: 46)
         case .axe: StoneAxe().stroke(lineWidth: 1).aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .spear: StoneSpear().stroke(lineWidth: 1).aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 62).rotationEffect(.degrees(42))
+        case .meat: Haunch().stroke(lineWidth: 1).aspectRatio(Haunch.shape, contentMode: .fit).frame(width: 54).rotationEffect(.degrees(32))
         case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)
         default: symbol("drop")
         }

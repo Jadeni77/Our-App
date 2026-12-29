@@ -70,9 +70,24 @@ struct Wildlife: Sendable {
     #endif
 
     /// What somebody who is there walks into. One that has brushed past them, nearer than they get to it themselves, lets them get no nearer, and does
-    /// not throw them aside.
+    /// not throw them aside. Of one that lies there it is the trunk.
     func bodies(round place: SIMD2<Double>) -> [Obstacle] {
-        deer.map { Obstacle(x: $0.place.x, z: $0.place.y, radius: min(max(simd_distance($0.place, place) - Obstacles.body, 0), DeerGround.body)) }
+        func body(_ at: SIMD2<Double>, _ radius: Double) -> Obstacle { Obstacle(x: at.x, z: at.y, radius: min(max(simd_distance(at, place) - Obstacles.body, 0), radius)) }
+        return deer.flatMap { one -> [Obstacle] in
+            guard one.isDown else { return [body(one.place, DeerGround.body)] }
+            let trunk = one.trunk, ends = trunk.along * Self.lying.apart
+            return [body(trunk.middle - ends, Self.lying.radius), body(trunk.middle + ends, Self.lying.radius)]
+        }
+    }
+    /// Something round for its hips and for its chest, that far from the middle of it. It is no higher than their knees: they stand there with their boots
+    /// at its side, and lean over it.
+    private static let lying = (apart: 0.22, radius: 0.12)
+
+    /// The nearest of those that lie there.
+    /// - Parameter speared: the one that has their spear in it.
+    func prey(from place: SIMD2<Double>, speared: Int?) -> Prey? {
+        let lying = deer.filter(\.isDown).map { Prey(id: $0.id, spot: $0.trunk.nearest(to: place), hasSpear: $0.id == speared) }
+        return lying.min { simd_distance($0.spot, place) < simd_distance($1.spot, place) }
     }
 
     // MARK: - One moment
@@ -118,10 +133,9 @@ struct Wildlife: Sendable {
     /// A spear has hit that one: it falls there and then, and the others of its group are away.
     /// - Parameter place: where the spear came from.
     mutating func strike(_ id: Int, from place: SIMD2<Double>) {
-        guard let i = deer.firstIndex(where: { $0.id == id }), !lies(i) else { return }
+        guard let i = deer.firstIndex(where: { $0.id == id }) else { return }
         deer[i].doing = .falls(0)
         deer[i].minds = place
-        minds[i].alarm = nil
         alarm(i)
     }
 
@@ -245,7 +259,7 @@ struct Wildlife: Sendable {
 
     /// The others of its group see what has become of it.
     private mutating func alarm(_ i: Int) {
-        for other in deer.indices where other != i && deer[other].herd == deer[i].herd && !isRunning(other) && !lies(other) && minds[other].alarm == nil {
+        for other in deer.indices where other != i && deer[other].herd == deer[i].herd && !isRunning(other) && minds[other].alarm == nil {
             let far = simd_distance(deer[other].place, deer[i].place)
             guard far < 40 else { continue }
             minds[other].alarm = 0.12 + min(far * 0.012, 0.25) + 0.2 * minds[other].random.nextDouble()

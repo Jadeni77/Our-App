@@ -10,6 +10,7 @@ import Testing
 ///
 /// How they get to it is in `ErrandTests`.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandErrandTests: DrivesAnIsland {
     private func isle(with stock: Stock = Stock(wood: 2, stone: 3), heard: Heard? = nil) throws -> Isle {
         let terrain = try island()
@@ -26,7 +27,7 @@ struct IslandErrandTests: DrivesAnIsland {
     /// **It never comes to them through the air.** From two steps off it lies where it lay
     /// until they have gone up to it and got down, and only when their hands are done with it is
     /// it on their back.
-    @Test(arguments: Supply.allCases) func itLiesThereUntilTheirHandsAreThere(_ supply: Supply) throws {
+    @Test(arguments: [Supply.wood, .stone]) func itLiesThereUntilTheirHandsAreThere(_ supply: Supply) throws {
         let isle = try isle(), had = isle.harness.shown, thing = try lone(.loose(supply), on: isle), spot = SIMD2(thing.x, thing.z)
         #expect(had == Stock(wood: 2, stone: 3))
         try isle.stand(2.3, from: spot)
@@ -44,7 +45,7 @@ struct IslandErrandTests: DrivesAnIsland {
 
     /// **It is in one place in every picture**: on the ground, in their hand, on their back.
     /// Never in two of them, and never gone.
-    @Test(arguments: Supply.allCases) func itIsInOnePlaceInEveryPicture(_ supply: Supply) throws {
+    @Test(arguments: [Supply.wood, .stone]) func itIsInOnePlaceInEveryPicture(_ supply: Supply) throws {
         let isle = try isle(), had = isle.harness.shown, thing = try lone(.loose(supply), on: isle)
         try isle.stand(1.6, from: SIMD2(thing.x, thing.z))
         isle.engine.ask(.take(thing))
@@ -79,7 +80,7 @@ struct IslandErrandTests: DrivesAnIsland {
 
     /// Off with it in their hand. They put it where it belongs as they go, and nobody has to wait
     /// for that.
-    @Test(arguments: Supply.allCases) func whoWalksOffWithItPutsItAwayAsTheyGo(_ supply: Supply) throws {
+    @Test(arguments: [Supply.wood, .stone]) func whoWalksOffWithItPutsItAwayAsTheyGo(_ supply: Supply) throws {
         let isle = try isle(), had = isle.harness.shown, thing = try lone(.loose(supply), on: isle)
         try isle.stand(0.6, from: SIMD2(thing.x, thing.z))
         isle.engine.ask(.take(thing))

@@ -38,7 +38,7 @@ struct VantageTests {
     }
 
     /// It does not matter how many pictures there are in a second.
-    @Test(arguments: [Vantage.Sight.tree, .hands(.axe), .hands(.spear)]) func itEndsInTheSamePlaceHoweverFewPicturesThereAre(for sight: Vantage.Sight) {
+    @Test(arguments: [Vantage.Sight.tree, .hands(.axe), .hands(.spear), .fire]) func itEndsInTheSamePlaceHoweverFewPicturesThereAre(for sight: Vantage.Sight) {
         #expect(turned(sight, facing: 0, looking: 0.2, frame: 0.1).last! == turned(sight, facing: 0, looking: 0.2).last!)
     }
 
@@ -96,6 +96,19 @@ struct VantageTests {
         for looking in [-1.5, -2.4, 1.6, .pi] { #expect(end(from: looking) == looking, "from \(looking)") }
         let way = turned(.hands(.spear), facing: 0, looking: 0), steps = zip(way.dropFirst(), way).map { $1 - $0 }
         #expect(steps.allSatisfy { $0 >= 0 && $0 < 0.022 } && steps[0] < 0.002, "\(steps.max()!) in one picture")
+    }
+
+    /// **Whoever sits at a fire has that in front of them**, and what is on their stick between it and their face. That can be seen from either side, so
+    /// it goes to the one that it is on already, and closer.
+    @Test func itGoesToEitherSideOfWhoeverSitsAtAFire() {
+        func end(from looking: Double) -> Double { looking + turned(.fire, facing: 0, looking: looking).last! }
+        for looking in [0, 0.3, 1.1] { #expect((1.1...1.4).contains(end(from: looking)), "from \(looking) to \(end(from: looking))") }
+        for looking in [-0.1, -0.6, -1.1] { #expect((1.1...1.4).contains(-end(from: looking)), "from \(looking) to \(end(from: looking))") }
+        for looking in [1.5, 2.4, -1.6, .pi] { #expect(end(from: looking) == looking, "from \(looking)") }
+        var vantage = Vantage()
+        vantage.attend(.fire, facing: 0, looking: 2)
+        for _ in 0..<180 { vantage.step(1.0 / 60) }
+        #expect(vantage.near == 1 && vantage.turned == 0, "from there everything can be seen, only not so well")
     }
 
     /// **And it comes closer**, until they are done. Then it goes back to where it was, but for the side: one that

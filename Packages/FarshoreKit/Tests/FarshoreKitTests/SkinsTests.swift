@@ -54,6 +54,26 @@ struct SkinsTests {
         #expect(through.allSatisfy { $0.into == nil }, "\(through.filter { $0.into != nil }.count) of 16")
     }
 
+    /// However long the step is, it is the near side of it that it gets into.
+    @Test func itIsTheFirstThingOnTheWay() throws {
+        let tree = Self.thing(.tall, scale: 1.9), ground = try Self.ground(with: tree), middle = SIMD3(32, Self.ground.height(atX: 32, z: 32) + 0.5, 32)
+        for (way, into) in Self.hits(on: ground, at: SIMD2(32, 32), up: 0.5, from: 1) {
+            let into = try #require(into, "along \(way)"), whole = try #require(ground.skins.hit(middle - way, middle + way, among: ground.obstacles)?.into, "along \(way)")
+            #expect(simd_distance(whole.at, into.at) < 0.01, "\(simd_distance(whole.at, into.at)) m apart along \(way)")
+        }
+    }
+
+    /// Things are looked up by the square that they are in. One that begins right behind the edge of the next square is there for whoever comes over it.
+    @Test func whatIsInTheNextSquareIsThere() throws {
+        // A post with four sides, one of its edges ahead, and four centimetres behind the edge of a square.
+        let foot: [SIMD2<Float>] = [SIMD2(-0.5, 0), SIMD2(0, 0.5), SIMD2(0.5, 0), SIMD2(0, -0.5)], points = foot.map { SIMD3($0.x, 0, $0.y) } + foot.map { SIMD3($0.x, 2, $0.y) }
+        let sides = (0..<4).flatMap { (n: Int) -> [UInt32] in let next = (n + 1) % 4; return [n, next, n + 4, next, next + 4, n + 4].map { UInt32($0) } }
+        let post = IslandThing(kind: .rock, x: 32.54, z: 34, turn: 0, scale: 1, variant: 0), stance = simd_float4x4(translation: SIMD3(32.54, 0, 34))
+        let skins = Skins([(thing: post, stance: stance, what: SpearRules.Hit.stone, shape: 0)], shapes: [Skins.Shape(points, sides)])
+        let hit = try #require(skins.hit(SIMD3(31.95, 1, 34.01), SIMD3(32.10, 1, 34.01), among: Obstacles([post.obstacle])))
+        #expect(abs(hit.into.at.x - 32.05) < 0.001, "\(hit.into.at)")
+    }
+
     /// A rock is longer than it is wide, and lies with the slope.
     @Test(arguments: 0..<6) func aRockIsAsLongAsItLooks(variant: Int) throws {
         let rock = Self.thing(.rock, scale: 1, variant: variant), ground = try Self.ground(with: rock), corners = try Self.corners(of: rock, "rock\(variant)")

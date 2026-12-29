@@ -83,6 +83,24 @@ struct CastTests {
         #expect(live(&cast, for: 2).thrown == 1)
     }
 
+    /// What they have fetched is on their back before they aim it again. On its way there it does not go where it is thrown from.
+    @Test func whatTheyHaveFetchedIsOnTheirBackFirst() throws {
+        var cast = Cast(fetching: false, in: 0.5)
+        _ = try #require(live(&cast, for: 4) { $0.isSwung && $0.drawn < 0.7 }.after)
+        cast.again()
+        let ready = live(&cast, for: 4) { $0.isReady }
+        #expect(ready.after == nil && cast.isOver)
+    }
+
+    /// Nobody stands there like a statue while they aim, and nobody sways either: some pictures of the recording, back and forth.
+    @Test func theyBreatheAsTheyWait() {
+        var cast = Cast()
+        _ = live(&cast, for: 3) { $0.isReady }
+        var pictures: [Double] = []
+        _ = live(&cast, for: 4) { pictures.append($0.picture); return false }
+        #expect((1.0...4.0).contains(pictures.max()! - pictures.min()!), "\(pictures.max()! - pictures.min()!)")
+    }
+
     /// Told to stop in the middle of it, they do for as long as anybody could. After that it is off.
     @Test func atTheLastMomentItIsOff() {
         var ends: [Int] = []
@@ -170,6 +188,17 @@ struct CastTests {
         #expect(worst.hand < 0.14 && worst.drawn < 0.09 && worst.body < 0.12, "\(worst)")
         // Where they are drawn back, and where they stand again, they are as still as that anyway.
         #expect(worst.picture < 4.5 && starts < 1.6, "\(worst.picture) pictures at once, and \(starts) more than the one before")
+    }
+
+    /// One that they have just made is in nothing that they would have to get it out of: whoever walks off with it does so at once.
+    @Test func whatTheyHaveMadeIsNotStuck() {
+        var cast = Cast.made, stuck = 0
+        #expect(!cast.isStuck && cast.hand == 1)
+        _ = live(&cast, for: 2) { cast in
+            stuck += cast.isStuck ? 1 : 0
+            return false
+        }
+        #expect(stuck == 0 && cast.isOver)
     }
 
     /// Half as many pictures a second, and it takes as long.

@@ -576,7 +576,8 @@ struct GameTests {
     @Test func whatIsOnTheButtonIsWhatTheIslandIsAskedFor() async {
         let id = UUID(), log = LogName(tree: 3, n: 1)
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
-                                                                     (.sleep(id), .sleep(id)), (.getUp, .getUp)]
+                                                                     (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
+                                                                     (.takeMeat(4), .takeMeat(4)), (.roast(id), .roast(id))]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
@@ -955,8 +956,9 @@ struct GameTests {
         #expect(game.card == .fire)
     }
 
-    /// The first time that they have what it takes, wherever that is. After that the button says it.
-    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
+    /// The first time that they have what it takes, wherever that is. After that the button says it. And what to do with meat, at the first deer.
+    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .takeMeat(2)), .meat),
+                      (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
         #expect(game.card == nil)

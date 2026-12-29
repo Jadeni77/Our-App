@@ -11,6 +11,7 @@ import Testing
 /// How much can be carried, what a stick is good for and what is in reach have their own
 /// suites. This one is about who is asked, and what is written down.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandSuppliesTests: DrivesAnIsland {
     private let renderer = SCNRenderer(device: nil, options: nil)
 
@@ -42,7 +43,7 @@ struct IslandSuppliesTests: DrivesAnIsland {
 
     // MARK: - Picking up
 
-    @Test(arguments: Supply.allCases) func whatIsPickedUpIsTheirsFromThenOn(_ supply: Supply) throws {
+    @Test(arguments: [Supply.wood, .stone]) func whatIsPickedUpIsTheirsFromThenOn(_ supply: Supply) throws {
         let terrain = try island(), camp = try camp(with: .none), thing = try lying(supply, on: terrain)
         let engine = makeEngine(terrain, camp: camp)
         ask(.take(thing), of: engine, atX: thing.x, z: thing.z, on: terrain, frame: 1)
@@ -138,7 +139,7 @@ struct IslandSuppliesTests: DrivesAnIsland {
 
     /// **One stone too few is too few**, and the button is there all the same: with none they
     /// could not find out what is missing.
-    @Test(arguments: Supply.allCases) func nothingIsBuiltOfTooLittle(_ missing: Supply) async throws {
+    @Test(arguments: [Supply.wood, .stone]) func nothingIsBuiltOfTooLittle(_ missing: Supply) async throws {
         let terrain = try island(), heard = Heard(), had = FireRules.price - .one(missing), camp = try camp(with: had)
         let engine = makeEngine(terrain, camp: camp, heard: heard)
         tapBuild(engine, at: spots(on: terrain)[0], on: terrain, renderer: renderer, frame: 1)
@@ -304,9 +305,10 @@ struct IslandSuppliesTests: DrivesAnIsland {
         // The first pictures have all of it there can be in them, so that none of it is new later.
         engine.renderer(renderer, updateAtTime: 1)
         let harness = try #require(engine.player.person?.harness)
-        #expect(harness.shown == Stock(wood: PackRules.most, stone: PackRules.most))
+        #expect(harness.shown == Stock(wood: PackRules.most, stone: PackRules.most, meat: PackRules.most))
+        #expect(!harness.spit.isHidden && !harness.meat.isHidden, "what they roast is new the first time")
         for frame in 1...IslandEngine.framesUnseen + 1 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
-        #expect(harness.shown == had && engine.heap.lying == nil)
+        #expect(harness.shown == had && engine.heap.lying == nil && harness.spit.isHidden && harness.meat.isHidden)
         die(engine, frame: 2)
         engine.renderer(renderer, updateAtTime: 2.1)
         #expect(harness.shown == had && engine.heap.lying == nil && engine.heap.isHidden)
