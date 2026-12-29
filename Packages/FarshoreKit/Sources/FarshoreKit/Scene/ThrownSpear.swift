@@ -4,10 +4,12 @@ import simd
 /// Their spear, from when it leaves their hand until they have it again.
 ///
 /// Where it comes down, and in what, is up to `SpearRules`. This is how that looks: in the ground it stands, in a trunk it sticks and quivers, off
-/// a rock it falls, and the sea carries it back to the shore.
+/// a rock it falls, the sea carries it back to the shore, and what has gone down a cliff turns up at the edge of it.
 final class ThrownSpear: SCNNode {
     enum Event {
         case hits(SpearRules.Landing)
+        /// What it was in is not there any more, and it is on its way down from there.
+        case comesOff
         /// It has come down on the ground, from what it had hit.
         case drops(SIMD3<Double>)
         /// From now on it is to be found there.
@@ -18,13 +20,14 @@ final class ThrownSpear: SCNNode {
         case none
         case flies(SpearRules.Flight, from: SIMD2<Double>)
         case sticks(Stuck)
-        /// And into the sea, if there is a way back from there.
-        case falls(Drop, since: Double, isDown: Bool, Drift?)
+        case falls(Drop, since: Double, isDown: Bool, After?)
         case floats(Drift)
         case lies
         /// In something that moves by itself: that says where it is.
         case inside(SCNNode, simd_float4x4)
     }
+    /// What becomes of it where nobody gets to it.
+    private enum After { case floats(Drift), turnsUp(simd_float4x4) }
     private var stage = Stage.none {
         didSet { if case .none = stage { isHidden = true } else { isHidden = false } }
     }
@@ -35,6 +38,8 @@ final class ThrownSpear: SCNNode {
     /// trunk: nobody reaches it higher up. And seconds until it comes out of one there.
     static let steepest = 0.70, reach = 1.9
     private static let holds = 0.8
+    /// For how long it is to be seen down a cliff, and for how long it is not to be seen at all then.
+    private static let gone = (after: 1.2, for: 0.5)
 
     /// - Parameter shape: a spear of its own: see `SCNGeometry.toItself`.
     init(_ shape: SCNGeometry?) {
@@ -81,8 +86,7 @@ final class ThrownSpear: SCNNode {
     /// Down on the ground, from where it was, and as if it had never been in anything.
     /// - Returns: where it lies.
     func lie(on ground: SpearRules.Ground) -> SIMD2<Double> {
-        let middle = Self.middle(of: lie)
-        simdTransform = Self.lying(clearOf: SIMD3(0, 1, 0), from: middle, along: point - blunt, 0, on: ground)
+        simdTransform = under(on: ground)
         stage = .lies
         let spot = Self.middle(of: lie)
         return SIMD2(spot.x, spot.z)
@@ -102,20 +106,30 @@ final class ThrownSpear: SCNNode {
         case .sticks(var stuck):
             stuck.since += seconds
             simdTransform = stuck.lie
-            guard let foot = stuck.comesOff, stuck.since > Self.holds else { stage = .sticks(stuck); return [] }
-            stage = .falls(Drop(from: lie, to: foot), since: 0, isDown: false, nil)
-            return []
-        case .falls(let drop, var since, let wasDown, let drift):
+            guard let wood = stuck.wood, wood.hasGone(ground) || !wood.holds && stuck.since > Self.holds else { stage = .sticks(stuck); return [] }
+            let foot = wood.hasGone(ground) ? under(on: ground) : Self.lying(clearOf: wood.into.out, from: wood.into.at, along: simd_cross(wood.into.out, SIMD3(0, 1, 0)), 0.5, on: ground)
+            stage = Self.falls(from: lie, to: foot, thrownFrom: wood.place, on: ground)
+            return wood.holds ? [.comesOff] : []
+        case .falls(let drop, var since, let wasDown, let after):
             since += seconds
             simdTransform = drop.at(since)
             let isDown = since >= drop.long, spot = Self.middle(of: lie)
-            if isDown, let drift {
+            switch after {
+            case .floats(let drift)? where isDown:
                 stage = .floats(drift)
                 isHidden = true
                 return [.hits(SpearRules.Landing(what: .sea, at: drift.from, out: SIMD3(0, 1, 0)))]
+            case .turnsUp(let end)? where since > drop.over + Self.gone.after + Self.gone.for:
+                simdTransform = end
+                stage = .lies
+                let there = Self.middle(of: end)
+                return [.lies(SIMD2(there.x, there.z))]
+            case nil where since > drop.over: stage = .lies
+            default: stage = .falls(drop, since: since, isDown: isDown, after)
             }
-            stage = since > drop.over ? .lies : .falls(drop, since: since, isDown: isDown, drift)
-            return isDown && !wasDown ? [.drops(spot), .lies(SIMD2(spot.x, spot.z))] : []
+            isHidden = since > drop.over + Self.gone.after
+            guard isDown, !wasDown else { return [] }
+            return [.drops(spot)] + (after == nil ? [.lies(SIMD2(spot.x, spot.z))] : [])
         case .floats(var drift):
             let wasThere = drift.isThere
             drift.since += seconds
@@ -128,25 +142,25 @@ final class ThrownSpear: SCNNode {
 
     /// What comes of it there.
     private func land(_ into: SpearRules.Landing, thrownFrom place: SIMD2<Double>, on ground: SpearRules.Ground) -> [Event] {
-        let way = simd_normalize(Self.point(of: lie) - Self.point(of: lie, up: 0)), out = into.out
+        let way = simd_normalize(Self.point(of: lie) - Self.point(of: lie, up: 0)), out = into.out, spot = SIMD2(into.at.x, into.at.z)
         switch into.what {
-        case .ground:
+        case .ground where SpearRules.isInReach(spot, on: ground):
             // Flatter than that it would lie there: the shaft comes up.
             let up = asin(min(max(simd_dot(-way, out), -1), 1)), level = simd_normalize(-way - out * simd_dot(-way, out) + SIMD3(1e-9, 0, 0))
             let back = up < Self.steepest ? level * cos(Self.steepest) + out * sin(Self.steepest) : -way
             stage = .sticks(Stuck(at: into.at, from: lie, toward: -back, deep: Self.deep.ground, quiver: (0.07, 5.5, 4.5)))
-            return [.lies(SIMD2(into.at.x, into.at.z))]
+            return [.lies(spot)]
         case .wood where simd_dot(-way, out) > 0.3:
             // Its other end is heavy.
-            let down = simd_quatd(angle: 0.06, axis: simd_normalize(simd_cross(SIMD3(0, 1, 0), way) + SIMD3(1e-9, 0, 0))), high = into.at.y - ground.terrain.height(atX: into.at.x, z: into.at.z)
+            let down = simd_quatd(angle: 0.06, axis: simd_normalize(simd_cross(SIMD3(0, 1, 0), way) + SIMD3(1e-9, 0, 0))), high = into.at.y - ground.terrain.height(atX: spot.x, z: spot.y)
             var stuck = Stuck(at: into.at, from: lie, toward: down.inverse.act(way), deep: Self.deep.wood, quiver: (0.05, 11, 6))
-            if high > Self.reach { stuck.comesOff = Self.lying(clearOf: out, from: into.at, along: simd_cross(out, SIMD3(0, 1, 0)), 0.5, on: ground) }
+            let holds = high <= Self.reach && SpearRules.isInReach(spot, on: ground)
+            stuck.wood = Wood(into: into, place: place, holds: holds, wasThere: ground.isThere(into))
             stage = .sticks(stuck)
-            return high > Self.reach ? [] : [.lies(SIMD2(into.at.x, into.at.z))]
-        case .wood, .stone:
-            let to = Self.lying(clearOf: out, from: into.at, along: simd_quatd(angle: 0.4, axis: SIMD3(0, 1, 0)).act(way), 1.1, on: ground), spot = Self.middle(of: to)
-            let drift = ground.isSea(SIMD2(spot.x, spot.z)) ? Self.drift(from: spot, along: way, to: place, on: ground) : nil
-            stage = .falls(Drop(from: lie, to: to, at: SIMD3<Float>(out * 1.2 + SIMD3(0, 1.4, 0))), since: 0, isDown: false, drift)
+            return holds ? [.lies(spot)] : []
+        case .ground, .wood, .stone:
+            let end = Self.lying(clearOf: out, from: into.at, along: simd_quatd(angle: 0.4, axis: SIMD3(0, 1, 0)).act(way), 1.1, on: ground)
+            stage = Self.falls(from: lie, to: end, at: out * 1.2 + SIMD3(0, 1.4, 0), thrownFrom: place, on: ground)
             return []
         case .sea:
             stage = .floats(Self.drift(from: into.at, along: way, to: place, on: ground))
@@ -155,19 +169,47 @@ final class ThrownSpear: SCNNode {
         case .deer:
             simdTransform = Self.lie(point: Self.point(of: lie) + way * Self.deep.deer, simd_quatd(simd_quatf(lie)))
             stage = .lies
-            return [.lies(SIMD2(into.at.x, into.at.z))]
+            return [.lies(spot)]
         }
     }
 
+    /// Off it comes, and down there. If nobody gets there, it goes on: into the sea and back, or in an arc to where they do, if that is near and not up a cliff.
+    /// - Parameter speed: how fast it comes off. Nothing if it only falls.
+    private static func falls(from lie: simd_float4x4, to end: simd_float4x4, at speed: SIMD3<Double>? = nil, thrownFrom place: SIMD2<Double>, on ground: SpearRules.Ground) -> Stage {
+        let middle = middle(of: end), spot = SIMD2(middle.x, middle.z), along = point(of: end) - point(of: end, up: 0)
+        let drop = speed.map { Drop(from: lie, to: end, at: SIMD3<Float>($0)) } ?? Drop(from: lie, to: end)
+        if ground.isSea(spot) { return .falls(drop, since: 0, isDown: false, .floats(drift(from: middle, along: along, to: place, on: ground))) }
+        let rest = SpearRules.rest(spot, from: place, on: ground)
+        guard rest != spot else { return .falls(drop, since: 0, isDown: false, nil) }
+        let there = lying(at: rest, along: simd_normalize(SIMD2(along.x, along.z) + SIMD2(1e-9, 0)), on: ground.terrain)
+        let way = SIMD3<Double>(simd_make_float3(there.columns.3 - lie.columns.3)), far = simd_length(SIMD2(way.x, way.z)), g = SpearRules.drop
+        guard far < 12, way.y < 1.5 else { return .falls(drop, since: 0, isDown: false, .turnsUp(there)) }
+        // Half a metre over the higher one of the two, or as long as it takes for so far.
+        let long = max((2 * (max(way.y, 0) + 0.5) / g).squareRoot() + (2 * (max(-way.y, 0) + 0.5) / g).squareRoot(), far / 14)
+        return .falls(Drop(from: lie, to: there, in: long), since: 0, isDown: false, nil)
+    }
+
     // MARK: - In something
+
+    /// Wood that it came down in.
+    private struct Wood {
+        let into: SpearRules.Landing
+        /// Where whoever threw it stood.
+        let place: SIMD2<Double>
+        /// Whether it stays in there: not where nobody gets at it.
+        let holds: Bool
+        let wasThere: Bool
+        /// Somebody has cut that tree down, or carried that log off.
+        func hasGone(_ ground: SpearRules.Ground) -> Bool { wasThere && !ground.isThere(into) }
+    }
 
     /// How it stays in what it came down in: from how it came in to how it stands there, back and forth, and less and less.
     private struct Stuck {
         private let at: SIMD3<Double>, first: simd_quatd, last: simd_quatd, deep: Double, side: SIMD3<Double>
         private let quiver: (most: Double, often: Double, less: Double)
         var since = 0.0
-        /// How it lies at the foot of a tree that it does not stay in.
-        var comesOff: simd_float4x4?
+        /// What it is in, if that is wood.
+        var wood: Wood?
 
         init(at: SIMD3<Double>, from lie: simd_float4x4, toward way: SIMD3<Double>, deep: Double, quiver: (Double, Double, Double)) {
             let turn = simd_quatd(simd_quatf(lie))
@@ -216,7 +258,7 @@ final class ThrownSpear: SCNNode {
 
     // MARK: - On the ground
 
-    /// Flat on the ground, beside what it fell from or off, where there is room for all of it and somebody can get at it.
+    /// Flat on the ground, beside what it fell from or off and not above that, where there is room for all of it and somebody can get at it.
     /// - Parameters:
     ///   - out: which way that is from there, and `far` how far off the middle of it lies.
     ///   - way: which way it points, more or less.
@@ -224,7 +266,7 @@ final class ThrownSpear: SCNNode {
         let level = SIMD2(out.x, out.z), off = simd_length(level) > 0.05 ? simd_normalize(level) : -simd_normalize(SIMD2(way.x, way.z) + SIMD2(1e-9, 0)), along = simd_normalize(SIMD2(way.x, way.z) + SIMD2(1e-9, 0))
         for more in stride(from: 0.0, through: 8, by: 0.2) {
             let spot = SIMD2(at.x, at.z) + off * (far + more)
-            guard LocomotionRules.canStand(atX: spot.x, z: spot.y, on: ground.terrain) else { continue }
+            guard LocomotionRules.canStand(atX: spot.x, z: spot.y, on: ground.terrain), ground.terrain.height(atX: spot.x, z: spot.y) < at.y + 0.5 else { continue }
             for turn in [0.0, 0.5, -0.5, 1.0, -1.0] {
                 let to = SIMD2(along.x * cos(turn) - along.y * sin(turn), along.x * sin(turn) + along.y * cos(turn))
                 let hasRoom = stride(from: -half, through: half, by: half / 3).allSatisfy { ground.obstacles.isClear(x: spot.x + to.x * $0, z: spot.y + to.y * $0, radius: 0.04) }
@@ -233,6 +275,9 @@ final class ThrownSpear: SCNNode {
         }
         return lying(at: SIMD2(at.x, at.z) + off * far, along: along, on: ground.terrain)
     }
+
+    /// Straight down from where it is, and pointing the same way.
+    private func under(on ground: SpearRules.Ground) -> simd_float4x4 { Self.lying(clearOf: SIMD3(0, 1, 0), from: Self.middle(of: lie), along: point - blunt, 0, on: ground) }
 
     /// On what is highest under it.
     static func lying(at spot: SIMD2<Double>, along way: SIMD2<Double>, on terrain: Terrain) -> simd_float4x4 {

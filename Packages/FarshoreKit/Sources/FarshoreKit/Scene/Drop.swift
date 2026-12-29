@@ -12,6 +12,8 @@ struct Drop {
     /// How much of the way down, and of the way there, it would have got if it had gone on as fast as it was
     /// when it came loose: 1 is all of it.
     private let down: Float, on: Float
+    /// And how much higher up it is than that on the way, in metres: a quarter of this in the middle.
+    private var arc: Float = 0
 
     private static let gravity = 9.8, least = 0.12
     /// How long it is off the ground again once it has hit it.
@@ -39,6 +41,12 @@ struct Drop {
         on = off > 0.01 ? min(max(simd_dot(SIMD2(speed.x, speed.z), level / off) * Float(long) / off, 0.6), 2) : 1
     }
 
+    /// Something throws it there, in an arc that takes so long. That may be higher up.
+    init(from: simd_float4x4, to: simd_float4x4, in seconds: Double) {
+        (self.from, self.to, long) = (from, to, seconds)
+        (down, on, arc) = (1, 1, Float(Self.gravity * seconds * seconds / 2))
+    }
+
     /// Where it is so long after it has come loose.
     func at(_ time: Double) -> simd_float4x4 {
         let t = Float(min(max(time / long, 0), 1)), size = simd_length(simd_make_float3(to.columns.0)), a = from.columns.3, b = to.columns.3, far = a.y - b.y
@@ -54,7 +62,7 @@ struct Drop {
         lie.columns.0 *= size
         lie.columns.1 *= size
         lie.columns.2 *= size
-        lie.columns.3 = SIMD4(a.x + (b.x - a.x) * out, a.y + (b.y - a.y) * low + up, a.z + (b.z - a.z) * out, 1)
+        lie.columns.3 = SIMD4(a.x + (b.x - a.x) * out, a.y + (b.y - a.y) * low + arc * t * (1 - t) + up, a.z + (b.z - a.z) * out, 1)
         return lie
     }
 }

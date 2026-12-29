@@ -31,6 +31,9 @@ enum SpearRules {
         /// Whether the sea is deeper than that there.
         func isSea(_ spot: SIMD2<Double>) -> Bool { terrain.height(atX: spot.x, z: spot.y) < terrain.definition.seaLevel - Self.shallow }
 
+        /// Whether what that was the outside of is there still. Trees are cut down, and logs carried off.
+        func isThere(_ into: Landing) -> Bool { hit(into.at + into.out * 0.05, into.at - into.out * 0.05)?.what == into.what }
+
         /// What it gets into on that short way, if it is anything that does not walk about.
         func hit(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> Landing? {
             let before = from.y - terrain.height(atX: from.x, z: from.z), over = to.y - terrain.height(atX: to.x, z: to.z)
@@ -158,11 +161,50 @@ enum SpearRules {
 
     // MARK: - Where it lies
 
-    /// Where it is to be found that came down there. The sea brings it back to the side that it was thrown from.
+    /// Whether anybody who walks about on the island gets to what lies there: they can be there or right beside it, and get away from there again.
+    static func isInReach(_ spot: SIMD2<Double>, on ground: Ground) -> Bool {
+        var ways = Ways(ground: ground)
+        return ways.lead(to: spot)
+    }
+
+    /// Where it is to be found that came down there: right there, if anybody gets to it. What the sea has got, or a hole between the cliffs, is found on the side that it was
+    /// thrown from, as near to that as they get. Whoever threw it stands somewhere, so there is such a place.
     static func rest(_ at: SIMD2<Double>, from: SIMD2<Double>, on ground: Ground) -> SIMD2<Double> {
         let shore = ground.terrain.definition.seaLevel - 0.2, far = simd_distance(at, from)
-        func isAshore(_ spot: SIMD2<Double>) -> Bool { ground.terrain.height(atX: spot.x, z: spot.y) > shore }
-        guard !isAshore(at), far > 0 else { return at }
-        return stride(from: 0.25, to: far, by: 0.25).map { at + (from - at) * ($0 / far) }.first(where: isAshore) ?? from
+        func isDry(_ spot: SIMD2<Double>) -> Bool { ground.terrain.height(atX: spot.x, z: spot.y) > shore }
+        var ways = Ways(ground: ground)
+        guard far > 0, !isDry(at) || !ways.lead(to: at) else { return at }
+        for off in stride(from: 0.25, to: far, by: 0.25) {
+            let spot = at + (from - at) * (off / far)
+            if isDry(spot), ways.leadAway(from: spot) { return spot }
+        }
+        return from
+    }
+
+    /// Where people get to on foot. What has turned out to be a hole is one from wherever in it somebody sets out: tried again and again from other spots it would lead out of there
+    /// sooner or later, through a gap that nobody finds.
+    private struct Ways {
+        let ground: Ground
+        private var holes: [SIMD2<Double>] = []
+        /// How far apart the spots are that are tried. And a little less steep than what they can just stand on, for the same reason.
+        private static let apart = 0.5, steepest = 1.1
+
+        init(ground: Ground) { self.ground = ground }
+
+        mutating func leadAway(from spot: SIMD2<Double>) -> Bool {
+            guard LocomotionRules.canWalk(atX: spot.x, z: spot.y, on: ground.terrain, among: ground.obstacles, steepest: Self.steepest),
+                  !holes.contains(where: { simd_distance($0, spot) < Self.apart }) else { return false }
+            guard let hole = LocomotionRules.hole(aroundX: spot.x, z: spot.y, on: ground.terrain, among: ground.obstacles, trying: Self.apart, steepest: Self.steepest) else { return true }
+            holes += hole
+            return false
+        }
+        /// Right there, or to a spot beside it.
+        mutating func lead(to spot: SIMD2<Double>) -> Bool {
+            for n in -1..<8 {
+                let way = Double(n) * .pi / 4
+                if leadAway(from: n < 0 ? spot : spot + SIMD2(sin(way), cos(way)) * 0.7) { return true }
+            }
+            return false
+        }
     }
 }

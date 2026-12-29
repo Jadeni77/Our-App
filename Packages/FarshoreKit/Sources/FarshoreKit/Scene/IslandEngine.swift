@@ -840,6 +840,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 guard case .deer(let id) = into.what else { continue }
                 fauna.strike(id, from: SIMD2(player.worldX, player.worldZ))
                 (struck, hits) = (id, hits + 1)
+            case .comesOff: driver.spearComesOff()
             case .drops: break
             case .lies(let spot): driver.spearCameDown(at: spot)
             }

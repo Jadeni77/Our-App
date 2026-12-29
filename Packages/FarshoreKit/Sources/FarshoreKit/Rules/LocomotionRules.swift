@@ -56,7 +56,7 @@ public enum LocomotionRules {
 
     /// Whether somebody can stand there: not where any of the ground they take up is steeper
     /// than that. So there is no wall in their legs, and nothing of them is over an edge.
-    static func canStand(atX x: Double, z: Double, on terrain: Terrain) -> Bool {
+    static func canStand(atX x: Double, z: Double, on terrain: Terrain, steepest: Double = Self.steepest) -> Bool {
         underThem.allSatisfy { terrain.steepness(atX: x + $0.x, z: z + $0.y, within: 0.5) <= steepest }
     }
 
@@ -74,17 +74,27 @@ public enum LocomotionRules {
     ///   - apart: how far apart the spots are that are tried. The closer, the longer it takes, and
     ///     the fewer narrow ways out are missed.
     static func leadsAnywhere(fromX x: Double, z: Double, on terrain: Terrain, among obstacles: Obstacles = .none, trying apart: Double) -> Bool {
-        let start = SIMD2(0, 0), deepest = terrain.definition.seaLevel - wadingDepth
-        var seen: Set = [start], edge = [start], been = 0.0
+        hole(aroundX: x, z: z, on: terrain, among: obstacles, trying: apart) == nil
+    }
+
+    /// All the spots that somebody gets to from there, if it leads nowhere, and `nil` if it does.
+    static func hole(aroundX x: Double, z: Double, on terrain: Terrain, among obstacles: Obstacles, trying apart: Double, steepest: Double = Self.steepest) -> [SIMD2<Double>]? {
+        let start = SIMD2(0, 0)
+        var seen: Set = [start], edge = [start], all: [SIMD2<Double>] = []
         while let at = edge.popLast() {
             let there = SIMD2(x, z) + SIMD2<Double>(at) * apart
-            guard at == start || terrain.height(atX: there.x, z: there.y) >= deepest && canStand(atX: there.x, z: there.y, on: terrain)
-                && obstacles.isClear(x: there.x, z: there.y, radius: Obstacles.body) else { continue }
-            been += apart * apart
-            if been > 200 { return true }
+            guard at == start || canWalk(atX: there.x, z: there.y, on: terrain, among: obstacles, steepest: steepest) else { continue }
+            all.append(there)
+            if Double(all.count) * apart * apart > 200 { return nil }
             for way in [SIMD2(1, 0), SIMD2(-1, 0), SIMD2(0, 1), SIMD2(0, -1)] where seen.insert(at &+ way).inserted { edge.append(at &+ way) }
         }
-        return false
+        return all
+    }
+
+    /// Whether they can be there on foot: it is not too deep there, not too steep, and nothing stands there.
+    static func canWalk(atX x: Double, z: Double, on terrain: Terrain, among obstacles: Obstacles, steepest: Double = Self.steepest) -> Bool {
+        terrain.height(atX: x, z: z) >= terrain.definition.seaLevel - wadingDepth && canStand(atX: x, z: z, on: terrain, steepest: steepest)
+            && obstacles.isClear(x: x, z: z, radius: Obstacles.body)
     }
 
     /// Where somebody comes to be at their camp: beside it and never in it, and as near as there is room. That is the first spot,

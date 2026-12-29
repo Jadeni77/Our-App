@@ -10,7 +10,8 @@ struct ThrownSpearTests {
     /// Somebody who has just thrown one, and what becomes of it.
     @MainActor private final class Throw {
         static let frame = 1.0 / 30, feet = SIMD2(32.0, 14.0)
-        let spear = ThrownSpear(nil), ground: SpearRules.Ground, mark: SIMD3<Double>
+        let spear = ThrownSpear(nil), mark: SIMD3<Double>
+        var ground: SpearRules.Ground
         private(set) var events: [(what: ThrownSpear.Event, at: Double)] = []
         /// How it was in every picture, and after how many seconds.
         private(set) var looks: [simd_float4x4] = []
@@ -174,6 +175,27 @@ struct ThrownSpearTests {
             let stump = try lies()[part], near = try lies([Obstacle(x: stump.x, z: stump.y, radius: 0.15, top: 0.6)]).map { simd_distance($0, stump) }.min()!
             #expect(near > 0.15, "it is \(near) m from the middle of a stump")
         }
+    }
+
+    /// **It does not stay in the air**: when the tree that it is in is cut down, or the log carried off, it comes down there. Nothing else that goes makes a difference to it.
+    @Test(arguments: [true, false]) func withoutThatWoodItComesDown(isATree: Bool) throws {
+        let tree = Self.thing(.tall), log = Obstacle(x: 32, z: 22, radius: 0.25, top: 0.6), other = Obstacle(x: 35, z: 22, radius: 0.25, top: 0.6), up = isATree ? 1.2 : 0.4
+        let ground = try Self.ground(with: isATree ? [tree] : [], isATree ? [other] : [log, other]), middle = isATree ? try Self.middle(of: tree, at: 20 + up, on: ground.terrain) : SIMD2(32, 22)
+        let thrown = Throw(at: SIMD3(middle.x, 20 + up, middle.y), on: ground).go(3)
+        try #require(thrown.landing?.what == .wood && thrown.lies.count == 1)
+        let before = thrown.spear.lie
+        thrown.ground.obstacles = Obstacles([isATree ? tree.obstacle : log])
+        thrown.go(1)
+        #expect(simd_distance(thrown.spear.lie.columns.3, before.columns.3) < 0.001 && thrown.lies.count == 1, "it is in that one still")
+        thrown.ground.obstacles = .none
+        let falls = thrown.looks.count
+        thrown.go(3)
+        let off = thrown.events.compactMap { event -> Double? in if case .comesOff = event.what { event.at } else { nil } }
+        #expect(off.count == 1 && thrown.lies.count == 2 && off[0] < thrown.lies[1].at, "it is on its way first, and then it lies there")
+        let over = thrown.over - Double(Spear.thick) / 2, fastest = thrown.fastest(from: falls), end = (thrown.point + thrown.end) / 2
+        #expect(abs(over) < 0.01 && abs(thrown.way.y) < 0.05, "\(over) m over the ground")
+        #expect(fastest < 6 && simd_dot(thrown.way, simd_normalize(SIMD3<Double>(simd_make_float3(before.columns.1)))) > 0.9, "\(fastest) m a second: it drops, and does not turn round")
+        #expect(simd_distance(SIMD2(end.x, end.z), SIMD2(32, 22)) < 2.2 && simd_distance(thrown.lies.last!.spot, SIMD2(end.x, end.z)) < 0.01)
     }
 
     // MARK: - Off a rock, and into the sea

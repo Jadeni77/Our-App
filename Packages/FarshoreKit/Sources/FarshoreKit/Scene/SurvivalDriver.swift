@@ -228,6 +228,9 @@ public final class SurvivalDriver {
     /// And this is where it is to be found.
     public func spearCameDown(at spot: SIMD2<Double>) { belongings.thrown = .lies(spot) }
 
+    /// It is on its way down once more, and nobody gets it before it is there.
+    public func spearComesOff() { if belongings.thrown != nil { belongings.thrown = .flies } }
+
     /// It is on their back again.
     public func takeSpear() { belongings.thrown = nil }
 

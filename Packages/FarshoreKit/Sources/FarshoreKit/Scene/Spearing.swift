@@ -84,7 +84,7 @@ final class Spearing {
             let what: Noise = switch into.what { case .ground: .stab; case .wood: .thunk; case .stone: .clatter; case .sea: .splash; case .deer: .struck }
             return (what, SIMD2(into.at.x, into.at.z))
         case .drops(let at): return (.pole, SIMD2(at.x, at.z))
-        case .lies: return nil
+        case .comesOff, .lies: return nil
         }
     }
 

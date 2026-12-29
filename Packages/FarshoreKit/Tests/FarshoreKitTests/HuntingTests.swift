@@ -442,6 +442,45 @@ struct HuntingTests: DrivesAnIsland {
         #expect(hunt.lies == spot && hunt.player.errands.isEmpty)
     }
 
+    /// **Whoever cuts down a tree that it is in has it lying there**, and gets it from there.
+    @Test func whatIsInATreeComesDownWithIt() async throws {
+        let hunt = try hunt(), isle = hunt.isle, engine = hunt.engine, terrain = isle.terrain
+        engine.fauna.pose([])
+        func at(_ tree: Tree, _ way: Double, _ off: Double) -> SIMD2<Double> { SIMD2(tree.thing.x, tree.thing.z) + SIMD2(sin(way), cos(way)) * off }
+        /// Room to stand on the way there, and on its other side.
+        func isFree(_ tree: Tree, _ way: Double) -> Bool {
+            [-1.6, -1.25, 1.1, 2, 3, 4, 5, 6, 7].allSatisfy { (off: Double) -> Bool in
+                let spot = at(tree, way, off)
+                return engine.obstacles.isClear(x: spot.x, z: spot.y, radius: 0.5) && terrain.height(atX: spot.x, z: spot.y) > terrain.definition.seaLevel + 0.5 && terrain.steepness(atX: spot.x, z: spot.y, within: 0.5) < 0.4
+            }
+        }
+        let ways: [Double] = (0..<24).map { Double($0) * .pi / 12 }
+        let near = try #require(engine.woodcutting?.trees).filter { simd_distance(SIMD2($0.thing.x, $0.thing.z), engine.home.spot) < 90 }
+        let (tree, way) = try #require(near.lazy.compactMap { tree in ways.first { isFree(tree, $0) }.map { (tree, $0) } }.first)
+        let feet = at(tree, way, 7), trunk = at(tree, way, 0), behind = at(tree, way, -1.25)
+        hunt.player.place(x: feet.x, z: feet.y, facing: way + .pi, on: terrain)
+        engine.write { ($0.heading, $0.pitch) = (way + .pi, 0.05) }
+        isle.wait(0.5) { false }
+        try hunt.aim { SIMD3(trunk.x, terrain.height(atX: trunk.x, z: trunk.y) + 1.2, trunk.y) }
+        engine.ask(.letGo)
+        try #require(isle.wait(3) { hunt.lies != nil } != nil)
+        isle.wait(1) { false }
+        /// How high up the lower end of it is.
+        func over() throws -> Double { try hunt.ends().map { $0.y - terrain.height(atX: $0.x, z: $0.z) }.min()! }
+        try #require(try over() > 0.6, "it is not in that tree")
+        hunt.player.place(x: behind.x, z: behind.y, facing: way, on: terrain)
+        engine.write { ($0.heading, $0.pitch) = (way, 0.1) }
+        isle.wait(0.6) { false }
+        await landed()
+        engine.ask(.cutDown(tree.name))
+        try #require(isle.wait(60) { hunt.thrown == .flies } != nil, "it stays up there")
+        try #require(isle.wait(3) { hunt.lies != nil } != nil)
+        isle.wait(1) { false }
+        let ends = try hunt.ends(), high = ends.map { $0.y - terrain.height(atX: $0.x, z: $0.z) }.max()!, middle = (ends[0] + ends[1]) / 2, spot = try #require(hunt.lies)
+        #expect(high < 0.35, "it lies \(high) m over the ground")
+        #expect(simd_distance(spot, SIMD2(middle.x, middle.z)) < 0.05 && simd_distance(spot, trunk) < 2.5, "\(simd_distance(spot, trunk)) m from there")
+    }
+
     /// What lies flat on the ground they get down for.
     @Test(arguments: 0..<4) func theyPickItUp(side: Int) throws {
         let hunt = try hunt(), isle = hunt.isle, terrain = isle.terrain
