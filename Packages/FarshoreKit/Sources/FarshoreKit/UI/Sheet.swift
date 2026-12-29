@@ -200,7 +200,7 @@ struct CreditsList: View {
                                          "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "martinpufin", "Peter Cusack", "alas23/sala",
                                          "Nicholas A. Judy", "Matthes", "soma611", "Canardo55", "daandraait", "natalie"]
     /// Whose animals they are, and whose pictures showed how those move.
-    nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Eadweard Muybridge"]
+    nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Innovation Studio", "Julian Johnson-Mortimer", "Eadweard Muybridge"]
     /// What Carnegie Mellon asks everybody to say who uses its recordings, word for word.
     nonisolated static let strokes = "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 
@@ -229,10 +229,10 @@ struct CreditsList: View {
 
 /// MIT and the font's licence both ask for their own words to go wherever the
 /// work goes, so they are here in full — a page further in than anybody has to
-/// look. So is what has to be said of the deer.
+/// look. So is what has to be said of the animals.
 struct LicencesList: View {
     nonisolated static let texts = [(name: "Microsoft Rocketbox — MIT License", file: "Rocketbox-LICENSE"),
-                        (name: "Deer — Creative Commons Attribution 4.0", file: "Deer-LICENSE"),
+                        (name: "Animals — Creative Commons Attribution 4.0", file: "Animals-LICENSE"),
                         (name: "Noto Serif SC — SIL Open Font License 1.1", file: "NotoSerif-LICENSE")]
 
     nonisolated static func text(_ file: String) -> String? {
