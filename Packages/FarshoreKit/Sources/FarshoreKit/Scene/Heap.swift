@@ -21,7 +21,7 @@ final class Heap: SCNNode {
     init(_ kit: PackKit?) {
         self.kit = kit
         loads = Dictionary(uniqueKeysWithValues: Supply.allCases.map { ($0, SCNNode(geometry: kit?.geometry($0, 1))) })
-        axe = SCNNode(geometry: kit?.axes.last)
+        axe = SCNNode(geometry: kit?.axe)
         super.init()
         for node in [self, axe] { node.isHidden = true }
         for node in loads.values + [axe] { addChildNode(node) }

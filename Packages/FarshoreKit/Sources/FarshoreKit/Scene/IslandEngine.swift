@@ -1112,7 +1112,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The view comes round to what they have in front of them.
     private func attend(_ inbox: Inbox) {
         var sight: Vantage.Sight?
-        if let first = player.errands.first, first.isBegun { sight = first.tool != nil ? .hands : first.tree != nil && player.isFelling ? .tree : nil }
+        if let first = player.errands.first, first.isBegun { sight = first.tool.map { .hands($0) } ?? (first.tree != nil && player.isFelling ? .tree : nil) }
         guard sight != attended else { return }
         attended = sight
         if let sight, !inbox.isStill { vantage.attend(sight, facing: player.facing, looking: inbox.heading + vantage.turned) } else { vantage.leave() }

@@ -125,6 +125,35 @@ struct HuntingTests: DrivesAnIsland {
         return Hunt(try Isle(engine, terrain, forage(on: terrain)), heard, sound)
     }
 
+    // MARK: - Making one
+
+    /// **A spear is made where everybody can see it.** It is theirs at once. There is more and more of it in their hands, the view is on that side of
+    /// them, and then it hangs on their back and can be thrown. The axe stays where it is all the time.
+    @Test func theyMakeOne() async throws {
+        let hunt = try hunt(tools: [.axe], with: Tool.spear.price), isle = hunt.isle, engine = hunt.engine, harness = isle.harness, player = hunt.player
+        try hunt.stand(12, from: 0)
+        await landed()
+        #expect(hunt.heard.last.offer.tap == .make(.spear) && hunt.heard.last.aim == IslandReport.Aim.none && harness.spear.isHidden)
+        engine.ask(.make(.spear))
+        isle.frame()
+        #expect(engine.driver.belongings.tools == [.axe, .spear] && engine.driver.belongings.carried == .none && harness.spear.isHidden)
+        var parts: [Int] = [], isAxeThere = true, left = 0.0
+        let done = isle.wait(9) {
+            isAxeThere = isAxeThere && !harness.axe.isHidden
+            if let making = harness.making, parts.last != making.parts {
+                parts.append(making.parts)
+                let off = simd_normalize(SIMD2(Double(engine.camera.simdWorldPosition.x) - player.worldX, Double(engine.camera.simdWorldPosition.z) - player.worldZ))
+                left = simd_dot(off, SIMD2(cos(player.facing), -sin(player.facing)))
+            }
+            return !parts.isEmpty && harness.making == nil
+        }
+        #expect(done != nil && parts == Array(0...Spear.turns.count + 1), "\(parts)")
+        #expect(isAxeThere && left > 0.9, "the view is \(left) to their left")
+        #expect(isle.wait(3) { player.errands.isEmpty && player.person?.isBusy != true } != nil && !harness.spear.isHidden && harness.held == nil)
+        engine.ask(.aim)
+        #expect(isle.wait(3) { player.isReady } != nil, "they cannot throw it")
+    }
+
     // MARK: - Aiming
 
     /// **It goes to where the middle of the picture is**, straight out of their hand, and from then on it is not on their back.

@@ -171,7 +171,7 @@ struct Errand {
     /// Making one of those, right where they are: see `PlayerNode.onward`.
     static func making(_ tool: Tool) -> Errand {
         let cord = Making.pulls.map { (what: Noise.cord, at: $0 / Making.seconds) }
-        return Errand(act: .make, spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: tool.price, tool: tool)
+        return Errand(act: .make(tool), spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: tool.price, tool: tool)
     }
 
     /// Laying a fire there, for so much.

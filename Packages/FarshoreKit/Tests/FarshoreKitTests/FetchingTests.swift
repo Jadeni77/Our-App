@@ -155,6 +155,33 @@ struct FetchingTests {
         }
     }
 
+    /// **Whoever walks off with it takes it along**, and gets up on the way as from anything else. They were on their feet in one
+    /// picture. As long as it is stuck they do not get away yet: see `PlayerNode`.
+    @Test(arguments: Person.Who.allCases, some) func whoeverWalksOffTakesItAlong(_ who: Person.Who, _ spear: Lying) throws {
+        let names = ["R Hand", "L Hand", "Head", "Pelvis"]
+        for after in [0, 6, 14, 26, 40, 52, 65, 80] {
+            let getter = try Getter(who, spear)
+            getter.person.perform(getter.way.isLow ? .pick : .fetch)
+            while getter.taken == nil, getter.looks.count < 300 { getter.step() }
+            for _ in 0..<after { getter.step() }
+            var speed = 0.0
+            for _ in 0..<150 {
+                getter.person.leave()
+                if getter.person.hands?.cast?.isStuck != true { speed += (2.8 - speed) * (1 - exp(-Handy.frame / 0.085)) }
+                getter.step(at: speed)
+            }
+            for name in names {
+                let at = getter.looks.map { $0.joints.places[getter.somebody.bone(name)] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
+                let starts = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }
+                let far = steps.map(simd_length).max()!, start = starts.max()!, isLow = name == "Pelvis"
+                #expect(far < (isLow ? 0.075 : 0.16), "the \(name) goes \(far) m in one picture, off \(after) pictures after they had it")
+                #expect(start < (isLow ? 0.045 : 0.085), "the \(name) gives a start of \(start) m, off \(after) pictures after they had it")
+            }
+            let cast = getter.person.hands?.cast
+            #expect(cast == nil && getter.looks.last!.spear == getter.somebody.harness.spear.simdWorldTransform, "it is not on their back")
+        }
+    }
+
     /// An elbow bends the one way, and a wrist only so far: see `ThrowingTests`.
     @Test(arguments: Person.Who.allCases, some) func theirArmIsAnArm(_ who: Person.Who, _ spear: Lying) throws {
         let getter = try Getter(who, spear), upper = getter.somebody.bone("R UpperArm"), fore = getter.somebody.bone("R Forearm"), hand = getter.somebody.bone("R Hand")

@@ -19,10 +19,17 @@ final class Harness {
     let axe: SCNNode
     /// How it hangs there, in the space of the chest.
     let hung: simd_float4x4
-    /// How much there is of it while they make it: see `PackKit.axes`. `nil` once it is on their back.
-    var making: Int? { didSet { if making != oldValue { axe.geometry = kit.axes[making ?? kit.axes.count - 1] } } }
-    /// Its stone, on the way there.
-    var chip: SCNGeometry { kit.chip }
+    /// What they make just now, and how much there is of it: see `PackKit.tools`. `nil` once it is on their back.
+    var making: (tool: Tool, parts: Int)? {
+        didSet {
+            for (tool, node) in [(Tool.axe, axe), (.spear, spear)] {
+                let now = making?.tool == tool ? making?.parts : nil, was = oldValue?.tool == tool ? oldValue?.parts : nil
+                if now != was, let all = kit.tools[tool] { node.geometry = all[now ?? all.count - 1] }
+            }
+        }
+    }
+    /// The stone of it, on the way there.
+    func chip(of tool: Tool) -> SCNGeometry? { kit.chips[tool] }
     /// The spear, between their neck and the axe, with its point up: on the outside of everything else, and so that a hand gets hold of it
     /// where it is held to be thrown.
     let spear: SCNNode
@@ -48,7 +55,7 @@ final class Harness {
 
     init?(_ props: Props, on person: Person, in bundle: Bundle) {
         kit = PackKit(props, in: bundle)
-        (axe, loop, spear) = (SCNNode(geometry: kit.axes.last), SCNNode(), SCNNode(geometry: kit.spear))
+        (axe, loop, spear) = (SCNNode(geometry: kit.axe), SCNNode(), SCNNode(geometry: kit.spear))
         strap = PackKit.sacking(in: bundle)
         let figure = person.figure
         guard let ease = figure.clips["idle"]?.pose(at: 0), let chest = figure.bone("Spine2"), let pelvis = figure.bone("Pelvis") else { return nil }
@@ -148,7 +155,7 @@ final class Harness {
             high = Float(shown.wood)
             spear.simdTransform = held ?? slung
         }
-        (axe.isHidden, loop.isHidden, spear.isHidden) = (!hasAxe || tool == .axe && making == nil, !hasAxe, !tools.contains(.spear))
+        (axe.isHidden, loop.isHidden, spear.isHidden) = (!hasAxe || tool == .axe && making == nil, !hasAxe, !tools.contains(.spear) || tool == .spear && making == nil)
         straps[.stone]?.isHidden = shown.stone == 0 && !hasAxe
     }
 

@@ -55,32 +55,29 @@ final class PackKit {
         return stick
     }
 
-    /// The axe, as there is more and more of it: its handle, the same with the stone in it, and then one more
-    /// turn of the cord each time. The last one is all of it. See `Axe`.
-    private(set) lazy var axes: [SCNGeometry] = Self.tool.elements.map { elements in
-        let axe = SCNGeometry(sources: Self.tool.sources, elements: elements)
-        axe.materials = Array([handle, stone, cloth].prefix(elements.count))
-        return axe
+    /// A tool, as there is more and more of it: its stick, the same with the stone in it, and then one more turn of
+    /// the cord each time. The last one is all of it. See `Axe` and `Spear`.
+    private(set) lazy var tools: [Tool: [SCNGeometry]] = Self.tools.mapValues { sources, elements in
+        elements.map { some in
+            let tool = SCNGeometry(sources: sources, elements: some)
+            tool.materials = Array([handle, stone, cloth].prefix(some.count))
+            return tool
+        }
     }
-    /// The stone of it by itself.
-    private(set) lazy var chip: SCNGeometry = {
-        let chip = SCNGeometry(sources: Self.tool.sources, elements: [Self.tool.elements[1][1]])
+    var axe: SCNGeometry { tools[.axe]!.last! }
+    var spear: SCNGeometry { tools[.spear]!.last! }
+    /// The stone of each of them by itself.
+    private(set) lazy var chips: [Tool: SCNGeometry] = Self.tools.mapValues { sources, elements in
+        let chip = SCNGeometry(sources: sources, elements: [elements[1][1]])
         chip.materials = [stone]
         return chip
-    }()
-    private static let tool: (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]]) = {
-        let whole = shape(Axe.parts), solid = Array(whole.elements.prefix(2)), before = UInt32(Axe.parts[0].points.count + Axe.parts[1].points.count)
-        let cord = Axe.parts[2].indices.map { $0 + before }
-        return (whole.sources, [[solid[0]], solid] + Axe.turns.map { solid + [SCNGeometryElement(indices: Array(cord[..<$0]), primitiveType: .triangles)] })
-    }()
-
-    /// Their spear: its stick, the stone and the cord.
-    private(set) lazy var spear: SCNGeometry = {
-        let spear = SCNGeometry(sources: Self.long.sources, elements: Self.long.elements)
-        spear.materials = [handle, stone, cloth]
-        return spear
-    }()
-    private static let long = shape(Spear.parts)
+    }
+    private static let tools: [Tool: (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]])] = [.axe: stages(Axe.parts, Axe.turns), .spear: stages(Spear.parts, Spear.turns)]
+    private static func stages(_ parts: [MeshPack.Mesh], _ turns: [Int]) -> (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]]) {
+        let whole = shape(parts), solid = Array(whole.elements.prefix(2)), before = UInt32(parts[0].points.count + parts[1].points.count)
+        let cord = parts[2].indices.map { $0 + before }
+        return (whole.sources, [[solid[0]], solid] + turns.map { solid + [SCNGeometryElement(indices: Array(cord[..<$0]), primitiveType: .triangles)] })
+    }
 
     /// Where every point is of a bundle of so many, for what lies on it.
     static func points(_ count: Int) -> [SIMD3<Float>] { count > 0 ? bundles[min(count, PackRules.most) - 1].flatMap(\.points) : [] }

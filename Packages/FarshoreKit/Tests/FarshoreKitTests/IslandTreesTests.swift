@@ -99,7 +99,7 @@ struct IslandTreesTests: DrivesAnIsland {
         #expect(wood.isle.wait(4) { harness.shown == .none } != nil)
         #expect(harness.axe.isHidden && wood.isle.isHolding)
         // From when they take the stick down until it has gone over their shoulder, and their hand has let go of it.
-        let steps = wood.isle.watch(0.5 + Making.seconds + Strokes.draw + Strokes.back + 0.2) { harness.axe.isHidden ? -1 : harness.making ?? 99 }
+        let steps = wood.isle.watch(0.5 + Making.seconds + Strokes.draw + Strokes.back + 0.2) { harness.axe.isHidden ? -1 : harness.making?.parts ?? 99 }
         #expect(steps == [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99], "\(steps)")
         #expect(engine.player.errands.isEmpty)
         wood.isle.wait(2) { false }
@@ -116,7 +116,7 @@ struct IslandTreesTests: DrivesAnIsland {
         let far = away()
         engine.write { $0.isStill = isStill }
         engine.ask(.make(.axe))
-        #expect(isle.wait(5) { engine.player.person?.harness?.making == 6 } != nil)
+        #expect(isle.wait(5) { engine.player.person?.harness?.making?.parts == 6 } != nil)
         let round = turned(looking(engine), before)
         #expect(isStill ? abs(round) < 0.02 : (0.8...1.3).contains(round), "\(round)")
         #expect(isStill ? abs(away() - far) < 0.02 : away() < far - 0.9, "\(away()) m, and \(far) m before")

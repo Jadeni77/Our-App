@@ -22,8 +22,8 @@ final class Person {
         case gather
         /// Laying a fire, and putting one out and taking it apart.
         case lay, clear
-        /// Making an axe.
-        case make
+        /// Making one of those.
+        case make(Tool)
         /// A log off the ground and onto the shoulder.
         case lift
         /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
@@ -152,9 +152,9 @@ final class Person {
         act = (what, min(low, down.seconds - Hands.least(for: what)), low, isUpright)
     }
 
-    /// Off again. Nobody walks off from a fall.
+    /// Off again. Nobody walks off from a fall, or from their spear with a hand on it before that is out of the ground, or up from it.
     func leave() {
-        guard let act, act.what != .fall else { return }
+        guard let act, act.what != .fall, hands?.cast?.isStuck != true else { return }
         self.act = nil
         interrupted = nil
         hands?.leave()
@@ -386,8 +386,11 @@ final class Person {
                 actPose = actPose.map { goingOn(to: $0, seconds) }
             }
         }
-        // This one goes on while they go over to something else, or their arms would stop dead.
-        if act == nil || act?.what == .aim || act?.what == .fetch, let hands, let cast = hands.cast, let throwing = hands.throwing { actPose = goingOn(to: throwing.body(at: cast.picture, over: pose), seconds) }
+        // This one goes on while they go over to something else, or their arms would stop dead. Off with a spear that they have only
+        // picked up or made, they are not on their feet yet, and get up like anybody else.
+        if let hands, let cast = hands.cast, let throwing = hands.throwing, act?.what == .aim || act?.what == .fetch || act == nil && !cast.isFetching {
+            actPose = goingOn(to: throwing.body(at: cast.picture, over: pose), seconds)
+        }
         // From rest and back to rest, in about a quarter of a second. At full speed from the first
         // picture on, whoever walked off from their knees jumped up.
         let left = actWeight - wanted, push = actSpeed + 20 * left, fade = Float(exp(-20 * seconds))

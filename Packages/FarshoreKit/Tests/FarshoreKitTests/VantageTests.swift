@@ -38,7 +38,7 @@ struct VantageTests {
     }
 
     /// It does not matter how many pictures there are in a second.
-    @Test(arguments: [Vantage.Sight.tree, .hands]) func itEndsInTheSamePlaceHoweverFewPicturesThereAre(for sight: Vantage.Sight) {
+    @Test(arguments: [Vantage.Sight.tree, .hands(.axe), .hands(.spear)]) func itEndsInTheSamePlaceHoweverFewPicturesThereAre(for sight: Vantage.Sight) {
         #expect(turned(sight, facing: 0, looking: 0.2, frame: 0.1).last! == turned(sight, facing: 0, looking: 0.2).last!)
     }
 
@@ -73,15 +73,29 @@ struct VantageTests {
     /// **What they have in their hands is right in front of them**, and from behind there is nothing of it to be
     /// seen. So for that it goes round to one side of them, whichever it is on already.
     @Test func itGoesToTheirSideForWhatTheyHaveInTheirHands() {
-        func end(from looking: Double) -> Double { looking + turned(.hands, facing: 0, looking: looking).last! }
+        func end(from looking: Double) -> Double { looking + turned(.hands(.axe), facing: 0, looking: looking).last! }
         for looking in [0, 0.4, -0.2, 0.9] { #expect((0.9...1.2).contains(end(from: looking)), "from \(looking) to \(end(from: looking))") }
         for looking in [-0.5, -0.9] { #expect((0.9...1.2).contains(-end(from: looking)), "from \(looking) to \(end(from: looking))") }
         // Farther round there is even more to be seen of it, and from the front all of it.
         for looking in [1.3, 2.4, -1.6, .pi] { #expect(end(from: looking) == looking, "from \(looking)") }
         // Whichever way they face.
-        #expect(abs(turned(.hands, facing: 3.1, looking: -3.1).last! - turned(.hands, facing: 0, looking: 2 * (.pi - 3.1)).last!) < 1e-6)
-        let way = turned(.hands, facing: 0, looking: 0), steps = zip(way.dropFirst(), way).map { $0 - $1 }
+        #expect(abs(turned(.hands(.axe), facing: 3.1, looking: -3.1).last! - turned(.hands(.axe), facing: 0, looking: 2 * (.pi - 3.1)).last!) < 1e-6)
+        let way = turned(.hands(.axe), facing: 0, looking: 0), steps = zip(way.dropFirst(), way).map { $0 - $1 }
         #expect(steps.allSatisfy { $0 >= 0 && $0 < 0.02 } && steps[0] < 0.002, "\(steps.max()!) in one picture")
+    }
+
+    /// **The end of a spear that they work on is on their left**, and the long rest of it goes past their right side, toward whoever looks from
+    /// there. So for a spear the view goes to their left, and a little farther round: from there their arm is not in front of the point.
+    @Test func itGoesToTheirLeftForASpear() {
+        func end(from looking: Double) -> Double { looking + turned(.hands(.spear), facing: 0, looking: looking).last! }
+        // More to the right is where it looks, so it stands to their left.
+        let looking = end(from: 0), eye = SIMD2(-sin(looking), -cos(looking)), left = SIMD2(1.0, 0)
+        #expect((eye * left).sum() > 0.9)
+        for looking in [0, -0.4, 0.2, -0.9] { #expect((1.2...1.4).contains(-end(from: looking)), "from \(looking) to \(end(from: looking))") }
+        for looking in [0.5, 0.9] { #expect((1.2...1.4).contains(end(from: looking)), "from \(looking) to \(end(from: looking))") }
+        for looking in [-1.5, -2.4, 1.6, .pi] { #expect(end(from: looking) == looking, "from \(looking)") }
+        let way = turned(.hands(.spear), facing: 0, looking: 0), steps = zip(way.dropFirst(), way).map { $1 - $0 }
+        #expect(steps.allSatisfy { $0 >= 0 && $0 < 0.022 } && steps[0] < 0.002, "\(steps.max()!) in one picture")
     }
 
     /// **And it comes closer**, until they are done. Then it goes back to where it was, but for the side: one that
@@ -92,7 +106,7 @@ struct VantageTests {
         func step(_ seconds: Double) -> [Double] { (0..<Int(seconds * 60)).map { _ in vantage.step(1.0 / 60); return vantage.near } }
         vantage.attend(.tree, facing: 0, looking: 0)
         #expect(step(3).allSatisfy { $0 == 0 })
-        vantage.attend(.hands, facing: 0, looking: vantage.turned)
+        vantage.attend(.hands(.axe), facing: 0, looking: vantage.turned)
         #expect(vantage.near == 0)
         let come = step(3), side = vantage.turned
         #expect(come.last! == 1)
@@ -100,7 +114,7 @@ struct VantageTests {
         vantage.leave()
         let gone = step(3)
         #expect(gone.last! == 0 && vantage.turned == side)
-        vantage.attend(.hands, facing: 0, looking: 0)
+        vantage.attend(.hands(.spear), facing: 0, looking: 0)
         let half = step(0.7)
         vantage.leave()
         let back = step(3)

@@ -7,17 +7,20 @@ import simd
 /// It goes along y, from its blunt end to the point of the stone, and the stone is flat along z. **Hands hold it by the
 /// numbers here, and it flies and sticks by them**, so what is drawn is what they have.
 enum Spear {
-    /// From one end to the other, and to where the stone begins.
-    static let long: Float = 1.66, stick: Float = 1.575
+    /// From one end to the other, to where the stick ends, and to the middle of the stone.
+    static let long: Float = 1.66, stick: Float = 1.575, head: Float = 1.59
     /// How thick the stick is where hands are, and how wide the stone.
     static let thick: Float = 0.029, wide: Float = 0.040
     /// Where it is held to be thrown: a little in front of where it is as heavy on the one side as on the other.
     static let grip: Float = 0.90
 
     /// The stick, the stone and the cord. Made once: see `PackKit.shapes`.
-    static let parts: [MeshPack.Mesh] = {
-        let pole = Self.pole(), point = Self.point()
-        return [pole, point, cord(pole, point)]
+    static let parts: [MeshPack.Mesh] = made.parts
+    /// How many corners there are of the cord after each turn of it, as with an axe.
+    static let turns: [Int] = made.turns
+    private static let made: (parts: [MeshPack.Mesh], turns: [Int]) = {
+        let pole = Self.pole(), point = Self.point(), wound = cord(pole, point)
+        return ([pole, point, wound.mesh], wound.turns)
     }()
 
     /// As straight as they could find one, a little thinner toward the point, and wider where the stone is in it.
@@ -57,14 +60,15 @@ enum Spear {
     }
 
     /// Round the split, below the stone and over the foot of it, and once crosswise.
-    private static func cord(_ pole: MeshPack.Mesh, _ point: MeshPack.Mesh) -> MeshPack.Mesh {
-        var both = pole, all = MeshPack.Mesh()
+    private static func cord(_ pole: MeshPack.Mesh, _ point: MeshPack.Mesh) -> (mesh: MeshPack.Mesh, turns: [Int]) {
+        var both = pole, all = MeshPack.Mesh(), turns: [Int] = []
         both.add(point, matrix_identity_float4x4)
         func wind(_ axis: SIMD3<Float>, _ at: SIMD3<Float>) {
             if let turn = Band(round: both.points, both.indices, middle: at, axis: axis, wide: 0.0088, thick: 0.0028) { all.add(turn.mesh, matrix_identity_float4x4) }
+            turns.append(all.indices.count)
         }
         for y in [1.474, 1.483, 1.492, 1.501, 1.534, 1.543, 1.552] as [Float] { wind(SIMD3(0, 1, 0), SIMD3(0, y, 0)) }
         for tilt in [Float(1), -1] { wind(simd_normalize(SIMD3(tilt * 0.5, 0.86, 0)), SIMD3(0, 1.518, 0)) }
-        return all
+        return (all, turns)
     }
 }

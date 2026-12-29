@@ -115,6 +115,13 @@ struct Cast {
         ways.drawn = Slide(at: 1)
     }
 
+    /// They have just made it, and it is in their hand.
+    static var made: Cast {
+        var cast = Cast(fetching: false, in: 0)
+        (cast.ways.hand, cast.ways.raised) = (Slide(at: 1), Slide(at: 1))
+        return cast
+    }
+
     /// Whether it is not in their hand yet.
     var isReaching: Bool { stage == .takes && hand < 1 }
     /// Whether they have their hand on it, and it is not out of what it is in yet, or not up from the ground. And whether it is on its way onto their back from there.

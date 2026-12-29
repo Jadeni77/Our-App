@@ -169,8 +169,9 @@ private extension simd_float4x4 {
 @MainActor
 struct HandsTests {
     private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .lay, .clear, .gather]
-    /// And an axe, for which there is nothing there but what they have on their back: see `MakingTests`.
-    private static let all = everything + [.make]
+    /// And an axe and a spear, for which there is nothing there but what they have on their back: see `MakingTests`.
+    private static let making: [Person.Act] = [.make(.axe), .make(.spear)]
+    private static let all = everything + making
     /// From when they are asked for it until they stand again as if nothing had been.
     private static func whole(_ act: Person.Act) -> Double { Person.busy(act) + 3.1 }
     /// What they are at for a while, with both hands, and leave where it is.
@@ -373,7 +374,7 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.all {
             var closest = (off: Float.infinity, what: "")
-            let last = act == .stoke ? 0.4 : [.lay, .clear, .make].contains(act) ? Person.busy(act) + 0.8 : 0.9
+            let last = act == .stoke ? 0.4 : ([.lay, .clear] + Self.making).contains(act) ? Person.busy(act) + 0.8 : 0.9
             for look in try somebody.go(act, Handy.usual + (act == .eat ? 0.07 : 0), seconds: Self.whole(act)) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
@@ -381,7 +382,7 @@ struct HandsTests {
                         let off = distance(spot, a, b) - thick
                         if off < closest.off { closest = (off, "\(act): the \(what) is \(-off) m into the \(limb.from) after \(look.time) s") }
                     }
-                    for hand in ([.stone, .make] + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
+                    for hand in ([.stone] + Self.making + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
                         see(look.joints.places[somebody.bone(hand)] + look.joints.turns[somebody.bone(hand)].act(SIMD3(0.07, 0, 0)), limb.thick, hand)
                     }
                     // The middle of a stone, and that is a hand's breadth inside it.
@@ -527,7 +528,7 @@ struct HandsTests {
             let (grasp, aim) = somebody.there(for: act)
             for _ in 0..<Int((Person.busy(act) + 2.4) / Handy.frame) { somebody.step(to: somebody.looks.contains { $0.heard.isAtIt } ? nil : grasp, aim: aim) }
             // His right hand is off to his back at once for some of them, and comes past his shoulder.
-            for name in names where !(name.hasPrefix("R") && [.stick, .stoke, .make].contains(act)) {
+            for name in names where !(name.hasPrefix("R") && ([.stick, .stoke] + Self.making).contains(act)) {
                 let at = somebody.looks.map { $0.joints.places[somebody.bone(name)] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
                 let starts = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }, worst = starts.indices.max { starts[$0] < starts[$1] }!
                 #expect(starts.prefix(12).max()! < 0.005, "\(who), \(act): the \(name) starts by \(starts.prefix(12).max()!) m as they begin")

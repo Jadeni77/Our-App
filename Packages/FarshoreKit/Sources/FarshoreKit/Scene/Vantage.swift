@@ -5,12 +5,12 @@ import simd
 ///
 /// Whoever strikes a tree has it in front of them, and the camera is behind them: of the notch, and of the axe
 /// going into it, there would be nothing to be seen. So while they lift the axe the view goes round to their
-/// right hand. It stays where it is then, and the finger turns it as before. Whoever makes an axe has that in
+/// right hand. It stays where it is then, and the finger turns it as before. Whoever makes something has that in
 /// front of them, too, and it is smaller than a tree: the view goes farther round for it, and comes closer until
 /// they are done.
 struct Vantage {
-    /// What there is to be seen in front of them.
-    enum Sight { case tree, hands }
+    /// What there is to be seen in front of them: a tree, or what they make.
+    enum Sight: Equatable, Sendable { case tree, hands(Tool) }
 
     /// Radians, to be added to where the finger says.
     private(set) var turned = 0.0
@@ -20,7 +20,7 @@ struct Vantage {
     private var closer = Slide(), isClose = false
 
     /// How far past them to the left it looks from there. A tree falls inside the picture then.
-    private static let aside = 0.5, round = 1.05
+    private static let aside = 0.5
     /// How far it goes at most for a tree, and from how far off it does not go at all: whoever looks at them from
     /// the front wants to see that.
     private static let most = 0.7, quiteAnother = 1.9
@@ -37,10 +37,12 @@ struct Vantage {
         case .tree:
             let all = short(Self.aside - now)
             way = abs(all) < Self.quiteAnother ? min(max(all, -Self.most), Self.most) : 0
-        case .hands:
-            // Those can be seen from either side, and from farther round just as well.
+        case .hands(let tool):
+            // Those can be seen from either side, and from farther round just as well. An axe they have on their right. The end of a spear
+            // that they work on is on their left, and the rest of it is in front of whoever looks from the right.
+            let (side, round) = tool == .axe ? (1.0, 1.05) : (-1.0, 1.3)
             isClose = true
-            way = abs(now) < Self.round ? (now < -0.3 ? -Self.round : Self.round) - now : 0
+            way = abs(now) < round ? (now * side < -0.3 ? -round : round) * side - now : 0
         }
         if way != 0 { (from, to, since) = (turned, turned + way, 0) }
     }
