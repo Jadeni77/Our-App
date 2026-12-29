@@ -386,6 +386,18 @@ struct WildlifeTests {
         for n in [0, 2] { #expect(simd_distance(wildlife.deer[n].place, hunter) > 40, "\(n)") }
     }
 
+    /// It is the others of its own group that run: another one that grazes close by goes on with that.
+    @Test func anotherGroupCloseByStaysCalm() {
+        var wildlife = Wildlife([Herd([.doe, .doe], open: [Self.middle], shade: [Self.middle]),
+                                 Herd([.doe], open: [Self.middle + SIMD2(24, 0)], shade: [Self.middle])], day: 1, hour: 0, on: Self.meadow)
+        let apart = simd_distance(wildlife.deer[0].place, wildlife.deer[2].place)
+        #expect(apart < 40, "one of its own group would not run from \(apart) m either")
+        wildlife.strike(0, from: Self.middle + SIMD2(0, 12))
+        for _ in 0..<60 { wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow) }
+        #expect(flees(wildlife.deer[1]))
+        #expect(!flees(wildlife.deer[2]))
+    }
+
     /// And there it lies, whoever comes and whatever there is to hear, and on the side that it fell on.
     @Test func whoLiesThereMindsNothing() {
         var wildlife = some([.doe])
@@ -453,6 +465,22 @@ struct WildlifeTests {
             let there = wildlife.deer[n].trunk.middle, prey = try #require(wildlife.prey(from: there + SIMD2(0.3, 0), speared: 2))
             #expect(prey.id == n && prey.hasSpear == (n == 2) && simd_distance(prey.spot, there) < 1)
         }
+    }
+
+    /// Whoever takes one with them leaves the others as they are: each goes on with what it has in mind.
+    @Test func theOthersGoOnAsBefore() {
+        func after(_ isTaken: Bool) -> [Deer] {
+            var wildlife = some([.doe, .doe, .doe])
+            wildlife.strike(1, from: Self.middle + SIMD2(0, 9))
+            for n in 0..<360 {
+                if n == 45, isTaken { wildlife.take(1) }
+                wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
+            }
+            return wildlife.deer.filter { $0.id != 1 }
+        }
+        let left = after(false), taken = after(true)
+        #expect(left.count == 2 && taken.map(\.id) == left.map(\.id))
+        #expect(zip(left, taken).allSatisfy { simd_distance($0.place, $1.place) < 1e-6 }, "\(left.map(\.place)) and \(taken.map(\.place))")
     }
 
     /// Once it has been taken there is none, and the others are who they were.
