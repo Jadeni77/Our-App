@@ -210,7 +210,57 @@ struct HuntingTests: DrivesAnIsland {
         #expect(hunt.thrown == nil && !hunt.player.isToThrow && hunt.player.errands.isEmpty && !isle.harness.spear.isHidden && hunt.spear.isHidden)
     }
 
-    /// With a tree or a log to see to there is no hand for it, and with no spear there is nothing to aim.
+    /// What the dot and the button go by: they are not ready before their arm is back, and they are until the spear has left their hand.
+    @Test func itIsSaidWhenTheyAreReady() async throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(12, from: 0)
+        hunt.engine.ask(.aim)
+        isle.wait(0.2) { false }
+        await landed()
+        #expect(hunt.heard.last.aim == .aims(isReady: false, isOnADeer: false))
+        try #require(isle.wait(3) { hunt.player.isReady } != nil)
+        hunt.engine.ask(.letGo)
+        isle.frame()
+        isle.frame()
+        await landed()
+        #expect(hunt.player.isThrowing)
+        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnADeer: false))
+    }
+
+    /// A log on the shoulder takes both arms, and there is no button for the spear then.
+    @Test func whoHasALogOnTheirShoulderCannotAim() async throws {
+        let heard = Heard(), site = try site(built: 0, heard: heard), engine = site.engine
+        await landed()
+        #expect(heard.last.aim == .atHand)
+        try site.lift(0)
+        await landed()
+        #expect(heard.last.aim == .none)
+        engine.ask(.aim)
+        site.isle.wait(0.5) { false }
+        #expect(!engine.player.isAiming && engine.player.isHauling)
+    }
+
+    /// Whoever has gone to bed goes there, and does not aim on the way.
+    @Test func whoIsOnTheirWayToBedCannotAim() async throws {
+        let heard = Heard(), site = try done(heard: heard), engine = site.engine
+        engine.ask(.sleep(try #require(site.shelters.all.first).id))
+        site.isle.wait(0.3) { false }
+        await landed()
+        #expect(!engine.player.isAsleep && heard.last.aim == .none)
+        engine.ask(.aim)
+        #expect(site.isle.wait(12) { engine.player.isAsleep } != nil)
+    }
+
+    /// And it takes a body: without one there would be nobody to let go of it.
+    @Test func whoHasNoBodyCannotAim() async throws {
+        let heard = Heard(), engine = makeEngine(try island(), camp: try camp(), heard: heard), drawn = frames()
+        for n in 0..<20 { engine.renderer(drawn, updateAtTime: 100 + Double(n) / 30) }
+        await landed()
+        #expect(heard.last.tools.contains(.spear))
+        #expect(heard.last.aim == .none)
+    }
+
+    /// With a tree to see to there is no hand for it either, and with no spear there is nothing to aim.
     @Test func whoHasNoHandForItCannotAim() async throws {
         let none = try hunt(tools: [.axe])
         try none.stand(12, from: 0)
@@ -376,6 +426,20 @@ struct HuntingTests: DrivesAnIsland {
         #expect(hunt.heard.last.aim == .atHand)
         // And they can throw it again.
         try hunt.aim { hunt.ground(2) }
+    }
+
+    /// A tap can come late, when they have gone on already. From over there nobody gets it back.
+    @Test func fromOverThereTheyDoNotGetIt() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(12, from: 0)
+        try hunt.aim { hunt.ground(0) }
+        hunt.engine.ask(.letGo)
+        try #require(isle.wait(3) { hunt.lies != nil } != nil)
+        isle.wait(1) { false }
+        let spot = hunt.lies
+        hunt.engine.ask(.takeSpear)
+        isle.wait(0.5) { false }
+        #expect(hunt.lies == spot && hunt.player.errands.isEmpty)
     }
 
     /// What lies flat on the ground they get down for.
