@@ -10,7 +10,10 @@ import UIKit
 final class Finger: UITouch {
     var at = CGPoint.zero
     var when = 0.0
+    /// Where it was before it went there.
+    var was = CGPoint.zero
     override func location(in view: UIView?) -> CGPoint { at }
+    override func previousLocation(in view: UIView?) -> CGPoint { was }
     override var timestamp: TimeInterval { when }
 }
 
@@ -37,7 +40,7 @@ struct GameAndIslandTests {
             let container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
             let store = WorldStore(context: ModelContext(container)), world = try store.world(islandAsset: IslandDefinition.farshore02.assetName)
             try store.gather(stock, worldID: world.id, now: Date())
-            try store.make(.axe, for: .none, worldID: world.id, now: Date())
+            for tool in Tool.allCases { try store.make(tool, for: .none, worldID: world.id, now: Date()) }
             for (i, fire) in fires.enumerated() {
                 try store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: world.id, now: Date(timeIntervalSinceNow: Double(i) - 1000))
             }
@@ -231,6 +234,58 @@ struct GameAndIslandTests {
         #expect(abs(fast.x - usual.x * 2) < 1e-9)
         #expect(abs(inverted.x - usual.x) < 1e-9)
         #expect(abs(inverted.y + usual.y) < 1e-9)
+    }
+
+    /// **Whoever aims turns more slowly**, and slowest of all with a deer in the middle of the picture: it is small, and a finger is not. And they cannot
+    /// look so far down that they would throw it at their own feet.
+    @Test func theViewTurnsSlowlyWhileTheyAim() async throws {
+        let both = try Both()
+        await both.play()
+        func turned(_ aim: IslandReport.Aim) -> Double {
+            var island = both.game.island
+            island.aim = aim
+            both.game.hear(island)
+            let before = both.engine.told.heading
+            both.game.turn(by: SIMD2(30, 0))
+            return both.engine.told.heading - before
+        }
+        let usual = turned(.none), slow = turned(.aims(isReady: true, isOnADeer: false)), slowest = turned(.aims(isReady: true, isOnADeer: true))
+        #expect(abs(usual) > 0.05 && abs(turned(.atHand) - usual) < 1e-9)
+        #expect(abs(slow) < abs(usual) * 0.6 && abs(slowest) < abs(slow) * 0.7 && abs(slowest) > abs(usual) * 0.2, "\(usual), \(slow), \(slowest)")
+
+        func lowest(_ aim: IslandReport.Aim) -> Double {
+            var island = both.game.island
+            island.aim = aim
+            both.game.hear(island)
+            for _ in 0..<60 { both.game.turn(by: SIMD2(0, 60)) }
+            return both.engine.told.pitch
+        }
+        #expect(abs(lowest(.none) - FollowCamera.pitchRange.upperBound) < 1e-9)
+        #expect(abs(lowest(.aims(isReady: true, isOnADeer: false)) - FollowCamera.lowestAim) < 1e-9)
+    }
+
+    /// From a finger on their spear to where it lies in the end: what the button does is what happens on the island.
+    @Test func aFingerThatLeavesTheirSpearThrowsIt() async throws {
+        let both = try Both()
+        both.engine.player.wear(try #require(Person(.woman, in: .module)))
+        await both.play()
+        #expect(both.game.island.aim == .atHand)
+
+        // Too short a tap, and it is on their back again.
+        both.game.aim()
+        await both.go(0.1)
+        #expect(both.game.island.aim == .aims(isReady: false, isOnADeer: false))
+        both.game.throwIt()
+        #expect(both.game.reply == .aim)
+        await both.go(2)
+        #expect(both.game.island.aim == .atHand && both.engine.driver.belongings.thrown == nil)
+
+        both.game.aim()
+        await both.go(2)
+        #expect(both.game.island.aim == .aims(isReady: true, isOnADeer: false))
+        both.game.throwIt()
+        await both.go(1)
+        #expect(both.engine.driver.belongings.thrown != nil && both.game.island.aim == .none, "it is not there any more")
     }
 
     /// **The second game of an evening begins the way the first one did.** What

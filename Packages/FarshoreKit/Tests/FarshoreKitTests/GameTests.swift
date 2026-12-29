@@ -34,9 +34,9 @@ struct GameTests {
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, offer: Offer = .nothing, carried: Stock = .none, noRoomFor: Supply? = nil,
-                      isFireLow: Bool = false, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
+                      isFireLow: Bool = false, aim: IslandReport.Aim = .none, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
         IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), offer: offer, carried: carried, noRoomFor: noRoomFor,
-                     isFireLow: isFireLow, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
+                     isFireLow: isFireLow, aim: aim, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
     }
 
     private func playing(pace: Double = 0.02, sound: Recorder? = nil) -> Game {
@@ -742,6 +742,7 @@ struct GameTests {
         #expect(felt((8, 1), (0, 0)).isEmpty, "another island")
         // A log that they let go of, on the ground or on a fire.
         #expect(Haptics.felt(from: IslandReport(falls: 1, thuds: 1), to: IslandReport(falls: 1, thuds: 2)) == [.heavy])
+        #expect(Haptics.felt(from: IslandReport(hits: 1), to: IslandReport(hits: 2)) == [.heavy], "their spear has hit a deer")
     }
 
     /// And leaning on it puts the fire out. The stick stays in their hand.
@@ -858,6 +859,74 @@ struct GameTests {
         #expect(game.isPackShown)
         game.hear(news(carried: Stock(wood: 8), hour: 0))
         #expect(!game.isPackShown)
+    }
+
+    // MARK: - Their spear
+
+    /// They aim for as long as a finger is on it, and throw when that leaves.
+    @Test func aFingerOnTheirSpearAimsAndLettingGoThrows() {
+        let (game, asked) = standing(at: .nothing)
+        game.hear(news(aim: .atHand, hour: 0))
+        game.aim()
+        #expect(game.isAiming && asked.all == [.aim])
+        game.hear(news(aim: .aims(isReady: true, isOnADeer: true), hour: 0))
+        #expect(asked.all == [.aim], "nobody has let go of anything")
+        game.throwIt()
+        #expect(!game.isAiming && asked.all == [.aim, .letGo] && game.reply == nil)
+        game.throwIt()
+        #expect(asked.all == [.aim, .letGo], "it is not on it any more")
+    }
+
+    /// Whoever only taps it is told that it has to be held, and that stays there for a while, whatever else is offered to them by then.
+    @Test func whoOnlyTapsTheirSpearIsToldToHoldIt() async {
+        let fire = Offer(hold: .buildFire), (game, asked) = standing(at: fire)
+        game.hear(news(offer: fire, aim: .atHand, hour: 0))
+        game.aim()
+        game.hear(news(aim: .aims(isReady: false, isOnADeer: false), hour: 0))
+        game.throwIt()
+        #expect(asked.all == [.aim, .letGo] && game.reply == .aim)
+        // They lower it again, and the fire is back on the other button.
+        game.hear(news(offer: fire, aim: .atHand, hour: 0))
+        #expect(game.reply == .aim, "nobody can read that fast")
+        #expect(await eventually { game.reply == nil })
+        // It is not said to somebody who tries again.
+        game.aim()
+        game.hear(news(aim: .aims(isReady: false, isOnADeer: false), hour: 0))
+        game.throwIt()
+        game.aim()
+        #expect(game.reply == nil)
+    }
+
+    /// **A finger that is taken away has not let go.** Nobody throws their spear by answering the phone.
+    @Test func whateverComesInBetweenDoesNotThrowIt() {
+        let ready = IslandReport.Aim.aims(isReady: true, isOnADeer: false)
+        for what in ["a pause", "a need", "passing out"] {
+            let (game, asked) = standing(at: .nothing)
+            game.settings.learned = Set(Lesson.allCases).subtracting([.water])
+            game.hear(news(aim: .atHand, hour: 0))
+            game.aim()
+            game.hear(news(aim: ready, hour: 0))
+            switch what {
+            case "a pause": game.pause()
+            case "a need": game.hear(news(water: 0.1, aim: ready, hour: 0))
+            default: game.hear(news(warmth: 0, aim: ready, hour: 0))
+            }
+            #expect(!game.isAiming && asked.all == [.aim, .lower], "\(what)")
+            game.throwIt()
+            #expect(asked.all == [.aim, .lower] && game.reply == nil, "\(what)")
+        }
+    }
+
+    /// Whoever has begun to hold the other button and then takes their spear has let go of that.
+    @Test func aimingLetsGoOfTheOtherButton() async {
+        let fire = Offer(hold: .buildFire), (game, asked) = standing(at: fire)
+        game.hear(news(offer: fire, carried: Self.plenty, aim: .atHand, hour: 0))
+        game.lean(on: fire)
+        #expect(game.isHolding)
+        game.aim()
+        #expect(!game.isHolding && game.isAiming)
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(asked.all == [.aim])
     }
 
     // MARK: - A fire that wants wood

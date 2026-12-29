@@ -134,6 +134,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拿回長矛" } }
       }
     },
+    "farshore.action.throwSpear" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Throw spear" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "投掷长矛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "投擲長矛" } }
+      }
+    },
     "farshore.action.cutDown" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Cut down tree" } },

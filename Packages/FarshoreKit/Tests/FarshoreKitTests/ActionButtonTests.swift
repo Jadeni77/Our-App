@@ -132,8 +132,8 @@ struct ActionButtonTests {
 
         /// It is there at once. Whoever waited for the next picture would let all the other tests
         /// go first that are waiting for the main thread, and the button before it would be gone.
-        func show(_ offer: Offer) {
-            game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), isPlaying: true, isDrawn: true))
+        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none) {
+            game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), aim: aim, isPlaying: true, isDrawn: true))
             window.rootViewController?.view.setNeedsLayout()
             window.layoutIfNeeded()
         }
@@ -174,6 +174,55 @@ struct ActionButtonTests {
         #expect(glass.asked == [.buildShelter])
         glass.show(Offer(tap: .putDown))
         #expect(glass.pads.count == 1 && glass.pads.first === pad)
+    }
+
+    // MARK: - Their spear
+
+    /// **A finger on their spear turns the view, and can leave the glass anywhere:** it is there to aim with, and not to be kept still.
+    @Test func aFingerOnTheirSpearGoesWhereItLikes() async throws {
+        let glass = try Glass(.nothing, pace: 1), ready = IslandReport.Aim.aims(isReady: true, isOnADeer: false)
+        glass.show(.nothing, .atHand)
+        let pad = try #require(glass.pads.first), finger = Finger()
+        #expect(glass.pads.count == 1 && pad.bounds.width >= Theme.touch)
+        finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
+        pad.touchesBegan([finger], with: nil)
+        glass.show(.nothing, ready)
+        #expect(glass.asked == [.aim] && glass.pads.count == 1 && glass.pads.first === pad)
+        let heading = glass.game.look.heading
+        (finger.was, finger.at.x) = (finger.at, finger.at.x - 260)
+        pad.touchesMoved([finger], with: nil)
+        #expect(glass.game.look.heading != heading, "the view stands still")
+        pad.touchesEnded([finger], with: nil)
+        #expect(glass.asked == [.aim, .letGo])
+    }
+
+    /// A call takes the finger away, and the spear is not thrown.
+    @Test func aFingerThatIsTakenOffTheirSpearDoesNotThrowIt() async throws {
+        let glass = try Glass(.nothing, pace: 1)
+        glass.show(.nothing, .atHand)
+        let pad = try #require(glass.pads.first), finger = Finger()
+        finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
+        pad.touchesBegan([finger], with: nil)
+        glass.show(.nothing, .aims(isReady: true, isOnADeer: false))
+        pad.touchesCancelled([finger], with: nil)
+        #expect(glass.asked == [.aim, .lower])
+    }
+
+    /// Nor is it when the button goes, because they have a log on their shoulder all at once or are asleep. And both buttons can be there, neither on top of the other.
+    @Test func theirSpearIsBesideTheOtherButton() async throws {
+        let glass = try Glass(Offer(hold: .buildFire), pace: 5000)
+        #expect(glass.pads.count == 1)
+        glass.show(Offer(hold: .buildFire), .atHand)
+        let places = glass.pads.map { $0.convert($0.bounds, to: glass.window) }
+        try #require(places.count == 2)
+        #expect(!places[0].intersects(places[1]), "\(places)")
+        #expect(places.allSatisfy { glass.window.bounds.contains($0) }, "\(places)")
+        let smaller = try #require(glass.pads.min { $0.bounds.width < $1.bounds.width })
+        glass.press(smaller)
+        #expect(glass.asked == [.aim])
+        glass.show(Offer(hold: .buildFire))
+        #expect(await eventually { glass.asked == [.aim, .lower] })
+        #expect(!glass.game.isAiming)
     }
 
     /// A button that goes while they lean on it lets go. What they had begun is not done after it

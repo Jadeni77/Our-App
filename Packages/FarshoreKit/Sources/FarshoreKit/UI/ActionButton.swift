@@ -104,7 +104,7 @@ struct ActionButton: View {
         case .missing(let what): return ("farshore.missing." + what.rawValue, true)
         case .awake(let why): return ("farshore.awake." + why.rawValue, true)
         case .hold where offer.tap == nil: return ("farshore.action.hold", true)
-        case .hold, nil: break
+        case .hold, .aim, nil: break
         }
         guard let held = offer.hold else { return nil }
         // Nobody who is about to make an axe has to be told of a fire that they have too little for.
@@ -159,25 +159,86 @@ extension ContextualAction {
 /// finger leaving. SwiftUI's own gestures say that it is over, and not which of the two it was.
 struct PressPad: UIViewRepresentable {
     let isDown: () -> Void, isLifted: () -> Void, isTaken: () -> Void
+    /// The finger has gone that far, in points. Where that is what it is there for, it can leave the glass anywhere.
+    var isMoved: ((SIMD2<Double>) -> Void)?
 
     func makeUIView(context: Context) -> Pad { Pad() }
-    func updateUIView(_ pad: Pad, context: Context) { (pad.isDown, pad.isLifted, pad.isTaken) = (isDown, isLifted, isTaken) }
+    func updateUIView(_ pad: Pad, context: Context) { (pad.isDown, pad.isLifted, pad.isTaken, pad.isMoved) = (isDown, isLifted, isTaken, isMoved) }
 
     final class Pad: UIView {
-        var isDown: () -> Void = {}, isLifted: () -> Void = {}, isTaken: () -> Void = {}
+        var isDown: () -> Void = {}, isLifted: () -> Void = {}, isTaken: () -> Void = {}, isMoved: ((SIMD2<Double>) -> Void)?
         /// How far off the button a finger can have slid and still have meant it, in points.
         static let slack: CGFloat = 40
 
         /// It is round.
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { away(point) <= bounds.width / 2 }
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) { isDown() }
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard let isMoved, let touch = touches.first else { return }
+            // Of the glass, and not of the button: that gives way a little under the finger.
+            let at = touch.location(in: nil), was = touch.previousLocation(in: nil)
+            isMoved(SIMD2(at.x - was.x, at.y - was.y))
+        }
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-            let isOnIt = touches.first.map { away($0.location(in: self)) <= bounds.width / 2 + Self.slack } ?? false
+            let isOnIt = isMoved != nil || touches.first.map { away($0.location(in: self)) <= bounds.width / 2 + Self.slack } ?? false
             isOnIt ? isLifted() : isTaken()
         }
         override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { isTaken() }
 
         private func away(_ point: CGPoint) -> CGFloat { hypot(point.x - bounds.midX, point.y - bounds.midY) }
+    }
+}
+
+/// Their spear, for as long as it is on their back or over their shoulder. A finger that stays on it aims, and one that leaves it throws. It is there
+/// nearly all of the time, so it does not insist, and does not say a word before somebody has only tapped it.
+struct SpearButton: View {
+    static let size: CGFloat = 62
+
+    let game: Game
+    let isLeftHanded: Bool
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if !isLeftHanded { note }
+            ZStack {
+                GlassDisc(isPressed: game.isAiming)
+                SpearAcross().foregroundStyle(game.isAiming ? Theme.ember : Theme.bone).frame(width: Self.size * 0.46, height: Self.size * 0.46)
+            }
+            .frame(width: Self.size, height: Self.size)
+            .opacity(game.isAiming ? 1 : 0.72)
+            .scaleEffect(game.isAiming ? 0.92 : 1)
+            .overlay { PressPad(isDown: game.aim, isLifted: game.throwIt, isTaken: game.putItAway, isMoved: game.turn) }
+            if isLeftHanded { note }
+        }
+        .animation(.spring(duration: 0.25), value: game.isAiming)
+        .animation(.easeInOut(duration: 0.2), value: game.reply)
+        .onDisappear(perform: game.putItAway)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text("farshore.action.throwSpear", bundle: .module))
+        // Whoever has the screen read to them has to be able to leave a finger on it, too.
+        .accessibilityDirectTouch()
+    }
+
+    @ViewBuilder private var note: some View {
+        if game.reply == .aim { ButtonNote(name: "farshore.action.hold", isLoud: true).smoked().transition(.opacity).allowsHitTesting(false) }
+    }
+}
+
+/// Where the spear goes: the middle of the picture. It is faint until they have drawn back, and lights up on a deer.
+struct AimDot: View {
+    let isReady: Bool, isOnADeer: Bool
+
+    var body: some View {
+        Circle()
+            .fill(isOnADeer ? Theme.ember : Theme.bone)
+            .frame(width: 6, height: 6)
+            .shadow(color: .black.opacity(0.7), radius: 2)
+            .scaleEffect(isOnADeer ? 1.4 : 1)
+            .opacity(isReady ? 1 : 0.4)
+            .animation(.easeOut(duration: 0.15), value: isOnADeer)
+            .animation(.easeOut(duration: 0.2), value: isReady)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .accessibilityHidden(true)
     }
 }
 

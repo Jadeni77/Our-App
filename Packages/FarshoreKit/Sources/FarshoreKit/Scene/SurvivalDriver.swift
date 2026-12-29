@@ -198,6 +198,11 @@ public final class SurvivalDriver {
         return true
     }
 
+    #if DEBUG
+    /// They have one, for a picture.
+    func own(_ tool: Tool) { belongings.tools.insert(tool) }
+    #endif
+
     /// And this is where it is to be found.
     public func spearCameDown(at spot: SIMD2<Double>) { belongings.thrown = .lies(spot) }
 

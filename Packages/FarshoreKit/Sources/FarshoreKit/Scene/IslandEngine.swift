@@ -1358,7 +1358,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                              facing: stage["facing"] ?? turned, on: terrain)
             }
             if let many = stage["deer"] { herd(Int(many), stage) }
+            if stage["aim"] != nil { driver.own(.spear) }
         }
+        if stage["aim"] != nil, driver.belongings.thrown == nil, !player.isToThrow, !player.isThrowing { ask(.aim) }
+        if stage["aim"] == 2, player.isReady { ask(.letGo) }
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
         if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }

@@ -21,7 +21,8 @@ import os
 /// and dropped that what they left behind is lying so many metres in front of them. shelter says
 /// of how many logs one stands there, `away` metres ahead of them and turned by `slant`, and log 1 that there is
 /// one more that they take on their shoulder: give it a `wait` of 5. As with clearing, only the first pose can say
-/// so. deer says how many of them are `away` metres ahead of them, and does what those are at: graze, look, walk or run. reply is
+/// so. deer says how many of them are `away` metres ahead of them, and does what those are at: graze, look, walk or run. aim 1 has them
+/// aim their spear at whatever is in the middle of the picture, and 2 throw it as well: give it a `wait` of 3, or of 6. reply is
 /// what the button has to say: hold, wood, stone or both. screen is what is over it —
 /// see `Game.show`, where "bare" is the title with no title on it; hint and
 /// moment are the line of text. ef, er, eu, af, ar, au and fov move the title's

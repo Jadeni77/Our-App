@@ -58,9 +58,13 @@ final class Game {
     /// Whether they are leaning on a button that has to be held, and have been for long
     /// enough to mean it.
     private(set) var isHolding = false
+    /// Whether a finger is on their spear: see `aim`.
+    private(set) var isAiming = false
     /// What the button has to say for itself, for a moment after a press that did nothing.
     private(set) var reply: Reply?
     enum Reply: Hashable {
+        /// They were to aim their spear, and it was let go of before they had drawn back.
+        case aim
         /// It has to be held, and was let go of.
         case hold
         /// There is too little of something for it.
@@ -114,7 +118,7 @@ final class Game {
     @ObservationIgnored private let container: ModelContainer?
     /// Times as long as everything takes. Only a test is in a hurry.
     @ObservationIgnored private let pace: Double
-    @ObservationIgnored private var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
+    @ObservationIgnored private(set) var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
     @ObservationIgnored private var practice = Practice()
     @ObservationIgnored private var hintTask: Task<Void, Never>?
     @ObservationIgnored private var momentTask: Task<Void, Never>?
@@ -246,8 +250,8 @@ final class Game {
             card = lesson
             letGo()
         }
-        // What it says is about what is on it.
-        if news.offer != before.offer, !isRehearsing { reply = nil }
+        // What it says is about what is on it. Their spear has a button of its own.
+        if news.offer != before.offer, reply != .aim, !isRehearsing { reply = nil }
         goOnHolding(for: news.offer)
         if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
         listenToHeart()
@@ -388,9 +392,9 @@ final class Game {
 
     /// The looking finger has moved this far, in points.
     func turn(by moved: SIMD2<Double>) {
-        let turned = LookFinger.turn(moved, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
+        let turned = LookFinger.turn(moved * steadiness, speed: settings.lookSpeed, isInverted: settings.isLookInverted)
         look.heading += turned.heading
-        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), FollowCamera.pitchRange.upperBound)
+        look.pitch = min(max(look.pitch + turned.pitch, FollowCamera.pitchRange.lowerBound), steadiness < 1 ? FollowCamera.lowestAim : FollowCamera.pitchRange.upperBound)
         practice.turned += abs(turned.heading) + abs(turned.pitch)
         send(isLooking: true)
         learn()
@@ -407,6 +411,13 @@ final class Game {
         send(isLooking: false)
     }
 
+    /// How far the view turns under a finger, of how far it does as a rule. Whoever aims wants to hit something small, and least of all to get past it
+    /// once it is in the middle.
+    private var steadiness: Double {
+        guard case .aims(_, let isOnADeer) = island.aim else { return 1 }
+        return isOnADeer ? 0.3 : 0.5
+    }
+
     private func send(isLooking: Bool) {
         let look = look
         engine?.write {
@@ -420,6 +431,35 @@ final class Game {
     private func letGo() {
         push(.zero)
         letGoOfTheButton()
+        putItAway()
+    }
+
+    // MARK: - Their spear
+
+    /// A finger comes down on it. As long as that stays on the glass they aim, and wherever it goes it turns the view.
+    func aim() {
+        letGoOfTheButton()
+        reply = nil
+        isAiming = true
+        haptics.play(.light)
+        ask(.aim)
+    }
+
+    /// It leaves the glass, and they throw. If they have not drawn back by then they do not.
+    func throwIt() {
+        guard isAiming else { return }
+        isAiming = false
+        send(isLooking: false)
+        if case .aims(isReady: true, _) = island.aim { haptics.play(.done) } else if island.aim != .none { answer(.aim) }
+        ask(.letGo)
+    }
+
+    /// It was taken off the glass. Nobody has let go of anything.
+    func putItAway() {
+        guard isAiming else { return }
+        isAiming = false
+        send(isLooking: false)
+        ask(.lower)
     }
 
     /// Seconds that something has to be held for.
