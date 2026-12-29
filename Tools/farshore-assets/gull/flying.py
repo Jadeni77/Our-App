@@ -45,9 +45,9 @@ LEVEL = dict(body=about_x(27), neck1=about_x(-9), neck2=about_x(-9), head=about_
              **both(arm=about_z(-29), leg=about_x(-8), heel=about_x(40), toes=about_x(22)))
 
 # How finely it is cut up: the long feathers and the others from root to tip, and how much of the skin, the feet and the
-# eyes is left.
-NEAR = dict(long=(0, 0.3, 0.6, 0.85, 1), tail=(0, 0.5, 0.85, 1), short=(0, 0.5, 1), skin=0.25, feet=0.0026, eye=0.06)
-FAR = dict(long=(0, 0.6, 1), tail=(0, 0.75, 1), short=(0, 1), skin=0.055, feet=0.0009, eye=0.02)
+# eyes is left. Near, the seams between the parts of the skin stay as they are: the picture would shift there.
+NEAR = dict(long=(0, 0.3, 0.6, 0.85, 1), tail=(0, 0.5, 0.85, 1), short=(0, 0.5, 1), skin=0.25, seams=True, feet=0.0026, eye=0.06)
+FAR = dict(long=(0, 0.6, 1), tail=(0, 0.75, 1), short=(0, 1), skin=0.055, seams=False, feet=0.0009, eye=0.02)
 
 
 def model(path):
@@ -106,6 +106,19 @@ def feathers(found, fine):
     points, faces, uv, about = [], [], [], []
     for one, above, below, cuts, who in parts:
         rows = one.rows(cuts)
+        if above not in (None, "white"):
+            # They are narrow where they begin, and one could look through the wing between them. So they begin as broad
+            # as they are, and those that cover the others further ahead.
+            broad = one.rows([0.5 if above == "covert" else 0.35])[0]
+            rows[0] = rows[0, 1] + broad - broad[1]
+            if above == "covert":
+                rows[0] -= 0.2 * (rows[-1, 1] - rows[0, 1])
+        if above in ("trailing", "tertial"):
+            # Side by side the ends of these are the rear edge of the wing. With the points they have in the model that
+            # would be a comb.
+            broad, end = one.rows([0.6])[0], rows[-1, 1] - rows[-2, 1]
+            rows[-2] = rows[-2, 1] + broad - broad[1]
+            rows[-1] = rows[-1, 1] + 0.85 * (broad - broad[1]) - np.outer((0.35, 0, 0.35), end)
         middle = max(len(rows) // 2 - 1, 0)
         isUp = np.cross(rows[middle + 1, 1] - rows[middle, 1], rows[middle, 2] - rows[middle, 0])[1] > 0
         for kind, isTop in ((above, True), (below, False)):
@@ -154,9 +167,10 @@ def hold_feathers(points, about):
 # ---- the rest of it --------------------------------------------------------------------------------------------------
 
 def skin(meshes):
-    """Its head, its body and the arms of its wings are one skin. What is see-through of it goes."""
-    points, faces, uv, count = [], [], [], 0
-    for name, room in (("head", "head"), ("wing", "arm"), ("body", "body")):
+    """Its head, its body and the arms of its wings are one skin. What is see-through of it goes. Also says which of
+    those three every triangle is of."""
+    points, faces, uv, part, count = [], [], [], [], 0
+    for number, (name, room) in enumerate((("head", "head"), ("wing", "arm"), ("body", "body"))):
         own, triangles, places, picture = meshes[name]
         alpha, corners = picture[..., 3], places[triangles]
         tall, wide = alpha.shape
@@ -167,15 +181,16 @@ def skin(meshes):
             there_is |= alpha[(at[:, 1] * tall).astype(int).clip(0, tall - 1),
                               (at[:, 0] * wide).astype(int).clip(0, wide - 1)] > 110
         if name == "wing":
-            # The loose tips under its shoulders have no place in a wing that beats.
+            # The loose tips under its shoulders have no place in a wing that beats. They face down, and its flank does not.
             x, y, z = own[triangles].mean(1).T
-            x = abs(x)
-            there_is &= ~((x > 0.75) & (x < 2.6) & (y < 0.45 + 0.62 * (x - 1.2)) & (z < 0.1))
+            x, down = abs(x), mesh.across(own, triangles)[:, 1] < 0
+            there_is &= ~(down & (x > 0.75) & (x < 2.6) & (y < 0.45 + 0.62 * (x - 1.2)) & (z < 0.1))
         points.append(own)
         faces.append(triangles[there_is] + count)
         uv.append(there(room, corners[there_is].clip(0.002, 0.998)))
+        part.append(np.full(there_is.sum(), number))
         count += len(own)
-    return tuple(np.concatenate(lists) for lists in (points, faces, uv))
+    return tuple(np.concatenate(lists) for lists in (points, faces, uv, part))
 
 
 def hold_skin(points):
@@ -211,15 +226,56 @@ def whole(held):
     return held / held.sum(1, keepdims=True)
 
 
-def lighter(points, faces, uv, ratio):
+def lighter(points, faces, uv, ratio, part=None):
+    """The same with fewer triangles. With `part`, a number for each triangle, all points between two parts stay."""
     import bpy
     bpy.ops.wm.read_factory_settings(use_empty=True)
     points, faces, kept = mesh.weld(points, faces)
     ob = mesh.into_blender(points, faces)
     mesh.paint(ob, uv[kept])
-    mesh.change(ob, "DECIMATE", ratio=ratio)
+    more = {}
+    if part is not None:
+        touched = np.zeros((len(points), part.max() + 1), bool)
+        touched[faces, part[kept][:, None]] = True
+        ob.vertex_groups.new(name="seams").add(np.flatnonzero(touched.sum(1) > 1).tolist(), 1.0, "REPLACE")
+        more = dict(vertex_group="seams", invert_vertex_group=True, vertex_group_factor=1000)
+    mesh.change(ob, "DECIMATE", ratio=ratio, **more)
     points, faces, corners, uv = mesh.out_of_blender(ob)
     return points, faces, uv[corners]
+
+
+def sewn(points, faces, uv, part):
+    """Its skin is open where feathers come out of it, behind its wings and at the end of its tail, and where its legs do.
+    One would look into the bird there, and out of it on the other side. So all of that is closed."""
+    points, faces, kept = mesh.weld(points, faces)
+    uv, part = uv[kept], part[kept]
+    more = []
+    for ring in mesh.rings(faces):
+        x, _, z = points[ring].T
+        if z.mean() > 4 or len(ring) < 3:
+            continue                                        # that is an eye, or nothing
+        # Its upper edge and its lower one, from one end of it on: behind a wing from the place next to its body as far
+        # out as is to be seen, anywhere else all of it.
+        isWing = abs(x).max() > 3
+        ring = np.roll(ring, -(abs(x) if isWing else x).argmin())
+        one, other = ring, np.roll(ring[::-1], 1)
+        ends = [int(np.argmax(abs(points[edge, 0]) > 3)) if isWing else len(ring) for edge in (one, other)]
+        more.append((one[1], one[0], other[1]))
+        a = b = 1
+        while (a < ends[0] or b < ends[1]) and a + b < len(ring) - 1:
+            to_a, to_b = (np.linalg.norm(points[one[a + i]] - points[other[b + 1 - i]]) for i in (1, 0))
+            if b == ends[1] or (a < ends[0] and to_a < to_b):
+                more.append((one[a + 1], one[a], other[b]))
+                a += 1
+            else:
+                more.append((other[b], other[b + 1], one[a]))
+                b += 1
+    more, places = np.array(more), np.zeros((len(points), 2))
+    places[faces.ravel()] = uv.reshape(-1, 2)
+    # Whatever is new belongs to the part that the skin next to it is of.
+    owner = np.zeros(len(points), int)
+    owner[faces.ravel()] = np.repeat(part, 3)
+    return points, np.concatenate([faces, more]), np.concatenate([uv, places[more]]), np.concatenate([part, owner[more[:, 0]]])
 
 
 def bird(meshes, found, fine):
@@ -227,7 +283,8 @@ def bird(meshes, found, fine):
     parts = []
     points, faces, uv, about = feathers(found, fine)
     parts.append((points, faces, uv, hold_feathers(points, about)))
-    points, faces, uv = lighter(*skin(meshes), fine["skin"])
+    points, faces, uv, part = sewn(*skin(meshes))
+    points, faces, uv = lighter(points, faces, uv, fine["skin"], part if fine["seams"] else None)
     parts.append((points, faces, uv, hold_skin(points)))
     points, faces, uv, _ = meshes["feet"]
     points, faces, uv = lighter(points, faces, there("feet", uv.clip(0.01, 0.99))[faces], fine["feet"])
@@ -310,7 +367,7 @@ def picture(meshes, outlines):
         put(room, (WHITE * (1 - grey) + GREY * grey) * light(own, 14, much))
     bright = meshes["feet"][3][..., :3].mean(2, keepdims=True)
     put("feet", FLESH * np.clip(1 + 0.6 * (bright / bright.mean() - 1), 0.6, 1.25))
-    put("eye", meshes["eye"][3][..., :3])
+    put("eye", meshes["eye"][3][..., :3] * 0.87)
     return np.round(out).astype(np.uint8)
 
 

@@ -26,8 +26,8 @@ SKULL, LEFT, AHEAD = (0.0070, 0.4130, 0.2010), (0.8530, -0.3230, -0.4090), (0.03
 GAPE = (-0.0155, 0.0180)        # the corner of its bill in there: up, and ahead
 SHUT = 22.5                     # degrees that its lower half goes up by
 
-RED, MOUTH = (np.array(c, float) for c in ((190, 62, 42), (186, 96, 82)))
-EYE, PUPIL, RING = (np.array(c, float) for c in ((226, 208, 128), (24, 21, 20), (150, 92, 52)))
+RED, MOUTH = (np.array(c, float) for c in ((166, 50, 34), (160, 80, 68)))
+EYE, PUPIL, RING = (np.array(c, float) for c in ((196, 180, 110), (22, 19, 18), (128, 76, 42)))
 
 BONES = dict(body=None, neck1="body", neck2="neck1", head="neck2", jaw="head", tail="body",
              legL="body", heelL="legL", toesL="heelL", legR="body", heelR="legR", toesR="heelR")

@@ -30,7 +30,7 @@ struct GullFigureTests {
     }
 
     @Test func aGullHasEveryMoveTheGameAsksFor() throws {
-        let both: [(figure: Figure, moves: [String], near: Int, far: Int)] = [(try stands(), Self.onItsFeet, 5_000, 900), (try flies(), Self.inTheAir, 7_000, 2_900)]
+        let both: [(figure: Figure, moves: [String], near: Int, far: Int)] = [(try stands(), Self.onItsFeet, 5_000, 900), (try flies(), Self.inTheAir, 7_200, 2_900)]
         for (figure, moves, most, fewer) in both {
             for move in moves { #expect(figure.clips[move] != nil, "it cannot \(move)") }
             #expect(figure.clips.count == moves.count)
@@ -83,6 +83,41 @@ struct GullFigureTests {
         }
     }
 
+    /// **It is whole.** Only the sides that face whoever looks are drawn, so where something is missing one looks right
+    /// through the bird. From wherever it is seen, along every line through the middle of it there is something to see.
+    @Test(arguments: ["stand", "peck", "glide", "flap", "brake"]) func nobodyCanLookThroughIt(does: String) throws {
+        let figure = Self.onItsFeet.contains(does) ? try stands() : try flies(), clip = try #require(figure.clips[does])
+        let run = try #require(figure.parts.first { $0.material == "near" }), body = try #require(figure.bone("body")), tail = try #require(figure.bone("tail"))
+        for through in [0.1, 0.45, 0.8] {
+            let joints = figure.joints(of: clip.pose(through: through)), from = joints.places[body], to = joints.places[tail]
+            let points = figure.points.indices.map { figure.skin($0, joints) }
+            // All but its open wings.
+            var sides: [(a: SIMD3<Float>, ab: SIMD3<Float>, ac: SIMD3<Float>)] = []
+            for at in stride(from: run.first, to: run.first + run.count, by: 3) {
+                let (a, b, c) = (points[Int(figure.indices[at])], points[Int(figure.indices[at + 1])], points[Int(figure.indices[at + 2])])
+                if simd_distance((a + b + c) / 3, from) < 0.45, abs(a.x) < 0.25 { sides.append((a, b - a, c - a)) }
+            }
+            var open: [SIMD3<Float>] = []
+            for part in [Float(-0.3), 0, 0.3, 0.6] {
+                let middle = from + (to - from) * part
+                for n in 0..<80 {
+                    // Evenly from all round.
+                    let up = 1 - (Float(n) + 0.5) / 40, round = Float(n) * 2.39996, out = SIMD3(sqrt(1 - up * up) * cos(round), up, sqrt(1 - up * up) * sin(round))
+                    let isThere = sides.contains { side in
+                        let across = simd_cross(out, side.ac), facing = simd_dot(side.ab, across)
+                        // Turned towards whoever looks from out there.
+                        guard simd_dot(simd_cross(side.ab, side.ac), out) > 0, abs(facing) > 1e-9 else { return false }
+                        let way = middle - side.a, u = simd_dot(way, across) / facing, v = simd_dot(out, simd_cross(way, side.ab)) / facing
+                        return u >= 0 && v >= 0 && u + v <= 1
+                    }
+                    if !isThere { open.append(out) }
+                }
+            }
+            // Where a wing is bent far ahead a line in some thousands still goes past two edges of its skin.
+            #expect(open.count < 2, "\(through) through it one sees through it from \(open.count) of 320 sides, as \(open)")
+        }
+    }
+
     // MARK: - From one body to the other
 
     /// **Nobody sees that they are two.** Where one takes over, its bill, its back and its tail are where those of the other one are.
@@ -117,6 +152,23 @@ struct GullFigureTests {
     }
 
     // MARK: - What it does up there
+
+    /// On its way its legs lie under its tail. They hung out below it, and stuck out beside it.
+    @Test func itsLegsAreUnderItsTail() throws {
+        let figure = try flies()
+        for move in ["flap", "glide"] {
+            let clip = try #require(figure.clips[move])
+            for step in 0..<6 {
+                let joints = figure.joints(of: clip.pose(through: Double(step) / 6))
+                func skin(of bones: [String]) -> [SIMD3<Float>] {
+                    figure.points.indices.filter { bones.contains(figure.bones[Int(figure.holds[$0][0])].name) }.map { figure.skin($0, joints) }
+                }
+                let feet = extent(skin(of: ["toesL", "toesR"])), tail = extent(skin(of: ["tail"]))
+                #expect(feet.low.y > tail.low.y - 0.045, "\(move): they hang \(tail.low.y - feet.low.y) m below its tail")
+                #expect(feet.high.x < tail.high.x + 0.01 && feet.low.x > tail.low.x - 0.01, "\(move): \(feet) beside \(tail)")
+            }
+        }
+    }
 
     /// Its wings go up and down when they beat, and hardly at all when it glides.
     @Test func itsWingsBeat() throws {

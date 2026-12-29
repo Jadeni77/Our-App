@@ -125,9 +125,11 @@ def wings(high, back=0.0, close=0.0, wrist=0.0, tip=0.0, twist=0.0):
         sec1=about_y(0.72 * close), sec2=about_y(0.42 * close), pri1=about_y(-0.72 * wrist), pri2=about_y(-0.18 * wrist))
 
 
-def legs(out):
-    """Its legs, from under its tail to hanging down and ahead, 0 to 1."""
-    return both(leg=about_x(-62 * out), heel=about_x(-34 * out), toes=about_x(-8 * out))
+def legs(out=0.0):
+    """Its legs, from lying flat under its tail to hanging down and ahead, 0 to 1."""
+    flat = max(1 - 2 * out, 0)
+    return both(leg=about_y(4 * flat) @ about_x(17 * flat - 62 * out), heel=about_x(13 * flat - 34 * out),
+                toes=about_x(-62 * flat - 8 * out))
 
 
 def beat(p, big=1.0, folds=1.0, middle=8.0):
@@ -142,7 +144,7 @@ def beat(p, big=1.0, folds=1.0, middle=8.0):
 def flap(bird, p):
     """On its way: three beats a second."""
     swing, _, pose = beat(p)
-    pose.update(body=about_x(-1.5 * swing), neck1=about_x(1.0 * swing), tail=about_x(1.5 * swing))
+    pose.update(body=about_x(-1.5 * swing), neck1=about_x(1.0 * swing), tail=about_x(1.5 * swing), **legs())
     return pose, np.array([0, -0.012 * swing, 0])
 
 
@@ -160,7 +162,8 @@ def glide(bird, p):
     turn = glances(p, ((0.12, 16), (0.40, -4), (0.63, -20), (0.88, 0)))
     for bone, own in (("armL", 1), ("armR", -1)):
         pose[bone] = about_z(1.6 * b * own) @ pose[bone]
-    pose.update(body=about_z(0), neck1=about_y(0.3 * turn), head=about_y(0.7 * turn) @ about_x(3), tail=about_z(4 * a) @ about_x(-2 + b))
+    pose.update(body=about_z(0), neck1=about_y(0.3 * turn), head=about_y(0.7 * turn) @ about_x(3), tail=about_z(4 * a) @ about_x(-2 + b),
+                **legs())
     return pose, np.array([0, 0.004 * a, 0])
 
 

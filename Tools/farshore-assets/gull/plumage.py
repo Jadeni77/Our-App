@@ -8,8 +8,10 @@ from scipy.ndimage import gaussian_filter
 
 from mesh import smooth
 
-WHITE, GREY, BLACK, PALE = (np.array(c, float) for c in ((236, 235, 231), (166, 173, 180), (40, 40, 43), (214, 216, 217)))
-YELLOW, FLESH = (np.array(c, float) for c in ((226, 176, 74), (206, 160, 146)))         # its bill, and its legs
+# All of them are darker than on a gull: on a sunny beach the game shows everything lighter than this white as plain
+# white. A white bird would have no shape there, and its grey back would be as white as the rest.
+WHITE, GREY, BLACK, PALE = (np.array(c, float) for c in ((197, 196, 193), (122, 128, 134), (34, 34, 37), (174, 176, 177)))
+YELLOW, FLESH = (np.array(c, float) for c in ((190, 148, 60), (178, 136, 123)))         # its bill, and its legs
 # The two outermost of the hand, the three next to them, the two next to those, the rest of the long ones, those that
 # cover them from above, the tail and whatever else is white, the long ones from below, and those next to the body.
 KINDS = ("outer", "next", "inner", "trailing", "covert", "white", "under", "tertial")
