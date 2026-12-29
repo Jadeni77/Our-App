@@ -219,7 +219,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// no pure-rule test can reach.
     let driver: SurvivalDriver
 
-    private let marks = Marks()
+    let marks = Marks()
     private let breath = Breath()
     /// Not `private`, for the same reason as the fires. And what lies beside them while they sleep.
     let heap: Heap, beside: Heap
@@ -798,6 +798,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private var canAim: Bool {
         atHand.contains(.spear) && player.person?.hands != nil && !player.isHauling && !player.isFelling && night == nil && player.errands.allSatisfy { $0.bed == nil }
     }
+
+    /// Where it is to be looked for.
+    private var lostSpear: SIMD3<Double>? { if case .lies? = driver.belongings.thrown { spearing.thrown.top } else { nil } }
 
     /// The player asked for it, with their thumb on the stick or off it.
     private func aim(stick: SIMD2<Double>) {
@@ -1489,7 +1492,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         live(hour, dt)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
-        marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil, isHolding: inbox.isHolding,
+        marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
+                   spear: lostSpear, isHolding: inbox.isHolding,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
             let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: inbox.isHolding, at: site) : []

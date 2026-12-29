@@ -310,6 +310,24 @@ struct HuntingTests: DrivesAnIsland {
 
     // MARK: - Getting it back
 
+    /// **Where it has come down there is a sign over it**, and nowhere before that. It goes when they go for it.
+    @Test func theySeeWhereItIs() throws {
+        let hunt = try hunt(), isle = hunt.isle, sign = hunt.engine.marks.spear
+        try hunt.stand(12, from: 0)
+        try hunt.aim { hunt.ground(0) }
+        hunt.engine.ask(.letGo)
+        try #require(isle.wait(1) { hunt.thrown == .flies } != nil)
+        #expect(sign.opacity < 0.01)
+        try #require(isle.wait(3) { hunt.lies != nil } != nil)
+        isle.wait(1) { false }
+        let ends = try hunt.ends(), off = SIMD3<Double>(sign.simdPosition) - ends[0]
+        #expect(sign.opacity > 0.8 && off.y > 0.2 && off.y < 0.6 && simd_length(SIMD2(off.x, off.z)) < 0.9, "it is \(off) from the upper end of it")
+        try hunt.come(side: 0)
+        hunt.engine.ask(.takeSpear)
+        isle.wait(1) { false }
+        #expect(sign.opacity < 0.05)
+    }
+
     /// **They go up to it, take hold of it where it is, and hang it on their back**, from wherever they come. It is theirs from the tap on, and it is
     /// never anywhere else all at once.
     @Test(arguments: 0..<4) func theyGetItBack(side: Int) async throws {

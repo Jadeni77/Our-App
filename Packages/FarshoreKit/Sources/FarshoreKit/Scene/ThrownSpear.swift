@@ -50,6 +50,8 @@ final class ThrownSpear: SCNNode {
     var lie: simd_float4x4 { simdTransform }
     var point: SIMD3<Double> { Self.point(of: lie) }
     var blunt: SIMD3<Double> { Self.point(of: lie, up: 0) }
+    /// Where its middle is, and how high up the higher end of it.
+    var top: SIMD3<Double> { let (a, b) = (blunt, point); return SIMD3((a.x + b.x) / 2, max(a.y, b.y), (a.z + b.z) / 2) }
     var isInTheAir: Bool { if case .flies = stage { true } else { false } }
 
     /// Off it goes, from how it lay in their hand.

@@ -9,9 +9,9 @@ struct MarksTests {
     private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
 
     /// Long enough for what comes to have come and what goes to have gone.
-    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
+    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
         for frame in 0..<90 {
-            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, spear: spear, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
         }
     }
 
@@ -65,6 +65,25 @@ struct MarksTests {
         #expect(marks.sign.geometry?.firstMaterial?.readsFromDepthBuffer == false, "there are trees and hills in between")
         show(.nothing)
         #expect(marks.sign.opacity < 0.01)
+    }
+
+    /// **And so has their spear**, over the upper end of it, whether or not they have left anything else. From the other end of the island nobody looks
+    /// for it.
+    @Test func theirSpearHasASignOverIt() {
+        let spear = SIMD3(60.0, 7.3, 90)
+        func isOverIt(_ node: SCNNode) -> Bool { node.opacity > 0.5 && simd_distance(SIMD2(node.simdPosition.x, node.simdPosition.z), SIMD2(60, 90)) < 0.001 && node.simdPosition.y > 7.4 && node.simdPosition.y < 7.9 }
+        show(.nothing, dropped: bundle, spear: spear, from: SIMD3(60, 8, 70))
+        #expect(isOverIt(marks.spear) && isOver(marks.sign, bundle.x, bundle.y))
+        #expect(marks.spear.simdScale.x == marks.sign.simdScale.x / simd_distance(SIMD3(60, 8, 70), marks.sign.simdPosition) * simd_distance(SIMD3(60, 8, 70), marks.spear.simdPosition))
+        // They are at it.
+        show(Offer(tap: .takeSpear), spear: spear, from: SIMD3(60, 8, 87))
+        #expect(marks.spear.opacity < 0.01 && isOverIt(marks.glint))
+        show(.nothing, spear: spear, from: SIMD3(60, 8, 170))
+        #expect(marks.spear.opacity < 0.01 && marks.glint.opacity < 0.01)
+        show(.nothing, spear: spear, from: SIMD3(60, 8, 130))
+        #expect(isOverIt(marks.spear))
+        show(.nothing, from: SIMD3(60, 8, 130))
+        #expect(marks.spear.opacity < 0.01)
     }
 
     /// One of them, and not one over the other.
