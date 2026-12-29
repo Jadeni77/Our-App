@@ -477,10 +477,10 @@ extension Shaders {
     fsAt.xz += fsBend * (fsTall * fsLean * fsRise * fsRise) + fsAcross * (_geometry.position.x * fsWide);
     float3 fsBlow = fsWind(fsAt, float3(fsSpot.x, 0.0, fsSpot.y), fsRise * 0.85, windClock);
     fsAt += fsBlow * fsTall * 1.5;
-    // Bends away from whoever is walking through it.
-    float2 fsFrom = fsAt.xz - plantReach.xy;
-    float fsPush = smoothstep(0.70, 0.12, length(fsFrom)) * fsRise;
-    fsAt.xz += normalize(fsFrom + 1e-4) * fsPush * 0.30;
+    // Bends away from whoever is walking through it, both edges of it the same way: right under them each edge has a way of its own.
+    float2 fsFrom = fsAt.xz - fsAcross * (_geometry.position.x * fsWide) - plantReach.xy;
+    float fsNear = length(fsFrom), fsPush = smoothstep(0.70, 0.12, fsNear) * fsRise;
+    fsAt.xz += fsFrom / max(fsNear, 0.12) * fsPush * 0.30;
     fsAt.y -= fsPush * fsTall * 0.55;
     out.fsBlade = float4(fsRise, fsS.broad * 0.65 + fsB.y * 0.35, step(0.86, fsB.w) + fsS.sand * 0.75, fsS.wood);
     out.fsOut = normalize(fsS.up * (0.75 + fsAway * 0.05) + float3(fsBend.x, 0.0, fsBend.y) * (0.30 * fsRise) + float3(fsAcross.x, 0.0, fsAcross.y) * _geometry.position.x * 0.38);
