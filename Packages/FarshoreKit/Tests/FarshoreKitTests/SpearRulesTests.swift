@@ -73,7 +73,7 @@ struct SpearRulesTests {
         #expect(Self.thrown(at: middle - SIMD3(1.1, 0, 0), on: ground, among: [deer]).hit != .deer(4))
     }
 
-    /// It takes a moment to get there. Whatever walks on in the meantime is missed, and whatever runs all the more.
+    /// It takes a moment to get there.
     @Test func itTakesAMomentToGetThere() {
         let ground = Self.ground()
         for (away, least, most) in [(6.0, 0.2, 0.5), (12, 0.5, 0.85), (20, 0.9, 1.4)] {
@@ -85,6 +85,18 @@ struct SpearRulesTests {
             }
             #expect(seconds > least && seconds < most, "\(seconds) s for \(away) m")
         }
+    }
+
+    /// So one that walks on is only hit from near: from farther off it comes down where they were. And one that runs is missed from anywhere.
+    @Test(arguments: [(5.0, DeerRules.walk, true), (15, DeerRules.walk, false), (5, DeerRules.flight, false)]) func whoWalksOnIsMissed(away: Double, pace: Double, isHit: Bool) {
+        let ground = Self.ground()
+        var deer = Self.deer(at: away, facing: .pi / 2, .walks(SIMD2(60, 14))), into: SpearRules.Landing?
+        var spear = SpearRules.Flight(from: Self.hand(on: ground), toward: SpearRules.middle(of: deer, on: ground.terrain))
+        for _ in 0..<90 where into == nil {
+            deer.place.x += pace / 30
+            into = spear.step(1.0 / 30, on: ground, among: [deer])
+        }
+        #expect(into?.what == (isHit ? .deer(4) : .ground))
     }
 
     /// A trunk that stands in the way has it, and so has what is left of one, if it is high enough. A fire has stones round it.

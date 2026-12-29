@@ -106,9 +106,13 @@ struct ErrandTests {
     /// **Nobody kneels among the stones of a fire**, with a boot or with a knee. A thumb takes them as
     /// near to one as they can go. From there they take a step back first, and keep looking at it.
     @Test(arguments: Person.Who.allCases, [FireKit.radius + Obstacles.body, 1.3, 2.4]) func theirLegsStayOutOfAFire(who: Person.Who, away: Double) throws {
+        // Nor does anybody who roasts something over it.
+        for roasts in [false, true] { try theirLegsStayOut(who, away, roasts) }
+    }
+    private func theirLegsStayOut(_ who: Person.Who, _ away: Double, _ roasts: Bool) throws {
         let someone = try Someone(who), fire = Someone.start + SIMD2(0, away)
         someone.obstacles = Obstacles([Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius)])
-        someone.player.see(to: Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
+        someone.player.see(to: roasts ? .roasting(on: FirePosition(id: UUID(), x: fire.x, z: fire.y)) : Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
         var nearest = Double.infinity, aside = 0.0, got: [Double] = [], back = 0.0, slid = 0.0, steps = 0
         for i in 1...120 {
             let was = (place: someone.place, legs: someone.legs)

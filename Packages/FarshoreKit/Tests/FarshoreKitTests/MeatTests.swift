@@ -25,6 +25,8 @@ struct MeatTests: DrivesAnIsland {
         let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine, deer = try hunt.kill(from: side), body = try #require(engine.fauna.nodes?.body(of: deer.id)).node
         await landed()
         #expect(hunt.heard.last.offer.tap == .takeMeat(deer.id) && !body.isHidden)
+        let light = engine.marks.glint, over = SIMD2(Double(light.simdPosition.x), Double(light.simdPosition.z))
+        #expect(light.opacity > 0.5 && simd_distance(over, deer.trunk.nearest(to: over)) < 0.25, "nothing shows which one is meant")
         engine.ask(.takeMeat(deer.id))
         isle.frame()
         await landed()
@@ -49,17 +51,46 @@ struct MeatTests: DrivesAnIsland {
         #expect(try Array(kept.store.takenDeer(worldID: kept.worldID).keys) == [deer.id])
     }
 
-    /// The player chooses who they are while somebody gets down beside it: whoever comes instead begins with that again, and takes it.
-    @Test func whoComesInsteadOfThemTakesIt() async throws {
+    /// The player chooses who they are while somebody gets down beside it, or has their hands on it already: whoever comes instead takes it.
+    @Test(arguments: [false, true]) func whoComesInsteadOfThemTakesIt(isAtIt: Bool) async throws {
         let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine, deer = try hunt.kill()
         await landed()
         engine.ask(.takeMeat(deer.id))
-        try #require(isle.wait(5) { hunt.player.errands.first?.isBegun == true } != nil)
-        try #require(hunt.player.errands.first?.isReached == false, "or this proves nothing")
+        try #require(isle.wait(5) { isAtIt ? engine.blink != nil : hunt.player.errands.first?.isBegun == true } != nil)
+        try #require(hunt.player.errands.first?.isReached == isAtIt, "or this proves nothing")
         hunt.player.wear(try #require(Person(.man, in: .module)))
         #expect(isle.wait(8) { engine.driver.belongings.carried.meat == MeatRules.pieces && hunt.player.errands.isEmpty } != nil, "they never get it")
         await landed()
         #expect(hunt.deer.isEmpty && hunt.thrown == nil && hunt.heard.last.aim == .atHand)
+    }
+
+    /// Their spear is in another one: that stays there, and the spear with it.
+    @Test func whoTakesOneLeavesTheirSpearInTheOther() async throws {
+        let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine
+        try hunt.stand(9, from: 2)
+        try hunt.aim { SpearRules.middle(of: hunt.deer[0], on: isle.terrain) }
+        engine.ask(.letGo)
+        try #require(isle.wait(5) { hunt.lies != nil } != nil)
+        engine.fauna.strike(hunt.deer[1].id, from: isle.place)
+        try #require(isle.wait(3) { hunt.deer[0].isDown && hunt.deer[1].isDown } != nil)
+        let first = hunt.deer[0], other = hunt.deer[1], beside = other.trunk.middle + simd_normalize(other.trunk.middle - first.trunk.middle) * 1.4
+        hunt.player.place(x: beside.x, z: beside.y, facing: 0, on: isle.terrain)
+        isle.wait(0.3) { false }
+        await landed()
+        #expect(hunt.heard.last.offer.tap == .takeMeat(other.id))
+        engine.ask(.takeMeat(other.id))
+        try #require(isle.wait(8) { hunt.deer.count == 1 && hunt.player.errands.isEmpty } != nil, "they never got it")
+        #expect(hunt.deer.map(\.id) == [first.id] && hunt.lies != nil && !hunt.spear.isHidden && isle.harness.spear.isHidden)
+    }
+
+    /// Whoever leaves for the title in the middle of it finds it as it was. Nothing is dark there any more, all at once.
+    @Test func whoLeavesInTheMiddleOfItIsNotInTheDark() throws {
+        let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine, deer = try hunt.kill()
+        engine.ask(.takeMeat(deer.id))
+        try #require(isle.wait(5) { (engine.blink?.dark ?? 0) > 0.5 } != nil)
+        engine.write { ($0.framing, $0.glide) = (.title, 0) }
+        isle.wait(0.1) { false }
+        #expect(engine.blink == nil && engine.driver.belongings.carried == .none)
     }
 
     /// Whoever is told that it is dark for a moment does not get a card to read just then.
@@ -78,7 +109,7 @@ struct MeatTests: DrivesAnIsland {
 
     /// **Whoever walks off has not taken it**, on the way there as little as when it begins to get dark: it lies there with the spear in it as before.
     @Test(arguments: [false, true]) func whoWalksOffHasNotTakenIt(isAtIt: Bool) async throws {
-        let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine, deer = try hunt.kill(from: 1)
+        let hunt = try hunt(with: .none), isle = hunt.isle, engine = hunt.engine, deer = try hunt.kill(from: 1), noises = hunt.sound.own.count
         engine.ask(.takeMeat(deer.id))
         if isAtIt { try #require(isle.wait(5) { (engine.blink?.dark ?? 0) > 0.4 } != nil) } else { isle.wait(0.3) { false } }
         engine.write { $0.input = SIMD2(0, -1) }
@@ -91,6 +122,7 @@ struct MeatTests: DrivesAnIsland {
         }
         await landed()
         #expect(darkest < 1 && engine.blink == nil && hunt.player.errands.isEmpty)
+        #expect(hunt.sound.own.dropFirst(noises).contains(.cord) == isAtIt, "it is heard, and nobody was at it")
         #expect(hunt.deer.count == 1 && engine.driver.belongings.carried == .none && hunt.lies != nil && !hunt.spear.isHidden && isle.harness.spear.isHidden)
         #expect(hunt.heard.last.offer.tap == .takeMeat(deer.id), "\(hunt.heard.last.offer)")
     }
@@ -101,6 +133,8 @@ struct MeatTests: DrivesAnIsland {
         engine.ask(.takeMeat(deer.id))
         try #require(isle.wait(5) { (engine.blink?.dark ?? 0) > 0.4 } != nil)
         engine.driver.step(playerX: 0, playerZ: 0, playerHeight: 100, dt: 1_000_000, isNight: true, now: isle.today)
+        isle.wait(0.1) { false }
+        #expect(engine.driver.state.isDead && engine.blink == nil, "there are two kinds of darkness now")
         isle.wait(2) { false }
         #expect(engine.driver.state.isDead && engine.blink == nil && hunt.deer.count == 1 && engine.driver.belongings.carried == .none)
     }
@@ -155,6 +189,19 @@ struct MeatTests: DrivesAnIsland {
         engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: 1_100, isNight: false, now: Date())
         engine.driver.gain(Stock(wood: 5))
         for hearth in engine.driver.hearths { for _ in 0..<5 { engine.driver.feed(hearth.fire.id) } }
+    }
+
+    /// The stick and the meat have been in the pictures that nobody sees, like all that there can be: the first time that the graphics chip meets a thing it stops for a moment.
+    @Test func whatTheyRoastIsNotNewWhenTheyDo() throws {
+        let terrain = try island(), isle = try Isle(makeEngine(terrain, camp: try camp(), isDressed: true), terrain, forage(on: terrain), isShown: false)
+        var seen = 0
+        for _ in 0..<IslandEngine.framesUnseen {
+            isle.frame()
+            if [isle.harness.spit, isle.harness.meat].allSatisfy({ !$0.isHidden && $0.geometry != nil }) { seen += 1 }
+        }
+        #expect(seen > 0)
+        isle.frame()
+        #expect(isle.harness.spit.isHidden && isle.harness.meat.isHidden)
     }
 
     /// **They roast a piece of it, and are not hungry any more.** That is so as soon as they have asked for it. What there is to see of it comes after

@@ -83,6 +83,53 @@ struct HuntingTests: DrivesAnIsland {
         #expect(!hunt.player.isToThrow && isle.harness.spear.isHidden)
     }
 
+    /// They turn to what they aim at, wherever that is from where they stand.
+    @Test func theyTurnToWhatTheyAimAt() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(10, from: 0)
+        for turn in [1.1, -0.9] {
+            let feet = isle.place, way = hunt.way + turn, there = feet + SIMD2(sin(way), cos(way)) * 9, mark = SIMD3(there.x, isle.terrain.height(atX: there.x, z: there.y), there.y)
+            try hunt.aim { mark }
+            let off = atan2(sin(hunt.player.facing - way), cos(hunt.player.facing - way))
+            #expect(abs(off) < 0.2, "they look \(off) past it")
+            hunt.engine.ask(.lower)
+            isle.wait(2) { false }
+        }
+    }
+
+    /// Two taps, and they do it once.
+    @Test func whoIsAskedTwiceDoesItOnce() throws {
+        let hunt = try hunt(), isle = hunt.isle
+        try hunt.stand(10, from: 0)
+        for _ in 0..<2 {
+            hunt.engine.ask(.aim)
+            isle.wait(0.1) { false }
+        }
+        #expect(hunt.player.errands.count == 1)
+        try hunt.aim { hunt.ground(0) }
+        #expect(hunt.player.errands.count == 1)
+    }
+
+    /// Whoever has their hands at something else gets up from that before they aim, and does not aim any more if they were told to stop by then.
+    @Test(arguments: [false, true]) func oneThingAfterTheOther(isOver: Bool) throws {
+        let hunt = try hunt(), isle = hunt.isle, player = hunt.player
+        try hunt.stand(10, from: 0)
+        let person = try #require(player.person), pelvis = person.bones[try #require(person.figure.bone("Pelvis"))]
+        func high() -> Double { Double(pelvis.simdWorldPosition.y - player.position.y) }
+        let stands = high(), ahead = isle.place + SIMD2(sin(player.facing), cos(player.facing)) * 0.6
+        player.see(to: Errand(act: .stick, spot: ahead, edge: 0.1))
+        try #require(isle.wait(3) { high() < stands * 0.7 } != nil, "or this proves nothing")
+        hunt.engine.ask(.aim)
+        isle.wait(0.1) { false }
+        #expect(!player.isAiming && player.isToThrow)
+        if isOver {
+            hunt.engine.ask(.lower)
+            #expect(isle.wait(3) { player.isAiming } == nil && player.errands.isEmpty)
+        } else {
+            #expect(isle.wait(3) { player.isAiming } != nil && high() > stands * 0.85, "\(high()) m, and standing it is \(stands) m")
+        }
+    }
+
     /// **The view goes over their shoulder**, and stays there until the spear has come down.
     @Test func theViewGoesOverTheirShoulder() throws {
         let hunt = try hunt(), isle = hunt.isle, lens = try #require(hunt.engine.camera.camera)

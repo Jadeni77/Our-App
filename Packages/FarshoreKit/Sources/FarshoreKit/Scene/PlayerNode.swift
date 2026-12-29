@@ -378,7 +378,7 @@ public final class PlayerNode: SCNNode {
             return person.hands?.aim(from: own(edge.last), to: own(edge.next), thick: Float(thick))
         }
         if errand.isThrow {
-            guard let mark, !errand.isLeft else { return nil }
+            guard let mark else { return nil }
             let right = SIMD2(-cos(facing), sin(facing)), hand = SIMD3(worldX + right.x * Self.hand.x, Double(position.y) + Self.hand.y, worldZ + right.y * Self.hand.x)
             let way = SIMD3<Float>(SpearRules.Flight(from: hand, toward: mark).velocity)
             return Hands.Aim(at: person.node.simdConvertPosition(SIMD3<Float>(mark), from: nil), along: person.node.simdConvertVector(way, from: nil))

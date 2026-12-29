@@ -14,6 +14,8 @@ struct RoastingTests {
             var look: Handy.Look
             /// How the stick lies, and the meat, if there is any, how brown that is, how often they have bitten into it, and what is left of it.
             let stick: simd_float4x4?, meat: simd_float4x4?, brown: Float, eaten: Int, piece: SCNGeometry?, isShown: Bool
+            /// Whether there is anything else in their hand.
+            let hasMore: Bool
             let mouth: SIMD3<Float>
             var time: Double { look.time }
             /// That far up the stick, and how long that is.
@@ -39,7 +41,7 @@ struct RoastingTests {
             somebody.step(aim: Hands.Aim(at: flames, along: SIMD3(0, -0.25, 1)), at: speed)
             let look = somebody.looks.last!, head = somebody.bone("Head"), roast = harness.roast, isThere = !harness.meat.isHidden
             looks.append(Look(look: look, stick: roast?.stick, meat: isThere ? harness.meat.simdTransform : nil, brown: roast?.brown ?? 0, eaten: roast?.eaten ?? 0, piece: isThere ? harness.meat.geometry : nil,
-                              isShown: !harness.spit.isHidden, mouth: look.joints.places[head] + look.joints.turns[head].act(SIMD3(0.044, 0.118, 0))))
+                              isShown: !harness.spit.isHidden, hasMore: person.hands?.thing != nil, mouth: look.joints.places[head] + look.joints.turns[head].act(SIMD3(0.044, 0.118, 0))))
         }
 
         /// All of it. Whoever leaves walks off from it that long after they were asked, as fast as anybody does.
@@ -67,6 +69,19 @@ struct RoastingTests {
     private struct Worst {
         private(set) var off: Float = 0, when = 0.0
         mutating func see(_ off: Float, _ when: Double) { if off > self.off { (self.off, self.when) = (off, when) } }
+    }
+
+    /// There is less of it after every bite, and with the last one it is gone.
+    @Test func everyBiteTakesSomethingOff() {
+        /// How much is inside of it, in cubic centimetres.
+        func much(_ mesh: MeshPack.Mesh) -> Float {
+            abs(stride(from: 0, to: mesh.indices.count - 2, by: 3).reduce(Float(0)) { sum, n in
+                let (a, b, c) = (mesh.points[Int(mesh.indices[n])], mesh.points[Int(mesh.indices[n + 1])], mesh.points[Int(mesh.indices[n + 2])])
+                return sum + simd_dot(a, simd_cross(b, c)) / 6
+            }) * 1e6
+        }
+        let all = Spit.pieces.map(much)
+        #expect(all.count == Roasting.bites.count && zip(all, all.dropFirst()).allSatisfy { $0 * 0.93 > $1 }, "\(all)")
     }
 
     // MARK: - One thing after the other
@@ -137,6 +152,8 @@ struct RoastingTests {
             for up in [0, Spit.long] { step.see(simd_distance(now.at(up), was.at(up)), now.time) }
             if let a = was.middle, let b = now.middle { meat.see(simd_distance(a, b), now.time) }
         }
+        let more = cook.looks.filter { $0.hasMore }.count
+        #expect(more == 0, "and there is something else in it as well")
         #expect(palm.off < 0.02, "it is \(palm.off) m from their palm after \(palm.when) s")
         #expect(thumb.off < 0.65, "it lies \(thumb.off) rad across their fingers after \(thumb.when) s")
         #expect(step.off < 0.125, "an end of it goes \(step.off) m in one picture after \(step.when) s")
@@ -194,7 +211,7 @@ struct RoastingTests {
             let look = try cook.at(time), joints = look.look.joints, face = joints.turns[head].act(ease.inverse.act(SIMD3(0, 0, 1))), way = simd_normalize(look.middle! - joints.places[head])
             past.see(acos(simd_dot(face, way)), time)
         }
-        #expect(past.off < 0.45, "they look \(past.off) rad past it after \(past.when) s")
+        #expect(past.off < 0.27, "they look \(past.off) rad past it after \(past.when) s")
         for look in cook.looks where look.time > Roasting.on + 0.6 && look.time < Roasting.back {
             let off = distance(look.look.palms[1], look.look.joints.places[hip], look.look.joints.places[knee])
             near.see(1 / off, look.time)
@@ -225,6 +242,9 @@ struct RoastingTests {
             if apart.off < near.off { near = (apart.off, "\(apart.off) m from the \(apart.name) after \(look.time) s") }
         }
         #expect(near.off > Spit.thick, "\(near.what)")
+        // On its way back it is well past their face before it goes over their shoulder.
+        let beside = try cook.at(Roasting.beside), face = flesh.apart(beside.look, beside.at(0), beside.at(Spit.long)).off
+        #expect(face > 0.18, "\(face) m")
     }
 
     // MARK: - And away from there
@@ -242,6 +262,9 @@ struct RoastingTests {
             #expect(Double(cook.looks.count) * Handy.frame < max(leaving + 1.5, 1.5), "it takes them \(Double(cook.looks.count) * Handy.frame - leaving) s to be rid of it after \(moment) s")
             let shown = cook.looks.filter(\.isShown)
             var near = (off: Float.infinity, what: ""), fast = (off: Float(0), what: ""), loose = (off: Float(0), what: "")
+            // They do not go for another bite on the way.
+            let bite = shown.filter { $0.time > moment + 0.1 && $0.long > 0.4 }.map { simd_distance($0.at(Spit.meat), $0.mouth) }.min() ?? 1
+            #expect(bite > 0.15, "whoever leaves after \(moment) s has it \(bite) m from their mouth")
             for (n, look) in shown.enumerated() where look.long > Self.short {
                 let apart = flesh.apart(look.look, look.at(0), look.at(Spit.long))
                 if apart.off < near.off { near = (apart.off, "\(apart.name) at \(look.time) s") }
