@@ -116,7 +116,7 @@ struct Wildlife: Sendable {
         let way = somebody.place - deer[i].place, away = simd_length(way), side = Self.apart(atan2(way.x, way.y), deer[i].heading)
         let reach = DeerRules.reach(speed: somebody.speed, doing: deer[i].doing, side: side, isDark: hour > SessionClock.duskFraction, nerves: deer[i].nerves)
         deer[i].fear = away < DeerRules.tooNear ? 1 : DeerRules.fear(deer[i].fear, reach: reach, away: away, seconds: seconds)
-        if reach > away || isRunning(i) && away < 60 { (deer[i].minds, minds[i].alone) = (somebody.place, 0) }
+        if reach > away { (deer[i].minds, minds[i].alone) = (somebody.place, 0) }
     }
 
     // MARK: - What it wants

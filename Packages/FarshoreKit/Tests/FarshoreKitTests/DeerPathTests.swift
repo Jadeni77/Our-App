@@ -126,6 +126,21 @@ struct DeerPathTests {
         }
     }
 
+    /// **Whoever stands still is not after them any more.** One that cannot get farther from them than this does not run to and fro there for good.
+    @Test(arguments: 1...6) func itIsOverWhenNobodyMoves(heading: Int) {
+        var pen = Self.alley(18)
+        for post in Self.fence(from: SIMD2(23, 36), to: SIMD2(41, 36)) { pen.obstacles.add(post) }
+        var wildlife = Wildlife(one(at: SIMD2(32, 24)), day: 1, hour: 0, on: pen), long = 0.0
+        wildlife.put([Deer(id: heading, kind: .doe, herd: 0, place: SIMD2(32, 24), heading: Double(heading), doing: .grazes(1e6))])
+        let at = chase(&wildlife, 0, from: SIMD2(32, 46), seconds: 10, hour: 0, on: pen) { _, _, _ in }
+        #expect(flees(wildlife.deer[0]))
+        while flees(wildlife.deer[0]), long < 60 {
+            wildlife.step(Self.picture, hour: 0, near: Wildlife.Somebody(place: at, speed: 0), on: pen)
+            long += Self.picture
+        }
+        #expect(long < 15, "looking \(heading) it runs for \(long) s, \(simd_distance(wildlife.deer[0].place, at)) m from somebody who only stands there")
+    }
+
     /// Whoever only walks on while one of them brushes past them walks on, and is not thrown aside by it.
     @Test(arguments: [3.0, 2.2]) func whoeverTheyBrushPastWalksOn(wide: Double) {
         let alley = Self.alley(wide), end = SIMD2(32.0, 18), step = SIMD2(0, -LocomotionRules.walkSpeed * Self.picture)
