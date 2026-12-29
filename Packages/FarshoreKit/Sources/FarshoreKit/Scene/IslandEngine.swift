@@ -983,8 +983,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
         let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
-        let axe = tools.contains(.axe) ? woodcutting?.nodes.shelters.axe(in: shelter.id) : nil
-        beside.show(carried == .none && axe == nil ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), axe: axe, on: terrain)
+        let leaning = atHand.reduce(into: [:]) { $0[$1] = woodcutting?.nodes.shelters.place(of: $1, in: shelter.id) }
+        beside.show(carried == .none && leaning.isEmpty ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), tools: leaning, on: terrain)
     }
 
     /// In the dark as well: in front of it, on one knee, and with their back to it.
@@ -1371,6 +1371,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             }
             if let many = stage["deer"] { herd(Int(many), stage) }
             if stage["aim"] != nil { driver.own(.spear) }
+            if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
         }
         if stage["aim"] != nil, driver.belongings.thrown == nil, !player.isToThrow, !player.isThrowing { ask(.aim) }
         if stage["aim"] == 2, player.isReady { ask(.letGo) }
@@ -1378,6 +1379,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
         if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }
         if stage["sleep"] == 1, player.errands.isEmpty, case .sleep(let shelter)? = offer.tap { ask(.sleep(shelter)) }
+        if stage["make"] == 1, player.errands.isEmpty, case .make(let tool)? = offer.tap { ask(.make(tool)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))

@@ -86,6 +86,31 @@ struct CarpentryTests {
         }
     }
 
+    /// **A spear leans on the front of it, with the point up:** on whatever is in its way first, a log of the roof or the beam, and in none of them. It stands
+    /// out in front, where nobody lies.
+    @Test func aSpearLeansOnTheFront() throws {
+        let points = Spear.parts.flatMap(\.points)
+        for (i, terrain) in Self.grounds.enumerated() {
+            for seed in 0..<8 {
+                let built = try built(UInt64(i * 100 + seed), on: terrain), there = built.carpentry.spear(on: built.parts.map { (load: $0.log.load, lie: $0.lie) })
+                let corners = points.map { simd_make_float3(there * SIMD4($0, 1)) }, over = corners.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
+                #expect(over.min()! > -0.03 && over.min()! < 0.004, "it is \(over.min()!) m over the ground")
+                /// How far that is from the bark of one of them, or from the end of it.
+                func off(_ corner: SIMD3<Float>, _ n: Int) -> Float {
+                    let load = built.parts[n].log.load, own = simd_make_float3(built.parts[n].lie.inverse * SIMD4(corner, 1)) * load.size, far = min(max(own.x, -load.half), load.half)
+                    let middle = load.at(far).at * load.size, side = SIMD2(own.y - middle.y, own.z - middle.z), out = simd_length(side) - load.bark(far, toward: side)
+                    return own.x == far ? out : simd_length(SIMD2(own.x - far, max(out, 0)))
+                }
+                var nearest = (off: Float.infinity, up: Float(0))
+                for (point, corner) in zip(points, corners) { for n in built.parts.indices where off(corner, n) < nearest.off { nearest = (off(corner, n), point.y) } }
+                #expect(nearest.off > -0.004 && nearest.off < 0.025, "\(nearest.up) m up it is \(nearest.off) m from the wood")
+                let own: simd_float4x4 = built.carpentry.frame.inverse * there, foot = simd_make_float3(own.columns.3), along = simd_make_float3(own.columns.1)
+                #expect(along.y > 0.9 && along.z < -0.2 && foot.z > 0.25 && foot.z < 0.8 && abs(foot.x - 0.5) < 0.15, "from \(foot), \(along)")
+                #expect(foot.y + along.y * Spear.long > Float(built.carpentry.high) + 0.2, "its point is behind the roof")
+            }
+        }
+    }
+
     /// The beam is level, lies on both of them, and is bent up and not down.
     @Test func theBeamLiesOnBothPosts() throws {
         for (i, terrain) in Self.grounds.enumerated() {

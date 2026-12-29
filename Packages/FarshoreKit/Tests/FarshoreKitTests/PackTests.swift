@@ -391,15 +391,17 @@ struct HeapTests {
         }
     }
 
-    /// Their axe is not part of it, unless somebody says where that is.
-    @Test func anAxeIsWhereItIsPut() throws {
-        let heap = try heap(), terrain = Ground.flat(), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
+    /// Neither their axe nor their spear is part of it, unless somebody says where that is.
+    @Test(arguments: Tool.allCases) func aToolIsWhereItIsPut(_ tool: Tool) throws {
+        let kit = PackKit(try props(), in: .module), heap = Heap(kit), terrain = Ground.flat(), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
         heap.show(dropped, on: terrain)
-        #expect(heap.axe.isHidden && !heap.isHidden)
-        heap.show(dropped, axe: there, on: terrain)
-        #expect(!heap.axe.isHidden && heap.axe.simdWorldTransform == there && heap.axe.geometry != nil)
+        #expect(heap.tools.values.allSatisfy(\.isHidden) && !heap.isHidden)
+        heap.show(dropped, tools: [tool: there], on: terrain)
+        let node = try #require(heap.tools[tool])
+        #expect(!node.isHidden && node.simdWorldTransform == there && heap.tools.values.filter { !$0.isHidden }.count == 1)
+        #expect(node.geometry === (tool == .axe ? kit.axe : kit.spear), "there is not all of it")
         heap.show(dropped, on: terrain)
-        #expect(heap.axe.isHidden && !heap.isHidden)
+        #expect(node.isHidden && !heap.isHidden)
     }
 
     /// Whoever drowns leaves it on the sea, where it can be got at.

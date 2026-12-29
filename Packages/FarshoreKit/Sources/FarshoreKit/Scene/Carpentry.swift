@@ -30,12 +30,22 @@ struct Carpentry {
     /// A log that is part of it, in the shelter's own space.
     struct Joined {
         let load: Carrying.Load, lie: simd_float4x4
+        /// From the shelter's own space into that of the log.
+        private let back: simd_float4x4
+        init(load: Carrying.Load, lie: simd_float4x4) { (self.load, self.lie, back) = (load, lie, lie.inverse) }
+
         /// The middle of it, so many metres from its middle toward the thinner end.
         func at(_ far: Float) -> SIMD3<Float> { simd_make_float3(lie * SIMD4(load.at(far).at, 1)) }
         /// How far its bark is from there, to that side of it.
         func bark(_ far: Float, toward way: SIMD3<Float>) -> Float {
             let own = lie.inverse * SIMD4(way, 0)
             return load.bark(far, toward: SIMD2(own.y, own.z))
+        }
+        /// How far that is from its bark, or from the end of it.
+        func off(_ spot: SIMD3<Float>) -> Float {
+            let own = simd_make_float3(back * SIMD4(spot, 1)) * load.size, far = min(max(own.x, -load.half), load.half), middle = load.at(far).at * load.size
+            let side = SIMD2(own.y - middle.y, own.z - middle.z), out = simd_length(side) - load.bark(far, toward: side)
+            return own.x == far ? out : simd_length(SIMD2(own.x - far, max(out, 0)))
         }
     }
 
@@ -108,6 +118,23 @@ struct Carpentry {
     }
     /// How far from upright it leans, and every corner of it.
     private static let leaning: Float = 0.3, axe = Axe.parts.flatMap(\.points)
+
+    /// And where their spear is, next to the other post: its blunt end is on the ground out in front, and the point is up. As it goes back from there it
+    /// comes to lean on whatever is in its way first: the beam, or a log of the roof that looks out over that.
+    /// - Parameter logs: all of it, as it lies there in the world.
+    func spear(on logs: [(load: Carrying.Load, lie: simd_float4x4)]) -> simd_float4x4 {
+        let wood = logs.map { Joined(load: $0.load, lie: frame.inverse * $0.lie) }, way = simd_normalize(SIMD3<Float>(-0.1, 1, -0.3))
+        var foot = SIMD3<Float>(0.52, 0, 1)
+        for _ in 0..<20 {
+            foot.y = Float(ground(Double(foot.x), Double(foot.z))) - 0.01
+            var room = Float.infinity
+            // The end of a log has an edge, and that finds its way between two places that are farther apart.
+            for log in wood { for up in stride(from: Float(0.6), through: Spear.long, by: 0.01) { room = min(room, log.off(foot + way * up) - Spear.out(at: up)) } }
+            foot.z -= room
+            if room < 0.001 { break }
+        }
+        return frame * (simd_float4x4(translation: foot) * simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: way)))
+    }
 
     /// The middle of it at its very end, or nearly there. The last of what is known of it is a little short of that.
     private func end(_ load: Carrying.Load, _ far: Float) -> SIMD3<Float> {

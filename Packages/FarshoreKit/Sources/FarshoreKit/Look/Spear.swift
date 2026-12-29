@@ -11,6 +11,9 @@ enum Spear {
     static let long: Float = 1.66, stick: Float = 1.575, head: Float = 1.59
     /// How thick the stick is where hands are, and how wide the stone.
     static let thick: Float = 0.029, wide: Float = 0.040
+    /// How far any of it is from the straight line between its ends, that far up: no stick is quite straight, there is cord round the end of it, and the
+    /// stone comes to a point.
+    static func out(at up: Float) -> Float { up < 1.44 ? 0.018 : 0.031 * min((long - up) / (long - 1.56), 1) }
     /// Where it is held to be thrown: a little in front of where it is as heavy on the one side as on the other.
     static let grip: Float = 0.90
 

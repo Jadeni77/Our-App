@@ -370,28 +370,41 @@ struct IslandSleepTests: DrivesAnIsland {
 
     // MARK: - What they carry
 
-    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything, and their axe leans on
-    /// the post next to their head.
+    /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything. Their axe leans on
+    /// the post next to their head, and their spear out in front.
     @Test func theirThingsLieBesideThem() throws {
-        let things = Stock(wood: 3, stone: 2), site = try done(with: things), engine = site.engine
+        let things = Stock(wood: 3, stone: 2), site = try done(with: things, tools: [.axe, .spear]), engine = site.engine
         try #require(site.isle.harness.shown == things && engine.beside.lying == nil)
         try fallAsleep(site)
         let there = try #require(engine.beside.lying), own = site.bare.own(SIMD2(there.x, there.z))
         #expect(there.stock == things && !engine.beside.isHidden && site.isle.harness.shown == .none)
-        let axe = engine.beside.axe.simdWorldTransform.columns.3, post = site.bare.own(SIMD2(Double(axe.x), Double(axe.z)))
-        #expect(!engine.beside.axe.isHidden && site.isle.harness.axe.isHidden)
+        func at(_ tool: Tool) throws -> SIMD2<Double> { let at = try #require(engine.beside.tools[tool]).simdWorldTransform.columns.3; return site.bare.own(SIMD2(Double(at.x), Double(at.z))) }
+        #expect(engine.beside.tools.values.allSatisfy { !$0.isHidden } && site.isle.harness.axe.isHidden && site.isle.harness.spear.isHidden)
+        let post = try at(.axe), foot = try at(.spear)
         #expect(abs(post.x + 0.6) < 0.06 && post.y > 0.05 && post.y < 0.25, "the end of it is at \(post)")
+        #expect(abs(foot.x - 0.5) < 0.15 && foot.y > 0.25 && foot.y < 0.8, "the end of their spear is at \(foot)")
+        #expect(simd_distance(foot, own) > 0.5, "it stands in their pack")
         #expect(simd_distance(SIMD2(there.x, there.z), site.isle.place) < 1.8 && engine.obstacles.isClear(x: there.x, z: there.z, radius: 0.3), "at \(own)")
         try getUp(site)
-        #expect(engine.beside.lying == nil && engine.beside.isHidden && site.isle.harness.shown == things && !site.isle.harness.axe.isHidden)
+        #expect(engine.beside.lying == nil && engine.beside.isHidden && site.isle.harness.shown == things && !site.isle.harness.axe.isHidden && !site.isle.harness.spear.isHidden)
     }
 
-    /// Whoever has nothing but an axe has that lying there, and whoever has nothing has nothing.
-    @Test(arguments: [true, false]) func nothingLiesThereThatTheyDoNotHave(hasAxe: Bool) throws {
-        let site = try done(tools: hasAxe ? [.axe] : []), beside = site.engine.beside
+    /// Whoever has nothing but an axe has that standing there, and whoever has nothing has nothing.
+    @Test(arguments: [[], [.axe], [.spear], [.axe, .spear]] as [Set<Tool>]) func nothingLiesThereThatTheyDoNotHave(tools: Set<Tool>) throws {
+        let site = try done(tools: tools), beside = site.engine.beside
         try fallAsleep(site)
-        #expect(beside.isHidden == !hasAxe && beside.axe.isHidden == !hasAxe && beside.loads.values.allSatisfy { $0.isHidden || beside.isHidden })
+        #expect(beside.isHidden == tools.isEmpty && beside.loads.values.allSatisfy { $0.isHidden || beside.isHidden })
+        for tool in Tool.allCases { #expect(beside.tools[tool]?.isHidden == !tools.contains(tool), "\(tool)") }
         try getUp(site)
         #expect(beside.isHidden && beside.lying == nil)
+    }
+
+    /// A spear that they have thrown and not got back is where it came down, and not beside them.
+    @Test func aSpearThatIsSomewhereElseIsNotThere() throws {
+        let site = try done(tools: [.axe, .spear]), engine = site.engine
+        #expect(engine.driver.throwSpear())
+        engine.driver.spearCameDown(at: site.isle.place + SIMD2(20, 0))
+        try fallAsleep(site)
+        #expect(engine.beside.tools[.spear]?.isHidden == true && engine.beside.tools[.axe]?.isHidden == false)
     }
 }

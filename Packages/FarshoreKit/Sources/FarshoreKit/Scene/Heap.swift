@@ -7,8 +7,8 @@ final class Heap: SCNNode {
     /// `nil` in an engine that nobody looks at.
     private let kit: PackKit?
     let loads: [Supply: SCNNode]
-    /// Their axe, if it is not on their back either. Nobody lays that on the ground: it is where somebody else says.
-    let axe: SCNNode
+    /// Their axe and their spear, if those are not on their back either. Nobody lays them on the ground: they are where somebody else says.
+    let tools: [Tool: SCNNode]
     private(set) var lying: Dropped?
     var outdoors: [SCNMaterial] { kit?.outdoors ?? [] }
 
@@ -21,19 +21,21 @@ final class Heap: SCNNode {
     init(_ kit: PackKit?) {
         self.kit = kit
         loads = Dictionary(uniqueKeysWithValues: Supply.allCases.map { ($0, SCNNode(geometry: kit?.geometry($0, 1))) })
-        axe = SCNNode(geometry: kit?.axe)
+        tools = Dictionary(uniqueKeysWithValues: Tool.allCases.map { ($0, SCNNode(geometry: kit?.tools[$0]?.last)) })
         super.init()
-        for node in [self, axe] { node.isHidden = true }
-        for node in loads.values + [axe] { addChildNode(node) }
+        for node in [self] + tools.values { node.isHidden = true }
+        for node in [SCNNode](loads.values) + tools.values { addChildNode(node) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// - Parameter there: where their axe is, if it is there as well.
-    func show(_ dropped: Dropped?, axe there: simd_float4x4? = nil, on terrain: Terrain) {
-        axe.isHidden = there == nil
-        if let there { axe.simdTransform = there }
+    /// - Parameter there: where their tools are, as far as they are there as well.
+    func show(_ dropped: Dropped?, tools there: [Tool: simd_float4x4] = [:], on terrain: Terrain) {
+        for (tool, node) in tools {
+            node.isHidden = there[tool] == nil
+            if let lie = there[tool] { node.simdTransform = lie }
+        }
         guard dropped != lying else { return }
         lying = dropped
         isHidden = dropped == nil
