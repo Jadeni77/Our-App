@@ -259,7 +259,7 @@ struct Wildlife: Sendable {
 
     /// The others of its group see what has become of it.
     private mutating func alarm(_ i: Int) {
-        for other in deer.indices where other != i && deer[other].herd == deer[i].herd && !isRunning(other) && minds[other].alarm == nil {
+        for other in deer.indices where other != i && deer[other].herd == deer[i].herd && !isRunning(other) && !lies(other) && minds[other].alarm == nil {
             let far = simd_distance(deer[other].place, deer[i].place)
             guard far < 40 else { continue }
             minds[other].alarm = 0.12 + min(far * 0.012, 0.25) + 0.2 * minds[other].random.nextDouble()

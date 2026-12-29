@@ -455,6 +455,20 @@ struct WildlifeTests {
         #expect(wildlife.bodies(round: trunk.middle).allSatisfy { $0.radius == 0 })
     }
 
+    /// And it goes on lying there as it lies: one that was hit on the run does not turn over when another one of its group is hit from the other side of it.
+    @Test func whoLiesThereDoesNotTurnOver() throws {
+        var wildlife = four()
+        let from = Self.middle + SIMD2(9, 9)
+        wildlife.strike(0, from: from)
+        live(&wildlife, from: from, seconds: 2) { _, _ in .zero }
+        try #require(flees(wildlife.deer[1]) && flees(wildlife.deer[2]))
+        wildlife.strike(1, from: from)
+        live(&wildlife, from: from, seconds: DeerRules.falling + 0.1) { _, _ in .zero }
+        let lies = wildlife.deer[1]
+        wildlife.strike(2, from: lies.place * 2 - from)
+        #expect(wildlife.deer[1].fallsLeft == lies.fallsLeft && wildlife.deer[1].trunk == lies.trunk)
+    }
+
     /// Whoever stands between two of them is at the nearer one, and knows which of them has their spear in it. While it falls nobody is at it yet.
     @Test func theyAreAtTheNearestOne() throws {
         var wildlife = four()
