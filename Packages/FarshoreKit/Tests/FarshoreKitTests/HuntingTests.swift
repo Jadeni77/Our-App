@@ -553,8 +553,9 @@ struct HuntingTests: DrivesAnIsland {
         let hunt = try hunt(), isle = hunt.isle, terrain = isle.terrain
         try hunt.lose(side: side)
         let spot = try #require(hunt.lies), low = SIMD3(spot.x, terrain.height(atX: spot.x, z: spot.y) + 0.015, spot.y), off = SIMD2(spot.x + 1, spot.y + 1)
-        let along = simd_normalize(SIMD3(off.x, terrain.height(atX: off.x, z: off.y) + 0.015, off.y) - low)
-        hunt.spear.simdTransform = simd_float4x4(translation: SIMD3<Float>(low - along * Double(Spear.long) / 2)) * simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: SIMD3<Float>(along)))
+        let along = simd_normalize(SIMD3(off.x, terrain.height(atX: off.x, z: off.y) + 0.015, off.y) - low), half = Double(Spear.long) / 2
+        let blunt = SIMD3<Float>(low - along * half), turn = simd_quatf(from: SIMD3(0, 1, 0), to: SIMD3<Float>(along))
+        hunt.spear.simdTransform = simd_float4x4(translation: blunt) * simd_float4x4(turn)
         hunt.engine.ask(.takeSpear)
         var lowest = Double.infinity
         isle.wait(3) {

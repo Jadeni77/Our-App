@@ -743,7 +743,7 @@ final class Hands {
         // One that they have just made has its point on their left, and it goes from there straight to the front.
         let (bow, swing): (SIMD3<Float>, SIMD3<Float>) = made == nil ? (SIMD3(0.23, 0.86, 0.39), SIMD3(-1, -0.21, 1)) : (SIMD3(-0.18, 0.20, 0.42), SIMD3(0.55, 0.45, 0.75))
         let s = 1 - t, by = joints.places[arms[0].upper] + out(chest, joints, bow), aside = simd_normalize(out(chest, joints, swing))
-        let at = up.grip * (s * s) + by * (2 * s * t) + front.grip * (t * t), way = simd_normalize(up.along * (s * s) + aside * (2 * s * t) + front.along * (t * t))
+        let at = Self.bow(up.grip, by, front.grip, t), way = simd_normalize(Self.bow(up.along, aside, front.along, t))
         func turned(_ way: SIMD3<Float>) -> simd_quatf { simd_quatf(from: front.along, to: way) * front.turn }
         let rest = up.turn * turned(up.along).inverse, about = remainder(2 * atan2(simd_dot(rest.imag, up.along), rest.real), 2 * .pi)
         // On the second half of that their hand slides along it to where it is thrown from.
@@ -764,18 +764,22 @@ final class Hands {
     }
     /// Behind their shoulder it points up, and it gets down from there by way of their side.
     private static func elbow(to end: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
-        let up = SIMD3<Float>(-0.45, 0.75, 0.5), aside = SIMD3<Float>(-0.9, 0.2, 0.3), late = 2 * t * (1 - t)
-        return up * (1 - t) * (1 - t) + aside * late + end * t * t
+        bow(SIMD3(-0.45, 0.75, 0.5), SIMD3(-0.9, 0.2, 0.3), end, t)
+    }
+    /// From the one to the other, by way of a third.
+    private static func bow(_ from: SIMD3<Float>, _ by: SIMD3<Float>, _ to: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
+        let s = 1 - t
+        return from * (s * s) + by * (2 * s * t) + to * (t * t)
     }
     /// With a spear, in their own space: up beside their head for as long as it is behind it, then out to the side, and at last as they throw.
     private func elbow(_ cast: Cast, _ joints: Figure.Joints) -> SIMD3<Float> {
         let t = cast.drawn, up = SIMD3<Float>(-0.07, 1.17, 1), aside = SIMD3<Float>(-0.12, 0.77, 0.38)
         var front = Throwing.elbow(at: cast.picture)
         if cast.isFetching {
-            let l = cast.lifted, low = made == nil ? SIMD3<Float>(-1.12, -0.96, -0.44) : out(chest, joints, Self.under), by = SIMD3<Float>(0.02, -0.89, -0.24)
-            front = low * (1 - l) * (1 - l) + by * 2 * l * (1 - l) + front * l * l
+            let low = made == nil ? SIMD3<Float>(-1.12, -0.96, -0.44) : out(chest, joints, Self.under)
+            front = Self.bow(low, SIMD3(0.02, -0.89, -0.24), front, cast.lifted)
         }
-        return out(chest, joints, up * (1 - t) * (1 - t) + aside * 2 * t * (1 - t)) + front * t * t
+        return Self.bow(out(chest, joints, up), out(chest, joints, aside), front, t)
     }
 
     /// And with one that they are just making, from below: close to their side, and down.

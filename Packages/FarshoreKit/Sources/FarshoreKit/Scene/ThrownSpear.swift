@@ -146,9 +146,9 @@ final class ThrownSpear: SCNNode {
         switch into.what {
         case .ground where SpearRules.isInReach(spot, on: ground):
             // Flatter than that it would lie there: the shaft comes up.
-            let up = asin(min(max(simd_dot(-way, out), -1), 1)), level = simd_normalize(-way - out * simd_dot(-way, out) + SIMD3(1e-9, 0, 0))
-            let back = up < Self.steepest ? level * cos(Self.steepest) + out * sin(Self.steepest) : -way
-            stage = .sticks(Stuck(at: into.at, from: lie, toward: -back, deep: Self.deep.ground, quiver: (0.07, 5.5, 4.5)))
+            let back = -way, off: Double = simd_dot(back, out), level = simd_normalize(back - out * off + SIMD3<Double>(1e-9, 0, 0))
+            let shaft = asin(min(max(off, -1), 1)) < Self.steepest ? level * cos(Self.steepest) + out * sin(Self.steepest) : back
+            stage = .sticks(Stuck(at: into.at, from: lie, toward: -shaft, deep: Self.deep.ground, quiver: (0.07, 5.5, 4.5)))
             return [.lies(spot)]
         case .wood where simd_dot(-way, out) > 0.3:
             // Its other end is heavy.
@@ -185,7 +185,7 @@ final class ThrownSpear: SCNNode {
         let way = SIMD3<Double>(simd_make_float3(there.columns.3 - lie.columns.3)), far = simd_length(SIMD2(way.x, way.z)), g = SpearRules.drop
         guard far < 12, way.y < 1.5 else { return .falls(drop, since: 0, isDown: false, .turnsUp(there)) }
         // Half a metre over the higher one of the two, or as long as it takes for so far.
-        let long = max((2 * (max(way.y, 0) + 0.5) / g).squareRoot() + (2 * (max(-way.y, 0) + 0.5) / g).squareRoot(), far / 14)
+        let rises: Double = 2 * (max(way.y, 0) + 0.5) / g, sinks: Double = 2 * (max(-way.y, 0) + 0.5) / g, long: Double = max(rises.squareRoot() + sinks.squareRoot(), far / 14)
         return .falls(Drop(from: lie, to: there, in: long), since: 0, isDown: false, nil)
     }
 
