@@ -53,6 +53,7 @@ struct GullsTests {
 
     /// They stand on the sand, not on top of each other, and with their bills to the wind.
     @Test func theyStandOnTheSandWithTheirBillsToTheWind() {
+        var spread = 0.0
         for day in 0..<12 {
             let gulls = some(day: day, hour: Self.night), into = atan2(-Breeze.way.x, -Breeze.way.y)
             #expect(gulls.all.count == 4 && Set(gulls.all.map(\.id)).count == 4)
@@ -62,7 +63,12 @@ struct GullsTests {
                 #expect(abs((one.heading - into).remainder(dividingBy: 2 * .pi)) < 0.9)
                 for other in gulls.all where other.id != one.id { #expect(simd_distance(one.place, other.place) > 0.85) }
             }
+            // Each of them a little differently: they are not soldiers.
+            let ways = gulls.all.map { ($0.heading - into).remainder(dividingBy: 2 * .pi) }.sorted()
+            #expect(zip(ways, ways.dropFirst()).allSatisfy { $1 - $0 > 0.001 }, "day \(day): \(ways)")
+            spread += (ways[3] - ways[0]) / 12
         }
+        #expect(spread > 0.5, "\(spread)")
     }
 
     /// **By day there is nearly always one of them on the wing, and never all of them.**
@@ -283,6 +289,35 @@ struct GullsTests {
             pass(&gulls, 1.4)
             let gone = gulls.all.filter { one in one.isAloft && standing.contains { $0.id == one.id } }.count
             #expect(gone == (flies ? standing.count : 0), "\(gone) of \(standing.count) from \(share) times as far")
+        }
+    }
+
+    /// **Whoever is within reach of it hears it**, whichever flock that is.
+    @Test func everyFlockHearsIt() {
+        let flocks = [180.0, 206, 420].map { Flock(4, places: [Self.place($0)]) }
+        var gulls = some(flocks, day: 2)
+        let standing = gulls.all.filter { !$0.isAloft }
+        gulls.hear(.tree, at: SIMD2(164, 193))
+        pass(&gulls, 1.4)
+        for n in flocks.indices {
+            let gone = gulls.all.filter { one in one.isAloft && standing.contains { $0.id == one.id && $0.flock == n } }.count
+            #expect(gone == (n < 2 ? 3 : 0), "\(gone) of flock number \(n)")
+        }
+    }
+
+    /// **They complain about it as they fly**, and soon.
+    @Test func theyComplainAboutIt() {
+        for day in 1...10 {
+            var gulls = some(day: day), second = 0.0, called: Double?, isAloft = false
+            gulls.hear(.tree, at: home(of: gulls) + SIMD2(10, 0))
+            while second < 5, called == nil {
+                for noise in gulls.step(Self.picture, hour: Self.noon, near: nil, on: Self.beach) where noise.what == .gull {
+                    called = second
+                    isAloft = gulls.all.contains { $0.isAloft && simd_distance($0.place, noise.at) < 0.5 }
+                }
+                second += Self.picture
+            }
+            #expect((called ?? 99) > 1 && (called ?? 99) < 4.5 && isAloft, "day \(day): \(called ?? 99) s")
         }
     }
 
