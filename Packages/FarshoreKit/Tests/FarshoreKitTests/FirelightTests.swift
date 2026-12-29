@@ -103,6 +103,7 @@ struct FirelightTests {
         func put(_ stone: SCNGeometry, of kit: FireKit, off: SIMD3<Float>) {
             let node = SCNNode(geometry: stone)
             node.simdPosition = Self.floor + off
+            kit.apply(seconds: 0, eye: .zero, sky: SkyState(timeOfDay: 0.36))
             kit.outdoors.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(node)
         }

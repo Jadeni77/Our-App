@@ -6,7 +6,7 @@ import Testing
 /// What the sun does to whoever is playing, photographed from where the camera hangs
 /// for most of the game: behind them.
 @MainActor
-@Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
+@Suite(.serialized, .fewAtATime, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
 struct SunlightTests {
     /// Somebody on their own under the sky, with the sun low and ahead of them, seen
     /// from behind.

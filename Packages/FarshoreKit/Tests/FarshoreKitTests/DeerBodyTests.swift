@@ -5,14 +5,16 @@ import Testing
 @testable import FarshoreKit
 
 /// What a deer looks like while it does what it does.
-struct DeerBodyTests {
+///
+/// On the main thread, because it makes shapes and what they are made of: see `SCNTransaction.workedOff`.
+@MainActor struct DeerBodyTests {
     private func body(_ kind: Deer.Kind = .doe) throws -> DeerBody {
         DeerBody(try #require(DeerModel(kind, in: .module)), paint: SCNMaterial(), startingAt: 3)
     }
     private func deer(_ doing: Deer.Doing, at place: SIMD2<Double> = SIMD2(10, 20), heading: Double = 0.7) -> Deer {
         Deer(id: 0, kind: .doe, herd: 0, place: place, heading: heading, doing: doing)
     }
-    private static let picture = 1.0 / 30
+    nonisolated private static let picture = 1.0 / 30
     private static let feet = ["forehoofL", "forehoofR", "hindhoofL", "hindhoofR"]
 
     /// Where its hooves are, in the world.

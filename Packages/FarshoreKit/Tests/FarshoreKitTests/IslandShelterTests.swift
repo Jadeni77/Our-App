@@ -10,6 +10,7 @@ import Testing
 /// How the logs lie in one is in `CarpentryTests`, how somebody puts them there and takes them out again in `RaisingTests`, and what is
 /// kept of it in `ShelterStoreTests`. This one is about who is asked, what is written down when, and what else there is on an island.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandShelterTests: DrivesAnIsland {
     // MARK: - Building one
 

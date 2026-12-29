@@ -10,6 +10,7 @@ import Testing
 ///
 /// How they get to it is in `ErrandTests`.
 @MainActor
+@Suite(.fewAtATime)
 struct IslandErrandTests: DrivesAnIsland {
     private func isle(with stock: Stock = Stock(wood: 2, stone: 3), heard: Heard? = nil) throws -> Isle {
         let terrain = try island()

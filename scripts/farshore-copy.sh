@@ -18,3 +18,30 @@ copy_game() {
 errors_in() {
   grep -E "error:" "$1" | sed "s|\(/private\)\{0,1\}${SOURCE#/private}/||g" | sort -u | head -20
 }
+
+# why_it_stopped <log>: what the system wrote down when the test program stopped in the middle of that log, and where it was just then. A
+# machine that is thrown away after the run cannot be asked later. When there is too little memory the system stops it without a word.
+why_it_stopped() {
+  local report
+  report="$(find ~/Library/Logs/DiagnosticReports -name 'xctest*.ips' -newer "$(dirname "$1")" 2>/dev/null | sort | tail -1)"
+  if [ -z "$report" ]; then
+    echo "There is no report of it in ~/Library/Logs/DiagnosticReports. The last there was to read before that:"
+    sed '/^Restarting after/q' "$1" | tail -12 | cut -c 1-200
+    return
+  fi
+  python3 - "$report" <<'END'
+import json, sys
+with open(sys.argv[1]) as file: report = json.loads(file.read().split("\n", 1)[1])
+images = [image.get("name", "?") for image in report["usedImages"]]
+def show(frames):
+    for frame in frames[:30]:
+        place = f'{frame["sourceFile"]}:{frame.get("sourceLine")}' if "sourceFile" in frame else ""
+        print("  ", images[frame["imageIndex"]], str(frame.get("symbol", "?"))[:140], place)
+print(report.get("exception", {}).get("type"), report.get("exception", {}).get("subtype", ""), report.get("termination", {}).get("indicator", ""))
+for said in report.get("asi", {}).values(): print(*said, sep="\n")
+if "lastExceptionBacktrace" in report: show(report["lastExceptionBacktrace"])
+thread = report["threads"][report["faultingThread"]]
+print("On", thread.get("queue") or thread.get("name") or "a thread without a name")
+show(thread["frames"])
+END
+}
