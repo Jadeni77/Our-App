@@ -175,6 +175,8 @@ public final class PlayerNode: SCNNode {
         person.map(how)
     }
 
+    /// Whether they have been asked for that, and not to stop again, and have not walked off from it either.
+    var isToThrow: Bool { errands.contains { $0.isThrow && !$0.isEnding && !$0.isLeft } }
     /// Whether they are at that, whether it would go off if they let go of it now, and whether they have and it is not away yet.
     var isAiming: Bool { errands.first.map { $0.isThrow && $0.isBegun && !$0.isEnding && !$0.isLeft } ?? false }
     var isReady: Bool { isAiming && person?.hands?.cast?.isReady == true }

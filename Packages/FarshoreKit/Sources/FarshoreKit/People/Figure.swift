@@ -107,6 +107,26 @@ struct Figure {
         /// `through` is how far along it is, 0…1.
         func pose(through: Double) -> Pose { pose(at: through * seconds) }
 
+        /// The same, to the other side. That goes for bones that are as even as a deer's: each of them is called what the one across from it is, but for
+        /// the last letter, and none of them is turned as the skin was modelled.
+        var mirrored: Clip {
+            func across(_ at: SIMD3<Float>) -> SIMD3<Float> { SIMD3(-at.x, at.y, at.z) }
+            let names = bones.map(\.name), others = names.indices.map { i -> Int in
+                let name = names[i], end = name.last == "L" ? "R" : name.last == "R" ? "L" : nil
+                return end.flatMap { names.firstIndex(of: name.dropLast() + $0) } ?? i
+            }
+            var turned: [simd_quatf] = []
+            for n in 0..<frames {
+                for other in others {
+                    let turn = turns[n * bones.count + other].vector
+                    turned.append(simd_quatf(vector: SIMD4(turn.x, -turn.y, -turn.z, turn.w)))
+                }
+            }
+            let swapped = feet.map { foot in feet.firstIndex(of: others[foot]) ?? 0 }
+            return Clip(frames: frames, fps: fps, loops: loops, speed: speed, hips: hips.map(across), turns: turned, bones: bones, feet: feet,
+                        shifts: shifts.map { shift in swapped.map { across(shift[$0]) } }, slides: slides.map { $0.map(across) })
+        }
+
         func frame(_ n: Int) -> Pose {
             Pose(hips: hips[n], turns: Array(turns[(n * bones.count)..<((n + 1) * bones.count)]), ankles: [], slides: slides.isEmpty ? [] : slides[n])
         }

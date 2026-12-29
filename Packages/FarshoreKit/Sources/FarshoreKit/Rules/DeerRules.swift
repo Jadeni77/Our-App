@@ -61,9 +61,15 @@ enum DeerRules {
 
     /// What there is to be heard, how far, and how much of a fright it is.
     enum Racket: Sendable {
-        /// An axe going into a tree, and a tree coming down.
-        case chopping, tree
-        var reach: Double { self == .chopping ? 60 : 45 }
+        /// An axe going into a tree, a tree coming down, and a spear that hits something close by.
+        case chopping, tree, spear
+        var reach: Double {
+            switch self {
+            case .chopping: return 60
+            case .tree: return 45
+            case .spear: return 16
+            }
+        }
         var fright: Double { self == .chopping ? 0.55 : 1 }
     }
 }

@@ -48,6 +48,7 @@ final class ThrownSpear: SCNNode {
 
     /// How it is just now, in the world: along y from its blunt end to its point.
     var lie: simd_float4x4 { simdTransform }
+    var point: SIMD3<Double> { Self.point(of: lie) }
     var isInTheAir: Bool { if case .flies = stage { true } else { false } }
 
     /// Off it goes, from how it lay in their hand.
@@ -59,6 +60,8 @@ final class ThrownSpear: SCNNode {
 
     /// Somebody has it again.
     func take() { stage = .none }
+
+    func move(by way: SIMD3<Double>) { simdTransform = simd_float4x4(translation: SIMD3<Float>(way)) * simdTransform }
 
     /// It is in that from now on, wherever that goes.
     func stay(in node: SCNNode) { stage = .inside(node, node.simdWorldTransform.inverse * lie) }

@@ -306,6 +306,21 @@ struct DeerBodyTests {
         }
     }
 
+    /// One that is not on the island any more is not to be seen on it, and the others are where they are. It can come back.
+    @Test func whoIsNotThereIsNotSeen() throws {
+        let deer = (0..<3).map { Deer(id: $0, kind: .doe, herd: 0, place: SIMD2(10 + 3 * Double($0), 20), heading: 0.7, doing: .grazes(9)) }
+        let nodes = try #require(WildlifeNodes(deer, in: .module))
+        func show(_ some: [Int]) -> [Float?] {
+            nodes.show(some.map { deer[$0] }, seconds: Self.picture, eye: SIMD3(16, 6, 20)) { _ in 5 }
+            return nodes.bodies.map { $0.node.isHidden ? nil : $0.node.simdPosition.x }
+        }
+        #expect(show([0, 1, 2]) == [10, 13, 16])
+        #expect(show([0, 2]) == [10, nil, 16])
+        #expect(show([2]) == [nil, nil, 16])
+        #expect(show([0, 1, 2]) == [10, 13, 16])
+        #expect(nodes.body(of: 1) === nodes.bodies[1] && nodes.body(of: 7) == nil)
+    }
+
     /// SceneKit leaves out what it takes to be out of sight, and it goes by a box. So no part of one is ever outside its own.
     @Test(arguments: Deer.Kind.allCases) func allOfItIsInItsBox(kind: Deer.Kind) throws {
         let body = try body(kind), box = body.near.boundingBox, low = SIMD3<Float>(box.min), high = SIMD3<Float>(box.max)
@@ -327,10 +342,13 @@ struct DeerBodyTests {
             live(body, gone)
             if step % 4 == 0 { look("in flight") }
         }
-        for step in 0..<60 {
-            gone.doing = .falls(Double(step) * Self.picture)
-            live(body, gone) { at in 5 + (at.x - 10) * 0.2 }
-            if step % 4 == 0 { look("falling") }
+        for side in [1.0, -1] {
+            gone.minds = gone.place + SIMD2(cos(gone.heading), -sin(gone.heading)) * side
+            for step in 0..<60 {
+                gone.doing = .falls(Double(step) * Self.picture)
+                live(body, gone) { at in 5 + (at.x - 10) * 0.2 }
+                if step % 4 == 0 { look("falling") }
+            }
         }
         #expect(outside.isEmpty, "\(outside.count): \(outside.prefix(3))")
     }
@@ -367,6 +385,24 @@ struct DeerBodyTests {
         deer.doing = .falls(9)
         live(body, deer, 1, ground: ground)
         #expect(body.bones.map(\.simdWorldPosition) == last)
+    }
+
+    /// **It falls away from whoever threw the spear**, and that is in the side that is up then. On its other side it lies as well as on this one.
+    @Test(arguments: Deer.Kind.allCases, [1.1, -1.1, 2.6, -2.6]) func itFallsAwayFromWhoeverHitIt(kind: Deer.Kind, way: Double) throws {
+        let body = try body(kind), turned = 0.7 + way
+        var deer = deer(.minds(9))
+        live(body, deer, 2)
+        // As far as that to its left, or to its right.
+        deer.minds = deer.place + SIMD2(sin(turned), cos(turned)) * 9
+        for step in 0..<75 {
+            deer.doing = .falls(Double(step) * Self.picture)
+            live(body, deer)
+        }
+        func at(_ name: String) throws -> SIMD3<Float> { body.bones[try #require(body.model.figure.bone(name))].simdWorldPosition }
+        let (hit, other) = way > 0 ? ("L", "R") : ("R", "L")
+        for bone in ["scapula", "femur"] { #expect(try at(bone + hit).y > at(bone + other).y + 0.08, "its \(bone)") }
+        let points = skin(body, every: 3).map(\.at.y), deepest = try #require(points.min())
+        #expect(deepest > 4.95 && deepest < 5.03 && points.filter { $0 < 5.05 }.count > 20, "\(deepest) m")
     }
 
     /// Where a spear hits it is where it is seen, whatever it does: `SpearRules` knows nothing of its body. A hand's breadth beside it is

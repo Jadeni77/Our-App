@@ -135,7 +135,8 @@ final class DeerBody {
         return Float(ground(deer.place + SIMD2(x * cosine + z * sine, z * cosine - x * sine)) - foot)
     }
 
-    /// Out of whatever it was at it falls onto its side. All of it comes to lie along the ground, whichever way that goes there.
+    /// Out of whatever it was at it falls onto its side, away from where it was hit from. All of it comes to lie along the ground, whichever way that
+    /// goes there.
     private func fall(_ deer: Deer, _ long: Double, _ foot: Double, _ ground: (SIMD2<Double>) -> Double) {
         func rise(_ spot: SIMD2<Float>) -> Float { Self.rise(spot, deer, foot, ground) }
         let lies = Float(simd_smoothstep(0.1, 0.5, long)), reach: Float = 0.45
@@ -144,10 +145,11 @@ final class DeerBody {
         let tilt = simd_quatf(from: SIMD3(0, 1, 0), to: simd_normalize(SIMD3(-slope.x, 1, -slope.y)))
         node.simdOrientation = simd_quatf(angle: Float(deer.heading), axis: SIMD3(0, 1, 0)) * tilt
         node.simdPosition.y = Float(foot) + high
+        let from = (deer.minds ?? deer.place) - deer.place, clip = from.x * cos(deer.heading) < from.y * sin(deer.heading) ? model.fall.left : model.fall.right
         // Its head may still be down in the grass, and does not come up any more.
-        var pose = held.toward(model.fall.pose(at: long), Float(simd_smoothstep(0, 0.55, long)))
+        var pose = held.toward(clip.pose(at: long), Float(simd_smoothstep(0, 0.55, long)))
         let places = model.figure.joints(of: pose).places
-        pose.ankles = model.fall.feet.map { places[$0] }
+        pose.ankles = clip.feet.map { places[$0] }
         // It stands on the hillside until its legs fold up. There is no bending those any more.
         let stands = model.hooves.settle(pose, low: &low, seconds: missed.seconds) { rise($0) - high - simd_dot(slope, $0) }
         wear(stands.toward(pose, Float(simd_smoothstep(0.2, 0.4, long))))

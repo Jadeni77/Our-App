@@ -39,6 +39,9 @@ final class Fauna {
 
     func hear(_ racket: DeerRules.Racket, at place: SIMD2<Double>) { life.hear(racket, at: place) }
 
+    /// A spear from there has hit that one.
+    func strike(_ id: Int, from place: SIMD2<Double>) { life.strike(id, from: place) }
+
     /// - Parameter isSeen: nobody sees any of them asleep.
     func show(seconds: Double, eye: SIMD3<Float>, isSeen: Bool) {
         guard let nodes else { return }
