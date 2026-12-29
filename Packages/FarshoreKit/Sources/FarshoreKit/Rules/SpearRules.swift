@@ -13,18 +13,44 @@ enum SpearRules {
     static let reach = 30.0
 
     /// What it came down in.
-    enum Hit: Equatable, Sendable { case ground, wood, stone, deer(Int) }
+    enum Hit: Equatable, Sendable { case ground, wood, stone, sea, deer(Int) }
+    /// And where: on the outside of that, and which way is out of it there.
+    struct Landing: Sendable { let what: Hit, at: SIMD3<Double>, out: SIMD3<Double> }
 
     /// All that it can come down in, but the deer.
     struct Ground {
         let terrain: Terrain
+        /// What there is to walk into. Of the trees and the rocks among them `skins` knows better, and the others are as round as they are there.
         var obstacles: Obstacles
+        var skins = Skins.none
+        /// Where the ground itself is rock.
+        var cover: GroundCover?
+        /// Metres. Where the sea is not even that deep a spear gets to the ground.
+        private static let shallow = 0.4
 
-        /// What it is in there, if it is in anything that does not walk about.
-        fileprivate func holds(_ at: SIMD3<Double>) -> Hit? {
-            let over = at.y - terrain.height(atX: at.x, z: at.z)
-            if let thing = obstacles.thing(atX: at.x, z: at.z, above: over) { return thing.top.isFinite ? .stone : .wood }
-            return over <= 0 ? .ground : nil
+        /// Whether the sea is deeper than that there.
+        func isSea(_ spot: SIMD2<Double>) -> Bool { terrain.height(atX: spot.x, z: spot.y) < terrain.definition.seaLevel - Self.shallow }
+
+        /// What it gets into on that short way, if it is anything that does not walk about.
+        func hit(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> Landing? {
+            let before = from.y - terrain.height(atX: from.x, z: from.z), over = to.y - terrain.height(atX: to.x, z: to.z)
+            let part = over <= 0 ? max(before, 0) / max(before - over, 1e-9) : .infinity
+            if let (soon, into) = skins.hit(from, to, among: obstacles), soon <= part { return into }
+            if let thing = obstacles.things(atX: to.x, z: to.z, above: over).first(where: { !skins.knows($0) }) {
+                let what = obstacles.fires.contains(thing) ? Hit.stone : .wood, middle = SIMD2(thing.x, thing.z), off = SIMD2(from.x, from.z) - middle
+                // From above onto a stump, or against the side of it.
+                guard before < thing.top, simd_length(off) > 0 else { return Landing(what: what, at: SIMD3(to.x, to.y - over + thing.top, to.z), out: SIMD3(0, 1, 0)) }
+                let out = simd_normalize(off), edge = middle + out * thing.radius
+                return Landing(what: what, at: SIMD3(edge.x, to.y, edge.y), out: SIMD3(out.x, 0, out.y))
+            }
+            let sea = terrain.definition.seaLevel
+            if from.y > sea, to.y <= sea, isSea(SIMD2(to.x, to.z)) {
+                let at = from + (to - from) * ((from.y - sea) / (from.y - to.y))
+                return Landing(what: .sea, at: SIMD3(at.x, sea, at.z), out: SIMD3(0, 1, 0))
+            }
+            guard over <= 0 else { return nil }
+            let at = from + (to - from) * min(part, 1)
+            return Landing(what: cover?.kind(atX: at.x, z: at.z, on: terrain) == .rock ? .stone : .ground, at: SIMD3(at.x, terrain.height(atX: at.x, z: at.z), at.z), out: SIMD3<Double>(terrain.up(atX: at.x, z: at.z)))
         }
     }
 
@@ -38,15 +64,18 @@ enum SpearRules {
         init(from hand: SIMD3<Double>, toward spot: SIMD3<Double>) { (at, velocity) = (hand, SpearRules.thrown(from: hand, toward: spot)) }
 
         /// - Returns: what it has come down in, if it has.
-        mutating func step(_ seconds: Double, on ground: Ground, among deer: [Deer]) -> Hit? {
+        mutating func step(_ seconds: Double, on ground: Ground, among deer: [Deer]) -> Landing? {
             // As short that it is not through a deer or a trunk in one of them.
             let steps = max((seconds * 150).rounded(.up), 1), dt = seconds / steps
             for _ in 0..<Int(steps) {
                 let was = at
                 at += velocity * dt - SIMD3(0, drop * dt * dt / 2, 0)
                 velocity.y -= drop * dt
-                if let struck = deer.first(where: { SpearRules.isStruck($0, was, at, ground.terrain) }) { return .deer(struck.id) }
-                if let hit = ground.holds(at) { return hit }
+                if let struck = deer.first(where: { SpearRules.isStruck($0, was, at, ground.terrain) }) { return Landing(what: .deer(struck.id), at: at, out: -simd_normalize(velocity)) }
+                if let into = ground.hit(was, at) {
+                    at = into.at
+                    return into
+                }
             }
             return nil
         }
@@ -121,7 +150,7 @@ enum SpearRules {
             far += step
             let at = eye + way * far
             if let seen = deer.first(where: { isStruck($0, was, at, ground.terrain) }) { return (at, .deer(seen.id)) }
-            if let hit = ground.holds(at) { return (at, hit) }
+            if let into = ground.hit(was, at) { return (into.at, into.what) }
             was = at
         }
         return (was, nil)

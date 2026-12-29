@@ -52,7 +52,11 @@ struct Errand {
     /// their feet, for as long as it takes, and it is not they who say when it is done.
     var tree: Trunk?
     struct Trunk: Equatable { let name: Int, thick: Double }
-    /// Whether they have been told that it is enough, and whether they have walked off from it. The axe
+    /// They throw their spear at what they aim at: see `PlayerNode.mark`. It is not they either who say when.
+    var isThrow = false
+    /// Whether it goes on until they are told that it is enough.
+    var goesOn: Bool { tree != nil || isThrow }
+    /// Whether they have been told that, and whether they have walked off from it. The axe, or the spear,
     /// is on its way over their shoulder then, and until it is there they do nothing else.
     var isEnding = false, isLeft = false
 
@@ -149,6 +153,9 @@ struct Errand {
 
     /// Cutting down that tree, whose trunk is there, and so thick.
     static func felling(_ name: Int, at spot: SIMD2<Double>, thick: Double) -> Errand { Errand(act: .chop, spot: spot, edge: 0, tree: Trunk(name: name, thick: thick)) }
+
+    /// Throwing their spear, right where they are.
+    static func aiming() -> Errand { Errand(act: .aim, spot: .zero, edge: 0, isThrow: true) }
 
     /// Making one of those, right where they are: see `PlayerNode.onward`.
     static func making(_ tool: Tool) -> Errand {

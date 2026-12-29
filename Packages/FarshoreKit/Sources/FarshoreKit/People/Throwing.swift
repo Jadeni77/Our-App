@@ -106,6 +106,8 @@ struct Cast {
         }
     }
     var isOver: Bool { max(hand, body) == 0 && (stage == .lowers ? drawn == 0 && picture == Throwing.begins : isAway && (hasLeft || picture == Throwing.ends)) }
+    /// Whether it goes off now, and is not away yet.
+    var isThrowing: Bool { stage == .throwsIt && !isAway }
     /// Whether their hand is closed round it.
     var isHeld: Bool { hand > 0.9 && !isAway }
 

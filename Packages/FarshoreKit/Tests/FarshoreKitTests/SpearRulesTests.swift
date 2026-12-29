@@ -25,7 +25,7 @@ struct SpearRulesTests {
             let way = spear.at - was, far = max(simd_length(way), 1e-9), along = min(max(simd_dot(spot - was, way) / far, 0), far)
             off = min(off, simd_distance(spot, was + way / far * along))
             seconds += 1.0 / 30
-            if let hit { return (hit, spear.at, seconds, off) }
+            if let hit { return (hit.what, spear.at, seconds, off) }
         }
         return (nil, spear.at, seconds, off)
     }
@@ -76,7 +76,7 @@ struct SpearRulesTests {
         }
     }
 
-    /// A trunk that stands in the way has it. A stone has it as well, if it is high enough.
+    /// A trunk that stands in the way has it, and so has what is left of one, if it is high enough. A fire has stones round it.
     @Test func whatIsInTheWayHasIt() {
         let trunk = Obstacle(x: 32, z: 20, radius: 0.25), low = Obstacle(x: 32, z: 20, radius: 0.5, top: 0.4), high = Obstacle(x: 32, z: 20, radius: 0.5, top: 2.4)
         let deer = Self.deer(at: 10, facing: .pi / 2)
@@ -85,8 +85,11 @@ struct SpearRulesTests {
             return Self.thrown(at: SpearRules.middle(of: deer, on: ground.terrain), on: ground, among: [deer]).hit
         }
         #expect(hit(trunk) == .wood)
-        #expect(hit(high) == .stone)
+        #expect(hit(high) == .wood)
         #expect(hit(low) == .deer(4))
+        var ground = Self.ground()
+        ground.obstacles.fires = [Obstacle(x: 32, z: 20, radius: 0.6, top: 0.3)]
+        #expect(Self.thrown(at: SIMD3(32, 20.05, 19.9), on: ground).hit == .stone)
     }
 
     /// Wherever it is thrown it comes down, and not far beyond where anything can be aimed at.

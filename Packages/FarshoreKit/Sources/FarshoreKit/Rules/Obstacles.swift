@@ -78,7 +78,12 @@ public struct Obstacles: Sendable {
     }
 
     /// What there is at that spot, so far off the ground.
-    func thing(atX x: Double, z: Double, above: Double) -> Obstacle? { blocking(SIMD2(x, z), 0, above) }
+    func things(atX x: Double, z: Double, above: Double) -> [Obstacle] {
+        ((standing[Self.cell(x, z)] ?? []) + fires).filter { $0.top > above && hypot(x - $0.x, z - $0.z) < $0.radius }
+    }
+
+    /// Whether that one is still there.
+    func has(_ obstacle: Obstacle) -> Bool { standing[Self.cell(obstacle.x, obstacle.z)]?.contains(obstacle) == true }
 
     /// All that nobody looks over who has their eyes that high, as far as that from there.
     func higher(than eyes: Double, within far: Double, of spot: SIMD2<Double>) -> [Obstacle] {
