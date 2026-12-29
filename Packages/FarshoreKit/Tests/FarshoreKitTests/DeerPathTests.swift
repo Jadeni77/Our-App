@@ -433,7 +433,7 @@ struct DeerPathTests {
     /// It goes home the way it came, but not twice round a ring that it has run twice.
     @Test func theyDoNotGoRoundInRingsAgainOnTheirWayHome() {
         let home = SIMD2(150.0, 150), ground = WildlifeTests.meadow, picture = 0.05
-        var wildlife = Wildlife(one(at: home), day: 1, hour: 0, on: ground), ran = 0.0, long = 0.0
+        var wildlife = Wildlife(one(at: home), day: 1, hour: 0, on: ground), ran = 0.0, long = 0.0, time = 0.0
         /// Lets one picture go by.
         /// - Returns: how far that has got it.
         func go(_ somebody: SIMD2<Double>?) -> Double {
@@ -447,8 +447,8 @@ struct DeerPathTests {
             let way = simd_normalize(SIMD2(out.y, -out.x) / far + out / far * min(max((45 - far) / 15, -1), 1))
             ran += go(me - way * 9)
         }
-        while simd_distance(wildlife.deer[0].place, home) > 16, long < 900 { long += go(nil) }
-        #expect(ran > 520 && long < 360, "it ran \(ran) m, and walks \(long) m until it is home")
+        while simd_distance(wildlife.deer[0].place, home) > 16, time < 900 { (long, time) = (long + go(nil), time + picture) }
+        #expect(ran > 520 && long < 360 && time < 900, "it ran \(ran) m, and walks \(long) m until it is home, in \(time) s")
     }
 
     /// **They do not walk back up to whoever has chased them**, and has only stood there since: they go home in a bow round them.
