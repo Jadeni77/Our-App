@@ -431,6 +431,29 @@ struct DeerPathTests {
         #expect(ran > 520 && long < 360, "it ran \(ran) m, and walks \(long) m until it is home")
     }
 
+    /// **They do not walk back up to whoever has chased them**, and has only stood there since: they go home in a bow round them.
+    @Test(arguments: 0..<4) func theyKeepOffWhoeverHasChasedThem(herd: Int) {
+        let picture = 0.05
+        var flights = 0, nearest = (far: Double.infinity, what: "")
+        for from in Self.sides(of: herd) {
+            var wildlife = Wildlife(Self.herds, day: 1, hour: 0.05, on: Self.island)
+            let at = chase(&wildlife, herd, from: from, seconds: 20, picture: picture) { _, _, _ in }
+            for step in 0..<Int(300 / picture) {
+                let before = wildlife.deer
+                wildlife.step(picture, hour: 0.05, near: Wildlife.Somebody(place: at, speed: 0), on: Self.island)
+                // It takes them a while to be out of breath.
+                guard Double(step) * picture > 30 else { continue }
+                for (was, deer) in zip(before, wildlife.deer) where deer.herd == herd {
+                    let far = simd_distance(deer.place, at)
+                    if far < nearest.far { nearest = (far, "\(far) m from \(at) after \(Double(step) * picture) s, chased from \(from)") }
+                    if flees(deer), !flees(was) { flights += 1 }
+                }
+            }
+        }
+        #expect(flights == 0, "they took flight \(flights) times more")
+        #expect(nearest.far > 9, "one comes as near as \(nearest.what)")
+    }
+
     /// It goes home the way it came. But if somebody has built there meanwhile it goes round them, and does not try to get through again and again.
     @Test func whoeverHasBuiltOnTheirWayHomeIsLeftAlone() {
         let home = SIMD2(150.0, 90), picture = 0.05
@@ -467,6 +490,24 @@ struct DeerPathTests {
             }
             #expect(nearest > DeerGround.shy - 1 && flights == 0, "with one between \(from) and \(to): \(nearest) m, and \(flights) flights")
         }
+    }
+
+    /// **And past two of them**, as with the fire where they came ashore and a shelter not far from it.
+    @Test(arguments: [(SIMD2(262.0, 276), SIMD2(292.0, 254)), (SIMD2(250, 264), SIMD2(259, 228)), (SIMD2(262, 270), SIMD2(222, 230))])
+    func theyGetHomePastTwoCamps(shelter: SIMD2<Double>, from: SIMD2<Double>) {
+        let landing = IslandDefinition.farshore02.landing!, picture = 0.05
+        var ground = Self.island
+        ground.camps = [landing, shelter]
+        // Where they are of a morning if somebody lives there.
+        let group = Wildlife(Self.herds, day: 1, hour: 0.05, on: ground).deer.filter { $0.herd == 0 }, home = group.map(\.place).reduce(.zero, +) / Double(group.count)
+        var wildlife = Wildlife(Self.herds, day: 1, hour: 0.05, on: ground), long = 0.0, walked = 0.0
+        wildlife.put([Deer(id: 0, kind: .doe, herd: 0, place: from, heading: 0, doing: .grazes(0.1))])
+        while simd_distance(wildlife.deer[0].place, home) > 20, long < 900 {
+            let was = wildlife.deer[0].place
+            wildlife.step(picture, hour: 0.05, near: nil, on: ground)
+            (long, walked) = (long + picture, walked + simd_distance(was, wildlife.deer[0].place))
+        }
+        #expect(long < 330, "with a shelter at \(shelter) it has walked \(walked) m after \(long) s, and it was \(simd_distance(from, home)) m from home")
     }
 
     /// If there is a wall on one side of somebody's camp they find the way round the other side of it.

@@ -68,8 +68,8 @@ enum DeerWays {
     /// Which way leads to somewhere, and how far that is: straight, or in a bow round where somebody lives.
     ///
     /// - Parameter side: which way round, 1 or −1 for one or the other. `nil` for the shorter one.
-    /// - Returns: and which way round that is, if it is one.
-    static func toward(_ goal: SIMD2<Double>, from at: SIMD2<Double>, round camps: [SIMD2<Double>], _ side: Double?) -> (heading: Double, far: Double, side: Double?) {
+    /// - Returns: and which way round that is, and round whom, if it is one.
+    static func toward(_ goal: SIMD2<Double>, from at: SIMD2<Double>, round camps: [SIMD2<Double>], _ side: Double?) -> (heading: Double, far: Double, side: Double?, camp: SIMD2<Double>?) {
         let to = goal - at, straight = simd_length(to), way = straight > 0 ? to / straight : SIMD2(0, 1), reach = DeerGround.shy + 1
         var first: (camp: SIMD2<Double>, ahead: Double)?
         for camp in camps {
@@ -77,7 +77,7 @@ enum DeerWays {
             guard ahead > 0, ahead < straight, simd_length(off - way * ahead) < reach, ahead < first?.ahead ?? .infinity else { continue }
             first = (camp, ahead)
         }
-        guard let camp = first?.camp else { return (atan2(way.x, way.y), straight, nil) }
+        guard let camp = first?.camp else { return (atan2(way.x, way.y), straight, nil, nil) }
         // Along the line that just touches the ring round it, then along that, and from there straight to the goal.
         let here = at - camp, there = goal - camp, near = max(simd_length(here), reach), end = max(simd_length(there), reach)
         let between = (atan2(there.x, there.y) - atan2(here.x, here.y)).remainder(dividingBy: 2 * .pi), side = side ?? (between < 0 ? -1 : 1)
@@ -85,6 +85,6 @@ enum DeerWays {
         let far = (near * near - reach * reach).squareRoot() + (end * end - reach * reach).squareRoot() + reach * max(angle - touches - acos(reach / end), 0)
         // From the middle of the ring it is that much round to where the line touches it.
         let spot = atan2(here.x, here.y) + side * max(touches, 0.05), on = camp + SIMD2(sin(spot), cos(spot)) * reach, line = on - at
-        return (atan2(line.x, line.y), far, side)
+        return (atan2(line.x, line.y), far, side, camp)
     }
 }

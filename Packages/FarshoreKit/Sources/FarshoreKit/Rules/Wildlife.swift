@@ -24,8 +24,8 @@ struct Wildlife: Sendable {
         var again = 0.0
         /// Seconds until it runs because another one does.
         var alarm: Double?
-        /// How near it has got to where it is going, how long ago that was, and which way round a camp it goes there.
-        var nearest = Double.infinity, stuck = 0.0, side: Double?
+        /// How near it has got to where it is going, how long ago that was, and round which camp it goes there, and which way.
+        var nearest = Double.infinity, stuck = 0.0, camp: SIMD2<Double>?, side: Double?
         /// Seconds since there was anybody after it, as it runs.
         var alone = 0.0
         /// Where it has run, every few metres. It goes home the way it has come: straight on there may be a cliff.
@@ -195,6 +195,8 @@ struct Wildlife: Sendable {
     /// On its way there: from one spot of its trail to the next, and then to where it wants to be.
     private mutating func walk(_ i: Int, on seconds: Double, to goal: SIMD2<Double>, _ ground: DeerGround) {
         let back = back(i), way = DeerWays.toward(back ?? goal, from: deer[i].place, round: ground.camps, minds[i].side)
+        // Past one camp there may be another one in the way. It is farther than it was then, and it gets on all the same.
+        if way.camp != minds[i].camp { (minds[i].camp, minds[i].nearest) = (way.camp, .infinity) }
         if way.far < minds[i].nearest - 0.1 { (minds[i].nearest, minds[i].stuck) = (way.far, 0) } else { minds[i].stuck += seconds }
         let isThere = way.far < (back == nil ? 0.5 : 2)
         guard isThere || minds[i].stuck > 4 else { return }
@@ -293,10 +295,14 @@ struct Wildlife: Sendable {
         }
     }
 
-    /// What else there is in its way: others that are not on the run with it, and where somebody lives.
+    /// How many metres one that goes about keeps off whoever is there. It does not walk up to somebody and then run from them.
+    private static let berth = 10.0
+
+    /// What else there is in its way: others that are not on the run with it, whoever is there, and where somebody lives.
     private func bars(_ i: Int, _ ground: DeerGround) -> [DeerGround.Bar] {
         let runs = isRunning(i), others = deer.indices.filter { $0 != i && !(runs && isRunning($0)) && simd_distance(deer[$0].place, deer[i].place) < 16 }.map { DeerGround.Bar(at: deer[$0].place, reach: 1.2) }
-        return others + ground.camps.map { DeerGround.Bar(at: $0, reach: runs ? 3 : DeerGround.shy) }
+        let people = runs ? [] : ground.obstacles.others.map { DeerGround.Bar(at: SIMD2($0.x, $0.z), reach: Self.berth) }
+        return others + people + ground.camps.map { DeerGround.Bar(at: $0, reach: runs ? 3 : DeerGround.shy) }
     }
 
     // MARK: - And how it goes
