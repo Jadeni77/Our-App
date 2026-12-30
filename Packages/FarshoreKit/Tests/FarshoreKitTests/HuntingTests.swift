@@ -362,7 +362,7 @@ struct HuntingTests: DrivesAnIsland {
     /// How far the point of their spear is from the middle of that deer, wherever along it that is.
     private func off(_ hunt: Hunt) throws -> Double {
         let body = try #require(hunt.engine.fauna.nodes?.body(of: hunt.deer[0].id))
-        let line = ["hips", "loin", "back", "chest", "neck1", "neck2", "neck3", "head"].compactMap(body.model.figure.bone).map { SIMD3<Double>(body.bones[$0].simdWorldPosition) }
+        let line = ["hips", "loin", "back", "chest", "neck1", "neck2", "neck3", "head"].compactMap(body.model.figure.bone).map { SIMD3<Double>(body.pelt.bones[$0].simdWorldPosition) }
         return zip(line, line.dropFirst()).map { from, to in
             let way = to - from, part = min(max(simd_dot(hunt.spear.point - from, way) / simd_dot(way, way), 0), 1)
             return simd_distance(from + way * part, hunt.spear.point)

@@ -42,10 +42,10 @@ struct IslandDeerTests: DrivesAnIsland {
             wilds.isle.frame()
             let eye = wilds.engine.camera.simdWorldPosition
             #expect(!nodes.root.isHidden)
-            #expect(nodes.bodies.allSatisfy { !$0.node.isHidden && !$0.near.isHidden && !$0.far.isHidden && simd_distance($0.node.simdWorldPosition, eye) < 5 })
+            #expect(nodes.bodies.allSatisfy { !$0.node.isHidden && !$0.pelt.near.isHidden && !$0.pelt.far.isHidden && simd_distance($0.node.simdWorldPosition, eye) < 5 })
         }
         for _ in 0..<3 { wilds.isle.frame() }
-        #expect(nodes.bodies.allSatisfy { $0.near.isHidden != $0.far.isHidden })
+        #expect(nodes.bodies.allSatisfy { $0.pelt.near.isHidden != $0.pelt.far.isHidden })
         #expect(zip(wilds.deer, nodes.bodies).allSatisfy { simd_distance(SIMD2(Double($1.node.simdWorldPosition.x), Double($1.node.simdWorldPosition.z)), $0.place) < 0.01 && abs($1.node.simdScale.x - 1) < 1e-4 })
     }
 

@@ -38,8 +38,8 @@ final class GullModel {
         [("neck1", 0.25), ("neck2", 0.30), ("head", 0.45)].compactMap { name, share in figure.bone(name).map { ($0, share) } }
     }
 
-    func skin(_ name: String, _ paint: SCNMaterial, isFlying: Bool, on bones: [SCNNode]) -> SCNNode {
-        isFlying ? patterns.flies.skin(name, paint, on: bones, within: (SCNVector3(-0.9, -0.8, -0.6), SCNVector3(0.9, 0.9, 0.6)))
-                 : patterns.stands.skin(name, paint, on: bones, within: (SCNVector3(-0.4, -0.1, -0.5), SCNVector3(0.4, 0.7, 0.6)))
+    func pelt(_ paint: SCNMaterial, isFlying: Bool) -> Pelt {
+        isFlying ? Pelt(flies, patterns.flies, paint, within: (SCNVector3(-0.9, -0.8, -0.6), SCNVector3(0.9, 0.9, 0.6)))
+                 : Pelt(stands, patterns.stands, paint, within: (SCNVector3(-0.4, -0.1, -0.5), SCNVector3(0.4, 0.7, 0.6)))
     }
 }

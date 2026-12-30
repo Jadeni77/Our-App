@@ -9,9 +9,7 @@ import simd
 final class DeerBody {
     let node = SCNNode()
     let model: DeerModel
-    let bones: [SCNNode]
-    /// All of its skin, and a plainer one for when it is so far off that nobody sees the difference.
-    let near: SCNNode, far: SCNNode
+    let pelt: Pelt
 
     private var legs = PaceRules.Legs()
     private var stance: Stance
@@ -40,11 +38,9 @@ final class DeerBody {
         (self.model, self.clock) = (model, clock)
         let still = model.stand.pose(at: 0)
         (stance, held) = (Stance(still.ankles), still)
-        bones = Skin.bones(of: model.figure)
-        (near, far) = (model.skin("near", paint, on: bones), model.skin("far", paint, on: bones))
-        far.isHidden = true
-        for part in [bones[0], near, far] { node.addChildNode(part) }
-        wear(still)
+        pelt = model.pelt(paint)
+        node.addChildNode(pelt.root)
+        pelt.wear(still)
     }
 
     // MARK: - One picture
@@ -61,7 +57,7 @@ final class DeerBody {
         let before = isNew ? (place: deer.place, heading: deer.heading) : last ?? (deer.place, deer.heading)
         last = (deer.place, deer.heading)
         node.isHidden = away > Self.gone
-        (near.isHidden, far.isHidden) = away < (near.isHidden ? Self.again : Self.full) ? (false, true) : (true, false)
+        pelt.show(from: away, full: Self.full, again: Self.again)
         // It has been put there, and has not run all that way.
         if isNew { rest(deer) }
         guard !node.isHidden else { return nil }
@@ -81,7 +77,7 @@ final class DeerBody {
     /// Small, there, and with both skins, for a picture that nobody sees.
     func rehearse(at place: SIMD3<Float>) {
         node.simdTransform = simd_float4x4(translation: place) * simd_float4x4(diagonal: SIMD4(0.2, 0.2, 0.2, 1))
-        for part in [node, near, far] { part.isHidden = false }
+        for part in [node, pelt.near, pelt.far] { part.isHidden = false }
         last = nil
     }
 
@@ -127,7 +123,7 @@ final class DeerBody {
         pose.ankles = stance.spots
         look(&pose, deer, seconds, lower)
         held = pose
-        wear(model.hooves.settle(pose, low: &low, seconds: seconds) { Self.rise($0, deer, foot, ground) })
+        pelt.wear(model.hooves.settle(pose, low: &low, seconds: seconds) { Self.rise($0, deer, foot, ground) })
         return isRunning(deer) && hasLanded(before, legs.mix.last)
     }
 
@@ -154,7 +150,7 @@ final class DeerBody {
         pose.ankles = clip.feet.map { places[$0] }
         // It stands on the hillside until its legs fold up. There is no bending those any more.
         let stands = model.hooves.settle(pose, low: &low, seconds: missed.seconds) { rise($0) - high - simd_dot(slope, $0) }
-        wear(stands.toward(pose, Float(simd_smoothstep(0.2, 0.4, long))))
+        pelt.wear(stands.toward(pose, Float(simd_smoothstep(0.2, 0.4, long))))
     }
 
     /// What its legs do under way: all of the paces that it is in just now. `nil` while it stands.
@@ -200,11 +196,5 @@ final class DeerBody {
             pose.turns[bone] = above.inverse * turned
             above = turned
         }
-    }
-
-    private func wear(_ pose: Figure.Pose) {
-        bones[0].simdPosition = pose.hips
-        for (bone, turn) in zip(bones, pose.turns) { bone.simdOrientation = turn }
-        for (i, bone) in model.figure.bones.enumerated() where bone.slide != nil { bones[i].simdPosition = pose.offset(of: i, in: model.figure.bones) }
     }
 }

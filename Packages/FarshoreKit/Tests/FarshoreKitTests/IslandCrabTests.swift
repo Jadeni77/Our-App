@@ -62,7 +62,7 @@ struct IslandCrabTests: DrivesAnIsland {
     /// Each of them moves in its own time, and not all of them as one.
     @Test func eachOfThemHasItsOwnTime() throws {
         let wilds = try ashore(9), bodies = try #require(wilds.engine.fauna.shells).bodies
-        let still = zip(wilds.crabs, bodies).filter { $0.0.doing == .sits }.map { $0.1.bones.map(\.simdOrientation) }
+        let still = zip(wilds.crabs, bodies).filter { $0.0.doing == .sits }.map { $0.1.pelt.bones.map(\.simdOrientation) }
         var alike = 0
         for (n, one) in still.enumerated() {
             for other in still.dropFirst(n + 1) {
@@ -92,7 +92,7 @@ struct IslandCrabTests: DrivesAnIsland {
         for _ in 0..<(IslandEngine.framesUnseen - 1) {
             wilds.isle.frame()
             let eye = wilds.engine.camera.simdWorldPosition
-            let isThere = shells.bodies.allSatisfy { body in [body.node, body.near, body.far, body.shade].allSatisfy { !$0.isHidden } && simd_distance(body.node.simdWorldPosition, eye) < 5 }
+            let isThere = shells.bodies.allSatisfy { body in [body.node, body.pelt.near, body.pelt.far, body.shade].allSatisfy { !$0.isHidden } && simd_distance(body.node.simdWorldPosition, eye) < 5 }
             #expect(!shells.root.isHidden && isThere)
         }
         for _ in 0..<3 { wilds.isle.frame() }

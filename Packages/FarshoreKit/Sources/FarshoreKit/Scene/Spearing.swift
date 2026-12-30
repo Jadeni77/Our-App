@@ -110,7 +110,7 @@ final class Spearing {
     /// It is in that one from now on, and goes wherever it goes. What counts as a hit is a little more than there is of a deer, and one that is only just in
     /// that is moved into its body.
     func stay(in body: DeerBody) {
-        let spine = Self.spine.compactMap(body.model.figure.bone).map { body.bones[$0] }
+        let spine = Self.spine.compactMap(body.model.figure.bone).map { body.pelt.bones[$0] }
         var best: (bone: SCNNode, off: SIMD3<Double>, most: Double)?
         for (n, (bone, next)) in zip(spine, spine.dropFirst()).enumerated() {
             let from = SIMD3<Double>(bone.simdWorldPosition), way = SIMD3<Double>(next.simdWorldPosition) - from
