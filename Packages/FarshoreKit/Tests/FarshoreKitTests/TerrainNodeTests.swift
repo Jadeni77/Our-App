@@ -134,6 +134,42 @@ struct TerrainNodeTests {
         }
     }
 
+    /// **Rebuilding only what changed is what this rests on.** Whoever digs does that many times a second.
+    @Test func onlyWhatSomebodyHasBeenAtIsMadeAgain() throws {
+        var hills = Ground.drawn { x, z in 30 + sin(x * 0.21) * 3 + cos(z * 0.17) * 3 }
+        let node = TerrainNode(terrain: hills, material: SCNMaterial()), pieces = node.childNodes
+        #expect(pieces.count == 4)
+        let before = pieces.map(\.geometry), places = pieces.map(\.simdPosition)
+        hills.dig(SIMD2(10, 12), deep: 0.5)
+        hills.dig(SIMD2(21, 23), deep: 0.5)
+        node.terrain = hills
+        node.hasChanged(at: hills.earth.changed(from: Earthwork()))
+        let isNew = zip(pieces, before).map { $0.geometry !== $1 }, names = pieces.map { $0.geometry?.name ?? "" }
+        #expect(zip(names, isNew).filter(\.1).map(\.0) == ["chunk-0-0"])
+        #expect(pieces.map(\.simdPosition) == places)
+        let piece = try #require(pieces.first { $0.geometry?.name == "chunk-0-0" }), shape = try #require(piece.geometry)
+        let there = Self.points(of: shape).map { piece.simdConvertPosition($0, to: nil) }.first { $0.x == 10 && $0.z == 12 }
+        #expect(abs(Double(try #require(there).y) - hills.height(atX: 10, z: 12)) < 0.001)
+        #expect(shape.materials == before[0]?.materials)
+        // A hole between two of the points that there are from far off is there for longer.
+        let far = try #require(shape.levelsOfDetail?.first).worldSpaceDistance
+        #expect(far > 120, "\(far) m")
+    }
+
+    /// Lumps of earth are there up close, and not from eighty metres off.
+    @Test func crumbsAreThereUpCloseOnly() throws {
+        var hills = Ground.flat()
+        hills.dig(SIMD2(12, 12), deep: 0.5)
+        let node = TerrainNode(terrain: hills, material: SCNMaterial())
+        let shape = try #require(node.childNodes.compactMap(\.geometry).first { $0.name == "chunk-0-0" })
+        let versions = [shape] + (shape.levelsOfDetail?.compactMap(\.geometry) ?? [])
+        let crumbs = zip(versions, [1, 2, 4]).map { version, step in
+            Self.points(of: version).count - TerrainMeshBuilder.mesh(for: ChunkIndex(x: 0, z: 0), in: hills, everyNth: step, skirt: 1).points.count
+        }
+        #expect(crumbs[0] > 100, "\(crumbs)")
+        #expect(crumbs.dropFirst() == [0, 0], "\(crumbs)")
+    }
+
     private static func points(of shape: SCNGeometry) -> [SIMD3<Float>] {
         guard let source = shape.sources(for: .vertex).first else { return [] }
         return source.data.withUnsafeBytes { raw in

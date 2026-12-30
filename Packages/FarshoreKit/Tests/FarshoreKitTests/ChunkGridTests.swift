@@ -39,6 +39,14 @@ struct ChunkGridTests {
                             ChunkIndex(x: 0, z: 1), ChunkIndex(x: 1, z: 1)])
     }
 
+    /// How somebody has dug shows as far as how much sky there is to see over it, which is a metre and a quarter.
+    @Test(arguments: [(29, false), (30, true), (31, true), (33, true), (34, false)]) func soDoesOneBesideIt(_ x: Int, _ isBoth: Bool) {
+        let here = ChunkIndex(x: x / 32, z: 0), both: Set = [ChunkIndex(x: 0, z: 0), ChunkIndex(x: 1, z: 0)]
+        #expect(ChunkGrid.chunksTouched(byEditing: CellIndex(x: x, z: 10), in: terrain()) == (isBoth ? both : [here]))
+        let along: Set = [ChunkIndex(x: 0, z: 0), ChunkIndex(x: 0, z: 1)]
+        #expect(ChunkGrid.chunksTouched(byEditing: CellIndex(x: 10, z: x), in: terrain()) == (isBoth ? along : [ChunkIndex(x: 0, z: x / 32)]))
+    }
+
     /// The spike's gate says at most four. Nothing may quietly exceed it.
     @Test func nothingEverTouchesMoreThanFour() {
         let world = terrain()
@@ -52,26 +60,16 @@ struct ChunkGridTests {
 
     /// **The guard this pins is invisible unless the edit is on a seam.**
     ///
-    /// The upper-bound half is easy to test wrong: cell (95, 95) is not on a
-    /// chunk boundary (95 % 32 = 31), so `chunksTouched` never enters the
-    /// neighbour loop for it and the bounds guard never executes. Asserted
-    /// alone, it passes with the whole guard deleted — verified by deleting
-    /// it. Cell (0, 0) *is* on both seams, so the neighbour loop proposes
-    /// chunks (−1, −1), (−1, 0) and (0, −1), and only the guard rejects them.
+    /// Cell (0, 0) is on both seams, and so is (95, 95): the neighbours on the
+    /// far side of those are proposed, and only the guard rejects them.
     ///
-    /// It has to be an equality, not `allSatisfy`: the point is that the three
-    /// negative candidates are *absent*, and a predicate over the surviving
-    /// set cannot see something that is missing.
-    ///
-    /// This matters for slice 3, not slice 1. A leaked `ChunkIndex(x: -1, …)`
-    /// reaching `TerrainNode.rebuild` hits a `guard let node = chunkNodes[index]
-    /// else { return }` and is dropped in silence — so the visible symptom
-    /// would be a torn seam along x = 0 after an edit, with no crash, no log
-    /// and nothing anywhere that noticed.
+    /// It has to be an equality, not `allSatisfy`: the point is that they
+    /// are *absent*, and a predicate over the surviving set cannot see
+    /// something that is missing.
     @Test func edgeChunksDoNotClaimNeighboursThatDoNotExist() {
         let world = terrain()
         let farCorner = ChunkGrid.chunksTouched(byEditing: CellIndex(x: 95, z: 95), in: world)
-        #expect(farCorner.allSatisfy { $0.x < world.chunkCountX && $0.z < world.chunkCountZ })
+        #expect(farCorner == [ChunkIndex(x: 2, z: 2)])
 
         let origin = ChunkGrid.chunksTouched(byEditing: CellIndex(x: 0, z: 0), in: world)
         #expect(origin == [ChunkIndex(x: 0, z: 0)])
