@@ -54,6 +54,14 @@ struct SkyStateTests {
         for state in day.map(SkyState.init) where state.keyIntensity > 1 { #expect(state.key.y > 0) }
     }
 
+    /// Most of the light at noon is from the sun, some of it early in the morning, and none of it when the sun has gone and the moon is not up.
+    @Test func someOfTheLightIsFromTheSun() {
+        #expect((0.65...0.8).contains(SkyState(timeOfDay: 0.36).sunshine))
+        #expect((0.2...0.45).contains(SkyState(timeOfDay: 0.05).sunshine))
+        #expect(SkyState(timeOfDay: SkyState.handover).sunshine < 0.01 && SkyState(timeOfDay: 0.86).sunshine > 0.5)
+        for state in day.map(SkyState.init) { #expect((0...1).contains(state.sunshine)) }
+    }
+
     /// Night is darker than day by a long way, and never black: an island you
     /// cannot see is one you put down.
     @Test func nightIsDarkAndNeverBlack() {

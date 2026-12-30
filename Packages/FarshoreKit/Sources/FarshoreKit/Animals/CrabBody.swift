@@ -7,6 +7,8 @@ final class CrabBody {
     let node = SCNNode()
     let model: CrabModel
     let bones: [SCNNode], near: SCNNode, far: SCNNode
+    /// Its shadow, on the ground under it.
+    let shade: SCNNode
 
     /// Seconds. Each of them has begun at another time, or they would all move as one.
     private var clock: Double
@@ -21,16 +23,20 @@ final class CrabBody {
     /// Metres. Nearer than `full` it has all of its corners, and it gets them back when it is nearer than `again`. Farther off than `gone` it is not drawn.
     static let reach: (full: Float, again: Float, gone: Float) = (7, 6, 45)
     /// Metres that it has to go down for nothing of it to be seen any more: as high as it is with its claws in front of it.
-    private static let deep = 0.11
+    private static let deep = 0.132
     /// How far out from its middle the slope of the ground is looked at.
-    private static let wide = 0.1
+    private static let wide = 0.12
 
-    init(_ model: CrabModel, paint: SCNMaterial, startingAt clock: Double) {
+    init(_ model: CrabModel, paint: SCNMaterial, shade sheet: SCNGeometry, startingAt clock: Double) {
         (self.model, self.clock) = (model, clock)
         bones = Skin.bones(of: model.figure)
         (near, far) = (model.skin("near", paint, on: bones), model.skin("far", paint, on: bones))
         far.isHidden = true
-        for part in [bones[0], near, far] { node.addChildNode(part) }
+        shade = SCNNode(geometry: sheet)
+        shade.castsShadow = false
+        // After the ground, and before the water over that.
+        shade.renderingOrder = 30
+        for part in [bones[0], near, far, shade] { node.addChildNode(part) }
         wear(model.stand.pose(at: clock))
     }
 
@@ -44,13 +50,17 @@ final class CrabBody {
         let away = simd_distance(node.simdPosition, eye)
         node.isHidden = held == nil && (crab.sunk == 1 || away > Self.reach.gone)
         (near.isHidden, far.isHidden) = away < (near.isHidden ? Self.reach.again : Self.reach.full) ? (false, true) : (true, false)
+        // It stays on the ground while the crab goes down into that. In somebody's hand it has none.
+        shade.isHidden = held != nil
+        shade.simdPosition.y = Float(Self.deep * crab.sunk)
+        shade.opacity = CGFloat(1 - crab.sunk)
         let isNew = last.map { simd_distance($0.place, crab.place) > 1 } ?? true, before = isNew ? (crab.place, crab.heading) : last ?? (crab.place, crab.heading)
         last = (crab.place, crab.heading)
         clock += seconds
         guard !node.isHidden else { return }
 
         // As it turns on the spot it steps round, and to dig itself in it takes small steps as well.
-        let turned = abs(crab.heading - before.1) * 0.12, isDigging = crab.sunk > 0 && crab.sunk < 1
+        let turned = abs(crab.heading - before.1) * 0.145, isDigging = crab.sunk > 0 && crab.sunk < 1
         steps += (crab.speed * seconds + turned + (isDigging ? 0.3 * seconds : 0)) / model.run.stride
         let isGoing = held == nil && (abs(crab.speed) > 0.03 || turned > 0.05 * seconds || isDigging)
         var isFeeding = false
@@ -93,7 +103,8 @@ final class CrabBody {
     /// Small, there, and with both of its skins, for a picture that nobody sees.
     func rehearse(at place: SIMD3<Float>) {
         node.simdTransform = simd_float4x4(translation: place) * simd_float4x4(diagonal: SIMD4(0.3, 0.3, 0.3, 1))
-        for part in [node, near, far] { part.isHidden = false }
+        for part in [node, near, far, shade] { part.isHidden = false }
+        shade.opacity = 1
         last = nil
     }
 }

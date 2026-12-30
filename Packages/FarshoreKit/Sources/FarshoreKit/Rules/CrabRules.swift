@@ -11,6 +11,15 @@ enum CrabRules {
     /// And as far as that from somebody it goes by, if there is another way.
     static let aside = 1.5
 
+    /// Metres from something that comes down at which it is off. A tree shakes the ground farther than a spear, and an axe is nothing to it.
+    static func shock(of racket: DeerRules.Racket) -> Double {
+        switch racket {
+        case .chopping: return 0
+        case .spear: return 3
+        case .tree: return 12
+        }
+    }
+
     /// Metres a second: at ease, on its way back from the sea, and into it.
     static let stroll = 0.22, home = 0.4, flight = 0.75
     /// Metres a second that it gets faster every second, and radians that it turns in one. It is small, and has eight legs for that.
@@ -28,8 +37,11 @@ enum CrabRules {
     /// Seconds that it stays there, and metres from its place within which nobody may be for it to come out.
     static let hiding = 25.0...55.0, alone = 12.0
 
+    /// What there is to be had from one.
+    static let meat = Stock(meat: 1)
+
     /// Metres from the middle of its place that it sits at most, and that it goes at a time.
     static let wide = 3.0, stretch = 0.3...0.9
     /// Metres round it that it needs, as it sits and as it runs.
-    static let room = 0.2, body = 0.1
+    static let room = 0.2, body = 0.12
 }

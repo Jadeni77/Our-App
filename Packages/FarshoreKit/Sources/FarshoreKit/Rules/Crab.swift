@@ -12,7 +12,7 @@ struct Crab: Identifiable, Equatable, Sendable {
         case flees(SIMD2<Double>)
         /// It holds up its claws, for so many seconds so far.
         case threatens(Double)
-        /// Somebody reaches for it. It holds up its claws and stays where it is.
+        /// Somebody reaches for it, or has it in their hands. It holds up its claws and stays where it is.
         case isCaught
         /// In the sand under the sea, for so many seconds yet.
         case hides(Double)

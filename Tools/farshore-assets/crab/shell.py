@@ -1,7 +1,7 @@
 """The crab, out of the scan of a stuffed one in a museum.
 
 There it lies on its belly, its legs hang down and two pairs of them touch. Here all eight are free of each other, and `moves.py`
-gets it up on them. The colours are those of the scan.
+gets it up on them. The colours are those of the scan, but redder.
 """
 import numpy as np
 from scipy.ndimage import distance_transform_edt
@@ -11,6 +11,7 @@ from scipy.sparse.csgraph import dijkstra
 import glb
 import mesh
 import packing
+import relief
 from bones import Boned, about_y
 from mesh import smooth
 
@@ -19,7 +20,9 @@ METRES = 0.001                  # the scan is in millimetres, and as large as th
 # ahead, about a place so far to the side and ahead.
 HEADING, MIDDLE = 6.32, (-3.455, 30.0)
 SIZE, NEAR, FAR = 512, 2600, 500
-DARKER = 0.80                   # on a sunny beach the game shows everything that is much lighter as plain white
+# Red, green and blue. On a sunny beach the game shows everything that is much lighter as plain white, and the stuffed one
+# is paler than those in the sea.
+TINT = np.array((0.88, 0.66, 0.52))
 
 # The middle of every limb, from where it comes out of the body to its tip, in the scan: where a leg bends at its knee, in
 # front of that, at its ankle, and where it ends; and where a claw bends at its elbow and its wrist, and the finger that moves.
@@ -199,11 +202,25 @@ def painted(few, triangles, places, uv, points, faces, corners, picture):
     at = (few[triangles[triangle[hit]]] * share[hit][..., None]).sum(1)
     on, part, _ = mesh.Surface(points, faces).closest(at)
     out = np.zeros((SIZE, SIZE, 3))
-    out[hit] = mesh.pick(picture, (corners[on] * part[..., None]).sum(1)) * DARKER
+    out[hit] = mesh.pick(picture, (corners[on] * part[..., None]).sum(1)) * TINT
     # Where the scanner could not see in between two legs it has the blue of what the crab was laid on.
     out[..., 2] = np.minimum(out[..., 2], 0.88 * out[..., :2].mean(-1))
     nearest = distance_transform_edt(~hit, return_distances=False, return_indices=True)
     return np.round(out[tuple(nearest)].clip(0, 255)).astype(np.uint8)
+
+
+def shaded(picture, crab, pose, move):
+    """The picture, darker wherever little light gets to while it stands on the sand like that: under its shell, and in between
+    its legs. The game throws no shadows that are as small."""
+    points, ground = crab.posed(pose, move), np.array([(-1, 0, -1), (-1, 0, 1), (1, 0, 1), (1, 0, -1)], float)
+    solid = np.concatenate([points, ground]), np.concatenate([crab.faces, len(points) + np.array([(0, 1, 2), (0, 2, 3)])])
+    light = relief.light(points, mesh.normals(points, crab.faces), solid, 0.12, 0.001)
+    triangle, share = mesh.lay(np.arange(crab.faces.size).reshape(-1, 3), crab.uv.reshape(-1, 2), SIZE)
+    hit = triangle >= 0
+    out = np.zeros((SIZE, SIZE))
+    out[hit] = (light[crab.faces[triangle[hit]]] * share[hit]).sum(1)
+    nearest = distance_transform_edt(~hit, return_distances=False, return_indices=True)
+    return np.round(picture * (0.25 + 0.75 * out[tuple(nearest)].clip(0, 1))[..., None]).astype(np.uint8)
 
 
 def tip(crab, name):

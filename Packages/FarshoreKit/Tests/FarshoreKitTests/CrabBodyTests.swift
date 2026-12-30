@@ -10,7 +10,7 @@ import Testing
 @MainActor struct CrabBodyTests {
     nonisolated private static let picture = 1.0 / 30
     private static let beach = CrabsTests.beach
-    private func body() throws -> CrabBody { CrabBody(try #require(CrabModel(in: .module)), paint: SCNMaterial(), startingAt: 3) }
+    private func body() throws -> CrabBody { CrabBody(try #require(CrabModel(in: .module)), paint: SCNMaterial(), shade: Shade.sheet(Shade.material()), startingAt: 3) }
     private func crab(_ doing: Crab.Doing = .sits, at place: SIMD2<Double> = SIMD2(151.4, 180), heading: Double = 0.7, speed: Double = 0, sunk: Double = 0) -> Crab {
         Crab(id: 0, place: place, heading: heading, doing: doing, speed: speed, sunk: sunk)
     }
@@ -151,6 +151,24 @@ import Testing
         #expect(body.node.isHidden)
         live(body, crab(.goes(.zero), sunk: 0.9))
         #expect(!body.node.isHidden)
+    }
+
+    /// **Its shadow lies on the sand** while it goes down into that, and goes with it. It casts none itself.
+    @Test func itsShadowStaysOnTheSand() throws {
+        let body = try body(), ground = Float(Self.beach.ground(SIMD2(151.4, 180)))
+        for sunk in [0, 0.3, 0.6, 0.9] {
+            live(body, crab(.hides(20), sunk: sunk))
+            #expect(!body.shade.isHidden && abs(body.shade.opacity - (1 - sunk)) < 0.01, "\(sunk): \(body.shade.opacity)")
+            #expect(simd_distance(body.shade.simdWorldPosition, SIMD3(151.4, ground, 180)) < 0.002, "\(sunk): \(body.shade.simdWorldPosition)")
+        }
+        #expect(!body.shade.castsShadow)
+        // After the sand and before the sea, which is at 50.
+        #expect(body.shade.renderingOrder > 0 && body.shade.renderingOrder < 40)
+        // Nobody sees where it is as long as it is in a hand.
+        live(body, crab(.isCaught), held: simd_float4x4(translation: SIMD3(151, 13.4, 180.2)))
+        #expect(body.shade.isHidden)
+        live(body, crab())
+        #expect(!body.shade.isHidden)
     }
 
     // MARK: - In a hand

@@ -51,6 +51,8 @@ public enum ContextualAction: Hashable, Sendable {
     case takeSpear
     /// The meat of that deer (`Deer.id`), and the spear with it if that is what is in there.
     case takeMeat(Int)
+    /// That crab (`Crab.id`), and the piece of meat that is on it.
+    case takeCrab(Int)
     /// A stick on the fire. One that is out is lit by it, which is another word on the
     /// button and the same thing done.
     case feed(UUID, isOut: Bool)
@@ -80,7 +82,7 @@ public enum ContextualAction: Hashable, Sendable {
     /// all of them ask you to mean it.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .takeSpear, .takeMeat, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
         case .buildFire, .putOut, .buildShelter, .takeLog: return true
         }
     }
@@ -90,7 +92,7 @@ public enum ContextualAction: Hashable, Sendable {
     public var waits: Bool {
         switch self {
         case .putDown, .burn: return true
-        case .take, .takeBack, .takeSpear, .takeMeat, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
         }
     }
 
@@ -101,7 +103,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .feed: return FireRules.helping
         case .roast: return MeatRules.helping
         case .make(let tool): return tool.price
-        case .take, .takeBack, .takeSpear, .takeMeat, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return .none
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return .none
         }
     }
 }
@@ -247,13 +249,14 @@ public enum PlacementRules {
     ///     room for.
     ///   - dropped: where what they left behind is lying.
     ///   - prey: the nearest deer that they have hit.
+    ///   - crab: the nearest that they could get hold of, and where it is.
     ///   - tools: what they have made, and `thrown` is where the spear is that they have thrown.
     ///   - tree: the nearest in reach that can be cut down.
     ///   - log: the nearest in reach that they can get beside.
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are cutting down a tree already.
     ///   - isHungry: hungry enough for a piece of meat.
-    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, prey: Prey?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
+    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, prey: Prey?, crab: (id: Int, spot: SIMD2<Double>)?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
                              seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
                              isHungry: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
@@ -269,6 +272,9 @@ public enum PlacementRules {
         }
         let meat = prey.flatMap { away($0.spot.x, $0.spot.y) <= ProximityRules.reachDistance && PackRules.hasRoom(for: .meat, beside: carried) ? $0 : nil }
         if let meat { near.append((Offer(tap: .takeMeat(meat.id)), away(meat.spot.x, meat.spot.y))) }
+        if let crab, away(crab.spot.x, crab.spot.y) <= ProximityRules.reachDistance, PackRules.hasRoom(for: .meat, beside: carried) {
+            near.append((Offer(tap: .takeCrab(crab.id)), away(crab.spot.x, crab.spot.y)))
+        }
         var isLeftBehind = false
         if case .lies(let spot)? = thrown {
             if away(spot.x, spot.y) <= ProximityRules.reachDistance, meat?.hasSpear != true { near.append((Offer(tap: .takeSpear), away(spot.x, spot.y))) }

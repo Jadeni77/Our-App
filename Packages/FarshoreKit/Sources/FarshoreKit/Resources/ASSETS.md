@@ -54,7 +54,7 @@ What was recorded may go into anything that is sold, and may not be sold as it i
 | how they walk, trot and run, in the same two bodies | Eadweard Muybridge — *Animal Locomotion*, 1887: the goat that walks, the fallow deer that trots and the Virginia deer that gallops, as the Wellcome Collection has them | public domain |
 | `gull-stands.body`, `gull-stands.jpg` | "Herring Gull" by Innovation Studio, at `https://sketchfab.com/3d-models/herring-gull-cb1b6006dbb64f5ba321abf27e0f97f9`: a scan of the stuffed one in the educational collection of the Carnegie Museum of Natural History | CC BY 4.0 |
 | `gull-flies.body`, `gull-flies.jpg` | "seagull v1" by Julian Johnson-Mortimer, at `https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64` | CC BY 4.0 |
-| `crab.body`, `crab.jpg` | "Европейский зелёный краб \| Carcinus maenas" by the State Darwin Museum in Moscow (darwinmuseum.ru), at `https://sketchfab.com/3d-models/carcinus-maenas-36fcdd98f9df46fb80750a8faeb5ea3d`: a scan of one in its collection | CC0 |
+| `crab.body`, `crab.jpg` | "Европейский зелёный краб \| Carcinus maenas" by the State Darwin Museum in Moscow (darwinmuseum.ru), at `https://sketchfab.com/3d-models/carcinus-maenas-36fcdd98f9df46fb80750a8faeb5ea3d`: a scan of one in its collection. In the game it is a fifth larger and redder | CC0 |
 | `Animals-LICENSE.txt` | written here | what the four works ask to have said |
 
 **CC BY asks for who made it, where it is, its licence, and that it was

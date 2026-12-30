@@ -14,10 +14,10 @@ how the file for the game is written.
 Needs Blender as a module (`bpy`), numpy, scipy and pillow, and takes a few seconds. The two files in Resources were made
 with bpy 5.0.1, numpy 1.26.4, scipy 1.17.1 and pillow 13.0.0. With those they come out the same to the last byte.
 """
+import copy
 import io
 import os
 import sys
-from functools import partial
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, "..", "deer")]             # python -I leaves them out
@@ -36,13 +36,30 @@ def write(path, contents):
     print(f"{os.path.basename(path)}: {len(contents) // 1024} KB", flush=True)
 
 
+# So much larger than the one in the museum: from where the camera of the game is that one is hard to see. Its shell is 22 cm
+# wide then. The largest there are have one of about 30.
+LARGER = 1.2
+
+
+def grown(crab):
+    crab = copy.copy(crab)
+    crab.points, crab.joints = crab.points * LARGER, crab.joints * LARGER
+    return crab
+
+
 def movements(crab):
-    """Name, number of frames, seconds, whether it goes round and round, metres in a second, and what it is."""
-    yield "stand", 72, 6.0, True, 0, partial(moves.stand, crab)
-    yield "run", 30, moves.STEP_SECONDS, True, moves.STRIDE / moves.STEP_SECONDS, partial(moves.run, crab)
-    yield "feed", 100, moves.FEED_SECONDS, False, 0, partial(moves.feed, crab)
-    yield "threat", 40, 2.0, True, 0, partial(moves.threat, crab)
-    yield "held", 24, 0.8, True, 0, partial(moves.held, crab)
+    """Name, number of frames, seconds, whether it goes round and round, metres in a second, and what it is. All of it is worked
+    out for the one in the museum, and a larger one bends in the same way."""
+    def larger(movement):
+        def moved(p):
+            pose, move = movement(crab, p)
+            return pose, move * LARGER
+        return moved
+    yield "stand", 72, 6.0, True, 0, larger(moves.stand)
+    yield "run", 30, moves.STEP_SECONDS, True, moves.STRIDE * LARGER / moves.STEP_SECONDS, larger(moves.run)
+    yield "feed", 100, moves.FEED_SECONDS, False, 0, larger(moves.feed)
+    yield "threat", 40, 2.0, True, 0, larger(moves.threat)
+    yield "held", 24, 0.8, True, 0, larger(moves.held)
 
 
 def skin(crab):
@@ -51,7 +68,9 @@ def skin(crab):
 
 def main(source, resources):
     near, far, picture = shell.crab(os.path.join(source, "crab.glb"))
-    write(os.path.join(resources, "crab.body"), packing.file(near, skin(near), skin(far), movements(near)))
+    picture = shell.shaded(picture, near, *moves.stand(near, 0))
+    big = grown(near)
+    write(os.path.join(resources, "crab.body"), packing.file(big, skin(big), skin(grown(far)), movements(near)))
     file = io.BytesIO()
     Image.fromarray(picture).save(file, "JPEG", quality=90, subsampling=0)
     write(os.path.join(resources, "crab.jpg"), file.getvalue())

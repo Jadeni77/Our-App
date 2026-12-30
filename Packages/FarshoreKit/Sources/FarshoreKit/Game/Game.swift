@@ -246,7 +246,7 @@ final class Game {
         // Whoever is asleep is not told that it gets dark.
         if let passed = Moment.passed(from: (before.day, before.hour), to: (news.day, news.hour)), before.isPlaying, !news.isAsleep || passed == .survived { say(passed) }
         if let need = news.wokenBy, before.wokenBy == nil { say(.woken(by: need)) }
-        if card == nil, !isOut, !news.isAsleep, !news.isDim, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, learned: settings.learned) {
+        if card == nil, !isOut, !news.isAsleep, !news.isDim, !isRehearsing, let lesson = LessonRules.card(needs: news.needs, isFireLow: news.isFireLow, offer: news.offer, carried: news.carried, learned: settings.learned) {
             card = lesson
             letGo()
         }
@@ -569,6 +569,9 @@ final class Game {
         case .takeMeat(let deer):
             haptics.play(.done)
             ask(.takeMeat(deer))
+        case .takeCrab(let crab):
+            haptics.play(.done)
+            ask(.takeCrab(crab))
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))

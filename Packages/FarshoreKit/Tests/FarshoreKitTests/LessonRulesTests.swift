@@ -51,6 +51,18 @@ struct LessonRulesTests {
         #expect(card(thirsty, false, [.water]) == nil)
     }
 
+    /// **What to do with meat is said when there is some for the first time**, and not to somebody who runs after a crab. Whoever has been told at a deer is not
+    /// told again.
+    @Test func whatToDoWithMeatIsSaidWhenThereIsSome() {
+        func card(_ meat: Int, offer: Offer = .nothing, needs: SurvivalState = .rested, learned: Set<Lesson> = []) -> Lesson? {
+            LessonRules.card(needs: needs, isFireLow: false, offer: offer, carried: Stock(wood: 3, meat: meat), learned: learned)
+        }
+        #expect(card(0, offer: Offer(tap: .takeCrab(1))) == nil && card(0) == nil)
+        #expect(card(1) == .meat && card(1, offer: Offer(tap: .takeCrab(2))) == .meat)
+        #expect(card(1, learned: [.meat]) == nil)
+        #expect(card(1, needs: SurvivalState(warmth: 1, water: 0.1, food: 1)) == .water)
+    }
+
     /// With a log on their shoulder and no room for a shelter there is nothing to say about one.
     @Test func whereNothingCanBeMadeThereIsNoCard() {
         for offer in [Offer.nothing, Offer(tap: .putDown), Offer(tap: .cutDown(3), hold: .buildFire)] {

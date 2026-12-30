@@ -101,6 +101,9 @@ public enum IslandLook {
         camera.motionBlurIntensity = 0
     }
 
+    /// How much of the sun's light a shadow takes away, or of the moon's.
+    static let shadow = 0.88
+
     /// The light that casts the shadows, sun or moon. Aimed, coloured and
     /// dimmed by `Atmosphere`.
     static func makeKeyLight() -> SCNNode {
@@ -125,7 +128,7 @@ public enum IslandLook {
         light.shadowSampleCount = 8
         light.shadowRadius = 2.5
         light.shadowBias = 2
-        light.shadowColor = UIColor(white: 0, alpha: 0.88)
+        light.shadowColor = UIColor(white: 0, alpha: shadow)
         let node = SCNNode()
         node.light = light
         return node

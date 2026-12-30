@@ -136,6 +136,7 @@ extension ContextualAction {
         case .takeBack: return "takeBack"
         case .takeSpear: return "takeSpear"
         case .takeMeat: return "takeMeat"
+        case .takeCrab: return "takeCrab"
         case .roast: return "roast"
         case .feed(_, let isOut): return isOut ? "light" : "feed"
         case .buildFire: return "buildFire"
@@ -259,6 +260,7 @@ struct ActionGlyph: View {
         case .takeBack: SticksInABundle()
         case .takeSpear: SpearBelow()
         case .takeMeat: Haunch().aspectRatio(Haunch.shape, contentMode: .fit).scaleEffect(1.14).rotationEffect(.degrees(32))
+        case .takeCrab: CrabAbove().aspectRatio(CrabAbove.shape, contentMode: .fit)
         case .roast: HaunchOverAFire()
         case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
         case .buildFire: Campfire()

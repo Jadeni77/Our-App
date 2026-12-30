@@ -1,4 +1,4 @@
-"""How a crab stands, runs, feeds and threatens, and what it does when somebody holds it.
+"""How a crab stands, runs, feeds and threatens, and what it does when somebody holds it. All metres are those of the scan.
 
 Every movement is a function of how far through it is, from 0 to 1. It gives the pose, and how far the body is moved.
 Everything is made up from what crabs do in films and in life. No recording is in it.
@@ -12,7 +12,7 @@ from mesh import smooth
 FEET = dict(leg1=(0.124, 0.066), leg2=(0.140, 0.026), leg3=(0.137, -0.020), leg4=(0.112, -0.066))
 UP = 0.017                      # so much higher than in the scan its body is
 STEEP = dict(leg1=58, leg2=60, leg3=60, leg4=56)     # degrees from level: how its toes go down to the ground
-STRIDE, STEP_SECONDS = 0.105, 0.15                   # all of its feet once: metres, and seconds
+STRIDE, STEP_SECONDS = 0.105, 0.168                  # all of its feet once: metres, and seconds
 DUTY, LIFT = 0.58, 0.016        # how much of a step a foot is down for, and how high it goes in between
 FEED_SECONDS = 5.0              # what `CrabRules.feeding` in the game is
 

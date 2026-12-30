@@ -37,10 +37,10 @@ struct CrabFigureTests {
         #expect(figure.parts.count == 2 && figure.bones.count == 33)
     }
 
-    /// As big as a large crab: its shell is as wide as a hand is long, and from the feet on its left to those on its right it is nearly thirty centimetres.
+    /// As big as a large crab: from the feet on its left to those on its right it is a third of a metre.
     @Test func itIsAsBigAsACrab() throws {
         let figure = try crab(), all = extent(skin(figure, try #require(figure.clips["stand"]).pose(at: 0)))
-        #expect((0.25...0.31).contains(all.high.x - all.low.x) && (0.07...0.10).contains(all.high.y) && (0.15...0.24).contains(all.high.z - all.low.z), "\(all)")
+        #expect((0.31...0.37).contains(all.high.x - all.low.x) && (0.09...0.12).contains(all.high.y) && (0.17...0.23).contains(all.high.z - all.low.z), "\(all)")
         #expect(abs(all.high.x + all.low.x) < 0.012, "it does not stand over its place")
     }
 
@@ -90,7 +90,7 @@ struct CrabFigureTests {
                 worst = max(worst, simd_distance(a, b))
             }
         }
-        #expect(worst < 0.0022, "\(worst) m in a sixtieth of a round")
+        #expect(worst < 0.0028, "\(worst) m in a sixtieth of a round")
         #expect((0.42...0.75).contains(Double(down) / Double(steps * 8)), "\(down) of \(steps * 8)")
     }
 

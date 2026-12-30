@@ -140,14 +140,14 @@ struct GuideList: View {
     enum Mark: Equatable, Sendable {
         case symbol(String)
         /// The game's own, where there is no symbol for it.
-        case supplies, campfire, wood, axe, spear, meat, log, shelter, deer
+        case supplies, campfire, wood, axe, spear, meat, log, shelter, deer, crab
     }
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"),
          (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
@@ -184,6 +184,7 @@ struct GuideList: View {
         case .log: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).frame(width: 25).rotationEffect(.degrees(-16))
         case .shelter: LeanTo().frame(width: 23, height: 23)
         case .deer: Buck().frame(width: 25, height: 25)
+        case .crab: CrabAbove().frame(width: 20 * CrabAbove.shape, height: 20)
         }
     }
 }

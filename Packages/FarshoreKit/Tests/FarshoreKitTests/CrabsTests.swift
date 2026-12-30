@@ -247,6 +247,48 @@ struct CrabsTests {
         #expect(crabs.all[1].sunk == 0 && Self.beach.isWet(crabs.all[1].place))
     }
 
+    /// **Whoever only reached for it has not got it.** If they go away again it is off into the sea, as it would have been.
+    @Test func whoeverLetsGoOfItHasNotGotIt() {
+        var crabs = some(day: 3)
+        let at = crabs.all[1].place + SIMD2(1.0, 0)
+        crabs.reach(for: 1)
+        live(&crabs, from: at, seconds: 6) { _, _ in .zero }
+        #expect(crabs.all[1].isCaught && crabs.all[1].sunk == 0 && crabs.nearest(to: at, on: Self.beach) == nil)
+        crabs.letGo(1)
+        #expect(!crabs.all[1].isCaught && crabs.nearest(to: at, on: Self.beach)?.id == 1)
+        live(&crabs, from: at, seconds: 0.2) { _, _ in .zero }
+        #expect(isOff(crabs.all[1]) || threatens(crabs.all[1]), "\(crabs.all[1].doing)")
+        // One that they have not reached for, or have already, does not mind.
+        crabs.take(2)
+        let before = crabs.all
+        crabs.letGo(0)
+        crabs.letGo(2)
+        #expect(crabs.all == before)
+    }
+
+    /// **What comes down beside it sends it off**, a tree from farther away than a spear. An axe is nothing to it, and neither is anything while it is in the sand
+    /// or somebody has it.
+    @Test func whatComesDownBesideItSendsItOff() {
+        func hears(_ racket: DeerRules.Racket, _ away: Double, _ before: (inout Crabs) -> Void = { _ in }) -> Bool {
+            var crabs = some(day: 5)
+            before(&crabs)
+            crabs.hear(racket, at: crabs.all[1].place + SIMD2(away, 0), on: Self.beach)
+            let others = [crabs.all[0], crabs.all[2]].contains { isOff($0) }
+            #expect(!others, "\(racket), \(away) m")
+            return isOff(crabs.all[1])
+        }
+        #expect(hears(.spear, 0.3) && hears(.spear, 2.8) && !hears(.spear, 3.2))
+        #expect(hears(.tree, 11) && !hears(.tree, 13))
+        #expect(!hears(.chopping, 0.5))
+        let caught = hears(.tree, 0.3) { $0.reach(for: 1) }, hidden = hears(.tree, 0.3) { $0.take(1) }
+        #expect(!caught && !hidden)
+        // Nobody is there, so it goes to where the sea is nearest, and digs itself in.
+        var crabs = some(day: 5)
+        crabs.hear(.spear, at: crabs.all[1].place + SIMD2(0.4, 0), on: Self.beach)
+        pass(&crabs, 14)
+        #expect(crabs.all[1].sunk == 1 && depth(crabs.all[1]) > 0.8)
+    }
+
     /// Within reach is what is near enough and not too deep in the water.
     @Test func whatIsWithinReach() {
         var crabs = some([SIMD2(151.2, 180), SIMD2(151.2, 187)], day: 1)

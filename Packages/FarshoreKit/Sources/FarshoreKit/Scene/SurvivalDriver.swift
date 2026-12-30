@@ -177,6 +177,14 @@ public final class SurvivalDriver {
         return true
     }
 
+    /// And what there is on a crab. `false`, and nothing at all has changed, if there is no room for it, or if it could not be written down.
+    @discardableResult
+    func takeCrab(keep: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard PackRules.hasRoom(for: .meat, beside: belongings.carried), keep(CrabRules.meat) else { return false }
+        gain(CrabRules.meat)
+        return true
+    }
+
     /// They roast a piece of it on that fire, and eat it. `false`, and nothing at all has changed, if they have none, if they are not hungry,
     /// if it does not burn, or if it could not be written down that there is one less: `spend` does that.
     @discardableResult

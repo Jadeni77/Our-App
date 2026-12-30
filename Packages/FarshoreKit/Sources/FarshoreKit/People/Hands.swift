@@ -1052,8 +1052,8 @@ final class Hands {
 
     /// That is in their hand from now on, from where it lies.
     func take(_ grasp: Grasp) {
-        guard let work, let geometry = grasp.node.geometry else { return }
-        hold(geometry, grasp, lying: root.simdWorldTransform.inverse * grasp.node.simdWorldTransform, in: arms[work.what == .stone ? 1 : 0])
+        guard let work else { return }
+        hold(grasp.node.geometry, grasp, lying: root.simdWorldTransform.inverse * grasp.node.simdWorldTransform, in: arms[work.what == .stone ? 1 : 0])
     }
 
     private func drop() {
@@ -1203,7 +1203,8 @@ final class Hands {
         return simd_float4x4(translation: SIMD3(0, Making.measures(of: .spear).right - right, 0)) * simd_float4x4(diagonal: SIMD4(1, long, 1, 1))
     }
 
-    private func hold(_ geometry: SCNGeometry, _ grasp: Grasp, lying: simd_float4x4, in arm: Arm) {
+    /// - Parameter geometry: `nil` for what is alive. Whoever draws that asks where it is in their hand.
+    private func hold(_ geometry: SCNGeometry?, _ grasp: Grasp, lying: simd_float4x4, in arm: Arm) {
         drop()
         let hand = simd_float4x4(translation: joints.places[arm.hand]) * simd_float4x4(joints.turns[arm.hand]), within = hand.inverse * lying
         let columns = [within.columns.0, within.columns.1, within.columns.2].map { SIMD3($0.x, $0.y, $0.z) }, size = SIMD3(simd_length(columns[0]), simd_length(columns[1]), simd_length(columns[2]))

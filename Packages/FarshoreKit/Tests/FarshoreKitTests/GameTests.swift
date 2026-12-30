@@ -577,7 +577,7 @@ struct GameTests {
         let id = UUID(), log = LogName(tree: 3, n: 1)
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
                                                                      (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
-                                                                     (.takeMeat(4), .takeMeat(4)), (.roast(id), .roast(id))]
+                                                                     (.takeMeat(4), .takeMeat(4)), (.takeCrab(1), .takeCrab(1)), (.roast(id), .roast(id))]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
@@ -967,6 +967,18 @@ struct GameTests {
         game.putCardAway()
         #expect(game.settings.learned.contains(lesson) && game.isRunning)
         game.hear(news(water: 0.9, offer: offer, hour: 0))
+        #expect(game.card == nil)
+    }
+
+    /// Whoever runs after a crab has no time to read. What it is good for they are told when they have it.
+    @Test func whatACrabIsGoodForIsSaidWhenTheyHaveIt() {
+        let game = playing()
+        game.hear(news(offer: Offer(tap: .takeCrab(1)), hour: 0))
+        #expect(game.card == nil && game.isRunning)
+        game.hear(news(carried: Stock(meat: 1), hour: 0))
+        #expect(game.card == .meat && !game.isRunning)
+        game.putCardAway()
+        game.hear(news(carried: Stock(meat: 2), hour: 0.01))
         #expect(game.card == nil)
     }
 

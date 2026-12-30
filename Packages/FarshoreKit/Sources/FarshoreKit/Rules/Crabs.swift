@@ -57,11 +57,24 @@ struct Crabs: Sendable {
         }.min { simd_distance($0.place, place) < simd_distance($1.place, place) }
     }
 
-    /// Somebody is going to have that one.
+    /// Somebody reaches for that one.
     mutating func reach(for id: Int) { all[id].doing = .isCaught }
 
     /// And now they have it. The next one comes out of the sea a day later.
     mutating func take(_ id: Int) { (all[id].doing, all[id].speed, all[id].sunk) = (.hides(SessionClock.dayLength), 0, 1) }
+
+    /// Or they have gone away before they had it.
+    mutating func letGo(_ id: Int) { if all[id].isCaught { all[id].doing = .sits } }
+
+    /// Something comes down there. Whatever sits beside that is off.
+    mutating func hear(_ racket: DeerRules.Racket, at place: SIMD2<Double>, on shore: Shore) {
+        for i in all.indices where simd_distance(all[i].place, place) < CrabRules.shock(of: racket) {
+            switch all[i].doing {
+            case .sits, .feeds, .goes: flee(i, from: place, shore)
+            case .flees, .threatens, .isCaught, .hides: break
+            }
+        }
+    }
 
     // MARK: - One moment
 
