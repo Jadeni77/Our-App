@@ -99,6 +99,20 @@ import Testing
         }
     }
 
+    /// From its haunches it comes down before it goes on, and does not drop.
+    @Test func itComesDownFromItsHaunches() throws {
+        let body = try body(), marks = marker(body.model)
+        live(body, hare(.listens(0)), 2)
+        let high = marks(body).ear.y
+        var last = high, most: Float = 0
+        for _ in 0..<20 {
+            live(body, hare(.hops(SIMD2(60, 60))))
+            let now = marks(body).ear.y
+            (most, last) = (max(most, last - now), now)
+        }
+        #expect(high - last > 0.15 && most < 0.07, "\(high - last) m down, and \(most) m of that from one picture to the next")
+    }
+
     /// **It gets round as it sits down and lean again as it gets up**, and not from one picture to the next.
     @Test func itGetsRoundLittleByLittle() throws {
         let body = try body(), model = body.model
@@ -256,6 +270,26 @@ import Testing
                 let pelt = body.runs.root.isHidden ? body.sits : body.runs
                 #expect(body.node.isHidden == !isThere && (!isThere || pelt.near.isHidden == !isNear), "\(doing) at \(away) m")
             }
+        }
+    }
+
+    /// **Each of them has its own time.** Of several that do the same, no two do it in step, or nearly so.
+    @Test func eachOfThemHasItsOwnTime() throws {
+        for doing in [Hare.Doing.nibbles(99), .listens(99), .lies] {
+            let some = (0..<6).map { n in Hare(id: n, place: SIMD2(10 + Double(n) * 2, 20), heading: 0, doing: doing) }, nodes = try #require(HareNodes(some, in: .module))
+            // Once they have settled, for as long as the longest of what they do takes.
+            func go(_ seconds: Double) { nodes.show(some, seconds: seconds, eye: SIMD3(14, 5, 24), held: nil) { _ in 5 } }
+            for _ in 0..<30 { go(Self.picture) }
+            var apart: [[Int]: Double] = [:]
+            for _ in 0..<60 {
+                go(0.1)
+                let held = nodes.bodies.map { $0.runs.bones.map(\.simdOrientation) }
+                for n in 0..<6 {
+                    for other in 0..<n { apart[[other, n], default: 0] += Double(zip(held[other], held[n]).map { ($0 - $1).length }.max() ?? 0) }
+                }
+            }
+            let least = try #require(apart.min { $0.value < $1.value }), most = apart.values.max() ?? 0
+            #expect(least.value > most * 0.25, "\(doing): \(least.key) are only \(least.value / most) as far apart as others")
         }
     }
 

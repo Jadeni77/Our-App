@@ -223,6 +223,18 @@ struct GreeneryTests {
         #expect(asEver == much, "\(asEver) and not \(much)")
     }
 
+    /// Where several of them live round whoever looks, it is short in all of those places, and not only in the nearest.
+    @Test(arguments: Growing.allCases) func itIsShortInAllOfThosePlaces(_ kind: Growing) throws {
+        let last = SIMD2<Float>(8.5, 0), four = [SIMD2<Float>(-6, 0), SIMD2(-3, 6), SIMD2(-3, -6), last].map { Self.meadow + $0 }
+        func covered(_ lawns: [SIMD2<Float>]) throws -> Double {
+            let field = try Field(lawns: lawns)
+            field.only(kind.shape)
+            return try field.look(at: Self.meadow, wide: 22).covered(0..<1.5, of: last)
+        }
+        let much = try covered(four.dropLast()), short = try covered(four)
+        #expect(much > 0.02 && short < much / 2, "\(short) and not \(much)")
+    }
+
     /// Grass ends where rock begins, whichever way a cliff looks. It was asked to the east and
     /// to the south only how steep the ground is. Above a drop to the west it stood on the bare
     /// rock up to the edge, and above one to the east it left the ground bare long before.

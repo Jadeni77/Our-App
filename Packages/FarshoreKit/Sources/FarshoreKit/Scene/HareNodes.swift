@@ -14,7 +14,7 @@ final class HareNodes {
         guard let model = HareModel(in: bundle) else { return nil }
         let paint = (sits: Fur.material("hare-sits", in: bundle), runs: Fur.material("hare-runs", in: bundle))
         fur = paint
-        bodies = hares.map { HareBody(model, paint: paint, startingAt: Double($0.id) * 1.9) }
+        bodies = hares.map { HareBody(model, paint: paint, startingAt: Double($0.id) * 0.86) }
         for body in bodies { root.addChildNode(body.node) }
     }
 
