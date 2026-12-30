@@ -50,10 +50,9 @@ final class Props {
     /// Leaves, grass, flowers: anything cut out of a picture. `reach` is what
     /// `Shaders.plantShape` calls plantReach.
     func leafy(_ sheets: SCNMaterialProperty, shape: String, surface: String = Shaders.leaves, reach: SIMD4<Float>) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: surface, geometry: shape, lighting: Shaders.leafLight)
         material.lightingModel = .lambert
         material.isDoubleSided = true
-        material.shaderModifiers = [.geometry: shape, .surface: surface, .lightingModel: Shaders.leafLight, .fragment: Shaders.outdoors]
         material.setValue(sheets, forKey: "leafSheets")
         return alive(material, reach)
     }
@@ -103,17 +102,17 @@ final class Props {
 
     /// Meat, as it is out of the sack. How brown it is has to be said: see `Harness.roast`.
     func roast() -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: Shaders.roast, geometry: Shaders.carriedShape)
         material.lightingModel = .physicallyBased
         material.setValue(noise, forKey: "roastNoise")
         for key in ["roastLook", "personSun"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: key) }
-        return IslandLook.outdoors(material, surface: Shaders.roast, geometry: Shaders.carriedShape)
+        return material
     }
 
     func berries(reach: SIMD4<Float>) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: Shaders.berries, geometry: Shaders.plantShape)
         material.lightingModel = .physicallyBased
-        return alive(IslandLook.outdoors(material, surface: Shaders.berries, geometry: Shaders.plantShape), reach)
+        return alive(material, reach)
     }
 
     /// Takes in a material made elsewhere that reads the wind and the camera.
@@ -125,7 +124,7 @@ final class Props {
     }
 
     private func painted(_ stuff: Stuff, surface: String, shape: String, isLoose: Bool = false) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: surface, geometry: shape)
         material.lightingModel = .physicallyBased
         let sheets = stuff == .wood ? wood : stone
         material.setValue(sheets.colors, forKey: "solidColors")
@@ -133,7 +132,7 @@ final class Props {
         var look = stuff == .wood ? SIMD4(0.35, 0.12, seaLevel, 0) : SIMD4(0.75, 0.62, seaLevel, 0)
         if isLoose { look = SIMD4(0, stuff == .wood ? 0.3 : 0.5, seaLevel, 1.5) }
         material.setValue(NSValue(scnVector4: SCNVector4(look)), forKey: "solidLook")
-        return IslandLook.outdoors(material, surface: surface, geometry: shape)
+        return material
     }
 
     /// One frame. `player` is where the leaves have to part for the camera.

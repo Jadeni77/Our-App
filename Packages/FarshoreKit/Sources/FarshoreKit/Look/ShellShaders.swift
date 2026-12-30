@@ -3,11 +3,11 @@ import SceneKit
 /// What a crab is made of, as far as one can see. It has just come out of the sea.
 enum Shell {
     static func material(in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: Shaders.shell, geometry: Shaders.personShape)
         material.name = "crab"
         material.lightingModel = .physicallyBased
         material.setValue(Textures.property(Textures.color("crab", in: bundle)), forKey: "shellColor")
-        return IslandLook.outdoors(material, surface: Shaders.shell, geometry: Shaders.personShape)
+        return material
     }
 }
 

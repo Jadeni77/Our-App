@@ -521,15 +521,15 @@ final class Person {
 
     /// A colour, how it is folded, and wet up to where the water has been.
     static func paint(_ name: String, as stuff: Stuff, in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial(), isHair = stuff == .hair
+        let isCloth = stuff == .cloth, isHair = stuff == .hair
+        let material = IslandLook.outdoors(surface: isCloth ? Shaders.cloth : Shaders.person, geometry: isCloth ? Shaders.clothShape : Shaders.personShape)
         material.lightingModel = .physicallyBased
         material.setValue(Textures.property(Textures.color(name, isHair ? "png" : "jpg", in: bundle)), forKey: "personColor")
         material.setValue(Textures.property(isHair ? nil : Textures.data(name + "-n", in: bundle)), forKey: "personShape")
         material.setValue(NSValue(scnVector4: SCNVector4(isHair ? 1 : 0, -1000, 0, 0)), forKey: "personLook")
         // Nowhere, until somebody says.
         material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
-        return stuff == .cloth ? IslandLook.outdoors(material, surface: Shaders.cloth, geometry: Shaders.clothShape)
-            : IslandLook.outdoors(material, surface: Shaders.person, geometry: Shaders.personShape)
+        return material
     }
 }
 

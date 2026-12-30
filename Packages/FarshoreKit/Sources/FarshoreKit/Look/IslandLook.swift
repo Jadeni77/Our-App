@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SceneKit
 import UIKit
 
@@ -7,21 +8,27 @@ import UIKit
 /// What *time of day* does to it is `SkyState`'s; this is everything that does
 /// not change with the hour.
 public enum IslandLook {
-    /// Laid over every solid material outdoors, so that distance fades into
-    /// the same sky the dome draws. See `Shaders.outdoors`.
-    static func outdoors(_ material: SCNMaterial, surface: String? = nil,
-                         geometry: String? = nil, last: String = Shaders.outdoors) -> SCNMaterial {
+    /// A new material for something outdoors: distance fades into the same sky the dome draws. See `Shaders.outdoors`.
+    static func outdoors(surface: String? = nil, geometry: String? = nil, lighting: String? = nil, last: String = Shaders.outdoors) -> SCNMaterial {
         var parts: [SCNShaderModifierEntryPoint: String] = [.fragment: last]
-        parts[.surface] = surface
-        parts[.geometry] = geometry
-        material.shaderModifiers = parts
-        return material
+        (parts[.surface], parts[.geometry], parts[.lightingModel]) = (surface, geometry, lighting)
+        return kinds.withLockUnchecked { kinds in
+            if kinds[parts] == nil {
+                let first = SCNMaterial()
+                first.shaderModifiers = parts
+                kinds[parts] = first
+            }
+            return kinds[parts]!.copy() as! SCNMaterial
+        }
     }
+    /// One material of each kind, that nobody gets. SceneKit reads a shader from beginning to end for every material that it is given to, and there
+    /// are some seventy of them on an island. A copy has been read.
+    private static let kinds = OSAllocatedUnfairLock<[[SCNShaderModifierEntryPoint: String]: SCNMaterial]>(uncheckedState: [:])
 
     /// The ground: sand, meadow, forest floor and rock, laid by height, slope
     /// and the cover map, on one material for the whole island.
     static func groundMaterial(for terrain: Terrain, in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = outdoors(surface: Shaders.ground, last: Shaders.seabed)
         material.lightingModel = .physicallyBased
         material.name = "ground"
         let layers = ["sand", "grass", "soil", "rock"].map { "ground-" + $0 }
@@ -33,26 +40,26 @@ public enum IslandLook {
         material.setValue(SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any), forKey: "gHeights")
         // No shelter, until somebody says.
         material.setValue(Floor.columns([]), forKey: "gFloors")
-        return outdoors(material, surface: Shaders.ground, last: Shaders.seabed)
+        return material
     }
 
     /// The floor of the sea where it lies too deep for anybody to see what it is like. It has a colour and nothing else, and takes next to no time to draw.
     /// As ground it took up to half as long again as all the rest of the picture.
     static func seabedMaterial() -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = outdoors(last: Shaders.seabed)
         material.lightingModel = .constant
         material.name = "seabed"
         material.diffuse.contents = UIColor.black
-        return outdoors(material, last: Shaders.seabed)
+        return material
     }
 
     /// A plain material for things built in code.
     static func plain(_ color: UIColor, roughness: Double) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = outdoors()
         material.lightingModel = .physicallyBased
         material.diffuse.contents = color
         material.roughness.contents = roughness
-        return outdoors(material)
+        return material
     }
 
     /// Stops added to every hour of the day. The one dial for "the whole game

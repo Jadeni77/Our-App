@@ -368,11 +368,9 @@ final class Meadow {
     private static let nowhere = SIMD4<Float>(0, 0, -10, 0)
 
     private static func bladed() -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: Shaders.blade, geometry: Shaders.bladeShape, lighting: Shaders.leafLight)
         material.lightingModel = .lambert
         material.isDoubleSided = true
-        material.shaderModifiers = [.geometry: Shaders.bladeShape, .surface: Shaders.blade,
-                                    .lightingModel: Shaders.leafLight, .fragment: Shaders.outdoors]
         return material
     }
 

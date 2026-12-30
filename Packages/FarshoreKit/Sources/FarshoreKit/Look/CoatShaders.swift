@@ -3,14 +3,14 @@ import SceneKit
 /// What a deer wears: hair for the most part, and horn, antler, a nose and two eyes.
 enum Coat {
     static func material(in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: Shaders.coat, geometry: Shaders.personShape)
         material.name = "coat"
         material.lightingModel = .physicallyBased
         material.setValue(Textures.property(Textures.color("deer", in: bundle)), forKey: "coatColor")
         material.setValue(Textures.property(Textures.data("deer-n", in: bundle)), forKey: "coatShape")
         // Nowhere, until somebody says.
         for light in ["coatSun", "coatGround"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: light) }
-        return IslandLook.outdoors(material, surface: Shaders.coat, geometry: Shaders.personShape)
+        return material
     }
 }
 
