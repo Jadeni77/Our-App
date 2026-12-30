@@ -14,8 +14,10 @@ struct DeerGround {
     static let body = 0.32
     /// The steepest ground that it stands about on, in metres up for every one along. It gets on wherever whoever is after it can go.
     static let level = 0.8, steepest = LocomotionRules.steepest
-    /// Metres of water that it goes through, and metres that it gets over with one step, whatever is in between.
-    private static let wading = 0.15, stride = 0.7
+    /// Metres that it gets over with one step, whatever is in between.
+    private static let stride = 0.7
+    /// How much room whoever goes there takes up, and metres of water that they go through. A deer, if nobody says anything else.
+    var body = Self.body, wading = 0.15
     /// Metres that they keep away from where somebody lives as they go about, and as they stay somewhere: from there they do not mind what goes on at a camp.
     static let shy = 36.0, afar = 56.0
 
@@ -24,7 +26,7 @@ struct DeerGround {
     func canStand(_ at: SIMD2<Double>, steepest: Double = level) -> Bool { depth(at) <= 0 && steepness(at) < steepest }
 
     /// Metres of water there, beyond those that it goes through.
-    private func depth(_ at: SIMD2<Double>) -> Double { terrain.definition.seaLevel - Self.wading - terrain.height(atX: at.x, z: at.y) }
+    private func depth(_ at: SIMD2<Double>) -> Double { terrain.definition.seaLevel - wading - terrain.height(atX: at.x, z: at.y) }
     private func steepness(_ at: SIMD2<Double>) -> Double { terrain.steepness(atX: at.x, z: at.y, within: 0.6) }
 
     func isClear(_ at: SIMD2<Double>, _ radius: Double) -> Bool { obstacles.isClear(x: at.x, z: at.y, radius: radius) }
@@ -64,7 +66,7 @@ struct DeerGround {
         while gone <= far {
             let there = at + way * gone, steep = steepness(there)
             if steep >= Self.level, level == nil { level = gone - Self.stride }
-            guard steep < Self.steepest, depth(there) <= 0, isClear(there, Self.body + 0.12) else { return (gone - Self.stride, level ?? gone - Self.stride) }
+            guard steep < Self.steepest, depth(there) <= 0, isClear(there, body + 0.12) else { return (gone - Self.stride, level ?? gone - Self.stride) }
             gone += Self.stride
         }
         return (far, level ?? far)
@@ -74,7 +76,7 @@ struct DeerGround {
     /// - Parameter ahead: which way it is looking. It does not go sideways: rather than that it stays where it is, and wheels round.
     func step(from was: SIMD2<Double>, by move: SIMD2<Double>, facing ahead: SIMD2<Double>) -> SIMD2<Double> {
         for (way, _) in LocomotionRules.ways(round: move) {
-            let end = obstacles.step(from: was, to: was + way, body: Self.body), gone = end - was, far = simd_length(gone)
+            let end = obstacles.step(from: was, to: was + way, body: body), gone = end - was, far = simd_length(gone)
             guard far > 0, simd_dot(gone / far, ahead) > 0.71 else { continue }
             // A strip that is narrower than its stride it steps over. `room` looks once in every stride, and mostly does not see one either.
             if [0, Self.stride / 2, Self.stride].contains(where: { canStand(end + gone / far * $0, steepest: Self.steepest) }) { return end }
