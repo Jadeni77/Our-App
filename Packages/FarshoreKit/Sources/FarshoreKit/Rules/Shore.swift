@@ -20,15 +20,26 @@ struct Shore {
         (sea + 0.04...sea + 0.4).contains(ground(at)) && terrain.steepness(atX: at.x, z: at.y, within: 0.5) < 0.45 && obstacles.isClear(x: at.x, z: at.y, radius: CrabRules.room)
     }
 
-    /// The nearest place in the sea that is deep enough for a crab, straight ahead from there and with nothing in the way.
+    /// Whether there is nothing that a crab would have to be in.
+    func isFree(_ at: SIMD2<Double>) -> Bool { obstacles.isClear(x: at.x, z: at.y, radius: CrabRules.body) }
+    /// And whether that is so all the way from one place to another.
+    func isFree(from start: SIMD2<Double>, to end: SIMD2<Double>) -> Bool {
+        let steps = (simd_distance(start, end) / 0.1).rounded(.up)
+        return stride(from: 0, through: steps, by: 1).allSatisfy { isFree(start + (end - start) * ($0 / max(steps, 1))) }
+    }
+
+    /// The nearest place in the sea that is deep enough for a crab, straight ahead from there and with nothing in the way. Out of what has been put on top of
+    /// it, it gets in any direction.
     /// - Parameter somebody: it does not go right past them if there is another way.
     func wayOut(from place: SIMD2<Double>, past somebody: SIMD2<Double>?) -> SIMD2<Double>? {
         var best: (spot: SIMD2<Double>, far: Double)?
         for k in 0..<32 {
             let angle = Double(k) * .pi / 16, way = SIMD2(sin(angle), cos(angle))
+            var isOut = false
             for step in 0...40 {
-                let far = 0.25 * Double(step), spot = place + way * far, high = ground(spot) - sea
-                guard high < 0.7, obstacles.isClear(x: spot.x, z: spot.y, radius: CrabRules.body) else { break }
+                let far = 0.25 * Double(step), spot = place + way * far, high = ground(spot) - sea, isFree = isFree(spot)
+                isOut = isOut || isFree
+                guard high < 0.7, isFree || !isOut else { break }
                 guard high < -CrabRules.deep else { continue }
                 var long = far
                 if let somebody {

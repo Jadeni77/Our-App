@@ -32,20 +32,23 @@ struct Crabs: Sendable {
             let heading = random.nextDouble() * 2 * .pi, again = 1 + 5 * random.nextDouble()
             minds.append(Mind(random: random, again: again))
             all.append(Crab(id: n, place: home, heading: heading))
-            all[n].place = spot(for: n, on: shore) ?? home
+            if let spot = spot(for: n, on: shore) { all[n].place = spot.place } else { stayAway(n) }
         }
     }
 
-    /// Wet sand round its place. If there is no room on it, because somebody has built something there, it is some way off.
-    private mutating func spot(for i: Int, on shore: Shore) -> SIMD2<Double>? {
+    /// Wet sand round its place, with a way into the sea. If there is no room on it, because somebody has built something there, it is some way off.
+    /// - Returns: that, and where the way ends. `nil` if there is something everywhere.
+    private mutating func spot(for i: Int, on shore: Shore) -> (place: SIMD2<Double>, sea: SIMD2<Double>)? {
         for wide in [CrabRules.wide, 3 * CrabRules.wide] {
             for _ in 0..<60 {
                 let way = minds[i].random.nextDouble() * 2 * .pi, spot = homes[i] + SIMD2(sin(way), cos(way)) * (wide * minds[i].random.nextDouble().squareRoot())
-                if shore.isWet(spot) { return spot }
+                if shore.isWet(spot), let sea = shore.wayOut(from: spot, past: nil) { return (spot, sea) }
             }
         }
         return nil
     }
+    /// It is under the sand in the sea, and looks again after a while.
+    private mutating func stayAway(_ i: Int) { (all[i].doing, all[i].speed, all[i].sunk) = (.hides(span(CrabRules.hiding, i)), 0, 1) }
 
     // MARK: - Somebody takes one
 
@@ -82,6 +85,7 @@ struct Crabs: Sendable {
     mutating func step(_ seconds: Double, near somebody: Wildlife.Somebody?, on shore: Shore) {
         for i in all.indices {
             minds[i].shy = max(minds[i].shy - seconds, 0)
+            escape(i, shore)
             if let somebody { notice(i, somebody, seconds, shore) }
             live(i, somebody?.place, seconds, shore)
         }
@@ -100,8 +104,16 @@ struct Crabs: Sendable {
         }
     }
 
+    /// Somebody has built something right on top of it. It does not stay in there.
+    private mutating func escape(_ i: Int, _ shore: Shore) {
+        switch all[i].doing {
+        case .sits, .feeds: if !shore.isFree(all[i].place) { flee(i, from: nil, shore) }
+        case .goes, .flees, .threatens, .isCaught, .hides: break
+        }
+    }
+
     /// Off into the sea. If there is no way there, it does what it can.
-    private mutating func flee(_ i: Int, from somebody: SIMD2<Double>, _ shore: Shore) {
+    private mutating func flee(_ i: Int, from somebody: SIMD2<Double>?, _ shore: Shore) {
         minds[i].look = 0.3
         all[i].doing = shore.wayOut(from: all[i].place, past: somebody).map { .flees($0) } ?? .threatens(0)
     }
@@ -129,14 +141,18 @@ struct Crabs: Sendable {
             all[i].doing = .threatens(long + seconds)
             guard long + seconds >= CrabRules.threat else { return }
             minds[i].shy = CrabRules.courage
-            if let somebody { flee(i, from: somebody, shore) } else { all[i].doing = .sits }
+            // Whoever has gone away in the meantime is nobody to run from.
+            let isThere = somebody.map { simd_distance($0, all[i].place) < CrabRules.reach(speed: LocomotionRules.walkSpeed) } ?? false
+            if isThere { flee(i, from: somebody, shore) } else { all[i].doing = .sits }
         case .isCaught:
             if let somebody { all[i].face(somebody, seconds: seconds) } else { all[i].stop(seconds) }
         case .hides(let left):
             all[i].stop(seconds)
             all[i].doing = .hides(max(left - seconds, 0))
             guard left <= seconds, all[i].sunk == 1, somebody.map({ simd_distance($0, homes[i]) > CrabRules.alone }) ?? true else { return }
-            all[i].doing = .goes(spot(for: i, on: shore) ?? homes[i])
+            guard let spot = spot(for: i, on: shore) else { return stayAway(i) }
+            // Nobody sees where in the sand it is. It comes out where nothing is between the sea and its place, whatever has been built since.
+            (all[i].place, all[i].doing) = (spot.sea, .goes(spot.place))
         }
     }
 
@@ -148,7 +164,7 @@ struct Crabs: Sendable {
             all[i].doing = .feeds(0)
         } else if dice < 0.8 {
             let way = minds[i].random.nextDouble() * 2 * .pi, goal = all[i].place + SIMD2(sin(way), cos(way)) * span(CrabRules.stretch, i)
-            if shore.isWet(goal), simd_distance(goal, homes[i]) < CrabRules.wide { all[i].doing = .goes(goal) }
+            if shore.isWet(goal), simd_distance(goal, homes[i]) < CrabRules.wide, shore.isFree(from: all[i].place, to: goal) { all[i].doing = .goes(goal) }
         }
     }
 
