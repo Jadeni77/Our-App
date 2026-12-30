@@ -194,20 +194,60 @@ struct GullsTests {
 
     /// They are heard by day, not all the time, and it is one of them that calls: it does so where it stands, or as it flies.
     @Test func whoeverIsHeardIsThere() {
-        var gulls = some(day: 5), calls: [(at: SIMD2<Double>, second: Double)] = [], second = 0.0, isTrue = true
+        var gulls = some(day: 5), calls: [(at: SIMD2<Double>, second: Double)] = [], busy: [Gull.Doing] = [], second = 0.0, isTrue = true
         for _ in 0..<(30 * 900) {
+            let was = gulls.all
             for noise in gulls.step(Self.picture, hour: Self.noon, near: nil, on: Self.beach) where noise.what == .gull {
                 let one = gulls.all.min { simd_distance($0.place, noise.at) < simd_distance($1.place, noise.at) }
                 let isCaller = one.map { one in if case .calls(let long) = one.doing { long < 0.05 } else { one.isAloft } } ?? false
                 isTrue = isTrue && isCaller && one.map { simd_distance($0.place, noise.at) < 0.5 } == true
+                // With its bill in the sand or on its way somewhere none of them does.
+                if let one, !one.isAloft, let before = was.first(where: { $0.id == one.id }), before.doing != .stands { busy.append(before.doing) }
                 calls.append((noise.at, second))
             }
             second += Self.picture
         }
         #expect((12...45).contains(calls.count), "\(calls.count) in a quarter of an hour")
-        #expect(isTrue)
+        #expect(isTrue && busy.isEmpty, "\(busy)")
         let quiet = zip(calls, calls.dropFirst()).map { $1.second - $0.second }.max() ?? 0
         #expect((35...100).contains(quiet), "\(quiet) s")
+    }
+
+    /// **Now and then another one answers**, a moment later. For no other reason do two of them call so soon after each other.
+    @Test func anotherOneAnswers() {
+        var calls = 0, answers = 0
+        for day in 1...12 {
+            var gulls = some(day: day), last = -99.0, second = 0.0
+            for _ in 0..<(30 * 900) {
+                for noise in gulls.step(Self.picture, hour: Self.noon, near: nil, on: Self.beach) where noise.what == .gull {
+                    if (1.4...3.6).contains(second - last) { answers += 1 } else { calls += 1 }
+                    last = second
+                }
+                second += Self.picture
+            }
+        }
+        #expect(calls > 120 && (0.2...0.5).contains(Double(answers) / Double(calls)), "\(answers) answers to \(calls) calls")
+    }
+
+    /// **Whichever way one of them has come, it turns round into the wind when it stands**, more or less.
+    @Test func theyComeRoundIntoTheWind() {
+        let into = atan2(-Breeze.way.x, -Breeze.way.y)
+        func off(_ one: Gull) -> Double { abs((one.heading - into).remainder(dividingBy: 2 * .pi)) }
+        var turned = 0, astray = 0.0
+        for day in 1...3 {
+            var gulls = some(day: day), stood: [Int: (seconds: Double, first: Double)] = [:]
+            pass(&gulls, 600) { gulls in
+                for one in gulls.all {
+                    guard one.doing == .stands else { stood[one.id] = nil; continue }
+                    let before = stood[one.id] ?? (0, off(one))
+                    stood[one.id] = (before.seconds + Self.picture, before.first)
+                    guard before.seconds > 3 else { continue }
+                    astray = max(astray, off(one))
+                    if before.first > 1.5, before.seconds < 3 + 1.5 * Self.picture { turned += 1 }
+                }
+            }
+        }
+        #expect(turned > 10 && astray < 1.3, "\(turned) of them had to turn round, and one stands \(astray) rad from the wind")
     }
 
     /// The same day goes the same way, and another one does not.
@@ -238,6 +278,22 @@ struct GullsTests {
             #expect(then < reach.flies * 1.16 && then > reach.flies * 0.8, "day \(day): it flies at \(then) m")
             #expect(nearest > reach.flies * 0.55, "day \(day): \(nearest) m")
         }
+    }
+
+    /// One of them is more watchful than another: they do not all look up at the same distance.
+    @Test func someAreMoreWatchfulThanOthers() {
+        let slow = 0.5, reach = GullRules.reach(speed: slow).looks
+        var shares: [Double] = []
+        for day in 1...12 {
+            var gulls = some(day: day), seen: Set<Int> = []
+            let middle = home(of: gulls)
+            live(&gulls, from: middle + SIMD2(30, 0), seconds: 60) { gulls, at in
+                for one in gulls.all where one.isStanding && one.minds != nil && seen.insert(one.id).inserted { shares.append(simd_distance(one.place, at) / reach) }
+                return seen.count > 2 ? nil : simd_normalize(middle - at) * slow
+            }
+        }
+        #expect(shares.count > 30 && shares.allSatisfy { $0 < 1.16 }, "\(shares.count) of them, from \(shares.max() ?? 0) times as far as the rules have it")
+        #expect(shares.filter { $0 > 1.05 }.count > 5 && shares.filter { $0 < 0.95 }.count > 5, "\(shares)")
     }
 
     /// **Nobody comes near without being noticed**, whatever one of them is at just then. It looks at them for as long as they are there, wherever they go, and
@@ -384,6 +440,40 @@ struct GullsTests {
             #expect(since > 6, "they have not all gone")
             #expect(nearest > 5, "day \(day): \(nearest) m from somebody at \(side)")
         }
+    }
+
+    /// **In a fright they are faster** than when they fly because they like to, and after some seconds they have got over it.
+    @Test func inAFrightTheyAreFaster() {
+        var (calm, fright, after) = (0.0, 0.0, 0.0)
+        for day in 1...6 {
+            var gulls = some(day: day), second = 0.0
+            pass(&gulls, 240) { for one in $0.all where one.isAloft { calm = max(calm, one.speed) } }
+            gulls.hear(.tree, at: home(of: gulls) + SIMD2(10, 0))
+            pass(&gulls, 20) { gulls in
+                second += Self.picture
+                for one in gulls.all where one.isAloft { if second > 13 { after = max(after, one.speed) } else { fright = max(fright, one.speed) } }
+            }
+        }
+        #expect(fright > calm + 1, "\(fright) m/s, and \(calm) m/s otherwise")
+        #expect(after > 5 && after < calm + 0.2, "\(after) m/s later on")
+    }
+
+    /// **It leaps off the ground**: from its first moment in the air on it goes up and ahead, and does not have to begin with either.
+    @Test func itLeapsOffTheGround() {
+        var least = (up: 9.0, ahead: 9.0), leaps = 0
+        for day in 1...4 {
+            var gulls = some(day: day), from: [Int: Gull] = [:]
+            pass(&gulls, 300) { gulls in
+                for one in gulls.all {
+                    guard case .flies(let long) = one.doing else { from[one.id] = nil; continue }
+                    if long == 0 { from[one.id] = one }
+                    guard let first = from[one.id], long > 0.18 else { continue }
+                    (least.up, least.ahead, leaps) = (min(least.up, one.height - first.height), min(least.ahead, simd_distance(one.place, first.place)), leaps + 1)
+                    from[one.id] = nil
+                }
+            }
+        }
+        #expect(leaps > 10 && least.up > 0.38 && least.ahead > 0.25, "\(leaps) times: \(least.up) m up and \(least.ahead) m ahead in a fifth of a second")
     }
 
     /// **They settle again somewhere else**, on the sand, far from whoever has frightened them.
@@ -714,7 +804,7 @@ struct GullsTests {
             #expect(worst.gone < GullRules.flight + 1.7, "day \(day): \(worst.gone) m/s")
             #expect(worst.up < 7, "day \(day): \(worst.up) m/s up or down")
             #expect(worst.turned < 2.4 && worst.wheeled < 9, "day \(day): \(worst.turned) and \(worst.wheeled) radians a second")
-            #expect(worst.bank <= GullRules.steepest + 1e-9)
+            #expect(worst.bank > 0.3 && worst.bank < 0.75, "day \(day): it leans over by \(worst.bank) radians")
             #expect(worst.low > 0.2, "day \(day): \(worst.low) m over the ground")
             #expect(worst.cruising.0 > 4 && worst.cruising.1 < 18, "day \(day): \(worst.cruising)")
             #expect(worst.near > 0.6, "day \(day): \(worst.near) m from each other")
