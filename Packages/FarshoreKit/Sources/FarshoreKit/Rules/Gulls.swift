@@ -67,7 +67,7 @@ struct Gulls: Sendable {
                 let level = 7 + 1.9 * Double(k) + 0.6 * random.nextDouble(), sand = flock.places[place].sand
                 minds.append(Mind(random: random, nerves: nerves, stance: stance, again: again, level: level))
                 all.append(Gull(id: id, flock: n, place: sand, height: 0, heading: Self.windward + stance))
-                all[id].place = spot(for: id, near: sand, within: Self.wide, on: shore) ?? sand
+                all[id].place = spot(for: id, near: sand, on: shore) ?? sand
                 all[id].height = shore.ground(all[id].place)
             }
             // One of them is up already, somewhere on its round.
@@ -97,16 +97,44 @@ struct Gulls: Sendable {
     private static let wide = 3.6
 
     /// Sand somewhere round there, with room on it for one more.
-    private mutating func spot(for i: Int, near middle: SIMD2<Double>, within far: Double, on shore: Shore) -> SIMD2<Double>? {
-        let others = all.indices.filter { $0 != i }.map { minds[$0].spot ?? goal($0) }
+    /// - Parameter isRight: what else it has to be.
+    private mutating func spot(for i: Int, near middle: SIMD2<Double>, on shore: Shore, where isRight: (SIMD2<Double>) -> Bool = { _ in true }) -> SIMD2<Double>? {
+        let others = all.indices.filter { $0 != i }.flatMap(taken)
         for _ in 0..<40 {
-            let way = minds[i].random.nextDouble() * 2 * .pi, spot = middle + SIMD2(sin(way), cos(way)) * (far * minds[i].random.nextDouble().squareRoot())
-            if shore.isSand(spot), others.allSatisfy({ simd_distance($0, spot) > GullRules.apart }) { return spot }
+            let way = minds[i].random.nextDouble() * 2 * .pi, spot = middle + SIMD2(sin(way), cos(way)) * (Self.wide * minds[i].random.nextDouble().squareRoot())
+            if shore.isSand(spot), isRight(spot), others.allSatisfy({ simd_distance($0, spot) > GullRules.apart }) { return spot }
         }
         return nil
     }
-    /// Where it will be standing in a moment.
-    private func goal(_ i: Int) -> SIMD2<Double> { if case .walks(let goal) = all[i].doing { goal } else { all[i].place } }
+
+    /// The sand that one of them takes up, now and in a moment: all of the way that it walks, and where it comes down with the last few metres before that,
+    /// where it is low.
+    private func taken(by i: Int) -> [SIMD2<Double>] {
+        let from: SIMD2<Double>, to: SIMD2<Double>
+        switch all[i].doing {
+        case .walks(let goal): (from, to) = (all[i].place, goal)
+        case .flies: return [minds[i].spot].compactMap { $0 }
+        case .lands(let descent):
+            to = SIMD2(descent.to.x, descent.to.z)
+            let way = all[i].place - to
+            from = to + way * min(Self.low / max(simd_length(way), 1e-6), 1)
+        default: return [all[i].place]
+        }
+        return (0...6).map { from + (to - from) * Double($0) / 6 }
+    }
+    /// Metres before its feet are on the sand: so low that it would brush against one that stands there.
+    private static let low = 4.0
+
+    /// Whether nothing on the way from there to there is taken by another one.
+    private func isFree(_ i: Int, from: SIMD2<Double>, to goal: SIMD2<Double>) -> Bool {
+        let way = goal - from, long = max(simd_length_squared(way), 1e-9)
+        return all.indices.allSatisfy { k in
+            k == i || taken(by: k).allSatisfy { other in
+                let along = min(max(simd_dot(other - from, way) / long, 0), 1)
+                return simd_distance(from + way * along, other) > GullRules.passing
+            }
+        }
+    }
 
     // MARK: - One moment
 
@@ -160,25 +188,12 @@ struct Gulls: Sendable {
                 (all[i].doing, all[i].minds, minds[i].again) = (.stands, nil, 1 + 2 * minds[i].random.nextDouble())
             } else if long > 1.3, let somebody, away < (looks + flies) / 2 {
                 // It would rather walk than fly.
-                let way = (place - somebody.place) / max(away, 0.1), goal = place + way * 1.6
-                if shore.isSand(goal) { all[i].doing = .walks(goal) }
+                all[i].doing = .walks(place + (place - somebody.place) / max(away, 0.1) * 1.6)
             }
         case .walks where all[i].minds != nil: break
         default:
             guard away < looks, let somebody else { return }
             (all[i].doing, all[i].minds) = (.looks(0), somebody.place)
-        }
-    }
-
-    /// Whether none of the others is on its way there.
-    private func isFree(_ i: Int, on goal: SIMD2<Double>) -> Bool {
-        let from = all[i].place, way = goal - from, long = max(simd_length(way), 1e-6)
-        return all.indices.allSatisfy { k in
-            guard k != i, !all[k].isAloft else { return true }
-            return [all[k].place, self.goal(k)].allSatisfy { other in
-                let along = min(max(simd_dot(other - from, way) / (long * long), 0), 1)
-                return simd_distance(from + way * along, other) > 0.65 || simd_distance(from, other) < 0.65
-            }
         }
     }
 
@@ -189,6 +204,10 @@ struct Gulls: Sendable {
             all[k].minds = place
             guard k != i else { continue }
             minds[k].alarm = min(minds[k].alarm ?? 1, 0.08 + min(0.06 * simd_distance(all[k].place, first), 0.3) + 0.17 * minds[k].random.nextDouble())
+        }
+        // And one that is just coming down to them.
+        for k in all.indices where all[k].flock == n {
+            if case .lands(let descent) = all[k].doing, descent.left > Self.late { turnBack(k, from: place) }
         }
         plans[n].scare = place
         // Up there they complain about it.
@@ -290,7 +309,7 @@ struct Gulls: Sendable {
         minds[i].again = 2 + 6 * minds[i].random.nextDouble()
         let dice = minds[i].random.nextDouble(), home = flocks[all[i].flock].places[plans[all[i].flock].place].sand
         if dice < 0.35 {
-            guard let goal = spot(for: i, near: home, within: Self.wide, on: shore), simd_distance(goal, all[i].place) < 3, isFree(i, on: goal) else { return }
+            guard let goal = spot(for: i, near: home, on: shore), simd_distance(goal, all[i].place) < 3, isFree(i, from: all[i].place, to: goal) else { return }
             all[i].doing = .walks(goal)
         } else if dice < 0.65 {
             all[i].doing = .pecks(0)
@@ -330,14 +349,14 @@ struct Gulls: Sendable {
         minds[i].left = long.lowerBound + (long.upperBound - long.lowerBound) * minds[i].random.nextDouble()
     }
 
-    /// Which way it wants to go, so many seconds after its feet have left the ground: away first, and then round and round.
+    /// Which way it wants to go, so many seconds after its feet have left the ground: out over the sea first, and then round and round.
     private func course(_ i: Int, _ long: Double) -> Double {
         let one = all[i], plan = plans[one.flock], off = one.place - flocks[one.flock].places[plan.place].sea, radius = minds[i].radius
         guard long < 2.4 else { return atan2(off.x, off.y) + plan.side * (.pi / 2 + atan(2.5 * (simd_length(off) - radius) / radius)) }
         guard let scare = one.minds else { return minds[i].out }
         // Not back over the land, wherever somebody comes from: there are trees.
         let away = atan2(one.place.x - scare.x, one.place.y - scare.y), aside = (away - minds[i].out).remainder(dividingBy: 2 * .pi)
-        return minds[i].out + min(max(aside, -1.2), 1.2)
+        return minds[i].out + min(max(aside, -0.8), 0.8)
     }
 
     private mutating func fly(_ i: Int, _ long: Double, _ seconds: Double, _ isDay: Bool, _ somebody: Wildlife.Somebody?, _ shore: Shore) {
@@ -349,8 +368,10 @@ struct Gulls: Sendable {
         }
         // Lower, but still one above the other, once it means to come down.
         let isComing = minds[i].left <= 0 && long > 6, level = shore.sea + (isComing ? 4.6 + 0.35 * (minds[i].level - 7) : minds[i].level)
-        all[i].fly(course(i, long), to: level, at: all[i].minds == nil ? GullRules.cruise : GullRules.flight, up: long < 1.5 ? 3.4 : 2.2,
-                   seconds: seconds, isBeating: minds[i].isBeating)
+        let course = course(i, long), off = (course - all[i].heading).remainder(dividingBy: 2 * .pi)
+        // It is slow for as long as it has to turn round: the faster it is, the wider it goes, and behind the beach there are trees.
+        let pace = abs(off) > 1 ? GullRules.turning : all[i].minds == nil ? GullRules.cruise : GullRules.flight
+        all[i].fly(course, to: level, at: pace, up: long < 1.5 ? 3.4 : 2.2, seconds: seconds, isBeating: minds[i].isBeating)
         all[i].doing = .flies(long + seconds)
         // It has got over it.
         if long > 8 { all[i].minds = nil }
@@ -377,33 +398,45 @@ struct Gulls: Sendable {
     /// Once in every round it flies straight toward where it is going to stand. That is when it goes there.
     private mutating func comeDown(_ i: Int, _ somebody: Wildlife.Somebody?, _ shore: Shore) {
         let n = all[i].flock, sand = flocks[n].places[plans[n].place].sand
-        if let somebody, simd_distance(somebody.place, minds[i].spot ?? sand) < Self.room {
-            // Not there any more, then. If there is nowhere else either it waits.
-            move(n, from: somebody.place, shore)
-            (minds[i].spot, minds[i].left) = (nil, 4)
+        // Whoever walks may be there before it is, and it keeps farther from them than from whoever stands still.
+        let room = somebody.map { GullRules.reach(speed: $0.speed).flies + 4 + 8 * $0.speed } ?? 0
+        let isQuiet = { (spot: SIMD2<Double>) in somebody.map { simd_distance($0.place, spot) > room } ?? true }
+        if let spot = minds[i].spot, !isQuiet(spot) { minds[i].spot = nil }
+        guard let spot = minds[i].spot ?? spot(for: i, near: sand, on: shore, where: isQuiet) else {
+            minds[i].left = 1
+            // It waits up there for as long as others of them stand there. If none does they all go somewhere else.
+            let isDeserted = !all.contains { $0.flock == n && !$0.isAloft && simd_distance($0.place, sand) < Self.wide + 2 }
+            if let somebody, !isQuiet(sand), isDeserted { move(n, from: somebody.place, shore) }
             return
         }
-        guard let spot = minds[i].spot ?? spot(for: i, near: sand, within: Self.wide, on: shore) else { return minds[i].left = 5 }
         minds[i].spot = spot
         let way = spot - all[i].place, far = simd_length(way), off = (atan2(way.x, way.y) - all[i].heading).remainder(dividingBy: 2 * .pi), foot = shore.ground(spot)
         guard abs(off) < 0.08, all[i].height - foot < far * 0.32 else { return }
-        // Not side by side with another one that is on its way down. There will be another chance, one round later.
-        let me = SIMD3(all[i].place.x, all[i].height, all[i].place.y)
-        let isFree = all.allSatisfy { other in
-            guard case .lands = other.doing else { return true }
-            return simd_distance(me, SIMD3(other.place.x, other.height, other.place.y)) > 2 * Self.clear
+        // One after the other, and the lowest one first: no one comes down through the others.
+        let isItsTurn = all.indices.allSatisfy { k in
+            guard k != i, all[k].flock == n else { return true }
+            switch all[k].doing {
+            case .lands: return false
+            case .flies: return minds[k].left > 0 || all[k].height > all[i].height
+            default: return true
+            }
         }
-        guard isFree else { return }
+        guard isItsTurn, isFree(i, from: spot - way * min(Self.low / max(far, 1e-6), 1), to: spot) else { return minds[i].spot = nil }
         all[i].doing = .lands(Gull.Descent(of: all[i], to: SIMD3(spot.x, foot + GullRules.touch, spot.y)))
     }
-    /// Metres between somebody and where one of them comes down.
-    private static let room = 20.0
+
+    /// Metres before it is down from where it does not turn back any more.
+    private static let late = 2.0
+
+    /// It was about to be down, and goes up again as from the ground.
+    private mutating func turnBack(_ i: Int, from place: SIMD2<Double>) {
+        (all[i].doing, all[i].minds) = (.flies(0.4), place)
+        plan(i, for: 8...15)
+    }
 
     private mutating func land(_ i: Int, _ descent: Gull.Descent, _ seconds: Double, _ somebody: Wildlife.Somebody?, _ shore: Shore) {
-        if let somebody, descent.left > 2, simd_distance(somebody.place, SIMD2(descent.to.x, descent.to.z)) < GullRules.reach(speed: somebody.speed).flies + 3 {
-            // Somebody is there. Up again, as from the ground.
-            (all[i].doing, all[i].minds, plans[all[i].flock].scare) = (.flies(0.4), somebody.place, somebody.place)
-            return plan(i, for: 8...15)
+        if let somebody, descent.left > Self.late, simd_distance(somebody.place, SIMD2(descent.to.x, descent.to.z)) < GullRules.reach(speed: somebody.speed).flies + 3 {
+            return turnBack(i, from: somebody.place)
         }
         all[i].land(descent, seconds: seconds)
         guard case .lands(let now) = all[i].doing, now.left <= 0 else { return }

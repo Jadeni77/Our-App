@@ -134,9 +134,9 @@ struct GullsTests {
         #expect(longest < 25, "\(longest) s")
     }
 
-    /// They have something to do, all of them, and never go into the sea or into each other for it.
+    /// They have something to do, all of them, and never go into the sea for it.
     @Test func theyWalkAndPeckAndCall() {
-        var gulls = some(day: 3), done: [Int: Set<String>] = [:], fastest = 0.0, nearest = 9.0, isWet = false
+        var gulls = some(day: 3), done: [Int: Set<String>] = [:], fastest = 0.0, isWet = false
         var was = gulls.all
         pass(&gulls, 900) { gulls in
             for (one, before) in zip(gulls.all, was) where !one.isAloft && !before.isAloft {
@@ -149,14 +149,47 @@ struct GullsTests {
                 default: break
                 }
                 isWet = isWet || Self.beach.ground(one.place) < Self.beach.sea + 0.1
-                for other in gulls.all where other.id != one.id && !other.isAloft { nearest = min(nearest, simd_distance(one.place, other.place)) }
             }
             was = gulls.all
         }
         for id in 0..<4 { #expect(done[id]?.isSuperset(of: ["walks", "pecks"]) == true, "number \(id) only \(done[id] ?? [])") }
         #expect(done.values.contains { $0.contains("calls") })
         #expect((0.4...0.55).contains(fastest), "\(fastest) m/s")
-        #expect(!isWet && nearest > 0.45, "\(nearest) m")
+        #expect(!isWet)
+    }
+
+    /// **They do not walk into each other**, on any of a week's days, however many of them stand there: not at ease, and not out of the way of somebody who
+    /// comes slowly, and stops, and comes again.
+    @Test(arguments: [0, 0.5]) func theyKeepOutOfEachOthersWay(speed: Double) {
+        let flocks = [120.0, 180, 240, 300].map { Flock(5, places: [Self.place($0)]) }
+        var nearest = 9.0, standing = 9.0, walks = 0, driest = 9.0
+        for day in 1...7 {
+            var gulls = some(flocks, day: day), was = gulls.all, n = 0
+            let look = { (gulls: Gulls) in
+                for (one, before) in zip(gulls.all, was) where !one.isAloft {
+                    var isWalking = false
+                    if case .walks = one.doing { isWalking = true }
+                    if case .walks = before.doing {} else if isWalking { walks += 1 }
+                    driest = min(driest, Self.beach.ground(one.place) - Self.beach.sea)
+                    for other in gulls.all where other.flock == one.flock && other.id != one.id && !other.isAloft {
+                        let off = simd_distance(one.place, other.place)
+                        if isWalking { nearest = min(nearest, off) } else if case .stands = one.doing, case .stands = other.doing { standing = min(standing, off) }
+                    }
+                }
+                was = gulls.all
+            }
+            guard speed > 0 else { pass(&gulls, 900, each: look); continue }
+            for z in [120.0, 180, 240, 300] {
+                live(&gulls, from: SIMD2(160 + 12 * sin(z + Double(day)), z + 12 * cos(z + Double(day))), seconds: 45) { gulls, at in
+                    look(gulls)
+                    n += 1
+                    return n / 60 % 2 == 0 && simd_distance(SIMD2(160, z), at) > 1 ? simd_normalize(SIMD2(160, z) - at) * speed : .zero
+                }
+            }
+        }
+        #expect(walks > (speed > 0 ? 100 : 1_000) && nearest > 0.45, "\(walks) walks, \(nearest) m")
+        #expect(standing > (speed > 0 ? 0.55 : 0.8), "\(standing) m from one to the next")
+        #expect(driest > 0.19, "\(driest) m above the sea")
     }
 
     /// They are heard by day, not all the time, and it is one of them that calls: it does so where it stands, or as it flies.
@@ -278,6 +311,45 @@ struct GullsTests {
         #expect(gulls.all.filter { !$0.isAloft }.count >= 2)
     }
 
+    /// **They stay with whoever sits down near them**, and with whoever is at work in the distance and goes to and fro there: as many of them as with nobody
+    /// about. Every now and then one flies a round, and comes back to the others.
+    @Test(arguments: [(9.0, 0.0), (12, 0), (16, 0), (19, 0), (27, 2.8)]) func theyStayWithWhoeverIsThere(far: Double, speed: Double) {
+        var there = 0, pictures = 0, longest = 0.0
+        for day in 1...4 {
+            var gulls = some(day: day), n = 0, random = SeededRandom(seed: UInt64(day)), way = 0.0, rest = 0.0
+            let home = home(of: gulls), sand = Self.flock.places.map(\.sand).min { simd_distance($0, home) < simd_distance($1, home) }!
+            live(&gulls, from: sand + SIMD2(far, 0), seconds: 900) { gulls, at in
+                n += 1
+                for one in gulls.all { if case .flies(let long) = one.doing { longest = max(longest, long) } }
+                if n > 30 * 600, n % 10 == 0 {
+                    pictures += 1
+                    there += gulls.all.filter { $0.isStanding && simd_distance($0.place, sand) < 4.5 }.count
+                }
+                // A few seconds one way, a rest, and a few seconds back.
+                rest -= Self.picture
+                if rest < 0 { (rest, way) = (2 + 6 * random.nextDouble(), way != 0 ? 0 : at.y > sand.y ? -1 : 1) }
+                return SIMD2(0, way * speed)
+            }
+        }
+        #expect(Double(there) / Double(pictures) > 2.7, "\(Double(there) / Double(pictures)) of four, on an average")
+        #expect(longest < 200, "one of them was up for \(longest) s")
+    }
+
+    /// Whoever sits where they want to come down has that place to themselves. **They go to the next one**, and do not fly round over it for ever.
+    @Test func whoeverSitsInTheirPlaceHasIt() {
+        for day in 1...8 {
+            var gulls = some(day: day)
+            let first = home(of: gulls)
+            gulls.hear(.tree, at: first)
+            pass(&gulls, 3)
+            // That is where they are going to.
+            let next = Self.flock.places.map(\.sand).filter { simd_distance($0, first) > GullRules.far }.min { simd_distance($0, first) < simd_distance($1, first) }!
+            live(&gulls, from: next, seconds: 150) { _, _ in .zero }
+            let down = gulls.all.filter(\.isStanding)
+            #expect(down.count >= 3 && down.allSatisfy { simd_distance($0.place, next) > 40 }, "day \(day): \(down.map(\.place)), with somebody at \(next)")
+        }
+    }
+
     /// **When one of them goes they all go**, one after the other and all within a moment.
     @Test func whenOneGoesTheyAllGo() throws {
         for day in 1...8 {
@@ -387,6 +459,31 @@ struct GullsTests {
         }
     }
 
+    /// **They come down one after the other**, and not on one that stands there.
+    @Test func theyDoNotLandOnEachOther() {
+        let flock = Flock(5, places: [Self.place(180), Self.place(240)])
+        var landings = 0, aloft = 99.0, standing = 99.0
+        for day in 1...8 {
+            var gulls = some([flock], day: day), was = gulls.all
+            for _ in 0..<10 {
+                gulls.hear(.tree, at: home(of: gulls))
+                pass(&gulls, 80) { gulls in
+                    for (one, before) in zip(gulls.all, was) {
+                        guard case .lands = one.doing else { continue }
+                        if case .lands = before.doing {} else { landings += 1 }
+                        for other in gulls.all where other.id != one.id {
+                            let off = simd_distance(SIMD3(one.place.x, one.height, one.place.y), SIMD3(other.place.x, middle(other), other.place.y))
+                            if other.isAloft { aloft = min(aloft, off) } else { standing = min(standing, off) }
+                        }
+                    }
+                    was = gulls.all
+                }
+            }
+        }
+        #expect(landings > 350 && aloft > 1.4, "\(landings) times, \(aloft) m from one in the air")
+        #expect(standing > 0.55, "\(standing) m from one on its feet")
+    }
+
     // MARK: - Something is heard
 
     /// An axe, a tree and a spear, from as far off as the rules have it and no farther.
@@ -437,6 +534,18 @@ struct GullsTests {
         return Shore(terrain: ground.terrain, obstacles: ground.obstacles)
     }()
     private static let things = IslandThings.load(.farshore02, from: .module)
+    /// The trees, by the squares of eight metres that their leaves may reach into.
+    private static let trees: [SIMD2<Int>: [IslandThing]] = things.filter { [.tall, .windbent].contains($0.kind) }.reduce(into: [:]) { all, tree in
+        for a in -1...1 { for b in -1...1 { all[SIMD2(Int(tree.x / 8) + a, Int(tree.z / 8) + b), default: []].append(tree) } }
+    }
+    /// Whether it touches leaves, or nearly.
+    private static func isInATree(_ one: Gull) -> Bool {
+        (trees[SIMD2(Int(one.place.x / 8), Int(one.place.y / 8))] ?? []).contains { tree in
+            guard let leaves = tree.leaves, hypot(tree.x - one.place.x, tree.z - one.place.y) < leaves.wide + 0.8 else { return false }
+            let high = one.height - island.ground(SIMD2(tree.x, tree.z))
+            return high > leaves.from - 0.5 && high < leaves.to + 0.5
+        }
+    }
 
     /// Sand that the sea does not get to, level enough to stand on and with nothing on it: that is where they stand. Nobody's home is.
     @Test func whereTheyCanStand() {
@@ -486,28 +595,27 @@ struct GullsTests {
 
     /// **All day long, with somebody who goes from one flock to the next**: none of them flies through a tree or into a hillside, and all of them stand on sand.
     @Test func nothingIsInTheirWay() {
-        let shore = Self.island, trees = Self.things.filter { [.tall, .windbent].contains($0.kind) }
-        for day in 1...3 {
+        let shore = Self.island
+        for day in 1...10 {
             var gulls = Gulls(IslandDefinition.farshore02.flocks, day: day, hour: 0.05, on: shore), n = 0, next = 0
-            var low = (over: 99.0, at: SIMD2(0.0, 0.0)), crowns = 0, isOnSand = true, ups = 0, was: Set<Int> = []
+            var low = (over: 99.0, at: SIMD2(0.0, 0.0)), crowns = 0, isOnSand = true, ups = 0, was: Set<Int> = [], coming: Set<Int> = [], turned = 0
             live(&gulls, from: SIMD2(240, 262), seconds: 1_100, hour: 0.3, on: shore) { gulls, at in
                 n += 1
                 let up = Set(gulls.all.filter { $0.isAloft }.map(\.id))
                 ups += up.subtracting(was).count
                 was = up
+                turned += gulls.all.filter { one in if case .flies = one.doing { coming.contains(one.id) } else { false } }.count
+                coming = Set(gulls.all.filter { if case .lands = $0.doing { true } else { false } }.map(\.id))
                 if n % 3 == 0 {
                     for one in gulls.all {
                         guard one.isAloft else {
-                            if one.isStanding { isOnSand = isOnSand && shore.isSand(one.place) }
+                            // Or a few centimetres beside it: it does not stop dead in front of a stick.
+                            if one.isStanding { isOnSand = isOnSand && [0, 0.1, -0.1].contains { dx in [0, 0.1, -0.1].contains { shore.isSand(one.place + SIMD2(dx, $0)) } } }
                             continue
                         }
                         let over = one.height - max(shore.ground(one.place), shore.sea)
                         if case .flies(let long) = one.doing, long > 4, over < low.over { low = (over, one.place) }
-                        crowns += trees.filter { tree in
-                            guard let leaves = tree.leaves, hypot(tree.x - one.place.x, tree.z - one.place.y) < leaves.wide + 0.8 else { return false }
-                            let high = one.height - shore.ground(SIMD2(tree.x, tree.z))
-                            return high > leaves.from - 0.5 && high < leaves.to + 0.5
-                        }.count
+                        if Self.isInATree(one) { crowns += 1 }
                     }
                 }
                 // To wherever some of the next flock stand.
@@ -515,10 +623,62 @@ struct GullsTests {
                 if simd_distance(goal, at) < 16 || n % 4_000 == 0 { next += 1 }
                 return simd_distance(goal, at) < 1 ? .zero : simd_normalize(goal - at) * LocomotionRules.walkSpeed
             }
-            #expect(crowns == 0 && isOnSand, "day \(day): \(crowns) times in a tree")
+            #expect(crowns == 0, "day \(day): \(crowns) times in a tree")
+            #expect(isOnSand, "day \(day)")
             #expect(low.over > 2.5, "day \(day): \(low.over) m over the ground at \(low.at)")
             #expect(ups > 25, "day \(day): only \(ups) times off the ground")
+            // They do not begin to come down in front of somebody who walks there.
+            #expect(turned <= 1, "day \(day): \(turned) times up again before it was down")
         }
+    }
+
+    /// **Whoever is frightened as it comes down turns round over the sand**, and goes back out over the sea. Behind the beach there are trees and hillsides.
+    @Test func whoeverIsFrightenedAsItLandsTurnsBack() {
+        let shore = Self.island
+        var turned = 0, crowns = 0, low = (over: 99.0, at: SIMD2(0.0, 0.0), day: 0), landed = 0, stubborn = 0
+        for day in 1...8 {
+            var gulls = Gulls(IslandDefinition.farshore02.flocks, day: day, hour: 0.3, on: shore), random = SeededRandom(seed: UInt64(day) &* 7_919)
+            // Somebody who has sat there quietly jumps up and runs, when one of them has so many metres to go.
+            var runner: (at: SIMD2<Double>, to: SIMD2<Double>, left: Double)?, early = 8.0, watched: [Int: Double] = [:]
+            for _ in 0..<(30 * 900) {
+                if runner == nil, watched.isEmpty {
+                    for one in gulls.all {
+                        guard case .lands(let way) = one.doing, way.left < early else { continue }
+                        let to = SIMD2(way.to.x, way.to.z), side = random.nextDouble() * 2 * .pi, at = to + SIMD2(sin(side), cos(side)) * (10 + 6 * random.nextDouble())
+                        guard shore.ground(at) > shore.sea - 0.8 else { continue }
+                        (runner, early) = ((at, to, 1.5), 0.5 + 22 * random.nextDouble())
+                        break
+                    }
+                }
+                var somebody: Wildlife.Somebody?
+                if var one = runner {
+                    let velocity = simd_normalize(one.to - one.at) * 2.8
+                    one.at += velocity * Self.picture
+                    one.left -= Self.picture
+                    somebody = .init(place: one.at, speed: 2.8)
+                    runner = one.left > 0 ? one : nil
+                    // Half a second later nobody is coming down there any more who still had some way to go.
+                    if abs(one.left - 1) < 0.02 {
+                        stubborn += gulls.all.filter { if case .lands(let way) = $0.doing, way.left > 2 { simd_distance(SIMD2(way.to.x, way.to.z), one.to) < 1 } else { false } }.count
+                    }
+                }
+                let was = gulls.all
+                gulls.step(Self.picture, hour: 0.3, near: somebody, on: shore)
+                for (one, before) in zip(gulls.all, was) {
+                    if case .lands = before.doing, case .flies = one.doing { (turned, watched[one.id]) = (turned + 1, 0) }
+                    guard let long = watched[one.id] else { continue }
+                    if Self.isInATree(one) { crowns += 1 }
+                    let over = one.height - max(shore.ground(one.place), shore.sea)
+                    if one.isAloft, over < low.over { low = (over, one.place, day) }
+                    if !one.isAloft { landed += 1 }
+                    watched[one.id] = one.isAloft && long < 14 ? long + Self.picture : nil
+                }
+            }
+        }
+        #expect(turned > 100 && stubborn == 0, "\(turned) turned back, \(stubborn) did not")
+        #expect(crowns == 0, "\(crowns) pictures in a tree")
+        #expect(low.over > 0.5, "\(low.over) m over the ground at \(low.at) on day \(low.day)")
+        #expect(landed < turned / 10, "\(landed) of \(turned) came down all the same")
     }
 
     // MARK: - From one picture to the next

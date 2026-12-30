@@ -23,8 +23,8 @@ enum GullRules {
 
     /// Metres from whatever has frightened them to where they settle again, and from where somebody lives.
     static let far = 40.0, shy = 18.0
-    /// Metres from one to the next, as they stand.
-    static let apart = 0.9
+    /// Metres from one to the next, as they stand, and as one goes past another one.
+    static let apart = 0.9, passing = 0.65
 
     // MARK: - On its feet
 
@@ -42,8 +42,8 @@ enum GullRules {
 
     // MARK: - On the wing
 
-    /// Metres a second, at ease and in a fright.
-    static let cruise = 9.5, flight = 11.0
+    /// Metres a second, at ease and in a fright, and for as long as it has to turn round.
+    static let cruise = 9.5, flight = 11.0, turning = 4.5
     /// Radians: it leans over no farther than that, and that much in a second.
     static let steepest = 0.7, roll = 2.6
 }
