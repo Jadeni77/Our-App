@@ -34,7 +34,7 @@ struct IslandGullTests: DrivesAnIsland {
                 let at = body.node.simdWorldPosition, meant = SIMD3(Float(one.place.x), Float(one.height), Float(one.place.y))
                 // While it folds its wings, those are what says how high it is.
                 if one.isAloft || one.isStanding { off = max(off, simd_distance(at, meant)) }
-                if one.isAloft || one.isStanding, body.node.isHidden != (simd_distance(meant, eye) > (one.isAloft ? GullBody.onTheWing : GullBody.onFoot).gone) { wrong += 1 }
+                if one.isAloft || one.isStanding, body.node.isHidden != (simd_distance(meant, eye) > GullBody.gone) { wrong += 1 }
                 if !body.node.isHidden { seen.insert(one.id) }
                 if one.isAloft { isUp = true } else { isDown = true }
             }

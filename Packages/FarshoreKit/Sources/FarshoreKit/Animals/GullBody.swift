@@ -17,6 +17,8 @@ final class GullBody {
     private var going = 0.0, keen = 0.0
     /// How far it has turned its head, in radians.
     private var gaze: Float = 0
+    /// How steep it goes up and how hard it brakes, 0 to 1.
+    private var work = (steep: 0.0, brakes: 0.0)
     /// How it was held in the last picture, and what it was about. Out of that it comes to be held as whatever is next.
     private var held: (pose: Figure.Pose, isFlying: Bool)?
     private var was = -1, since = 1.0, before: Figure.Pose?
@@ -24,10 +26,11 @@ final class GullBody {
     /// What went by while it was too far away for every picture.
     private var missed = (seconds: 0.0, metres: 0.0, turned: 0.0, pictures: 0)
 
-    /// Metres. Nearer than `full` it has all of its feathers, and it gets them back when it is nearer than `again`. Farther off than `gone` it is not
-    /// drawn at all.
-    typealias Reach = (full: Float, again: Float, gone: Float)
-    static let onFoot: Reach = (12, 10.5, 130), onTheWing: Reach = (20, 18, 280)
+    /// Metres. Nearer than `full` it has all of its feathers, and it gets them back when it is nearer than `again`.
+    typealias Reach = (full: Float, again: Float)
+    static let onFoot: Reach = (12, 10.5), onTheWing: Reach = (20, 18)
+    /// Farther off it is not drawn at all. That is as far on its feet as in the air, or it would be gone the moment that it is down.
+    static let gone: Float = 280
     /// Seconds after it has left the ground until its wings are open.
     static let opening = 0.16
 
@@ -69,14 +72,15 @@ final class GullBody {
     func live(_ gull: Gull, seconds: Double, eye: SIMD3<Float>) {
         let isFlying = Self.isOpen(gull), reach = isFlying ? Self.onTheWing : Self.onFoot, half = isFlying ? flies : stands
         let at = SIMD3(Float(gull.place.x), Float(gull.height), Float(gull.place.y)), away = simd_distance(at, eye)
-        node.simdTransform = simd_float4x4(translation: at) * simd_float4x4(isFlying ? Self.way(gull) : simd_quatf(angle: Float(gull.heading), axis: SIMD3(0, 1, 0)))
-        node.isHidden = away > reach.gone
-        (stands.root.isHidden, flies.root.isHidden) = (isFlying, !isFlying)
-        half.show(from: away, reach)
         let isNew = last.map { simd_distance($0.place, gull.place) > 3 } ?? true, before = isNew ? (gull.place, gull.heading) : last ?? (gull.place, gull.heading)
         last = (gull.place, gull.heading)
         // It has been put there, and has not flown all that way.
         if isNew { rest(gull) }
+        if isFlying { strain(gull, held?.isFlying == true ? seconds : .infinity) }
+        node.simdTransform = simd_float4x4(translation: at) * simd_float4x4(isFlying ? way(gull) : simd_quatf(angle: Float(gull.heading), axis: SIMD3(0, 1, 0)))
+        node.isHidden = away > Self.gone
+        (stands.root.isHidden, flies.root.isHidden) = (isFlying, !isFlying)
+        half.show(from: away, reach)
         guard !node.isHidden else { return }
         missed = (missed.seconds + seconds, missed.metres + simd_distance(gull.place, before.0), missed.turned + abs(gull.heading - before.1), missed.pictures + 1)
         // From far off nobody sees all of what it does.
@@ -190,26 +194,28 @@ final class GullBody {
 
     // MARK: - On the wing
 
-    /// How steep it is, and how hard it brakes, 0 to 1.
-    private static func work(_ gull: Gull) -> (steep: Double, brakes: Double) {
+    /// It takes a moment to go from braking to climbing, however suddenly it has to.
+    private func strain(_ gull: Gull, _ seconds: Double) {
+        var wanted = (steep: 0.0, brakes: 0.0)
         switch gull.doing {
-        case .flies(let long): return (1 - simd_smoothstep(1.1, 2.1, long), 0)
-        case .lands: return (0, 1 - simd_smoothstep(4.8, 8.2, gull.speed))
-        case .folds: return (0, 1)
-        default: return (0, 0)
+        case .flies(let long): wanted.steep = 1 - simd_smoothstep(1.1, 2.1, long)
+        case .lands: wanted.brakes = 1 - simd_smoothstep(4.8, 8.2, gull.speed)
+        case .folds: wanted.brakes = 1
+        default: break
         }
+        let most = seconds * 5
+        work.steep += min(max(wanted.steep - work.steep, -most), most)
+        work.brakes += min(max(wanted.brakes - work.brakes, -most), most)
     }
 
     /// Which way all of it points: its bill where it goes, and its wings as it leans.
-    private static func way(_ gull: Gull) -> simd_quatf {
-        let work = work(gull), level = (1 - work.steep) * (1 - work.brakes)
-        let up = atan2(gull.climb, max(gull.speed, 2)) * 0.6 * level
+    private func way(_ gull: Gull) -> simd_quatf {
+        let level = (1 - work.steep) * (1 - work.brakes), up = atan2(gull.climb, max(gull.speed, 2)) * 0.6 * level
         return simd_quatf(angle: Float(gull.heading), axis: SIMD3(0, 1, 0)) * simd_quatf(angle: -Float(up), axis: SIMD3(1, 0, 0))
             * simd_quatf(angle: -Float(gull.bank), axis: SIMD3(0, 0, 1))
     }
 
     private func fly(_ gull: Gull, _ seconds: Double) -> Figure.Pose {
-        let work = Self.work(gull)
         let takes = simd_mix(simd_mix(model.flap.seconds, model.climb.seconds, work.steep), model.brake.seconds, work.brakes)
         beat += seconds / takes
         var pose = model.glide.pose(at: clock).toward(model.flap.pose(through: beat - floor(beat)), Float(gull.beats))

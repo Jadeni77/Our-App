@@ -48,20 +48,28 @@ import Testing
     }
 
     /// One of them through all of it: it stands there, somebody comes, it flies round, and it comes down again.
-    private func round(_ body: GullBody, day: Int = 2, each: (Gull) -> Void) throws {
+    /// - Parameter early: metres that it has left to go when somebody jumps up there, the first time that it comes down. It turns back, then.
+    private func round(_ body: GullBody, day: Int = 2, turningBack early: Double? = nil, each: (Gull) -> Void) throws {
         let shore = GullsTests.beach
         var gulls = Gulls([GullsTests.flock], day: day, hour: 0.3, on: shore)
         let id = try #require(gulls.all.first { !$0.isAloft }).id, home = gulls.all[id].place
-        var at = home + SIMD2(16, 2), hasFlown = false
-        for _ in 0..<(30 * 150) {
+        var at = home + SIMD2(16, 2), hasFlown = false, hasTurned = early == nil
+        for _ in 0..<(30 * 240) {
             let isComing = !hasFlown
             if isComing { at -= simd_normalize(at - home) * 1.4 * Self.picture }
-            gulls.step(Self.picture, hour: 0.3, near: .init(place: at, speed: isComing ? 1.4 : 0), on: shore)
+            var somebody = Wildlife.Somebody(place: at, speed: isComing ? 1.4 : 0)
+            if let early, !hasTurned, case .lands(let way) = gulls.all[id].doing, way.left < early {
+                (somebody, hasTurned) = (.init(place: SIMD2(way.to.x + 9, way.to.z), speed: 2.8), true)
+            }
+            gulls.step(Self.picture, hour: 0.3, near: somebody, on: shore)
             let one = gulls.all[id]
             body.live(one, seconds: Self.picture, eye: SIMD3(Float(one.place.x) + 4, Float(one.height) + 1, Float(one.place.y)))
             each(one)
             if one.isAloft { hasFlown = true }
-            if hasFlown, case .stands = one.doing { return }
+            if hasFlown, case .stands = one.doing {
+                #expect(hasTurned, "nobody has frightened it as it came down")
+                return
+            }
         }
         Issue.record("it has not come down again")
     }
@@ -84,9 +92,9 @@ import Testing
     /// **Nothing about it jumps**, not where one body takes over from the other either: its bill, its crown and its tail go on from where they were.
     @Test func nothingAboutItJumps() throws {
         let body = try body(), marks = marker(body.model)
-        for day in [2, 5, 9] {
+        for (day, early) in [(2, nil), (5, nil), (9, nil), (2, 2.5), (5, 5), (9, 12)] as [(Int, Double?)] {
             var was: (gull: Gull, marks: Marks, isFlying: Bool)?, worst = [(0, ""), (0, ""), (0, "")], swaps: [Float] = []
-            try round(body, day: day) { gull in
+            try round(body, day: day, turningBack: early) { gull in
                 let now = marks(body), isFlying = body.stands.root.isHidden
                 if let was {
                     // Beyond what the rules have moved it. In the air they say how high its body is, and on the ground its feet.
@@ -94,7 +102,9 @@ import Testing
                     let moved = SIMD3(Float(gull.place.x - was.gull.place.x), Float(rise), Float(gull.place.y - was.gull.place.y))
                     let off = [(now.bill, was.marks.bill), (now.crown, was.marks.crown), (now.tail, was.marks.tail)].map { simd_distance($0 - moved, $1) }
                     if isFlying != was.isFlying { swaps.append(off.max() ?? 9) } else {
-                        for i in 0..<3 where Int(off[i] * 1000) > worst[i].0 { worst[i] = (Int(off[i] * 1000), "\(was.gull.doing) to \(gull.doing)") }
+                        for i in 0..<3 where Int(off[i] * 1000) > worst[i].0 {
+                            worst[i] = (Int(off[i] * 1000), "\("\(was.gull.doing)".prefix(11)) to \("\(gull.doing)".prefix(11))")
+                        }
                     }
                 }
                 was = (gull, now, isFlying)
@@ -284,10 +294,21 @@ import Testing
                 }
                 #expect(changes <= 1, "\(changes) at \(border) m")
             }
-            live(body, one, from: Double(reach.gone) + 5)
+            live(body, one, from: Double(GullBody.gone) + 5)
             #expect(body.node.isHidden)
             live(body, one, from: 5)
             #expect(!body.node.isHidden && !half().near.isHidden)
+        }
+    }
+
+    /// **Whoever sees one come down sees it stand there**, however far off that is.
+    @Test func itIsStillThereWhenItIsDown() throws {
+        let body = try body()
+        for away in stride(from: 40.0, through: 360, by: 20) {
+            live(body, gull(.flies(20), high: 1), from: away)
+            let wasThere = !body.node.isHidden
+            live(body, gull(.stands, high: 1), from: away)
+            #expect(body.node.isHidden != wasThere, "from \(away) m")
         }
     }
 
