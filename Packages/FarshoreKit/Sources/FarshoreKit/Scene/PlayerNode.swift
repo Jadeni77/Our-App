@@ -141,7 +141,7 @@ public final class PlayerNode: SCNNode {
 
     /// The crab that they have in their hands, and where that is.
     var held: (id: Int, at: simd_float4x4)? {
-        guard let first = errands.first, first.isReached, let crab = first.crab, let thing = person?.hands?.thing else { return nil }
+        guard let crab = errands.first?.crab, let thing = person?.hands?.thing else { return nil }
         return (crab, thing.simdWorldTransform)
     }
 

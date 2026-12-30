@@ -18,6 +18,6 @@ final class CrabModel {
     }
 
     func skin(_ name: String, _ paint: SCNMaterial, on bones: [SCNNode]) -> SCNNode {
-        pattern.skin(name, paint, on: bones, within: (SCNVector3(-0.2, -0.05, -0.2), SCNVector3(0.2, 0.2, 0.25)))
+        pattern.skin(name, paint, on: bones, within: (SCNVector3(-0.26, -0.08, -0.22), SCNVector3(0.26, 0.26, 0.3)))
     }
 }

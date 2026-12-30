@@ -159,9 +159,11 @@ struct IslandCrabTests: DrivesAnIsland {
         engine.write { $0.input = .zero }
         isle.wait(0.2) { false }
         try #require(wilds.crabs[0].isCaught && engine.player.held == nil, "or this proves nothing")
+        wilds.sound.rewind()
         engine.write { $0.input = SIMD2(0, -1) }
         isle.wait(0.4) { false }
         #expect(!wilds.crabs[0].isCaught && wilds.crabs[0].sunk < 1 && engine.player.errands.isEmpty)
+        #expect(!wilds.sound.own.contains(.stone), "it sounds as if they had it")
         isle.wait(4) { false }
         await landed()
         #expect(engine.driver.belongings.carried == .none && wilds.heard.last.carried == .none)

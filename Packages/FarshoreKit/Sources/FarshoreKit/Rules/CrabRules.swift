@@ -37,8 +37,8 @@ enum CrabRules {
     /// Seconds that it stays there, and metres from its place within which nobody may be for it to come out.
     static let hiding = 25.0...55.0, alone = 12.0
 
-    /// What there is to be had from one.
-    static let meat = Stock(meat: 1)
+    /// So many pieces of meat from one.
+    static let pieces = 1
 
     /// Metres from the middle of its place that it sits at most, and that it goes at a time.
     static let wide = 3.0, stretch = 0.3...0.9

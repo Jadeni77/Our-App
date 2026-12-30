@@ -18,10 +18,7 @@ extension Shaders {
     #pragma body
     constexpr sampler fsShell(filter::linear, mip_filter::linear, address::clamp_to_edge, max_anisotropy(4));
     _surface.diffuse = float4(shellColor.sample(fsShell, in.fsSkinUV).rgb, 1.0);
-    // Its belly is near the ground, and little light gets there.
-    float fsUnder = 0.5 - 0.5 * dot(normalize(_surface.normal), scn_frame.viewTransform[1].xyz);
-    _surface.ambientOcclusion = 1.0 - 0.65 * fsUnder;
-    // It is wet, and shines a little.
+    // It is wet, and shines a little. How little light gets to its belly is in the picture already: see `shaded` in `Tools/farshore-assets/crab/shell.py`.
     _surface.roughness = 0.42;
     _surface.metalness = 0.0;
     """

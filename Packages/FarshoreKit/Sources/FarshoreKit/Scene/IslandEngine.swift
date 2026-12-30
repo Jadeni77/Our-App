@@ -914,7 +914,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Whichever they reached for they have now, or have not after all. If it cannot be written down that they have it, it is where it was.
     private func land(_ now: Date) {
         for crab in fauna.crabs.all where crab.isCaught && !player.errands.contains(where: { $0.crab == crab.id }) {
-            let isTheirs = player.caught.contains(crab.id) && driver.takeCrab(keep: { meat in written("a crab") { try $0.gather(meat, worldID: $1, now: now) } })
+            let isTheirs = player.caught.contains(crab.id) && driver.takeMeat(CrabRules.pieces) { meat in written("a crab") { try $0.gather(meat, worldID: $1, now: now) } }
             fauna.release(crab.id, isTaken: isTheirs)
         }
     }
@@ -1459,7 +1459,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                              z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
                              facing: stage["facing"] ?? turned, on: terrain)
             }
-            if let away = stage["gulls"] { visit(away, stage) }
+            if let away = stage["gulls"] { visit(fauna.gulls.all.filter(\.isStanding).map(\.place), away, stage) }
+            if let away = stage["crabs"] { visit(fauna.crabs.all.filter { $0.sunk == 0 }.map(\.place), away, stage) }
             if let many = stage["deer"] { herd(Int(many), stage) }
             if stage["aim"] != nil { driver.own(.spear) }
             if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
@@ -1477,6 +1478,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if case .roast(let fire)? = offer.tap { ask(.roast(fire)) }
         }
         if stage["carve"] == 1, player.errands.isEmpty, case .takeMeat(let id)? = offer.tap { ask(.takeMeat(id)) }
+        if stage["catch"] == 1, player.errands.isEmpty, case .takeCrab(let id)? = offer.tap { ask(.takeCrab(id)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1486,11 +1488,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
         if stage["hold"] != nil { inbox.isHolding = true }
     }
-    /// They stand so many metres from the nearest gull that is on its feet, and look at it.
-    private func visit(_ away: Double, _ stage: Stage) {
-        let here = SIMD2(player.worldX, player.worldZ), way = stage["heading"] ?? player.facing
-        guard let gull = fauna.gulls.all.filter(\.isStanding).min(by: { simd_distance($0.place, here) < simd_distance($1.place, here) }) else { return }
-        let spot = gull.place - SIMD2(sin(way), cos(way)) * away
+    /// They stand so many metres from the nearest of those places, and look at it, or past it.
+    private func visit(_ places: [SIMD2<Double>], _ away: Double, _ stage: Stage) {
+        let here = SIMD2(player.worldX, player.worldZ), way = stage["heading"] ?? player.facing, ahead = SIMD2(sin(way), cos(way))
+        guard let place = places.min(by: { simd_distance($0, here) < simd_distance($1, here) }) else { return }
+        let spot = place - ahead * away - SIMD2(-ahead.y, ahead.x) * (stage["beside"] ?? 0)
         player.place(x: spot.x, z: spot.y, facing: way, on: terrain)
     }
 

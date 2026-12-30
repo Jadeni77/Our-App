@@ -190,6 +190,24 @@ import Testing
 
     // MARK: - From afar
 
+    /// **It is drawn as soon as any of it is in the picture**: whatever it does, all of its skin is in the room that it is said to take up.
+    @Test func allOfItIsInItsRoom() throws {
+        let body = try body(), figure = body.model.figure
+        for skin in [body.near, body.far] {
+            // What is hidden takes up none.
+            skin.isHidden = false
+            let room = skin.boundingBox, low = SIMD3<Float>(room.min), high = SIMD3<Float>(room.max)
+            var out: Float = -9
+            for clip in figure.clips.values {
+                for n in 0..<12 {
+                    let joints = figure.joints(of: clip.pose(through: Double(n) / 12))
+                    for i in figure.points.indices { let at = figure.skin(i, joints); out = max(out, simd_reduce_max(simd_max(low - at, at - high))) }
+                }
+            }
+            #expect(out < -0.01, "\(out) m outside of it")
+        }
+    }
+
     /// Fewer corners farther off, nothing where nobody can see it, and no going to and fro on the border.
     @Test func fromAfarItIsPlainer() throws {
         let body = try body(), one = crab()
@@ -197,13 +215,15 @@ import Testing
         #expect(!body.near.isHidden && body.far.isHidden && !body.node.isHidden)
         live(body, one, from: Double(CrabBody.reach.full) + 1)
         #expect(body.near.isHidden && !body.far.isHidden)
-        var changes = 0, was = body.near.isHidden
-        for step in 0..<60 {
-            live(body, one, from: Double(CrabBody.reach.full + CrabBody.reach.again) / 2 + 0.4 * sin(Double(step)))
-            if body.near.isHidden != was { changes += 1 }
-            was = body.near.isHidden
+        for border in [CrabBody.reach.full, CrabBody.reach.again] {
+            var changes = 0, was = body.near.isHidden
+            for step in 0..<60 {
+                live(body, one, from: Double(border) + 0.4 * sin(Double(step)))
+                if body.near.isHidden != was { changes += 1 }
+                was = body.near.isHidden
+            }
+            #expect(changes <= 1, "\(changes) at \(border) m")
         }
-        #expect(changes <= 1, "\(changes)")
         live(body, one, from: Double(CrabBody.reach.gone) + 1)
         #expect(body.node.isHidden)
         live(body, one, from: 2)
