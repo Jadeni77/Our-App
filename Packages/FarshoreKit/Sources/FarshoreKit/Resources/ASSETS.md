@@ -38,6 +38,7 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 | the strokes of an axe in `person-f.body` and `person-m.body` | Carnegie Mellon University — Graphics Lab Motion Capture Database, subject 80, trial 71, as the BVH that Bruce Hahne made of it: `80_71.bvh`, at `https://github.com/una-dinosauria/cmu-mocap` | free for any use, with thanks |
 | how they lie asleep in the same two files | the same database, subject 114, trial 2: `114_02.bvh`, at the same place | the same |
 | how they throw a spear in the same two files | the same database, subject 111, trial 33: `111_33.bvh`, at the same place | the same |
+| how they dig in the same two files | the same database, subject 79, trial 4: `79_04.bvh`, at the same place | the same |
 | `sack.jpg`, `sack-n.jpg`, for what they carry stones in and the straps | Poly Haven — `hessian_380` | CC0 |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 
@@ -154,7 +155,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `island.py` | the island | `numba` |
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
-| `people.py` | `person-*` | Rocketbox FBX and TGA, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
+| `people.py` | `person-*` | Rocketbox FBX and TGA, `79_04.bvh`, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
 | `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `gull/make.py` | `gull-*` | the two models as GLB; `bpy` |
 | `crab/make.py` | `crab.*` | the model as GLB; `bpy` |
