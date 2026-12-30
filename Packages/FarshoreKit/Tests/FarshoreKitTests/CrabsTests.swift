@@ -456,10 +456,13 @@ struct CrabsTests {
         #expect(nearest > 0.1 && gone > 20, "\(nearest) m from the edge of one, in \(gone) m")
     }
 
-    /// **Whoever builds something right on top of one drives it out**, and it does not come back into that.
-    @Test func whatIsBuiltOverItDrivesItOut() {
+    /// **Whoever builds something right on top of one drives it out**, in the middle of a meal too, and it does not come back into that.
+    @Test(arguments: [false, true]) func whatIsBuiltOverItDrivesItOut(asItEats: Bool) {
+        func eats(_ one: Crab) -> Bool { if case .feeds = one.doing { true } else { false } }
         for day in 0..<8 {
             var shore = Self.beach, crabs = some(day: day), inside = 0.0, after = 0.0
+            for _ in 0..<Int(120 / Self.picture) where asItEats && !eats(crabs.all[1]) { crabs.step(Self.picture, near: nil, on: shore) }
+            #expect(eats(crabs.all[1]) == asItEats)
             let sat = crabs.all[1].place, fire = Obstacle(x: sat.x + 0.2, z: sat.y - 0.1, radius: 0.6)
             shore.obstacles.add(fire)
             // Whoever stands that far off does not frighten it.
@@ -489,9 +492,14 @@ struct CrabsTests {
     @Test func withNoRoomAtAllItStaysInTheSea() {
         var shore = Self.beach
         for z in stride(from: -11.0, through: 11, by: 0.6) { for x in stride(from: -0.6, through: 3, by: 0.6) { shore.obstacles.add(Obstacle(x: 150 + x, z: 180 + z, radius: 0.45)) } }
-        var crabs = some(day: 3, on: shore), isSeen = false
-        pass(&crabs, 200, on: shore) { crabs in isSeen = isSeen || crabs.all[1].sunk < 1 }
+        var crabs = some(day: 3, on: shore), isSeen = false, rests = 0.0
+        pass(&crabs, 200, on: shore) { crabs in
+            isSeen = isSeen || crabs.all[1].sunk < 1
+            if case .hides(let left) = crabs.all[1].doing, left > 0.5 { rests += Self.picture }
+        }
         #expect(!isSeen && crabs.all[0].sunk == 0)
+        // It takes a while each time before it looks again, for that is a lot of looking.
+        #expect(rests > 190, "only for \(rests) s of 200 it does not")
         pass(&crabs, 120)
         #expect(crabs.all[1].sunk == 0 && Self.beach.isWet(crabs.all[1].place))
     }
