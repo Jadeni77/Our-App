@@ -399,6 +399,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             atmosphere.dress(deer.coat)
             scene.rootNode.addChildNode(deer.root)
         }
+        if let gulls = fauna.birds {
+            [gulls.plumage.stands, gulls.plumage.flies].forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(gulls.root)
+        }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
         (heap.outdoors + beside.outdoors).forEach(atmosphere.dress)
@@ -828,6 +832,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func throwIt() {
         guard player.heard.hasThrown, driver.throwSpear() else { return }
         spearing.fly(from: player)
+        fauna.seeThrow(from: SIMD2(player.worldX, player.worldZ))
     }
 
     /// The spear's share of a frame, once the animals are where they are in it.
@@ -1389,6 +1394,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             woodcutting?.nodes.rehearse(at: place)
             placementNodes.rehearse(at: place)
             fauna.nodes?.rehearse(at: place)
+            fauna.birds?.rehearse(at: place)
             spearing.thrown.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
@@ -1427,6 +1433,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                              z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
                              facing: stage["facing"] ?? turned, on: terrain)
             }
+            if let away = stage["gulls"] { visit(away, stage) }
             if let many = stage["deer"] { herd(Int(many), stage) }
             if stage["aim"] != nil { driver.own(.spear) }
             if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
@@ -1453,6 +1460,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
         if stage["hold"] != nil { inbox.isHolding = true }
     }
+    /// They stand so many metres from the nearest gull that is on its feet, and look at it.
+    private func visit(_ away: Double, _ stage: Stage) {
+        let here = SIMD2(player.worldX, player.worldZ), way = stage["heading"] ?? player.facing
+        guard let gull = fauna.gulls.all.filter(\.isStanding).min(by: { simd_distance($0.place, here) < simd_distance($1.place, here) }) else { return }
+        let spot = gull.place - SIMD2(sin(way), cos(way)) * away
+        player.place(x: spot.x, z: spot.y, facing: way, on: terrain)
+    }
+
     /// So many deer ahead of them, side by side and no two of them turned the same way.
     private func herd(_ many: Int, _ stage: Stage) {
         let way = stage["heading"] ?? player.facing, ahead = SIMD2(sin(way), cos(way)), right = SIMD2(-ahead.y, ahead.x)

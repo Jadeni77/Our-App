@@ -10,8 +10,8 @@ public enum IslandLook {
     /// Laid over every solid material outdoors, so that distance fades into
     /// the same sky the dome draws. See `Shaders.outdoors`.
     static func outdoors(_ material: SCNMaterial, surface: String? = nil,
-                         geometry: String? = nil) -> SCNMaterial {
-        var parts: [SCNShaderModifierEntryPoint: String] = [.fragment: Shaders.outdoors]
+                         geometry: String? = nil, last: String = Shaders.outdoors) -> SCNMaterial {
+        var parts: [SCNShaderModifierEntryPoint: String] = [.fragment: last]
         parts[.surface] = surface
         parts[.geometry] = geometry
         material.shaderModifiers = parts
@@ -33,7 +33,17 @@ public enum IslandLook {
         material.setValue(SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any), forKey: "gHeights")
         // No shelter, until somebody says.
         material.setValue(Floor.columns([]), forKey: "gFloors")
-        return outdoors(material, surface: Shaders.ground)
+        return outdoors(material, surface: Shaders.ground, last: Shaders.seabed)
+    }
+
+    /// The floor of the sea where it lies too deep for anybody to see what it is like. It has a colour and nothing else, and takes next to no time to draw.
+    /// As ground it took up to half as long again as all the rest of the picture.
+    static func seabedMaterial() -> SCNMaterial {
+        let material = SCNMaterial()
+        material.lightingModel = .constant
+        material.name = "seabed"
+        material.diffuse.contents = UIColor.black
+        return outdoors(material, last: Shaders.seabed)
     }
 
     /// A plain material for things built in code.

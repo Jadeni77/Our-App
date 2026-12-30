@@ -52,12 +52,12 @@ class File:
             visit(root, np.eye(4))
         return found
 
-    def pictures(self):
+    def pictures(self, kind="RGB"):
         found = []
         for image in self.head["images"]:
             view = self.head["bufferViews"][image["bufferView"]]
             at = self.start + view.get("byteOffset", 0)
-            found.append(Image.open(io.BytesIO(self.raw[at:at + view["byteLength"]])).convert("RGB"))
+            found.append(Image.open(io.BytesIO(self.raw[at:at + view["byteLength"]])).convert(kind))
         return found
 
     def _placed(self, name, primitive, place):

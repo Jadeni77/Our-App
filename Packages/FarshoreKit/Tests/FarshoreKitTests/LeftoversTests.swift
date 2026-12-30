@@ -32,7 +32,8 @@ struct LeftoversTests {
 /// own, where it lets go of a suite and of all that was in there. So this does what a picture does.
 ///
 /// It also stops a run that takes up far more than any should: that filled a whole disk before anybody noticed, and a machine with little memory
-/// stops it without a word. The likeliest reason is a suite with a whole island in each of its tests: see `FewAtATime`.
+/// stops it without a word. The likeliest reasons are a suite with a whole island in each of its tests that is not `.fewAtATime`, and something
+/// done over and over that leaves a little behind each time: see `IslandEngine.draw`.
 enum Heartbeat {
     private static let most = 3_000
 
@@ -41,7 +42,9 @@ enum Heartbeat {
             while true {
                 SCNTransaction.workedOff {}
                 let taken = Self.taken
-                guard taken < most else { fatalError("The tests take up \(taken) MB. Which suite is not .fewAtATime?") }
+                guard taken < most else {
+                    fatalError("The tests take up \(taken) MB, and the main thread is at \(MainThread.isAt().joined(separator: " < "))")
+                }
                 Thread.sleep(forTimeInterval: 0.05)
             }
         }
@@ -106,5 +109,43 @@ enum Leftovers {
     private static func note(isLeft: Bool) {
         let here = thisThread
         watched.withLock { if $0[here] != nil { $0[here] = isLeft } }
+    }
+}
+
+/// What the main thread is at. Nearly every test takes its turn there.
+enum MainThread {
+    /// The innermost first, by the names the compiler has given them.
+    static func isAt() -> [String] {
+        #if arch(arm64)
+        var threads: thread_act_array_t?, many = mach_msg_type_number_t(0)
+        guard task_threads(mach_task_self_, &threads, &many) == KERN_SUCCESS, let main = threads?[0] else { return [] }
+        // Made before it is stopped: it may be holding the lock without which nobody gets any memory.
+        let most = 80, found = UnsafeMutablePointer<UInt64>.allocate(capacity: most)
+        defer { found.deallocate() }
+        var state = arm_thread_state64_t(), size = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / MemoryLayout<natural_t>.size), count = 0
+        guard thread_suspend(main) == KERN_SUCCESS else { return [] }
+        let answer = withUnsafeMutablePointer(to: &state) {
+            $0.withMemoryRebound(to: natural_t.self, capacity: Int(size)) { thread_get_state(main, ARM_THREAD_STATE64, $0, &size) }
+        }
+        if answer == KERN_SUCCESS {
+            found[0] = state.__pc
+            count = 1
+            var frame = state.__fp
+            while count < most, frame != 0, let there = UnsafePointer<UInt64>(bitPattern: UInt(frame)) {
+                found[count] = there[1]
+                count += 1
+                guard there[0] > frame else { break }
+                frame = there[0]
+            }
+        }
+        thread_resume(main)
+        return (0..<count).compactMap { n in
+            var about = Dl_info()
+            guard let place = UnsafeRawPointer(bitPattern: UInt(found[n])), dladdr(place, &about) != 0, let name = about.dli_sname else { return nil }
+            return String(cString: name)
+        }
+        #else
+        return []
+        #endif
     }
 }

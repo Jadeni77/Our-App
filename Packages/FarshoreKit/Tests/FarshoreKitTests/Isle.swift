@@ -42,7 +42,7 @@ import Testing
     }
 
     func frame() {
-        engine.renderer(renderer, updateAtTime: time)
+        engine.draw(renderer, at: time)
         time += pace
         today += pace
     }

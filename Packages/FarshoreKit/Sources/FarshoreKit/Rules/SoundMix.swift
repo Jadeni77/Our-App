@@ -33,6 +33,8 @@ enum Noise: Hashable, Sendable {
     /// A deer that comes down on its side.
     case collapse
     case gull, owl
+    /// A gull that takes off.
+    case wings
     /// A finger on the glass, and the two halves of a heartbeat. These are nearer
     /// than the island is, and nothing muffles them.
     case tap, heartOne, heartTwo
@@ -44,7 +46,7 @@ enum Noise: Hashable, Sendable {
         case .step: return 8
         case .stick, .cord, .hooves: return 4
         case .clack, .chop, .snort: return 6
-        case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter, .sizzle, .bite: return 3
+        case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter, .sizzle, .bite, .wings: return 3
         case .pick, .stone, .gull, .log, .splash, .struck, .pole, .pull: return 2
         default: return 1
         }
@@ -147,7 +149,7 @@ enum SoundMix {
         }
     }
 
-    /// Decibels that a bird's call has lost on its way here, from the farthest to
+    /// Decibels that an owl's call has lost on its way here, from the farthest to
     /// the nearest.
     static let calling = -14.0 ... -2.0
 
@@ -178,17 +180,25 @@ enum SoundMix {
         case .pole, .pull: return times(-9)
         case .collapse: return times(-5)
         case .gull, .owl: return times(-7)
+        case .wings: return times(-8)
         case .tap: return times(-15)
         case .heartOne, .heartTwo: return times(-3)
         }
     }
 
     /// Metres from which a short sound can be heard at all. From farther off it is lost in the wind, and takes no voice from one that is not.
-    static func carries(_ noise: Noise) -> Double { noise == .snort ? 90 : 45 }
+    static func carries(_ noise: Noise) -> Double {
+        switch noise {
+        case .gull: return 160
+        case .snort: return 90
+        default: return 45
+        }
+    }
 
-    /// How much of a short sound gets here from over there, and in which ear: up to a few steps away all of it, and half of it from twice as far.
-    static func reaching(from source: Source) -> Level {
-        let near = 8.0
+    /// How much of a short sound gets here from over there, and in which ear: up to a few steps away all of it, and half of it from twice as far. What a
+    /// gull has to say is for all of the bay.
+    static func reaching(_ noise: Noise, from source: Source) -> Level {
+        let near = noise == .gull ? 20.0 : 8
         return Level(loud: near / max(source.away, near), pan: pan(source))
     }
 

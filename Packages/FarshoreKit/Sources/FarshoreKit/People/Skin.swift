@@ -17,6 +17,30 @@ enum Skin {
         }
     }
 
+    /// What a skin is made from. That is worked out once, however many there are who wear it.
+    final class Pattern {
+        private let figure: Figure, sources: [SCNGeometrySource], hold: Hold
+
+        init(_ figure: Figure) {
+            self.figure = figure
+            sources = [.points(figure.points), .normals(figure.normals), .uvs(figure.uvs)]
+            hold = Hold(figure.weights, by: figure.holds)
+        }
+
+        /// One of its skins, on those bones. Each of them has a shape of its own: see `SCNGeometry.toItself`.
+        /// - Parameter room: all the space that it ever takes up, whatever it does.
+        func skin(_ name: String, _ paint: SCNMaterial, on bones: [SCNNode], within room: (SCNVector3, SCNVector3)) -> SCNNode {
+            let elements = figure.parts.filter { $0.material == name }.map {
+                SCNGeometryElement(indices: Array(figure.indices[$0.first..<($0.first + $0.count)]), primitiveType: .triangles)
+            }
+            let geometry = SCNGeometry(sources: sources, elements: elements)
+            geometry.materials = [paint]
+            let skin = Skin.node(geometry, hold, bones: bones, unposed: figure.unposed)
+            skin.boundingBox = room
+            return skin
+        }
+    }
+
     static func node(_ geometry: SCNGeometry, _ hold: Hold, bones: [SCNNode], unposed: [simd_float4x4]) -> SCNNode {
         let skin = SCNNode(geometry: geometry)
         skin.skinner = SCNSkinner(baseGeometry: geometry, bones: bones, boneInverseBindTransforms: unposed.map { NSValue(scnMatrix4: SCNMatrix4($0)) },

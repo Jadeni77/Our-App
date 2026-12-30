@@ -60,7 +60,7 @@ struct GameAndIslandTests {
             for _ in 0..<max(Int((seconds * 30).rounded()), 1) {
                 time += 1.0 / 30
                 now += 1.0 / 30
-                engine.renderer(renderer, updateAtTime: time)
+                engine.draw(renderer, at: time)
             }
             await withCheckedContinuation { (landed: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { landed.resume() } }
         }

@@ -109,7 +109,7 @@ struct TerrainNodeTests {
             for x in -half...half {
                 for z in -half...half { highest = max(highest, terrain.height(atX: Double(middle.x) + Double(x), z: Double(middle.z) + Double(z))) }
             }
-            #expect(highest <= terrain.definition.seaLevel - 7, "\(highest) m high at \(middle)")
+            #expect(highest <= terrain.definition.seaLevel - TerrainNode.unseen, "\(highest) m high at \(middle)")
         }
         for piece in pieces {
             let points = Self.points(of: try #require(piece.geometry)), across = ChunkGrid.cellsPerChunk + 1

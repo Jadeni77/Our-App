@@ -23,7 +23,8 @@ import os
 /// of how many logs one stands there, `away` metres ahead of them and turned by `slant`, and log 1 that there is
 /// one more that they take on their shoulder: give it a `wait` of 5. As with clearing, only the first pose can say
 /// so. deer says how many of them are `away` metres ahead of them, and does what those are at: graze, look, walk, run,
-/// or lie there after a spear has hit them. carve 1 has them take the meat of the one within their reach: give it a `wait`
+/// or lie there after a spear has hit them. gulls puts them so many metres away from the nearest gull that stands on a beach,
+/// looking at it. carve 1 has them take the meat of the one within their reach: give it a `wait`
 /// of 1 to 4. roast 1 has them roast a piece of it at the fire that they stand at: that takes 9. aim 1 has them aim their
 /// spear at whatever is in the middle of the picture, and 2 throw it as well: give it a `wait` of 3, or of 6. reply is what
 /// the button has to say: hold, wood, stone or both. screen is what is over it —

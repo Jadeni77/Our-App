@@ -104,12 +104,14 @@ struct HarnessTests {
     /// Where something with a skin has every so many of its points, from their feet.
     private func posed(_ node: SCNNode, every: Int = 1) throws -> [SIMD3<Float>] {
         let skin = try #require(node.skinner), points = try places(skin.baseGeometry)
+        // Asked for once: the skin makes them anew each time, all of them.
+        let shares = skin.boneWeights, bones = skin.boneIndices
         let undone = try #require(skin.boneInverseBindTransforms).map { simd_float4x4($0.scnMatrix4Value) }, moves = zip(skin.bones, undone).map { $0.simdWorldTransform * $1 }
         func numbers<T>(_ source: SCNGeometrySource, as: T.Type, _ i: Int) -> [T] {
             source.data.withUnsafeBytes { raw in (0..<4).map { raw.loadUnaligned(fromByteOffset: source.dataOffset + i * source.dataStride + $0 * MemoryLayout<T>.size, as: T.self) } }
         }
         return stride(from: 0, to: points.count, by: every).map { i in
-            let weights = numbers(skin.boneWeights, as: Float.self, i), which = numbers(skin.boneIndices, as: UInt16.self, i)
+            let weights = numbers(shares, as: Float.self, i), which = numbers(bones, as: UInt16.self, i)
             let at = zip(weights, which).reduce(SIMD4<Float>.zero) { $0 + moves[Int($1.1)] * SIMD4(points[i], 1) * $1.0 }
             return SIMD3(at.x, at.y, at.z)
         }

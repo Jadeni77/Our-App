@@ -118,7 +118,7 @@ final class Soundscape: Loudspeaker, @unchecked Sendable {
         graph.cover = wanted.cover
         graph.advance(by: seconds, for: wanted.ear)
         for noise in wanted.noises where noise.from.map({ $0.away <= SoundMix.carries(noise.what) }) ?? true {
-            let there = noise.from.map(SoundMix.reaching) ?? SoundMix.Level(loud: 1)
+            let there = noise.from.map { SoundMix.reaching(noise.what, from: $0) } ?? SoundMix.Level(loud: 1)
             graph.play(noise.what, loud: there.loud, side: there.pan)
         }
     }

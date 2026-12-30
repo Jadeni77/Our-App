@@ -37,7 +37,7 @@ struct IslandSoundTests {
                 time += step
                 now += step
                 sound.rewind()
-                engine.renderer(renderer, updateAtTime: time)
+                engine.draw(renderer, at: time)
                 return sound.own
             }
         }

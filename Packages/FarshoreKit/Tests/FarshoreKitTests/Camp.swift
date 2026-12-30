@@ -207,6 +207,17 @@ extension DrivesAnIsland {
 
     /// Runs frames one after another, at the pace the screen asks for them.
     func run(_ engine: IslandEngine, for seconds: Double, from start: TimeInterval, renderer: SCNRenderer) {
-        for frame in 0...Int(seconds * 30) { engine.renderer(renderer, updateAtTime: start + Double(frame) / 30) }
+        for frame in 0...Int(seconds * 30) { engine.draw(renderer, at: start + Double(frame) / 30) }
+    }
+}
+
+extension IslandEngine {
+    /// One picture, and nothing of it is left behind.
+    ///
+    /// On a phone whatever a picture has used is let go of after it. In a test that happens only once the
+    /// test waits for something, and then for all that ran before it as well: two minutes of pictures are
+    /// half a gigabyte. So whoever takes many of them in one go takes them with this.
+    func draw(_ renderer: SCNRenderer, at time: TimeInterval) {
+        autoreleasepool { self.renderer(renderer, updateAtTime: time) }
     }
 }
