@@ -372,26 +372,28 @@ struct IslandSleepTests: DrivesAnIsland {
     // MARK: - What they carry
 
     /// **Nobody lies on their pack.** What was on their back lies next to them while they sleep, within reach and not in anything. Their axe leans on
-    /// the post next to their head, and their spear out in front.
+    /// the post next to their head and their spear out in front, and their spade stands in the ground beside that.
     @Test func theirThingsLieBesideThem() throws {
-        let things = Stock(wood: 3, stone: 2), site = try done(with: things, tools: [.axe, .spear]), engine = site.engine
+        let things = Stock(wood: 3, stone: 2), site = try done(with: things, tools: Set(Tool.allCases)), engine = site.engine
         try #require(site.isle.harness.shown == things && engine.beside.lying == nil)
         try fallAsleep(site)
         let there = try #require(engine.beside.lying), own = site.bare.own(SIMD2(there.x, there.z))
         #expect(there.stock == things && !engine.beside.isHidden && site.isle.harness.shown == .none)
         func at(_ tool: Tool) throws -> SIMD2<Double> { let at = try #require(engine.beside.tools[tool]).simdWorldTransform.columns.3; return site.bare.own(SIMD2(Double(at.x), Double(at.z))) }
-        #expect(engine.beside.tools.values.allSatisfy { !$0.isHidden } && site.isle.harness.axe.isHidden && site.isle.harness.spear.isHidden)
-        let post = try at(.axe), foot = try at(.spear)
+        let harness = site.isle.harness, theirs = [harness.axe, harness.spear, harness.spade]
+        #expect(Set(engine.beside.tools.keys) == Set(Tool.allCases) && engine.beside.tools.values.allSatisfy { !$0.isHidden } && theirs.allSatisfy { $0.isHidden })
+        let post = try at(.axe), foot = try at(.spear), spade = try at(.spade)
         #expect(abs(post.x + 0.6) < 0.06 && post.y > 0.05 && post.y < 0.25, "the end of it is at \(post)")
         #expect(abs(foot.x - 0.5) < 0.15 && foot.y > 0.25 && foot.y < 0.8, "the end of their spear is at \(foot)")
-        #expect(simd_distance(foot, own) > 0.5, "it stands in their pack")
+        #expect(spade.x > 0.8 && spade.x < 1.6 && spade.y > 0.3 && spade.y < 1.2, "the end of their spade is at \(spade)")
+        #expect(simd_distance(foot, own) > 0.5 && simd_distance(spade, own) > 0.4, "they stand in their pack")
         #expect(simd_distance(SIMD2(there.x, there.z), site.isle.place) < 1.8 && engine.obstacles.isClear(x: there.x, z: there.z, radius: 0.3), "at \(own)")
         try getUp(site)
-        #expect(engine.beside.lying == nil && engine.beside.isHidden && site.isle.harness.shown == things && !site.isle.harness.axe.isHidden && !site.isle.harness.spear.isHidden)
+        #expect(engine.beside.lying == nil && engine.beside.isHidden && harness.shown == things && theirs.allSatisfy { !$0.isHidden })
     }
 
     /// Whoever has nothing but an axe has that standing there, and whoever has nothing has nothing.
-    @Test(arguments: [[], [.axe], [.spear], [.axe, .spear]] as [Set<Tool>]) func nothingLiesThereThatTheyDoNotHave(tools: Set<Tool>) throws {
+    @Test(arguments: [[], [.axe], [.spear], [.spade], [.axe, .spear], [.axe, .spade]] as [Set<Tool>]) func nothingLiesThereThatTheyDoNotHave(tools: Set<Tool>) throws {
         let site = try done(tools: tools), beside = site.engine.beside
         try fallAsleep(site)
         #expect(beside.isHidden == tools.isEmpty && beside.loads.values.allSatisfy { $0.isHidden || beside.isHidden })
@@ -402,10 +404,10 @@ struct IslandSleepTests: DrivesAnIsland {
 
     /// A spear that they have thrown and not got back is where it came down, and not beside them.
     @Test func aSpearThatIsSomewhereElseIsNotThere() throws {
-        let site = try done(tools: [.axe, .spear]), engine = site.engine
+        let site = try done(tools: Set(Tool.allCases)), engine = site.engine
         #expect(engine.driver.throwSpear())
         engine.driver.spearCameDown(at: site.isle.place + SIMD2(20, 0))
         try fallAsleep(site)
-        #expect(engine.beside.tools[.spear]?.isHidden == true && engine.beside.tools[.axe]?.isHidden == false)
+        #expect(engine.beside.tools[.spear]?.isHidden == true && [.axe, .spade].allSatisfy { engine.beside.tools[$0]?.isHidden == false })
     }
 }

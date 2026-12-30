@@ -189,6 +189,8 @@ final class Hands {
     /// How everything is turned when they stand at ease. What is behind them or in front of them
     /// then is so however they lean.
     private let ease: Figure.Joints
+    /// How each hand goes on from its forearm then.
+    private lazy var easy = arms.map { turns($0, hold(of: $0, ease), ease)[2] }
     var harness: Harness?
 
     private var work: (what: Person.Act, now: Double)?
@@ -651,7 +653,7 @@ final class Hands {
                 let a = at(from, or: spot), b = at(to, or: from == nil ? spot : own)
                 spot = Spot(hold: way(arm, from: a, to: b, part, joints), place: part < 0.5 ? a.place : b.place)
                 // Whoever walks off in the middle of it is somewhere on its way all at once, and goes over there from where their hands were.
-                if from != nil, let before, before.arms.count > i, handedOver() < 1 { spot.hold = before.arms[i].after(before.since).out(of: joints.places[chest], turned).toward(spot.hold, handedOver()) }
+                if from != nil, let before, before.arms.count > i, handedOver() < 1 { spot.hold = over(arm, before.arms[i].after(before.since).out(of: joints.places[chest], turned), spot.hold, handedOver(), joints) }
             }
             if let strokes, let own = axe ?? spade {
                 let part = i == 0 ? strokes.right : strokes.left, place: Place = strokes.tool == .spade ? .hip : .pack
@@ -671,13 +673,13 @@ final class Hands {
                 if up > 0 {
                     var by = spot.hold.toward(on.hold, 0.5)
                     by.wrist += out(chest, joints, SIMD3(0, 0, 1.1 * up))
-                    spot.hold = spot.hold.toward(by, h).toward(by.toward(on.hold, h), h)
+                    spot.hold = over(arm, over(arm, spot.hold, by, h, joints), over(arm, by, on.hold, h, joints), h, joints)
                 } else {
                     spot.hold = way(arm, from: spot, to: on, h, joints)
                 }
                 if h >= 0.5 { spot.place = on.place }
             }
-            if i == 1, let cast { spot.hold = spot.hold.toward(ahead(arm, joints), Throwing.aims(at: cast.picture)) }
+            if i == 1, let cast { spot.hold = over(arm, spot.hold, ahead(arm, joints), Throwing.aims(at: cast.picture), joints) }
             // How far each finger bends that is on the bark of a log. Round anything else the whole hand closes.
             var onLog: [Float]?
             if let log, let there {
@@ -685,7 +687,7 @@ final class Hands {
                 if let detour = log.detour(isLeft: i == 1) {
                     var by = spot.hold.toward(on, 0.5)
                     by.wrist += detour
-                    spot = Spot(hold: spot.hold.toward(by, part).toward(by.toward(on, part), part))
+                    spot = Spot(hold: over(arm, over(arm, spot.hold, by, part, joints), over(arm, by, on, part, joints), part, joints))
                 } else {
                     spot = Spot(hold: way(arm, from: spot, to: Spot(hold: on), part, joints))
                 }
@@ -818,8 +820,8 @@ final class Hands {
         let isRight = arm.side < 0, elbow = (strokes.tool == .spade ? digging?.elbows(at: strokes.beat) : chopping?.elbows(at: strokes.beat))?[isRight ? 0 : 1] ?? SIMD3(arm.side, -1, 0)
         let along = isRight ? SIMD3<Float>(-0.75, -0.60, -0.30) : SIMD3<Float>(0.55, -0.82, -0.10), front = simd_mix(elbow, along, SIMD3(repeating: strokes.carried))
         guard isRight else { return front }
-        // To a spade it goes back past their side.
-        return strokes.tool == .spade ? Self.bow(SIMD3(-0.60, -0.30, -0.70), SIMD3(-0.75, -0.35, -0.55), front, strokes.drawn) : Self.elbow(to: front, strokes.drawn)
+        // To a spade it goes back past their side. With one that they have just made it goes there from where it was as they made it.
+        return strokes.tool == .spade ? Self.bow(SIMD3(-0.60, -0.30, -0.70), SIMD3(-0.75, -0.35, -0.55), made == nil ? front : Self.aside, strokes.drawn) : Self.elbow(to: front, strokes.drawn)
     }
     /// Behind their shoulder it points up, and it gets down from there by way of their side.
     private static func elbow(to end: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
@@ -841,8 +843,8 @@ final class Hands {
         return Self.bow(out(chest, joints, up), out(chest, joints, aside), front, t)
     }
 
-    /// And with one that they are just making, from below: close to their side, and down.
-    private static let under = SIMD3<Float>(-0.35, -1, -0.35)
+    /// And with one that they are just making, from below: close to their side, and down. With a spade it is out to the side.
+    private static let under = SIMD3<Float>(-0.35, -1, -0.35), aside = SIMD3<Float>(-0.85, -0.60, -0.20)
 
     /// Round the handle, as far up it as that hand has it. The hand goes on from the forearm as nearly
     /// as a wrist can.
@@ -915,8 +917,27 @@ final class Hands {
     /// On the way from one place to the other, and round themselves if they are in the way.
     private func way(_ arm: Arm, from a: Spot, to b: Spot, _ part: Float, _ joints: Figure.Joints) -> Hold {
         guard part > 0 else { return a.hold }
-        guard part < 1, let by = by(arm, a, b, joints) else { return a.hold.toward(b.hold, part) }
-        return a.hold.toward(by, part).toward(by.toward(b.hold, part), part)
+        guard part < 1, let by = by(arm, a, b, joints) else { return over(arm, a.hold, b.hold, part, joints) }
+        return over(arm, over(arm, a.hold, by, part, joints), over(arm, by, b.hold, part, joints), part, joints)
+    }
+
+    /// From the one hold to the other. **A hand turns over the way that its forearm lets it**: with about half a turn between the two the shorter
+    /// way is now the one and now the other, and it flipped over from one picture to the next.
+    private func over(_ arm: Arm, _ a: Hold, _ b: Hold, _ part: Float, _ joints: Figure.Joints) -> Hold {
+        var hold = a.toward(b, part)
+        // Nearer to each other than that there is only one way that comes into question.
+        guard part > 0, part < 1, abs(simd_dot(a.turn.vector, b.turn.vector)) < 0.5 else { return hold }
+        let easy = easy[arm.side < 0 ? 0 : 1], half = a.toward(b, 0.5)
+        /// How it goes on from the forearm, from how it does when they stand at ease.
+        func own(_ hold: Hold) -> SIMD4<Float> {
+            let way = (easy.inverse * turns(arm, hold, joints)[2]).vector
+            return way.w < 0 ? -way : way
+        }
+        let there = turns(arm, half, joints), fore = joints.turns[figure.bones[arm.upper].parent] * there[0] * there[1]
+        let halfway = fore * easy * simd_quatf(vector: simd_normalize(own(a) + own(b))), near = simd_dot(halfway.vector, half.turn.vector)
+        // Half way the two of them are half a turn apart. It is the one that is less than a quarter off from how the hand would be then.
+        if near * near < 0.5 { hold.turn = Figure.between(a.turn, b.turn, part, isLong: true) }
+        return hold
     }
 
     /// What there is on that way that it goes toward, without quite getting there.
@@ -993,7 +1014,7 @@ final class Hands {
         switch tool {
         case .axe: out(chest, joints, elbow(arms[0], .away(.axe)))
         case .spear: out(chest, joints, Self.under)
-        case .spade: out(chest, joints, SIMD3(-0.85, -0.60, -0.20))
+        case .spade: out(chest, joints, Self.aside)
         }
     }
 
@@ -1047,8 +1068,9 @@ final class Hands {
         case .stick:
             return roasts.map { hold(arm, on: spit(joints, $0), elbow: spitting(joints, $0), joints) }
         case .point:
-            // From the side that is away from them, with the meat in the fingers, and along the stick with it.
-            guard let now = roasts else { return nil }
+            // From the side that is away from them, with the meat in the fingers, and along the stick with it. Once the meat is where it stays
+            // that hand lets go, and does not go out over the flames as well.
+            guard let now = roasts.map({ min($0, Roasting.on) }) else { return nil }
             let stick = spit(joints, now), far = out(chest, joints, SIMD3(0, 0.25, 0.97)), aside = simd_normalize(far - stick.along * simd_dot(far, stick.along))
             return Hold(at: stick.at(Self.up(it: now)) + aside * 0.035, turn: Self.turned(fingers: out(chest, joints, SIMD3(-0.80, 0.25, 0.45)), palm: -aside), elbow: out(chest, joints, SIMD3(0.8, -0.6, 0)), deep: 0.02)
         case .thigh:

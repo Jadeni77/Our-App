@@ -98,7 +98,7 @@ struct Carpentry {
     /// As high as somebody's chest, or a little lower: see `PlayerNode.over`.
     private static let chest = 1.15
 
-    // MARK: - What leans on it
+    // MARK: - What leans on it, or stands beside it
 
     /// Where an axe is that somebody has leaned on a post, out in front of it: it stands on its stone, and the end of its handle is on the bark. In the
     /// world, and so is how the post lies.
@@ -134,6 +134,16 @@ struct Carpentry {
             if room < 0.001 { break }
         }
         return frame * (simd_float4x4(translation: foot) * simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: way)))
+    }
+
+    /// And their spade, on the far side of the spear: they have pushed it into the ground, and there it stands.
+    func spade() -> simd_float4x4 {
+        // The stone goes in about straight. It is bent up from the stick, so that leans, to where the hollow of the stone looks: out in front and away
+        // from the roof.
+        let leaning: Float = 0.2, deep: Float = 0.16, face = simd_normalize(SIMD3<Float>(0.35, 0, 1)), up = SIMD3<Float>(0, cos(leaning), 0) + face * sin(leaning)
+        let out = face * cos(leaning) - SIMD3(0, sin(leaning), 0), turned = simd_float3x3(out, -up, simd_cross(out, -up))
+        let edge = SIMD3(1, Float(ground(1, 0.45)) - deep, 0.45), at = edge - turned * Spade.edge
+        return frame * simd_float4x4(SIMD4(turned.columns.0, 0), SIMD4(turned.columns.1, 0), SIMD4(turned.columns.2, 0), SIMD4(at, 1))
     }
 
     /// The middle of it at its very end, or nearly there. The last of what is known of it is a little short of that.

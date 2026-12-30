@@ -169,8 +169,8 @@ private extension simd_float4x4 {
 @MainActor
 struct HandsTests {
     private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .lay, .clear, .gather]
-    /// And an axe and a spear, for which there is nothing there but what they have on their back: see `MakingTests`.
-    private static let making: [Person.Act] = [.make(.axe), .make(.spear)]
+    /// And an axe, a spear and a spade, for which there is nothing there but what they have on their back: see `MakingTests`.
+    private static let making: [Person.Act] = Tool.allCases.map { .make($0) }
     private static let all = everything + making
     /// From when they are asked for it until they stand again as if nothing had been.
     private static func whole(_ act: Person.Act) -> Double { Person.busy(act) + 3.1 }
@@ -514,6 +514,37 @@ struct HandsTests {
                 }
             }
         }
+    }
+
+    /// **No hand turns over from one picture to the next.** Where it had about half a turn to go, the shorter way was now the one and now the other: her
+    /// left hand did it whenever she was done at a tree, and the right one on its way to a spade.
+    @Test(arguments: Person.Who.allCases, [Person.Act.chop, .dig, .roast, .make(.spade)]) func noHandTurnsOver(who: Person.Who, act: Person.Act) throws {
+        var worst: (much: Float, when: String) = (0, "")
+        for (i, after) in [0.7, 1.1, 1.5, 4.3, 4.9].enumerated() {
+            for isOff in [true, false] {
+                let somebody = try Handy(who), hands = ["R Hand", "L Hand"].map(somebody.bone)
+                somebody.stand()
+                // Not always with the same foot.
+                for _ in 0..<(i * 14 % 40) { somebody.step() }
+                somebody.person.perform(act)
+                let there = somebody.there(for: act)
+                for _ in 0..<Int(after / Handy.frame) { somebody.step(to: there.grasp, aim: there.aim) }
+                if isOff { somebody.person.leave() } else { somebody.person.finish() }
+                var speed = 0.0
+                for _ in 0..<100 {
+                    if isOff { speed += (2.8 - speed) * (1 - exp(-Handy.frame / 0.085)) }
+                    somebody.step(at: speed)
+                }
+                for hand in hands {
+                    let turns = somebody.looks.map { $0.joints.turns[hand] }
+                    for (i, (was, turn)) in zip(turns, turns.dropFirst()).enumerated() {
+                        let much = (was.inverse * turn).angle, least = min(much, 2 * .pi - much)
+                        if least > worst.much { worst = (least, "\(hand == hands[0] ? "the right one" : "the left one") in picture \(i), \(isOff ? "off" : "done") after \(after) s") }
+                    }
+                }
+            }
+        }
+        #expect(worst.much < 0.6, "\(who), \(act): \(worst.when) turns by \(worst.much)")
     }
 
     /// **No arm gives a start**, neither as they begin on something nor when they are done with it.
