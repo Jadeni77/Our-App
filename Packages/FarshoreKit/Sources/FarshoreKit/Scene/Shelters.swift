@@ -6,10 +6,11 @@ import simd
 ///
 /// Which part of it a log becomes is in `Shelter`, and how it lies on the others in `Carpentry`. How it gets there
 /// is in `Raising`, and until somebody has let go of it, it is one of `Logs`.
-final class Shelters: SCNNode {
+final class Shelters: SCNNode, Grounded {
     /// One of them.
     private struct Standing {
-        let id: UUID, carpentry: Carpentry
+        let id: UUID
+        var carpentry: Carpentry
         /// As the rules know it.
         var shelter: Shelter
         var logs: [(log: Logs.Log, node: SCNNode, part: Shelter.Part, isThinUp: Bool)] = []
@@ -53,7 +54,13 @@ final class Shelters: SCNNode {
     private var plan: Plan?, nexts: [UUID: (log: LogName, isThinRight: Bool, count: Int, joint: Joint)] = [:]
     /// What is in the way as soon as nobody stands in the middle of it any more.
     private var coming: [(of: UUID, piece: Obstacle)] = []
-    private let terrain: Terrain
+    var terrain: Terrain {
+        didSet {
+            for i in standing.indices { standing[i].carpentry = Carpentry(standing[i].shelter.place, on: terrain) }
+            // Both were worked out for the ground as it was.
+            (plan, nexts) = (nil, [:])
+        }
+    }
 
     init(on terrain: Terrain) {
         self.terrain = terrain

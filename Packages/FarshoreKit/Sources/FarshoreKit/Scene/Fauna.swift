@@ -5,7 +5,7 @@ import simd
 ///
 /// What the deer do is up to `Wildlife`, what the gulls do to `Gulls`, what the crabs do to `Crabs` and what the hares do to `Hares`. This tells them what there is to be
 /// noticed, and shows what comes of that.
-final class Fauna {
+final class Fauna: Grounded {
     private(set) var life: Wildlife
     private(set) var gulls: Gulls
     private(set) var crabs: Crabs
@@ -13,6 +13,10 @@ final class Fauna {
     /// `nil` where there is nothing to be looked at.
     let nodes: WildlifeNodes?, birds: GullNodes?, shells: CrabNodes?, furs: HareNodes?
     private var ground: DeerGround, shore: Shore
+    var terrain: Terrain {
+        get { ground.terrain }
+        set { (ground.terrain, shore.terrain) = (newValue, newValue) }
+    }
     /// What there has been to hear of them since the last picture, and where.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
     /// Which of them somebody has taken, and when.

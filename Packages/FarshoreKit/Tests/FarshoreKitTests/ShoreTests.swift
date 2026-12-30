@@ -329,6 +329,20 @@ struct DeepWaterTests {
             return sheet
         }
 
+        /// The same, drawn as ground is where nobody has been at it.
+        func ground(_ size: Float, at spot: SIMD3<Double>) -> SCNNode {
+            var mesh = TerrainMeshBuilder.Mesh(name: "flat")
+            for corner in [SIMD3<Float>(-1, 0, -1), SIMD3(-1, 0, 1), SIMD3(1, 0, -1), SIMD3(1, 0, 1)] {
+                mesh.indices.append(mesh.add(corner * size / 2, SIMD3(0, 1, 0), was: SIMD2(1, 0)))
+            }
+            mesh.indices += [2, 1]
+            let node = SCNNode(geometry: mesh.geometry())
+            node.simdPosition = SIMD3<Float>(spot)
+            node.geometry?.firstMaterial = ground
+            scene.rootNode.addChildNode(node)
+            return node
+        }
+
         func picture(at hour: Double) throws -> [UInt8] {
             atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
             return try autoreleasepool {
@@ -392,8 +406,7 @@ struct DeepWaterTests {
             }
         }
         #expect(all.childNodes.count > 40, "or there is nothing to compare")
-        let beyond = water.sheet(3000, at: SIMD3(terrain.extent / 2, terrain.height(atX: 0, z: 0) - 0.05, terrain.extent / 2))
-        beyond.geometry?.firstMaterial = water.ground
+        let beyond = water.ground(3000, at: SIMD3(terrain.extent / 2, terrain.height(atX: 0, z: 0) - 0.05, terrain.extent / 2))
         water.scene.rootNode.addChildNode(all)
         let plain = try #require(water.scene.rootNode.childNode(withName: "seabed", recursively: true))
         var seen: [Int] = []
@@ -414,7 +427,7 @@ struct DeepWaterTests {
         let level = 40.0, water = Water(over: Ground.drawn(seaLevel: level) { _, _ in level - depth })
         for node in water.scene.rootNode.childNodes(passingTest: { node, _ in node.renderingOrder == 50 }) { node.isHidden = true }
         // Drawn as ground, even where it is left out in the game.
-        water.sheet(200, at: SIMD3(32, level - depth + 0.02, 32)).geometry?.firstMaterial = water.ground
+        _ = water.ground(200, at: SIMD3(32, level - depth + 0.02, 32))
         water.stand(at: SIMD2(32, 32), up: 6, way: 0, down: 90)
         let asItIs = try water.picture(at: hour)
         water.ground.shaderModifiers?[.fragment] = Shaders.outdoors

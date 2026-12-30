@@ -3,7 +3,7 @@ import simd
 
 /// The island as a gull knows it, and a crab: where there is sand to stand on, where the sea is, and where somebody lives.
 struct Shore {
-    let terrain: Terrain
+    var terrain: Terrain
     var obstacles: Obstacles
     var camps: [SIMD2<Double>] = []
 

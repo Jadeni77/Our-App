@@ -26,12 +26,12 @@ public enum IslandLook {
     private static let kinds = OSAllocatedUnfairLock<[[SCNShaderModifierEntryPoint: String]: SCNMaterial]>(uncheckedState: [:])
 
     /// The ground: sand, meadow, forest floor and rock, laid by height, slope
-    /// and the cover map, on one material for the whole island.
+    /// and the cover map, and earth where somebody has dug, on one material for the whole island.
     static func groundMaterial(for terrain: Terrain, in bundle: Bundle) -> SCNMaterial {
-        let material = outdoors(surface: Shaders.ground, last: Shaders.seabed)
+        let material = outdoors(surface: Shaders.ground, geometry: Shaders.groundShape, last: Shaders.seabed)
         material.lightingModel = .physicallyBased
         material.name = "ground"
-        let layers = ["sand", "grass", "soil", "rock"].map { "ground-" + $0 }
+        let layers = ["sand", "grass", "soil", "rock", "earth"].map { "ground-" + $0 }
         material.setValue(Textures.property(Textures.layers(layers, isColor: true, in: bundle)), forKey: "gColors")
         material.setValue(Textures.property(Textures.layers(layers.map { $0 + "-n" }, isColor: false, in: bundle)), forKey: "gShapes")
         material.setValue(Textures.property(Textures.data("noise", "png", in: bundle)), forKey: "gNoise")

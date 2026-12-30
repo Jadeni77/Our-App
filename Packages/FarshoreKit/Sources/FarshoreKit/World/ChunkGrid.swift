@@ -19,22 +19,23 @@ public enum ChunkGrid {
                    z: Int(floor(Double(cell.z) / Double(cellsPerChunk))))
     }
 
-    /// Every chunk whose geometry changes when this cell's height changes.
+    /// How many cells away a chunk still looks different when somebody digs: it goes by how much of the sky there is to see over the ground
+    /// around it (`DugGround`).
+    static let reach = 2
+
+    /// Every chunk that looks different once somebody has been at this cell.
     ///
     /// **It is not always one.** Adjacent chunks share the vertices along their
-    /// seam, so a cell sitting on a boundary is a vertex in up to four meshes.
+    /// seam, so a cell sitting on a boundary is a vertex in up to four meshes, and the light on
+    /// either side of it goes by what is on the other.
     /// Rebuilding only "its" chunk leaves a visible tear along the seam — and
     /// no test of an interior edit would ever catch it, because interior edits
     /// really do touch exactly one.
     public static func chunksTouched(byEditing cell: CellIndex, in terrain: Terrain) -> Set<ChunkIndex> {
         var touched: Set<ChunkIndex> = []
-        let onXSeam = cell.x % cellsPerChunk == 0
-        let onZSeam = cell.z % cellsPerChunk == 0
-
-        for dx in (onXSeam ? [-1, 0] : [0]) {
-            for dz in (onZSeam ? [-1, 0] : [0]) {
-                let candidate = ChunkIndex(x: chunk(containing: cell).x + dx,
-                                           z: chunk(containing: cell).z + dz)
+        for z in [cell.z - reach, cell.z + reach] {
+            for x in [cell.x - reach, cell.x + reach] {
+                let candidate = chunk(containing: CellIndex(x: x, z: z))
                 guard candidate.x >= 0, candidate.z >= 0,
                       candidate.x < terrain.chunkCountX,
                       candidate.z < terrain.chunkCountZ else { continue }

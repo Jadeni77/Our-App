@@ -1,6 +1,6 @@
 import Foundation
 
-/// A cell of the heightmap grid — the unit an edit is addressed to. Slice 3's
+/// A cell of the heightmap grid — the unit an edit is addressed to. A
 /// `TerrainEdit` derives its id from `(worldID, x, z)`, so this is the type
 /// that later makes two people digging one hole write one row.
 public struct CellIndex: Hashable, Sendable {
@@ -13,11 +13,17 @@ public struct CellIndex: Hashable, Sendable {
 public struct Terrain: Sendable {
     public let field: HeightField
     public let definition: IslandDefinition
+    /// What somebody has done to it since.
+    public var earth = Earthwork()
 
     public init(field: HeightField, definition: IslandDefinition) {
         self.field = field
         self.definition = definition
     }
+
+    /// The island as it was made. Whatever is worked out from it and has to stay where it is — what grows and lives where, and what it is
+    /// called — goes by this one.
+    public var untouched: Terrain { Terrain(field: field, definition: definition) }
 
     /// How far the island reaches, in metres, from the origin corner.
     ///
@@ -52,11 +58,14 @@ public struct Terrain: Sendable {
         Int(ceil(Double(field.depth - 1) / Double(ChunkGrid.cellsPerChunk)))
     }
 
-    /// Ground height in metres, **bilinearly interpolated**.
+    /// Ground height in metres, with whatever somebody has dug out of it or thrown up on it.
+    public func height(atX x: Double, z: Double) -> Double { original(atX: x, z: z) + earth.change(atX: x, z: z) }
+
+    /// How high it was before anybody touched it, in metres, **bilinearly interpolated**.
     ///
     /// Interpolation is not polish: samples are a metre apart, and reading the
     /// nearest one would have you climb the island in steps.
-    public func height(atX x: Double, z: Double) -> Double {
+    public func original(atX x: Double, z: Double) -> Double {
         let gx = x / definition.cellSize
         let gz = z / definition.cellSize
         let x0 = Int(floor(gx)), z0 = Int(floor(gz))
@@ -96,7 +105,7 @@ public struct Terrain: Sendable {
         var samples = field.samples
         let edge = reach + 2.2
         for spot in spots {
-            let level = height(atX: spot.x, z: spot.y) / definition.heightScale * Double(UInt16.max)
+            let level = original(atX: spot.x, z: spot.y) / definition.heightScale * Double(UInt16.max)
             let cell = cell(atX: spot.x, z: spot.y), around = Int(edge / definition.cellSize) + 1
             for z in max(cell.z - around, 0)...min(cell.z + around, field.depth - 1) {
                 for x in max(cell.x - around, 0)...min(cell.x + around, field.width - 1) {
@@ -107,7 +116,9 @@ public struct Terrain: Sendable {
                 }
             }
         }
-        return Terrain(field: HeightField(width: field.width, depth: field.depth, samples: samples), definition: definition)
+        var terrain = Terrain(field: HeightField(width: field.width, depth: field.depth, samples: samples), definition: definition)
+        terrain.earth = earth
+        return terrain
     }
 
     public func cell(atX x: Double, z: Double) -> CellIndex {

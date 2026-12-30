@@ -6,7 +6,7 @@ import simd
 ///
 /// **Where each of them comes down is worked out when it comes off.** So none is ever in the ground. And
 /// none is made while anybody plays: what has lain there longest flies again.
-final class Bits: SCNNode {
+final class Bits: SCNNode, Grounded {
     /// One of them on its way, from when it comes off.
     private struct Flight {
         let from: SIMD3<Float>, speed: SIMD3<Float>
@@ -49,7 +49,7 @@ final class Bits: SCNNode {
     private var next = (chip: 0, leaf: 0)
     /// Chips of bare wood, and those that have bark on one side. Leaves, and twigs with a few of them.
     private let shapes: (bare: [SCNGeometry], barked: [SCNGeometry], leaves: [SCNGeometry], twigs: [SCNGeometry])
-    private let terrain: Terrain
+    var terrain: Terrain
     private var random = SeededRandom(seed: 0xC41B5)
     /// Everything here that fades with distance.
     let outdoors: [SCNMaterial]
@@ -171,6 +171,13 @@ final class Bits: SCNNode {
         }
         let isFar = simd_distance(flight.to, eye) > Self.reach
         if bit.node.isHidden != isFar { bit.node.isHidden = isFar }
+    }
+
+    /// Where somebody has dug, what lay there went with the earth, and what is under that now nobody sees any more.
+    func hasChanged(at cells: Set<CellIndex>) {
+        func isOff(_ bit: Bit) -> Bool { bit.flight.map { abs($0.to.y - surface($0.to)) > 0.03 } ?? false }
+        for i in chips.indices where isOff(chips[i]) { clear(&chips[i]) }
+        for i in leaves.indices where isOff(leaves[i]) { clear(&leaves[i]) }
     }
 
     /// Another day. The wind has taken all of it.

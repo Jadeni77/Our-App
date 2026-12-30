@@ -7,8 +7,8 @@ import SceneKit
 /// changed is the performance claim this design rests on** — and you cannot
 /// rebuild part of a merged mesh. `ChunkGrid.chunksTouched(byEditing:in:)`
 /// decides the set; this only obeys it.
-public final class TerrainNode: SCNNode {
-    private let terrain: Terrain
+public final class TerrainNode: SCNNode, Grounded {
+    var terrain: Terrain
     private let material: SCNMaterial
     private var chunkNodes: [ChunkIndex: SCNNode] = [:]
 
@@ -33,9 +33,11 @@ public final class TerrainNode: SCNNode {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// Replaces geometry for exactly these chunks. Slice 3 calls it after an
-    /// edit; slice 1 has no editing yet, so this is here to be *proven* rather
-    /// than used — the spike's whole gate is that it stays cheap.
+    func hasChanged(at cells: Set<CellIndex>) {
+        rebuild(chunks: cells.reduce(into: []) { $0.formUnion(ChunkGrid.chunksTouched(byEditing: $1, in: terrain)) })
+    }
+
+    /// Replaces geometry for exactly these chunks.
     public func rebuild(chunks: Set<ChunkIndex>) {
         let wanted = Array(chunks.filter { chunkNodes[$0] != nil })
         var built = [[Level]](repeating: [], count: wanted.count)
@@ -75,7 +77,9 @@ public final class TerrainNode: SCNNode {
     /// The finest first. None for seabed that nobody sees.
     private func levels(of index: ChunkIndex) -> [Level] {
         guard !Self.isUnseen(index, in: terrain) else { return [] }
-        return [(TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: 1, skirt: 0.6), 0)] + Self.coarser.map { level in
+        var finest = TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: 1, skirt: 0.6)
+        Crumbs.strew(over: index, on: terrain, onto: &finest)
+        return [(finest, 0)] + Self.coarser.map { level in
             let lost = TerrainMeshBuilder.lost(from: index, in: terrain, everyNth: level.everyNth)
             return (TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth)),
                     max(level.from, lost * Self.patience))

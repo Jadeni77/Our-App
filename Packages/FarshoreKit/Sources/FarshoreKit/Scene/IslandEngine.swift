@@ -184,7 +184,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// A `var`, because **replacing it is what dying costs you** — see
     /// `wake(now:)`.
     private(set) var clock = SessionClock()
-    private let terrain: Terrain
+    private var terrain: Terrain
+    /// The ground, as it is drawn. `nil` in an engine that nobody looks at.
+    private let ground: TerrainNode?
     /// Everything there is to be had: to eat and drink, and then to carry off.
     let forage: [ForagePoint]
     /// Where all of that is. A tree rather does not come down on it.
@@ -241,6 +243,20 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
     private let heard: (by: Loudspeaker, from: Listener)?
+
+    /// **Everybody who keeps the ground.** They go by the one that they have been given, and see nothing of what somebody does to it until they are given another.
+    private var grounded: [any Grounded] {
+        let all: [(any Grounded)?] = [ground, greenery, woodcutting, fauna, spearing, heap, beside, placementNodes, forageNodes, heard?.from]
+        return all.compactMap { $0 }
+    }
+    /// The ground is like that from now on, for all of them. Only in the loop: they are all drawn from there.
+    func reshape(to earth: Earthwork) {
+        let cells = earth.changed(from: terrain.earth)
+        guard !cells.isEmpty else { return }
+        terrain.earth = earth
+        for one in grounded { one.terrain = terrain }
+        for one in grounded { one.hasChanged(at: cells) }
+    }
 
     /// Where fires are kept — the store and the world they are kept under,
     /// **both or neither**. `nil` is "playable, not placeable" (spec §8). Used
@@ -328,7 +344,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let forage = food + loose.map(\.point), trees = FellingRules.trees(among: grown, besides: food)
         self.forage = forage
         yields = forage.map { SIMD2($0.x, $0.z) }
-        let terrain = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
+        // All of that is worked out from the island as it always was. From here on it is as somebody has left it.
+        var changed = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
+        changed.earth = Self.earth(kept, on: island)
+        let terrain = changed
         self.terrain = terrain
         let cover = isDressed || sound != nil ? GroundCover.load(for: terrain, from: .module) : nil
         heard = sound.map { sound in
@@ -342,8 +361,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // cold beside one it does.
         let fires = Self.openingFires(terrain: terrain, kept: kept)
         self.fires = fires
-        let ground = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
-        atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
+        let paint = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
+        atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: paint, in: .module)
+        ground = isDressed ? TerrainNode(terrain: terrain, material: paint) : nil
         props = isDressed ? Props(terrain: terrain, in: .module) : nil
         let springs = forage.filter { $0.kind == .spring }.map { SIMD2(Float($0.x), Float($0.z)) }
         // Food and water are placed clear of everything that was drawn; from
@@ -376,7 +396,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         placementNodes = PlacementNodes(on: terrain, kit: kit)
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
         let left = props.map { PackKit($0, in: .module) }, asleep = props.map { PackKit($0, in: .module) }
-        (heap, beside) = (Heap(left), Heap(asleep))
+        (heap, beside) = (Heap(left, on: terrain), Heap(asleep, on: terrain))
         spearing = Spearing(asleep?.spear, on: terrain, growing, props?.pack, cover: cover)
         obstacles.fires = Self.stones(of: fires)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
@@ -388,7 +408,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #if DEBUG
         if let stage = Stage.current, let logs = stage["shelter"] { raise(Int(logs), stage) }
         #endif
-        if isDressed { scene.rootNode.addChildNode(TerrainNode(terrain: terrain, material: ground)) }
+        ground.map(scene.rootNode.addChildNode)
         if let greenery {
             greenery.materials.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(greenery.root)
@@ -482,7 +502,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         isCut = true
         // Whoever was asleep is not any more, and has their things back.
         (night, blink) = (nil, nil)
-        beside.show(nil, on: terrain)
+        beside.show(nil)
     }
 
     /// All that is in their way, the deer as well.
@@ -612,6 +632,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         do { return try kept.store.takenDeer(worldID: kept.worldID) } catch {
             log.error("could not read which deer were taken: \(error.localizedDescription)")
             return [:]
+        }
+    }
+
+    /// What somebody has done to the ground. If that cannot be read it is as if nobody ever had, for now.
+    private static func earth(_ kept: (store: WorldStore, worldID: UUID)?, on island: Terrain) -> Earthwork {
+        guard let kept else { return Earthwork() }
+        do { return try kept.store.earth(worldID: kept.worldID, within: Int(island.extent)) } catch {
+            log.error("could not read where somebody has dug: \(error.localizedDescription)")
+            return Earthwork()
         }
     }
 
@@ -1078,7 +1107,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
         let spot = spots.first { obstacles.isClear(x: $0.x, z: $0.y, radius: 0.35) } ?? spots[2]
         let leaning = atHand.reduce(into: [:]) { $0[$1] = woodcutting?.nodes.shelters.place(of: $1, in: shelter.id) }
-        beside.show(carried == .none && leaning.isEmpty ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), tools: leaning, on: terrain)
+        beside.show(carried == .none && leaning.isEmpty ? nil : Dropped(x: spot.x, z: spot.y, stock: carried), tools: leaning)
     }
 
     /// In the dark as well: in front of it, on one knee, and with their back to it.
@@ -1089,7 +1118,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func getUp(in shelter: Shelter, from knelt: SIMD2<Double>, seen heading: Double, _ finger: Double, after seconds: Double = 0) {
         let (at, facing) = shelter.rising(from: knelt) { obstacles.isClear(x: $0.x, z: $0.y, radius: $1) }
         player.wakeUp(at: at, facing: facing, on: terrain, after: seconds)
-        beside.show(nil, on: terrain)
+        beside.show(nil)
         vantage.face(heading, looking: finger)
         isCut = true
     }
@@ -1349,7 +1378,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                                      isRehearsal: !isSeen)
         // What they have again is not over there.
         if isSeen, driver.belongings.thrown == nil, !isFetching { spearing.take() }
-        heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil, on: terrain)
+        heap.show(cinema.isPlaying ? dropped ?? player.errands.lazy.compactMap(\.heap).first : nil)
     }
 
     /// Whoever walks past a stick with their hands full has not asked about it.

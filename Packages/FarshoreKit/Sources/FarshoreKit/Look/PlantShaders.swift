@@ -371,7 +371,7 @@ extension Shaders {
     /// and fires. meadowLawns: up to four places where hares live and keep what grows short,
     /// as in meadowBare. meadowFloors: what else nothing grows on, see `Floor`. plantReach says
     /// something else here than it does for a tree: where the player is standing (x, y), and
-    /// how far over the ground the camera is (z).
+    /// how far over the ground the camera is (z). meadowDug: see `BareGround`.
     private static let meadowArguments = """
     \(plantArguments)
     float4 meadow;
@@ -382,6 +382,7 @@ extension Shaders {
     texture2d<float> meadowGround;
     texture2d<float> meadowCover;
     texture2d<float> meadowNoise;
+    texture2d<float> meadowDug;
     """
 
     private static let meadowGrowth = """
@@ -428,6 +429,11 @@ extension Shaders {
         for (int i = 0; i < 4; i++) { room *= step(bare[i].z + clear, distance(spot, bare[i].xy)); }
         return room;
     }
+    /// 0 where somebody has dug up whatever grew there.
+    static float fsWhole(float2 spot, texture2d<float> dug) {
+        float2 dot = (spot * \(Float(Earthwork.fine)) + 0.5) / float2(dug.get_width(), dug.get_height());
+        return step(dug.sample(fsEdge, dot, level(0)).r, \(Earthwork.torn));
+    }
     /// How tall something stands that would be `tall`, and `most` if it was the tallest of
     /// its kind. Looking up at the sky brings the lens down among what grows, to so far
     /// `over` the ground. Then it stands lower the nearer it is, so that it ends below what
@@ -467,7 +473,7 @@ extension Shaders {
     float fsAway = distance(fsSpot, plantEye.xz);
     // Under it and not at it: where nothing grows there is nothing, even for a nought.
     float fsHere = float(fsRoll(fsCell + 41.9) < fsS.thick) * step(meadow.w, fsAway) * step(fsAway, meadow.y)
-        * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare, meadowFloors);
+        * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare, meadowFloors) * fsWhole(fsSpot, meadowDug);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
     float fsMost = meadow.z * 1.64 * (1.0 + 0.85 * fsS.sand);
     float fsTall = fsMost * (0.375 + 0.625 * fsB.z) * (0.45 + 0.55 * fsS.lush) * (0.35 + 0.65 * fsRim) * fsGrazed(fsSpot, fsS.fray, meadowLawns);
@@ -529,7 +535,7 @@ extension Shaders {
     float fsPick = fsDrift > 0.5 ? (fsH.w > 0.35 ? 6.0 : 4.0) : 5.0;
     float fsWanted = max(smoothstep(0.58, 0.74, fsDrift), smoothstep(0.36, 0.24, fsDrift) * 0.6) * fsS.thick * (1.0 - fsS.sand);
     float fsAway = distance(fsSpot, plantEye.xz);
-    float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare, meadowFloors);
+    float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare, meadowFloors) * fsWhole(fsSpot, meadowDug);
     float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0) * fsGrazed(fsSpot, fsS.fray, meadowLawns);
     fsTall = fsLow(fsTall, meadow.z * 1.28 * 1.35, float3(fsSpot.x, fsS.y, fsSpot.y), plantEye.xyz, plantReach.z);
     float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;

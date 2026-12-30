@@ -112,6 +112,17 @@ struct ListenerTests {
         #expect(listener.underfoot(at: spring - SIMD2(0, ForageField.pool + 0.1)) == .leaves)
     }
 
+    /// Earth that somebody has turned over gives way under a foot, whatever grew there.
+    @Test func dugEarthSoundsLikeSand() {
+        let here = SIMD2(32.0, 32.0), wooded = GroundCover(width: 1, reach: 64, wood: [255], rock: [128])
+        var terrain = Ground.drawn(seaLevel: 20) { _, _ in 27 }
+        let listener = Listener(on: terrain, springs: [], cover: wooded)
+        #expect(listener.underfoot(at: here) == .leaves)
+        terrain.dig(here, deep: 0.3)
+        listener.terrain = terrain
+        #expect(listener.underfoot(at: here) == .sand && listener.underfoot(at: here + SIMD2(1, 0)) == .leaves)
+    }
+
     /// With the picture of the ground missing there is still a beach, and a sea.
     @Test func withoutThePictureItIsSandAndGrass() throws {
         let terrain = try island(), listener = Listener(on: terrain, springs: [], cover: nil)

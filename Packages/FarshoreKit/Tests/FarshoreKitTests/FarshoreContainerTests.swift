@@ -46,6 +46,7 @@ struct FarshoreContainerTests {
     @Test func theMigrationPlanNamesEveryVersion() {
         #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV1.self })
         #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV2.self })
+        #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV3.self })
         #expect(FarshoreMigrationPlan.stages.count == FarshoreMigrationPlan.schemas.count - 1)
     }
 
@@ -60,6 +61,7 @@ struct FarshoreContainerTests {
     @Test func everyVersionStaysWhatItWas() {
         #expect(names(FarshoreSchemaV1.models) == ["FarshorePlacement", "FarshoreWorld"])
         #expect(names(FarshoreSchemaV2.models) == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreWorld"])
+        #expect(names(FarshoreSchemaV3.models) == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreTerrainEdit", "FarshoreWorld"])
     }
 
     /// And the newest one is what is kept today. With one record more, it is time for another.
@@ -122,5 +124,20 @@ struct FarshoreContainerTests {
                                                      islandAsset: IslandDefinition.farshore02.assetName))
         #expect(try opened.store.stock(worldID: opened.worldID) == IslandWithWood.left)
         #expect(try opened.store.livePlacements(worldID: opened.worldID).map(\.id) == [IslandWithWood.secondID])
+    }
+
+    /// And somebody can dig on it, as if it had always known about that.
+    @Test(arguments: [true, false]) func anIslandFromBeforeCanBeDugOn(hasWood: Bool) throws {
+        let url = try hasWood ? IslandWithWood.copy() : OldIsland.copy(), asset = IslandDefinition.farshore02.assetName
+        var hole = Earthwork()
+        hole[1_000, 1_000] = -0.4
+        do {
+            let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
+            #expect(try opened.store.earth(worldID: opened.worldID, within: 512) == Earthwork())
+            try opened.store.dig(hole, at: Set(hole.plots.keys), worldID: opened.worldID, now: Date())
+        }
+        let again = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
+        #expect(try again.store.earth(worldID: again.worldID, within: 512) == hole)
+        #expect(try again.store.livePlacements(worldID: again.worldID).count == (hasWood ? 1 : 2))
     }
 }

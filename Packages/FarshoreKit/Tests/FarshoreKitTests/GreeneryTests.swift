@@ -100,7 +100,8 @@ struct GreeneryTests {
 
         /// Metres from side to side of a picture, and how many dots that is.
         nonisolated static let wide: Float = 5, dots = 250
-        let greenery: Greenery, terrain: Terrain
+        let greenery: Greenery
+        private(set) var terrain: Terrain
         private let scene = SCNScene(), eye = SCNNode(), atmosphere: Atmosphere, props: Props
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
 
@@ -108,9 +109,11 @@ struct GreeneryTests {
         ///   - high: metres above the sea. At half of one there is only sand.
         ///   - rising: and how many more for every metre to the right.
         ///   - ground: or how high it is everywhere, if it is not as simple as that.
+        ///   - earth: what somebody has done to it on another day.
         init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0,
-             ground: ((_ x: Double, _ z: Double) -> Double)? = nil) throws {
+             ground: ((_ x: Double, _ z: Double) -> Double)? = nil, earth: Earthwork = Earthwork()) throws {
             terrain = Ground.drawn(ground ?? { x, _ in high + x * rising })
+            terrain.earth = earth
             props = try #require(Props(terrain: terrain, in: .module))
             greenery = Greenery(things: things, springs: springs, lawns: lawns, terrain: terrain, props: props, in: .module)
             atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module)
@@ -126,6 +129,14 @@ struct GreeneryTests {
 
         /// They are there now, and nobody takes a picture.
         func walk(to eye: SIMD3<Float>) { greenery.apply(eye: eye, player: eye, fires: [], bare: []) }
+
+        /// Somebody does that to the ground.
+        func dig(_ work: (inout Terrain) -> Void) {
+            let before = terrain.earth
+            work(&terrain)
+            greenery.terrain = terrain
+            greenery.hasChanged(at: terrain.earth.changed(from: before))
+        }
 
         /// The model that stands for it, if there is one: its wood and its leaves.
         func model(of thing: IslandThing) -> SCNNode? {
@@ -144,7 +155,8 @@ struct GreeneryTests {
         ///   - wide: how many metres of it are to be seen, from side to side.
         ///   - somebody: where whoever is playing stands, if that is to be seen.
         func look(_ view: View = .above, at spot: SIMD2<Float>, wide: Float = Field.wide, somebody: SIMD2<Float>? = nil, fires: [SIMD2<Float>] = [], shelters: [Shelter] = [], floors: [Floor] = []) throws -> Seen {
-            let ground = SIMD3(spot.x, Float(terrain.height(atX: Double(spot.x), z: Double(spot.y))), spot.y)
+            // As it was before anybody dug there, so that a picture is of the same place whatever they do.
+            let ground = SIMD3(spot.x, Float(terrain.original(atX: Double(spot.x), z: Double(spot.y))), spot.y)
             // Leaves part for the camera, and between it and whoever is playing: so it
             // is a good way off, and they are somewhere else.
             eye.simdPosition = ground + view.stand
@@ -420,6 +432,79 @@ struct GreeneryTests {
         #expect(before[0] > 0.002 && before[1] > 0.002, "\(before): or there is nothing to clear")
         #expect(built[0] == 0 && built[1] == before[1], "\(built), \(before) before")
         #expect(gone == before, "\(gone), \(before) before")
+    }
+
+    // MARK: - Ground that somebody digs up
+
+    /// Nothing grows where somebody has dug, nor when that is filled again. Beside it, all of it, and it goes on like that hole after hole.
+    @Test(arguments: Growing.allCases) func nothingGrowsWhereSomebodyHasDug(_ kind: Growing) throws {
+        let field = try Field(), aside = SIMD2<Float>(-1.2, -0.8)
+        field.only(kind.shape)
+        let before = try field.look(at: Self.meadow)
+        #expect(before.covered(0..<0.5) > 0.03 && before.covered(0..<0.3, of: aside) > 0.1, "or there is nothing to clear")
+        field.dig { $0.dig(SIMD2<Double>(Self.meadow), deep: 0.6) }
+        let after = try field.look(at: Self.meadow)
+        #expect(after.covered(0..<0.5) < 0.01, "\(after.covered(0..<0.5)) of it")
+        let (was, still) = (before.covered(1.3..<2.2), after.covered(1.3..<2.2))
+        #expect(was > 0.02 && abs(still - was) < was * 0.02, "\(still) of \(was) beside it")
+        field.dig { $0.dig(SIMD2<Double>(Self.meadow + aside), deep: 0.4) }
+        field.dig { $0.fill() }
+        let filled = try field.look(at: Self.meadow)
+        #expect(filled.covered(0..<0.5) < 0.01 && filled.covered(0..<0.3, of: aside) < 0.01, "\(filled.covered(0..<0.5)) and \(filled.covered(0..<0.3, of: aside)) of it")
+
+        let another = try Field(earth: field.terrain.earth)
+        another.only(kind.shape)
+        let next = try another.look(at: Self.meadow)
+        #expect(next.covered(0..<0.5) < 0.01 && next.covered(1.3..<2.2) > 0.02, "\(next.covered(0..<0.5)) of it on the next day")
+    }
+
+    /// Whatever can be walked through is dug up with the ground that it stands on, and does not come back.
+    @Test(arguments: [IslandThing.Kind.fern, .shrub, .shell, .rock]) func aHoleIsDugOnClearGround(_ kind: IslandThing.Kind) throws {
+        let scale = kind == .rock ? 0.3 : 1, places = [0.45, -1.9], things = places.map { IslandThing(kind: kind, x: 32 + $0, z: 31, turn: 0.4, scale: scale, variant: 0) }
+        #expect(things[0].girth == 0)
+        // On sand, where there is no grass to look for it in.
+        let beach = try Field(things, high: 0.5)
+        func covered(_ beach: Field) throws -> [Double] {
+            let seen = try beach.look(at: SIMD2(32, 31))
+            return places.map { seen.covered(0..<0.55, of: SIMD2(Float($0), 0)) }
+        }
+        let before = try covered(beach)
+        beach.dig { $0.dig(SIMD2(32, 31), deep: 0.5) }
+        let after = try covered(beach)
+        #expect(before[0] > 0.002 && before[1] > 0.002, "\(before): or there is nothing to clear")
+        #expect(after[0] == 0 && after[1] == before[1], "\(after), \(before) before")
+        #expect(try covered(Field(things, high: 0.5, earth: beach.terrain.earth)) == after, "on the next day")
+    }
+
+    /// How bare the ground is at a spot is up to the four points round it, and those can be in the next square metre. So what stands right
+    /// beside one that has been dug goes with it, to the west of it, to the north, and in the corner between.
+    @Test func whatStandsAtTheEdgeOfAHoleGoesWithIt() throws {
+        let places = [SIMD2(31.88, 31.6), SIMD2(32.6, 30.88), SIMD2(31.92, 30.92), SIMD2(31.6, 32.4)], beach = try Field(places.map { IslandThing(kind: .fern, x: $0.x, z: $0.y, turn: 0.4, scale: 0.5, variant: 0) }, high: 0.5)
+        func covered() throws -> [Double] {
+            let seen = try beach.look(at: SIMD2(32, 31))
+            return places.map { seen.covered(0..<0.12, of: SIMD2<Float>($0 - SIMD2(32, 31))) }
+        }
+        let before = try covered()
+        #expect(before.allSatisfy { $0 > 0.01 }, "\(before): or there is nothing to clear")
+        beach.dig { ground in
+            for j in 124...132 { for i in 128...136 { ground.earth[i, j] = -0.1 } }
+        }
+        #expect(beach.terrain.earth.isTorn(atX: places[2].x, z: places[2].y) && !beach.terrain.earth.isTorn(atX: places[3].x, z: places[3].y))
+        let after = try covered()
+        #expect(after[0] == 0 && after[1] == 0 && after[2] == 0, "\(after)")
+        #expect(after[3] == before[3], "a step farther off it stays")
+    }
+
+    /// Nor is it there in the picture of it that stands for it from across the island. A tree is, however near somebody digs.
+    @Test func aHoleSeenFromFarOffHasNoShrubInIt() throws {
+        let beach = try Field([IslandThing(kind: .shrub, x: 32.3, z: 31, turn: 0, scale: 1.2, variant: 0),
+                               IslandThing(kind: .tall, x: 33.4, z: 31, turn: 0, scale: 1.9, variant: 0)], high: 0.5)
+        let before = try beach.look(.farOff, at: SIMD2(32, 31))
+        beach.dig { $0.dig(SIMD2(32, 31), deep: 1.4) }
+        let after = try beach.look(.farOff, at: SIMD2(32, 31)), tree = SIMD2<Float>(1.4, -1.5)
+        #expect(before.covered(0..<0.4) > 0.1)
+        #expect(after.covered(0..<0.4) < 0.002, "\(after.covered(0..<0.4))")
+        #expect(after.covered(0..<0.3, of: tree) > 0.02, "a tree is")
     }
 
     // MARK: - Trees that are cut down

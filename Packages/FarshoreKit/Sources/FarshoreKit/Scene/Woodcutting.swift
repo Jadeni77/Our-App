@@ -7,7 +7,7 @@ import simd
 ///
 /// What their hands do for it is in `PlayerNode`, what a stroke does to a tree in `Felling`, how it falls
 /// in `Fall`, and what there is to see of all that in `TimberNodes`. Here it comes together.
-final class Woodcutting {
+final class Woodcutting: Grounded {
     /// What there is to hear of it, and to feel. And one of its logs is on the ground again, or on that fire, or hits something on its way
     /// into a shelter.
     enum Event: Equatable { case strikes, falls(Fall.Event), lands, burns(UUID, Logs.Log), hits(Raising.Hit) }
@@ -16,7 +16,9 @@ final class Woodcutting {
     private(set) var trees: [Tree]
     /// Everything there is to see of the others.
     let nodes: TimberNodes
-    private let timber: Timber, terrain: Terrain
+    private let timber: Timber
+    var terrain: Terrain { didSet { nodes.terrain = terrain } }
+    func hasChanged(at cells: Set<CellIndex>) { nodes.hasChanged(at: cells) }
     /// What they have put an axe to since they came here, and are not through with.
     private var fellings: [Int: Felling] = [:]
     /// The one on its way down.
@@ -51,9 +53,9 @@ final class Woodcutting {
         lay(others.filter(isSeen), besides: parts, &obstacles)
         let far = others.filter { !isSeen($0) }
         guard !far.isEmpty else { return }
-        yard.async { [self] in
+        yard.async { [self, terrain] in
             for each in far {
-                let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled, besides: parts) }
+                let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled, besides: parts, on: terrain) }
                 found.withLockUnchecked { $0.append(remains) }
             }
         }
@@ -68,8 +70,8 @@ final class Woodcutting {
         var ready = [TimberNodes.Remains?](repeating: nil, count: felled.count)
         ready.withUnsafeMutableBufferPointer { ready in
             nonisolated(unsafe) let ready = ready
-            let nodes = nodes
-            DispatchQueue.concurrentPerform(iterations: felled.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: felled[i].tree, felled[i].felled, besides: parts) } }
+            let nodes = nodes, terrain = terrain
+            DispatchQueue.concurrentPerform(iterations: felled.count) { i in ready[i] = SCNTransaction.workedOff { nodes.remains(of: felled[i].tree, felled[i].felled, besides: parts, on: terrain) } }
         }
         for remains in ready.compactMap({ $0 }) {
             lay(remains, &obstacles)
@@ -319,8 +321,8 @@ final class Woodcutting {
         var through = felling
         through.strike(from: way, standing: height)
         let heading = fall()
-        workshop.async { [self, through] in
-            let end = SCNTransaction.workedOff { nodes.cut(through, toward: heading) }
+        workshop.async { [self, through, terrain] in
+            let end = SCNTransaction.workedOff { nodes.cut(through, toward: heading, on: terrain) }
             ready.withLockUnchecked { $0 = end.map { (next, $0) } }
         }
     }
@@ -328,6 +330,6 @@ final class Woodcutting {
     private func end(of felling: Felling, toward fall: () -> Double) -> TimberNodes.Fallen? {
         let ready = ready.withLockUnchecked { ready in defer { ready = nil }; return ready }
         if let ready, ready.next == Next(name: felling.tree.name, mark: felling.mark, begun: begun) { return ready.end }
-        return nodes.cut(felling, toward: fall())
+        return nodes.cut(felling, toward: fall(), on: terrain)
     }
 }

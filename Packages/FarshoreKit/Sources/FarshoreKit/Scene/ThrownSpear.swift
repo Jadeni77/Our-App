@@ -83,6 +83,20 @@ final class ThrownSpear: SCNNode {
     /// It goes along with what it is in, once that has moved.
     func follow() { if case .inside(let node, let within) = stage { simdTransform = node.simdWorldTransform * within } }
 
+    /// Somebody has dug there. What stands in the ground or lies on it goes down with it, or up. Nobody can dig at a trunk, and the sea is where it was.
+    func settle(on terrain: Terrain) {
+        switch stage {
+        case .sticks(var stuck) where stuck.wood == nil:
+            stuck.at.y = terrain.height(atX: stuck.at.x, z: stuck.at.z)
+            stage = .sticks(stuck)
+            simdTransform = stuck.lie
+        case .lies:
+            let middle = Self.middle(of: lie), way = point - blunt
+            simdTransform = Self.lying(at: SIMD2(middle.x, middle.z), along: simd_normalize(SIMD2(way.x, way.z)), on: terrain)
+        default: break
+        }
+    }
+
     /// Down on the ground, from where it was, and as if it had never been in anything.
     /// - Returns: where it lies.
     func lie(on ground: SpearRules.Ground) -> SIMD2<Double> {
@@ -206,7 +220,9 @@ final class ThrownSpear: SCNNode {
 
     /// How it stays in what it came down in: from how it came in to how it stands there, back and forth, and less and less.
     private struct Stuck {
-        private let at: SIMD3<Double>, first: simd_quatd, last: simd_quatd, deep: Double, side: SIMD3<Double>
+        /// Where it went in.
+        var at: SIMD3<Double>
+        private let first: simd_quatd, last: simd_quatd, deep: Double, side: SIMD3<Double>
         private let quiver: (most: Double, often: Double, less: Double)
         var since = 0.0
         /// What it is in, if that is wood.

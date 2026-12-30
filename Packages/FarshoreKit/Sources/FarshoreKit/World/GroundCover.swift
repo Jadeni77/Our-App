@@ -73,8 +73,9 @@ struct GroundCover: Sendable {
     func wood(atX x: Double, z: Double) -> Double { read(wood, x, z) }
 
     /// What a foot comes down on. The shader mixes these where they meet; a foot
-    /// is on one or the other.
+    /// is on one or the other. It goes by how the island was made: a hole in a meadow has steep sides, and no rock comes of that.
     func kind(atX x: Double, z: Double, on terrain: Terrain) -> Kind {
+        let terrain = terrain.untouched
         let above = terrain.height(atX: x, z: z) - terrain.definition.seaLevel
         guard above > -Self.puddle else { return .water }
         let rise = terrain.steepness(atX: x, z: z, within: 1), steep = 1 - 1 / (1 + rise * rise).squareRoot()

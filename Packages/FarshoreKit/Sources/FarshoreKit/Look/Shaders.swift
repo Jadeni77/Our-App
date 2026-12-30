@@ -495,6 +495,15 @@ enum Shaders {
 
     // MARK: - The ground
 
+    /// What the ground's mesh says about ground that somebody has been at, on its way to `ground`: see `TerrainMeshBuilder.Mesh`.
+    /// fsDug: x whether they have, y how much of the sky there is, z the y of the normal that it had before, w metres higher than it was.
+    static let groundShape = """
+    #pragma varyings
+    float4 fsDug;
+    #pragma body
+    out.fsDug = float4(_geometry.texcoords[0], _geometry.texcoords[1]);
+    """
+
     static let ground = """
     #pragma arguments
     texture2d_array<float> gColors;
@@ -535,6 +544,14 @@ enum Shaders {
     float3 broad = gNoise.sample(gRepeat, p * 0.0113).rgb;
     float3 mid = gNoise.sample(gRepeat, p * 0.071).rgb;
     float steep = 1.0 - up.y;
+    // How much of it is bare earth. Turf tears, and so that is no line from one point where they can have dug to the next.
+    float earth = 0.0;
+    if (in.fsDug.x > 0.0) {
+        float torn = in.fsDug.x + (gNoise.sample(gRepeat, p * 0.43).r - 0.5) * 0.7 + (gNoise.sample(gRepeat, p * 1.3).g - 0.5) * 0.5;
+        // It does not hold on where the ground is steeper than it was.
+        torn += smoothstep(0.03, 0.16, in.fsDug.z - up.y) * 0.45;
+        earth = smoothstep(0.42, 0.60, torn);
+    }
 
     float sand = smoothstep(\(GroundCover.sand.none), \(GroundCover.sand.all), above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);
     float rock = smoothstep(\(GroundCover.rock.none), \(GroundCover.rock.all), steep + (mid.g - 0.5) * 0.16 + (cover.g - 0.5) * \(GroundCover.bare));
@@ -558,6 +575,26 @@ enum Shaders {
     float grass = (1.0 - sand) * (1.0 - wood) * (1.0 - rock);
     wood *= 1.0 - rock;
 
+    // On the floor of a shelter there are leaves, on earth as on everything.
+    earth *= 1.0 - dry;
+    if (earth > 0.01) {
+        FsLayer l = fsLayer(gColors, gShapes, 4, p * 0.5);
+        // The same picture again, large, or it is the same lumps every two metres.
+        float3 soil = l.color * mix(float3(1.0), gColors.sample(gRepeat, p * 0.19 + 0.3, 4).rgb * 3.6, 0.35);
+        // As it comes it is orange where only the sky lights it.
+        soil = mix(soil, dot(soil, float3(0.3, 0.55, 0.15)) * float3(1.10, 0.98, 0.84), 0.4);
+        // What grew there has made the top of it dark. Farther down it is lighter.
+        soil *= mix(float3(1.19, 1.06, 0.93), float3(1.62, 1.35, 1.03), smoothstep(0.12, 0.5, -in.fsDug.w));
+        // Under the sand of a beach there is sand, and that is damp.
+        soil = mix(soil, gColors.sample(gRepeat, p * 0.36, 0).rgb * float3(0.62, 0.55, 0.46), sand);
+        color += soil * earth;
+        lean += l.normal.xy * mix(1.5, 0.7, sand) * earth;
+        rough += mix(l.rough, 0.95, 0.4) * earth;
+        sand *= 1.0 - earth;
+        grass *= 1.0 - earth;
+        wood *= 1.0 - earth;
+        rock *= 1.0 - earth;
+    }
     if (sand > 0.01) {
         FsLayer l = fsLayer(gColors, gShapes, 0, p * 0.36);
         float2 dune = gNoise.sample(gRepeat, p * 0.055 + 0.3).rg - 0.5;
@@ -652,6 +689,8 @@ enum Shaders {
     }
 
     color *= 0.84 + 0.34 * broad.r;
+    // Down in a hole there is less of the sky.
+    color *= mix(1.0, pow(saturate(in.fsDug.y), 1.2), saturate(in.fsDug.x * 2.0));
     // Damp in the gullies, wet where the last wave reached.
     float deep = \(tide("t")) - above;
     float swash = 1.0 - smoothstep(0.10, 0.62, (mid.g - 0.5) * 0.25 - deep);

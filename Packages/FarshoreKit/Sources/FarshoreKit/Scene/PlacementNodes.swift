@@ -10,8 +10,8 @@ import simd
 /// actually drawn is `IslandEngineTests`' question, asked by driving a real
 /// engine through real frames and reading `isPresent` back, and what it looks
 /// like is `IslandRenderTests`'.
-public final class PlacementNodes: SCNNode {
-    private let terrain: Terrain
+public final class PlacementNodes: SCNNode, Grounded {
+    var terrain: Terrain
     /// What fires are made of. `nil` is a fire you can feel and not see much
     /// of, which is still better than no island.
     private let kit: FireKit?

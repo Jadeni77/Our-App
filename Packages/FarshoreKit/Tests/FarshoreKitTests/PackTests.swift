@@ -407,58 +407,70 @@ struct HarnessTests {
 /// What somebody left where they went down.
 @MainActor
 struct HeapTests {
-    private func heap() throws -> Heap { Heap(PackKit(try props(), in: .module)) }
+    private func heap(on terrain: Terrain) throws -> Heap { Heap(PackKit(try props(), in: .module), on: terrain) }
 
     /// Beside each other, on the ground and not in it, on a slope as on the flat.
     @Test(arguments: [0.0, 0.4]) func itLiesWhereTheyFell(rising: Double) throws {
-        let heap = try heap(), terrain = Ground.drawn { x, _ in 50 + x * rising }
+        let terrain = Ground.drawn { x, _ in 50 + x * rising }, heap = try heap(on: terrain)
         #expect(heap.isHidden)
-        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4)), on: terrain)
+        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4)))
         #expect(!heap.isHidden)
+        try checkThatItLiesThere(heap)
+    }
+    private func checkThatItLiesThere(_ heap: Heap) throws {
         for load in PackKit.Load.allCases {
             let at = try whole(heap.loads[load]), middle = at.reduce(.zero, +) / Float(at.count)
             #expect(simd_distance(SIMD2(middle.x, middle.z), SIMD2(20, 30)) < 0.5)
-            let over = at.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
+            let over = at.map { Double($0.y) - heap.terrain.height(atX: Double($0.x), z: Double($0.z)) }
             #expect(over.min()! > -0.04 && over.min()! < 0.02 && over.max()! < 0.25, "\(over.min()!) to \(over.max()!) over it")
         }
     }
 
+    /// **And when somebody digs there it is on the ground as that is now**, and not where that was.
+    @Test(arguments: [0.6, -0.6]) func itGoesDownWithTheGround(deep: Double) throws {
+        let heap = try heap(on: Ground.flat())
+        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4)))
+        heap.terrain.dig(SIMD2(20, 30), deep: deep, flat: 1.2)
+        heap.hasChanged(at: Set(heap.terrain.earth.plots.keys))
+        try checkThatItLiesThere(heap)
+    }
+
     /// Neither their axe nor their spear is part of it, unless somebody says where that is.
     @Test(arguments: Tool.allCases) func aToolIsWhereItIsPut(_ tool: Tool) throws {
-        let kit = PackKit(try props(), in: .module), heap = Heap(kit), terrain = Ground.flat(), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
-        heap.show(dropped, on: terrain)
+        let kit = PackKit(try props(), in: .module), heap = Heap(kit, on: Ground.flat()), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
+        heap.show(dropped)
         #expect(heap.tools.values.allSatisfy(\.isHidden) && !heap.isHidden)
-        heap.show(dropped, tools: [tool: there], on: terrain)
+        heap.show(dropped, tools: [tool: there])
         let node = try #require(heap.tools[tool])
         #expect(!node.isHidden && node.simdWorldTransform == there && heap.tools.values.filter { !$0.isHidden }.count == 1)
         #expect(node.geometry === (tool == .axe ? kit.axe : kit.spear), "there is not all of it")
-        heap.show(dropped, on: terrain)
+        heap.show(dropped)
         #expect(node.isHidden && !heap.isHidden)
     }
 
     /// Whoever drowns leaves it on the sea, where it can be got at.
     @Test func onTheSeaItIsOnTheSea() throws {
-        let heap = try heap(), terrain = Ground.drawn(seaLevel: 12) { _, _ in 8 }
-        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5)), on: terrain)
+        let heap = try heap(on: Ground.drawn(seaLevel: 12) { _, _ in 8 })
+        heap.show(Dropped(x: 20, z: 30, stock: Stock(wood: 5)))
         let bundle = try #require(heap.loads[.bundle])
         #expect(abs(bundle.simdWorldPosition.y - 12) < 0.05)
     }
 
     @Test func thereIsNothingInItThatTheyDidNotHave() throws {
-        let heap = try heap(), terrain = Ground.flat()
-        heap.show(Dropped(x: 20, z: 30, stock: Stock(stone: 2)), on: terrain)
+        let heap = try heap(on: Ground.flat())
+        heap.show(Dropped(x: 20, z: 30, stock: Stock(stone: 2)))
         #expect(heap.loads[.bundle]?.isHidden == true && heap.loads[.sack]?.isHidden == false)
-        heap.show(Dropped(x: 25, z: 30, stock: Stock(wood: 2)), on: terrain)
+        heap.show(Dropped(x: 25, z: 30, stock: Stock(wood: 2)))
         #expect(heap.loads[.bundle]?.isHidden == false && heap.loads[.sack]?.isHidden == true)
     }
 
     /// They have it again, and then it is left there once more.
     @Test func itIsThereForAsLongAsItLiesThere() throws {
-        let heap = try heap(), terrain = Ground.flat(), things = Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4))
+        let heap = try heap(on: Ground.flat()), things = Dropped(x: 20, z: 30, stock: Stock(wood: 5, stone: 4))
         for _ in 0..<2 {
-            heap.show(things, on: terrain)
+            heap.show(things)
             #expect(!heap.isHidden)
-            heap.show(nil, on: terrain)
+            heap.show(nil)
             #expect(heap.isHidden)
         }
     }

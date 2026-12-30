@@ -5,7 +5,7 @@ import simd
 /// shoulder, and the one on its way from there to the ground, onto a fire or into a shelter.
 ///
 /// How a tree comes to pieces is in `Fall`, and `TimberNodes` shows that. From when they lie there they are here.
-final class Logs: SCNNode {
+final class Logs: SCNNode, Grounded {
     /// One of them.
     struct Log: Equatable {
         static func == (a: Log, b: Log) -> Bool { a.name == b.name && a.place == b.place }
@@ -67,7 +67,7 @@ final class Logs: SCNNode {
     private var falling: (it: Shown, drop: Drop, since: Double, fire: UUID?)?
     /// What is in the way as soon as nobody stands in the middle of it any more.
     private var coming: [(of: LogName, piece: Obstacle)] = []
-    private let terrain: Terrain
+    var terrain: Terrain
 
     init(on terrain: Terrain) {
         self.terrain = terrain

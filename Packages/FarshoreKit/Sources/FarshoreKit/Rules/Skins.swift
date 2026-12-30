@@ -86,13 +86,16 @@ struct Skins: Sendable {
     func knows(_ obstacle: Obstacle) -> Bool { known[SIMD2(obstacle.x, obstacle.z)] == obstacle }
 
     /// The first of them that is got into on that short way, where, and after how much of it.
-    /// - Parameter obstacles: what there is just now. One of these that is not among them has been cut down.
-    func hit(_ from: SIMD3<Double>, _ to: SIMD3<Double>, among obstacles: Obstacles) -> (part: Double, into: SpearRules.Landing)? {
+    /// - Parameters:
+    ///   - obstacles: what there is just now. One of these that is not among them has been cut down.
+    ///   - earth: what somebody has done to the ground. What is too small to walk into is not among those, and has gone from where somebody has dug.
+    func hit(_ from: SIMD3<Double>, _ to: SIMD3<Double>, among obstacles: Obstacles, in earth: Earthwork) -> (part: Double, into: SpearRules.Landing)? {
         let (a, b) = (Self.square(from.x, from.z), Self.square(to.x, to.z))
         var first: (part: Double, into: SpearRules.Landing)?
         for n in (squares[a] ?? []) + (a == b ? [] : squares[b] ?? []) {
             let thing = things[n]
-            guard let shape = thing.shape, thing.obstacle.radius == 0 || obstacles.has(thing.obstacle) else { continue }
+            let known = thing.obstacle, isThere = known.radius > 0 ? obstacles.has(known) : !earth.isTorn(atX: known.x, z: known.z)
+            guard let shape = thing.shape, isThere else { continue }
             func own(_ at: SIMD3<Double>) -> SIMD3<Float> { simd_make_float3(thing.own * SIMD4(SIMD3<Float>(at), 1)) }
             guard let hit = shapes[shape].hit(own(from), own(to)), Double(hit.part) <= first?.part ?? 1 else { continue }
             let out = simd_normalize(simd_make_float3(thing.stance * SIMD4(hit.out, 0)))

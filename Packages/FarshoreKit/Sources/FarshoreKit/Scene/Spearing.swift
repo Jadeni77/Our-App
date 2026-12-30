@@ -6,9 +6,14 @@ import simd
 ///
 /// What their body does for it is in `PlayerNode`, how it flies and what it hits in `SpearRules`, and what there is to be seen of it then in
 /// `ThrownSpear`. Here it comes together.
-final class Spearing {
+final class Spearing: Grounded {
     let thrown: ThrownSpear
     private var ground: SpearRules.Ground
+    var terrain: Terrain {
+        get { ground.terrain }
+        set { ground.terrain = newValue }
+    }
+    func hasChanged(at cells: Set<CellIndex>) { thrown.settle(on: terrain) }
     /// What there has been to hear of it since the last picture, and where. Not in their hands: that is `Cast`.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
     /// Which of the deer it is in.

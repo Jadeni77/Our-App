@@ -50,7 +50,7 @@ struct TimberNodesTests {
         }
 
         /// It falls that way: to the right of where they look.
-        func fallen() throws -> TimberNodes.Fallen { try #require(nodes.cut(felling, toward: Self.way - 0.5)) }
+        func fallen() throws -> TimberNodes.Fallen { try #require(nodes.cut(felling, toward: Self.way - 0.5, on: terrain)) }
 
         /// One picture after the other. With none it is only looked at from there.
         func go(_ seconds: Double, until isSo: () -> Bool = { false }) {
@@ -433,7 +433,7 @@ struct TimberNodesTests {
         let fallen = try grove.fallen()
         grove.nodes.fell(fallen)
         grove.go(9)
-        again.nodes.lay(again.nodes.remains(of: again.tree, try record(fallen, grove.felling)))
+        again.nodes.lay(again.nodes.remains(of: again.tree, try record(fallen, grove.felling), on: again.terrain))
         again.go(Grove.frame)
         #expect(again.standing == nil && again.events.isEmpty && again.bits.isEmpty && again.dust.isEmpty)
         #expect(again.shown.count == grove.shown.count && again.shown.count >= 3)
@@ -452,7 +452,7 @@ struct TimberNodesTests {
         let grove = try Grove(), again = try Grove()
         while !grove.felling.isThrough { grove.felling.strike(from: Grove.way, standing: 50) }
         let whole = try record(try grove.fallen(), grove.felling), less = FelledTree(tree: whole.tree, mark: whole.mark, way: whole.way, logs: [nil] + whole.logs.dropFirst())
-        let all = grove.nodes.remains(of: grove.tree, whole), left = again.nodes.remains(of: again.tree, less)
+        let all = grove.nodes.remains(of: grove.tree, whole, on: grove.terrain), left = again.nodes.remains(of: again.tree, less, on: again.terrain)
         grove.nodes.lay(all)
         again.nodes.lay(left)
         #expect(again.shown.count == grove.shown.count - 1)
@@ -471,7 +471,7 @@ struct TimberNodesTests {
         grove.go(1)
         var other = Felling(Tree(name: 8, thing: grove.beside), grove.timber, on: grove.terrain)
         while !other.isThrough { other.strike(from: 0.2, standing: 50) }
-        let second = try #require(grove.nodes.cut(other, toward: 0.2))
+        let second = try #require(grove.nodes.cut(other, toward: 0.2, on: grove.terrain))
         grove.nodes.fell(second)
         grove.go(9)
         #expect(grove.shown.count == 2 + first.fall.places.count + second.fall.places.count)

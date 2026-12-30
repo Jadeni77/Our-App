@@ -3,7 +3,7 @@ import simd
 
 /// The island as a deer knows it: where it can go, and where there is something to eat.
 struct DeerGround {
-    let terrain: Terrain
+    var terrain: Terrain
     /// `nil` where nobody has painted any, and then all of it is grass.
     let cover: GroundCover?
     var obstacles: Obstacles
@@ -38,7 +38,7 @@ struct DeerGround {
     func wildness(_ at: SIMD2<Double>) -> Double { camps.map { simd_distance($0, at) }.min() ?? .infinity }
     func isWild(_ at: SIMD2<Double>, for far: Double = shy) -> Bool { wildness(at) > far }
 
-    func isGrass(_ at: SIMD2<Double>) -> Bool { cover.map { $0.kind(atX: at.x, z: at.y, on: terrain) == .grass } ?? true }
+    func isGrass(_ at: SIMD2<Double>) -> Bool { !terrain.earth.isTorn(atX: at.x, z: at.y) && cover.map { $0.kind(atX: at.x, z: at.y, on: terrain) == .grass } ?? true }
 
     // MARK: - From here to there
 

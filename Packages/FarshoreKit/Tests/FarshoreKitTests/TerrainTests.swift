@@ -1,4 +1,5 @@
 import Foundation
+import simd
 import Testing
 @testable import FarshoreKit
 
@@ -55,5 +56,36 @@ struct TerrainTests {
         let terrain = Terrain(field: field, definition: definition)
         // The peak sample now sits 4 metres out, not 1.
         #expect(terrain.height(atX: 4.0, z: 4.0) == 100.0)
+    }
+
+    // MARK: - What somebody has done to it
+
+    @Test func theGroundIsAsHighAsItWasAndWhatHasBeenDoneToIt() {
+        var terrain = Ground.drawn { x, _ in 20 + x * 0.1 }
+        let was = terrain.height(atX: 10.25, z: 8)
+        terrain.earth[41, 32] = -0.5
+        #expect(abs(terrain.height(atX: 10.25, z: 8) - (was - 0.5)) < 1e-9)
+        #expect(terrain.original(atX: 10.25, z: 8) == was)
+        #expect(abs(terrain.surface(atX: 10.25, z: 8) - (was - 0.5)) < 1e-9)
+        #expect(terrain.height(atX: 12, z: 8) == terrain.original(atX: 12, z: 8))
+    }
+
+    @Test func aHoleHasSides() {
+        var terrain = Ground.flat()
+        for j in 38...42 { for i in 38...42 { terrain.earth[i, j] = -0.5 } }
+        #expect(terrain.steepness(atX: 10, z: 10, within: 0.25) < 1e-9, "its floor is level")
+        #expect(abs(terrain.steepness(atX: 10.625, z: 10, within: 0.125) - 2) < 1e-6)
+    }
+
+    /// Whatever is worked out from the island is worked out from how it was made.
+    @Test func whatHasBeenDoneToItCanBeLeftOut() {
+        var terrain = Ground.flat()
+        terrain.earth[40, 40] = -0.5
+        let was = terrain.untouched
+        #expect(was.height(atX: 10, z: 10) == terrain.original(atX: 10, z: 10))
+        #expect(was.earth == Earthwork())
+        #expect(terrain.levelled(at: [SIMD2(30, 30)]).earth == terrain.earth, "a spring does not fill a hole")
+        // Nor does one pull it down that has been dug right there. It would be somewhere else on the next day.
+        #expect(terrain.levelled(at: [SIMD2(10, 10)]).field.samples == was.levelled(at: [SIMD2(10, 10)]).field.samples)
     }
 }

@@ -23,7 +23,7 @@ enum SpearRules {
 
     /// All that it can come down in, but the animals.
     struct Ground {
-        let terrain: Terrain
+        var terrain: Terrain
         /// What there is to walk into. Of the trees and the rocks among them `skins` knows better, and the others are as round as they are there.
         var obstacles: Obstacles
         var skins = Skins.none
@@ -42,7 +42,7 @@ enum SpearRules {
         func hit(_ from: SIMD3<Double>, _ to: SIMD3<Double>) -> Landing? {
             let before = from.y - terrain.height(atX: from.x, z: from.z), over = to.y - terrain.height(atX: to.x, z: to.z)
             let part = over <= 0 ? max(before, 0) / max(before - over, 1e-9) : .infinity
-            if let (soon, into) = skins.hit(from, to, among: obstacles), soon <= part { return into }
+            if let (soon, into) = skins.hit(from, to, among: obstacles, in: terrain.earth), soon <= part { return into }
             if let thing = obstacles.things(atX: to.x, z: to.z, above: over).first(where: { !skins.knows($0) }) {
                 let what = obstacles.fires.contains(thing) ? Hit.stone : .wood, middle = SIMD2(thing.x, thing.z), off = SIMD2(from.x, from.z) - middle
                 // From above onto a stump, or against the side of it.

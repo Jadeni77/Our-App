@@ -58,7 +58,7 @@ struct SkinsTests {
     @Test func itIsTheFirstThingOnTheWay() throws {
         let tree = Self.thing(.tall, scale: 1.9), ground = try Self.ground(with: tree), middle = SIMD3(32, Self.ground.height(atX: 32, z: 32) + 0.5, 32)
         for (way, into) in Self.hits(on: ground, at: SIMD2(32, 32), up: 0.5, from: 1) {
-            let into = try #require(into, "along \(way)"), whole = try #require(ground.skins.hit(middle - way, middle + way, among: ground.obstacles)?.into, "along \(way)")
+            let into = try #require(into, "along \(way)"), whole = try #require(ground.skins.hit(middle - way, middle + way, among: ground.obstacles, in: Earthwork())?.into, "along \(way)")
             #expect(simd_distance(whole.at, into.at) < 0.01, "\(simd_distance(whole.at, into.at)) m apart along \(way)")
         }
     }
@@ -70,7 +70,7 @@ struct SkinsTests {
         let sides = (0..<4).flatMap { (n: Int) -> [UInt32] in let next = (n + 1) % 4; return [n, next, n + 4, next, next + 4, n + 4].map { UInt32($0) } }
         let post = IslandThing(kind: .rock, x: 32.54, z: 34, turn: 0, scale: 1, variant: 0), stance = simd_float4x4(translation: SIMD3(32.54, 0, 34))
         let skins = Skins([(thing: post, stance: stance, what: SpearRules.Hit.stone, shape: 0)], shapes: [Skins.Shape(points, sides)])
-        let hit = try #require(skins.hit(SIMD3(31.95, 1, 34.01), SIMD3(32.10, 1, 34.01), among: Obstacles([post.obstacle])))
+        let hit = try #require(skins.hit(SIMD3(31.95, 1, 34.01), SIMD3(32.10, 1, 34.01), among: Obstacles([post.obstacle]), in: Earthwork()))
         #expect(abs(hit.into.at.x - 32.05) < 0.001, "\(hit.into.at)")
     }
 
@@ -94,6 +94,17 @@ struct SkinsTests {
         #expect(rock.girth == 0)
         let into = Self.hits(on: ground, at: SIMD2(32, 32), up: 0.12, from: 1)
         #expect(into.contains { $0.into?.what == .stone })
+    }
+
+    /// Nobody goes round it, so somebody may dig there. It goes with the earth, and does not come back when that does.
+    @Test func aSmallRockThatIsDugUpIsGone() throws {
+        var ground = try Self.ground(with: Self.thing(.rock, scale: 0.3), gone: true)
+        ground.terrain.dig(SIMD2(32, 32), deep: 0.3)
+        for isFilled in [false, true] {
+            if isFilled { ground.terrain.fill() }
+            let into = Self.hits(on: ground, at: SIMD2(32, 32), up: 0.12, from: 1).compactMap(\.into)
+            #expect(into.allSatisfy { $0.what != .stone }, "\(into.filter { $0.what == .stone }.count) of 16")
+        }
     }
 
     /// A trunk that has lain there for years is wood, and nobody sees a spear stop in a bush.
