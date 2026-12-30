@@ -34,7 +34,7 @@ enum Shade {
 }
 
 extension Shaders {
-    /// shadeSun: which way the sun is, or the moon, and how much of the light on the ground is from there.
+    /// shadeSun: which way the sun is, or the moon, and how much of the light on level ground is from there.
     static let shadeShape = """
     #pragma arguments
     float4 shadeSun;
@@ -43,7 +43,10 @@ extension Shaders {
     float4 fsShadeSun;
     #pragma body
     out.fsShadeAt = _geometry.position.xz;
-    out.fsShadeSun = float4(normalize((scn_node.inverseModelTransform * float4(shadeSun.xyz, 0.0)).xyz), shadeSun.w);
+    // A slope has more of its light the more it looks that way, and none if it looks away from it.
+    float3 fsWay = normalize((scn_node.inverseModelTransform * float4(shadeSun.xyz, 0.0)).xyz);
+    float fsLit = shadeSun.w * max(fsWay.y, 0.0) / max(shadeSun.y, 0.02);
+    out.fsShadeSun = float4(fsWay, fsLit / (fsLit + 1.0 - shadeSun.w));
     // A little nearer to the eye than the sand is, or that would come through where it is not quite flat.
     float3 fsEye = (scn_node.inverseModelViewTransform * float4(0.0, 0.0, 0.0, 1.0)).xyz;
     _geometry.position.xyz += normalize(fsEye - _geometry.position.xyz) * 0.02;
@@ -55,7 +58,7 @@ extension Shaders {
     float2 fsAt = in.fsShadeAt;
     float3 fsSun = normalize(in.fsShadeSun.xyz);
     // Its shell is half as high as it is long, and stands over the ground. A straight line from here to the sun: how near does that come to the middle of it,
-    // if its edge is at 1? The same for its legs, which let some of the light through. Below the ground the line never gets near either of them.
+    // if its edge is at 1? The same for its legs, which let some of the light through. With the sun over the ground, the line never gets near either of them below it.
     float3 fsShell = float3(0.105, 0.036, 0.066), fsLegs = float3(0.175, 0.030, 0.110);
     float3 fsOff = float3(fsAt.x, 0.0, fsAt.y) - float3(0.0, 0.066, 0.004);
     float3 fsFrom = fsOff / fsShell, fsWay = fsSun / fsShell;

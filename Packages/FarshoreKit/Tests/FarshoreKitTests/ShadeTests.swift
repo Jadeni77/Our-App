@@ -41,12 +41,20 @@ struct ShadeTests {
     /// On wet sand, right over the sea.
     private static let middle = SIMD3<Float>(32.3, 0.15, 31.6), level = Ground.flat(at: Double(middle.y))
 
+    /// The same sand going down toward the sun so steeply, or up if that is less than nothing, and what is straight up from it.
+    private static func slope(_ steep: Double, toward sun: SIMD3<Float>) -> (sand: Terrain, up: SIMD3<Float>) {
+        let way = simd_normalize(SIMD2(Double(sun.x), Double(sun.z))), at = SIMD2(Double(middle.x), Double(middle.z))
+        let sand = Ground.drawn(seaLevel: 0) { x, z in Double(middle.y) - steep * simd_dot(SIMD2(x, z) - at, way) }
+        return (sand, simd_normalize(SIMD3(Float(way.x * steep), 1, Float(way.y * steep))))
+    }
+
     /// What share of the light the shadow takes away, dot by dot, and where that is: metres to the east and to the south of the middle.
     /// - Parameter turned: which way the crab looks.
-    private func shadow(at hour: Double, turned: Float = 0, on terrain: Terrain = level) throws -> [(at: SIMD2<Double>, dark: Double)] {
+    /// - Parameter up: straight up from the sand that it is on.
+    private func shadow(at hour: Double, turned: Float = 0, on terrain: Terrain = level, up: SIMD3<Float> = SIMD3(0, 1, 0)) throws -> [(at: SIMD2<Double>, dark: Double)] {
         let paint = Shade.material(), sheet = SCNNode(geometry: Shade.sheet(paint))
         sheet.simdPosition = Self.middle
-        sheet.simdOrientation = simd_quatf(angle: turned, axis: SIMD3(0, 1, 0))
+        sheet.simdOrientation = simd_quatf(from: SIMD3(0, 1, 0), to: up) * simd_quatf(angle: turned, axis: SIMD3(0, 1, 0))
         let without = try light(at: hour, with: [], on: terrain), with = try light(at: hour, with: [sheet], shade: paint, on: terrain)
         return zip(without, with).enumerated().map { i, dots in
             let x = Double(i % Self.across) + 0.5, y = Double(i / Self.across) + 0.5, half = Double(Self.across) / 2
@@ -58,6 +66,14 @@ struct ShadeTests {
     private func dark(_ dots: [(at: SIMD2<Double>, dark: Double)], at place: SIMD2<Double>) -> Double {
         let near = dots.filter { abs($0.at.x - place.x) < 0.02 && abs($0.at.y - place.y) < 0.02 }.map(\.dark)
         return near.reduce(0, +) / Double(max(near.count, 1))
+    }
+    /// What share of the light something else takes away there that stands in front of the sun.
+    private func other(at hour: Double, on terrain: Terrain = level) throws -> Double {
+        let box = SCNNode(geometry: SCNBox(width: 2.4, height: 2.4, length: 2.4, chamferRadius: 0))
+        // Beside the picture.
+        box.simdPosition = Self.middle + SkyState(timeOfDay: hour).key * 5
+        let without = try light(at: hour, with: [], on: terrain), under = try light(at: hour, with: [box], on: terrain)
+        return 1 - under.reduce(0, +) / without.reduce(0, +)
     }
     /// The way that shadows fall, on the ground.
     private func away(_ sun: SIMD3<Float>) -> SIMD2<Double> { -simd_normalize(SIMD2(Double(sun.x), Double(sun.z))) }
@@ -78,15 +94,25 @@ struct ShadeTests {
 
     /// **It is as dark as the shadow of anything else** is at that hour.
     @Test func itIsAsDarkAsAnyOther() throws {
-        let hour = 0.05, state = SkyState(timeOfDay: hour), away = away(state.key), box = SCNNode(geometry: SCNBox(width: 2.4, height: 2.4, length: 2.4, chamferRadius: 0))
-        // In front of the sun, and beside the picture.
-        box.simdPosition = Self.middle + state.key * 5
-        let without = try light(at: hour, with: []), under = try light(at: hour, with: [box])
-        let other = 1 - under.reduce(0, +) / without.reduce(0, +)
+        let hour = 0.05, away = away(SkyState(timeOfDay: hour).key), other = try other(at: hour)
         #expect(other > 0.2, "the box throws no shadow here: \(other)")
         // As far off as the shadow of its shell falls, where it has as much of the sky as anybody.
         let own = try dark(shadow(at: hour), at: away * 0.34)
         #expect(abs(own - other) < 0.03, "\(own), and others \(other)")
+    }
+
+    /// **On a slope it is as the light is there.** Where that goes down toward the sun, it is as dark as any other. Where the sun does not get to it, there is nothing but the soft
+    /// spot right under it.
+    @Test func itIsAsTheLightIsOnASlope() throws {
+        let hour = 0.05, key = SkyState(timeOfDay: hour).key, away = away(key)
+        let bright = Self.slope(0.1, toward: key), high = Double(simd_dot(key, bright.up)), other = try other(at: hour, on: bright.sand)
+        // Where the middle of its shell throws its own. It looks that way, for to the side it takes more of the sky away.
+        let own = try dark(shadow(at: hour, turned: Float(atan2(away.x, away.y)), on: bright.sand, up: bright.up), at: away * 0.066 * (1 - high * high).squareRoot() / high)
+        #expect(abs(own - other) < 0.03, "\(own), and others \(other)")
+        let dim = Self.slope(-0.25, toward: key), dots = try shadow(at: hour, on: dim.sand, up: dim.up), middle = dark(dots, at: .zero)
+        try #require(simd_dot(key, dim.up) < 0, "or this proves nothing")
+        let most = dots.filter { simd_length($0.at) > 0.3 }.map(\.dark).max() ?? 1
+        #expect(middle > 0.7 && most < 0.03, "\(middle) under it, and \(most) beside it")
     }
 
     /// Its legs let some of the light through: on either side of the shadow of its shell there is a lighter one.
