@@ -51,7 +51,7 @@ struct Hares: Sendable {
 
     /// Grass round its place. If somebody lives there it is some way off.
     private mutating func spot(for i: Int, on ground: DeerGround) -> SIMD2<Double>? {
-        for wide in [1.0, 2, 3, 4].map({ $0 * HareRules.wide }) {
+        for wide in [1.0, 2, 4, 6].map({ $0 * HareRules.roams }) {
             for _ in 0..<60 {
                 let way = minds[i].random.nextDouble() * 2 * .pi, spot = homes[i] + SIMD2(sin(way), cos(way)) * (wide * minds[i].random.nextDouble().squareRoot())
                 if isGood(spot, ground) { return spot }
@@ -259,7 +259,7 @@ struct Hares: Sendable {
     private mutating func somewhere(_ i: Int, _ ground: DeerGround) -> SIMD2<Double>? {
         for _ in 0..<12 {
             let way = minds[i].random.nextDouble() * 2 * .pi, far = span(HareRules.stretch, i), goal = all[i].place + SIMD2(sin(way), cos(way)) * far
-            if simd_distance(goal, homes[i]) < max(HareRules.wide, simd_distance(all[i].place, homes[i])), isGood(goal, ground), ground.room(from: all[i].place, along: way, upTo: far) == far { return goal }
+            if simd_distance(goal, homes[i]) < max(HareRules.roams, simd_distance(all[i].place, homes[i])), isGood(goal, ground), ground.room(from: all[i].place, along: way, upTo: far) == far { return goal }
         }
         return nil
     }

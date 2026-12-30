@@ -38,9 +38,11 @@ enum HareRules {
     /// So many pieces of meat from one.
     static let pieces = 2
 
-    /// Metres from the middle of its place that it goes at most, and that it goes at a time. So far from there it keeps the grass short, and `edge` metres farther
-    /// off that is as high as anywhere. **So somebody can see it when it lies flat,** and they know from afar where one of them lives.
-    static let wide = 5.0, stretch = 0.8...3.0, edge = 3.0
+    /// Metres from the middle of its place that it goes at most, and that it goes at a time.
+    static let roams = 3.5, stretch = 0.8...3.0
+    /// Metres from there that the grass is short, because hares eat it, and metres farther off where it is as high as anywhere. **So somebody can see one that lies
+    /// flat,** over the high grass all round it as well, and they know from afar where one of them lives.
+    static let wide = 5.0, edge = 3.0
     /// Metres round it that it needs. And metres that it keeps away from where somebody lives, and that nobody is near its place for it to come again.
     static let body = 0.13, shy = 14.0, unseen = 40.0
 }

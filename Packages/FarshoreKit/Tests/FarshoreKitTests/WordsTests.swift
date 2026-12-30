@@ -191,11 +191,11 @@ struct ProvenanceTests {
     /// the names are on the credits page besides.
     @Test func whoeverAsksToBeNamedIs() throws {
         let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
-        // The deer are made from two works, and each of the two gulls from one.
+        // The deer are made from two works, and each of the two gulls and the hare from one.
         let works = list.split(separator: "\n").filter { $0.contains("| CC BY") }.map { row in
             row.matches(of: /"([^"]+)" by ([^,|`]+), at `(https:[^`]+)`/).map { (title: String($0.1), by: String($0.2), at: String($0.3)) }
         }
-        #expect(works.map(\.count) == [2, 1, 1], "\(works)")
+        #expect(works.map(\.count) == [2, 1, 1, 1], "\(works)")
         let said = try #require(LicencesList.texts.map(\.file).compactMap(LicencesList.text).first { $0.contains("Attribution 4.0") })
         for work in works.joined() {
             #expect(said.contains("\"\(work.title)\" by \(work.by)") && said.contains(work.at), "\(work)")

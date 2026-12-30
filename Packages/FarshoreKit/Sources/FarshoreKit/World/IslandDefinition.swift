@@ -95,6 +95,6 @@ public struct IslandDefinition: Sendable, Equatable {
                                                         // Two of them on the slope behind the landing, and one in the north of the bay.
                                                         SIMD2(283, 267.5), SIMD2(286, 268.5), SIMD2(224.5, 205),
                                                         // Two inland, where the woods begin, and one in the south.
-                                                        SIMD2(328, 274.5), SIMD2(331, 273.5), SIMD2(245.5, 365.5),
+                                                        SIMD2(354, 249), SIMD2(354, 252), SIMD2(231, 352.5),
                                                     ])
 }

@@ -47,10 +47,11 @@ extension Hare: Quarry {
         }
         switch doing {
         case .sits: return whole((-0.07, 0.15), (0.10, 0.20))
-        case .nibbles, .hops: return whole((-0.12, 0.17), (0.16, 0.14))
-        case .listens: return whole((-0.06, 0.15), (0, 0.46))
+        case .nibbles: return whole((-0.12, 0.17), (0.16, 0.14))
+        case .hops: return whole((-0.14, 0.20), (0.18, 0.25))
+        case .listens: return whole((-0.12, 0.16), (-0.06, 0.46))
         case .lies: return whole((-0.17, 0.10), (0.19, 0.10))
-        case .flees: return whole((-0.20, 0.20), (0.22, 0.20))
+        case .flees: return whole((-0.15, 0.22), (0.19, 0.28))
         case .falls, .isGone: return []
         }
     }

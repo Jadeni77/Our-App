@@ -10,6 +10,7 @@ import Testing
     var deer: [Deer] { engine.fauna.life.deer }
     var gulls: [Gull] { engine.fauna.gulls.all }
     var crabs: [Crab] { engine.fauna.crabs.all }
+    var hares: [Hare] { engine.fauna.hares.all }
 
     /// Where some of them are, about.
     func middle(of herd: Int) -> SIMD2<Double> { Self.middle(deer.filter { $0.herd == herd }.map(\.place)) }

@@ -204,6 +204,35 @@ import Testing
         #expect(zip(marks(body).all, there.all).allSatisfy { simd_distance($0, $1) < 0.001 })
     }
 
+    /// Where a spear hits it is where it is seen, whatever it does: `SpearRules` knows nothing of its body. A hand's breadth beside it is beside it, and its ears and
+    /// its feet do not count.
+    @Test(arguments: [Hare.Doing.sits(9), .nibbles(9), .listens(1), .lies, .hops(SIMD2(60, 60)), .flees(1)]) func itIsHitWhereItIsSeen(doing: Hare.Doing) throws {
+        let body = try body(), terrain = Ground.drawn(seaLevel: 2) { _, _ in 5 }
+        var one = hare(doing, at: SIMD2(25, 20))
+        switch doing { case .hops: one.speed = HareRules.hop; case .flees: one.speed = HareRules.run; default: break }
+        var (many, beyond, fat) = (0, [String: Int](), 0)
+        for n in 0..<75 {
+            one.place += one.ahead * (one.speed * Self.picture)
+            live(body, one)
+            guard n >= 45, n % 3 == 0 else { continue }
+            let isSitting = body.runs.root.isHidden, pelt = isSitting ? body.sits : body.runs, figure = isSitting ? body.model.sits : body.model.runs
+            let joints: Figure.Joints = (pelt.bones.map(\.simdWorldOrientation), pelt.bones.map(\.simdWorldPosition))
+            let beside = SIMD3(cos(one.heading), 0, -sin(one.heading)), middle = SIMD3(one.place.x, 0, one.place.y)
+            for point in stride(from: 0, to: figure.points.count, by: 11) {
+                let name = figure.bones[Int(figure.holds[point][0])].name
+                guard ["hips", "loin", "chest", "neck", "head", "thigh", "blade"].contains(where: name.hasPrefix) else { continue }
+                let there = SIMD3<Double>(figure.skin(point, joints)), side: Double = simd_dot(there - middle, beside)
+                many += 1
+                if !SpearRules.isStruck(one, there, there, terrain) { beyond[name, default: 0] += 1 }
+                let off = there + beside * (side < 0 ? -0.25 - side : 0.25 - side)
+                if SpearRules.isStruck(one, off, off, terrain) { fat += 1 }
+            }
+        }
+        #expect(many > 500)
+        #expect(beyond.values.reduce(0, +) < many / 30, "\(beyond) of \(many)")
+        #expect(fat == 0, "\(fat) of \(many)")
+    }
+
     /// Whoever has it has it, and nobody sees one that is not there.
     @Test func itIsWhereTheirHandsAre() throws {
         let body = try body(), marks = marker(body.model), hands = simd_float4x4(translation: SIMD3(3, 7, 1))

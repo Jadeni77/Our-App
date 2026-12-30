@@ -47,7 +47,7 @@ struct HaresTests {
             let hares = some([Self.middle, Self.middle + SIMD2(40, 0)], day: day)
             #expect(hares.all.map(\.id) == [0, 1])
             for (one, home) in zip(hares.all, hares.homes) {
-                #expect(simd_distance(one.place, home) <= HareRules.wide && one.speed == 0, "day \(day): \(one)")
+                #expect(simd_distance(one.place, home) <= HareRules.roams && one.speed == 0, "day \(day): \(one)")
                 spots.insert(Int(one.place.y * 100))
             }
         }
@@ -71,7 +71,7 @@ struct HaresTests {
         }
         let shares = [sits, nibbled, hopped, listened].map { Double($0) / Double(all) }
         #expect((0.15...0.55).contains(shares[0]) && (0.25...0.65).contains(shares[1]) && (0.05...0.30).contains(shares[2]) && (0.02...0.20).contains(shares[3]), "\(shares)")
-        #expect(farthest < HareRules.wide + 0.5 && farthest > 4, "\(farthest) m")
+        #expect(farthest < HareRules.roams + 0.5 && farthest > 2.5, "\(farthest) m")
         #expect((0.7...0.9).contains(fastest), "\(fastest) m/s")
     }
 
@@ -185,7 +185,7 @@ struct HaresTests {
         #expect(abs((atan2(way.x, way.y) - one.heading).remainder(dividingBy: 2 * .pi)) < 0.4)
         var hopped = 0
         pass(&hares, 300) { if case .hops = $0.all[0].doing { hopped += 1 } }
-        #expect(simd_distance(hares.all[0].place, Self.middle) < HareRules.wide + 0.5)
+        #expect(simd_distance(hares.all[0].place, Self.middle) < HareRules.roams + 0.5)
         #expect(hopped > 900)
     }
 
@@ -250,7 +250,7 @@ struct HaresTests {
         live(&hares, from: Self.middle + SIMD2(0, 10), seconds: SessionClock.dayLength + 60) { _, _ in .zero }
         #expect(hares.all[0].isGone)
         pass(&hares, 1)
-        #expect(!hares.all[0].isGone && simd_distance(hares.all[0].place, Self.middle) <= HareRules.wide)
+        #expect(!hares.all[0].isGone && simd_distance(hares.all[0].place, Self.middle) <= HareRules.roams)
         // And whoever sleeps finds all of them there in the morning.
         hares.strike(0)
         pass(&hares, 2)
@@ -273,9 +273,10 @@ struct HaresTests {
 
     /// **Somebody who comes there can see them.** They eat what grows low round their places, and nothing else that could hide one stands near the middle of any.
     @Test func nothingHidesThemThere() {
-        let homes = IslandDefinition.farshore02.hares
+        let homes = IslandDefinition.farshore02.hares, things = IslandThings.load(.farshore02, from: .module)
+        let food = ForageField.points(in: Self.island.terrain, clearOf: Obstacles(things.map(\.obstacle)))
         var hides: [String] = [], eaten: [IslandThing.Kind: Int] = [:], farthest = 0.0
-        for thing in IslandThings.load(.farshore02, from: .module) {
+        for thing in ForageField.dressed(things, for: food) {
             let away = homes.map { hypot($0.x - thing.x, $0.y - thing.z) }.min() ?? 0
             if thing.isEaten(byThoseAt: homes) {
                 eaten[thing.kind, default: 0] += 1
@@ -284,11 +285,35 @@ struct HaresTests {
             }
             // Leaves over their heads hide nobody.
             let low = thing.leaves.map { $0.from < 1 ? $0.wide : 0 } ?? 0
-            if away < 3.5 + max(low, thing.girth) { hides.append("\(thing.kind) \(away) m") }
+            if away < HareRules.roams + max(low, thing.girth) { hides.append("\(thing.kind) \(away) m") }
         }
         #expect(hides.isEmpty, "\(hides)")
         #expect(Set(eaten.keys) == [.shrub, .fern] && eaten.values.reduce(0, +) > 30, "\(eaten)")
         #expect(farthest > HareRules.wide && farthest < HareRules.wide + 2, "\(farthest) m")
+        // Or berries would hang in the air where a bush was.
+        #expect(food.allSatisfy { !ForageField.bush(for: $0).isEaten(byThoseAt: homes) })
+    }
+
+    /// **And there is no rise in between.** Somebody who has come so near that it lies flat sees it over the ground from nearly everywhere.
+    @Test(arguments: IslandDefinition.farshore02.hares) func theGroundHidesNoneOfThem(home: SIMD2<Double>) {
+        let ground = Self.island, terrain = ground.terrain
+        var (seen, many) = (0, 0)
+        for n in 0..<37 {
+            // All over its place, and somebody on every side of it, with the camera behind their back.
+            let round = Double(n) * 2.4, hare = home + SIMD2(sin(round), cos(round)) * (HareRules.roams * (Double(n) / 37).squareRoot())
+            guard ground.isGrass(hare), ground.isClear(hare, 0.4) else { continue }
+            for way in stride(from: 0.0, to: 2 * .pi, by: .pi / 12) {
+                let off = SIMD2(sin(way), cos(way)), them = hare + off * 8.5, lens = hare + off * 12.7
+                guard ground.isClear(them, 0.4), ground.isDry(them) else { continue }
+                let low = terrain.height(atX: hare.x, z: hare.y) + 0.1, high = max(terrain.height(atX: them.x, z: them.y) + 1.95, terrain.height(atX: lens.x, z: lens.y) + 0.3)
+                let isOpen = stride(from: 0.03, to: 1, by: 0.02).allSatisfy { (far: Double) -> Bool in
+                    let at = hare + (lens - hare) * far
+                    return terrain.height(atX: at.x, z: at.y) < low + (high - low) * far
+                }
+                (seen, many) = (seen + (isOpen ? 1 : 0), many + 1)
+            }
+        }
+        #expect(many > 500 && Double(seen) > 0.95 * Double(many), "from \(seen) of \(many)")
     }
 
     /// Whoever chases them there for a long while never sees one in the water, in a tree, in a cliff or standing still in front of them.

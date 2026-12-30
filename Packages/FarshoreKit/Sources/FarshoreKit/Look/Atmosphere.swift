@@ -101,9 +101,9 @@ final class Atmosphere {
     /// Give this material the air. Safe to call twice.
     func dress(_ material: SCNMaterial) {
         // Everything that is painted as a leaf is as thin as one.
-        let isLeaf = material.shaderModifiers?[.lightingModel] == Shaders.leafLight, surface = material.shaderModifiers?[.surface]
-        let isCoat = surface == Shaders.coat || surface == Shaders.plumage
-        let thing: Outdoors = (material, isLeaf ? 0.8 : 0, isCoat)
+        let isLeaf = material.shaderModifiers?[.lightingModel] == Shaders.leafLight
+        // And whatever an animal wears has asked where the sun is.
+        let thing: Outdoors = (material, isLeaf ? 0.8 : 0, material.value(forKey: "coatSun") != nil)
         guard outdoors.updateValue(thing, forKey: ObjectIdentifier(material)) == nil else { return }
         // No fire, until somebody says.
         material.setValue(NSValue(scnMatrix4: SCNMatrix4(simd_float4x4())), forKey: "fires")

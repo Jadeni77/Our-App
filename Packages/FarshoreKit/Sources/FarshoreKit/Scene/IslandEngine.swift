@@ -26,13 +26,13 @@ struct IslandReport: Equatable, Sendable {
     /// How many times they have struck a tree since the island was there, how many trees have hit the ground,
     /// and how many logs that they had on their shoulder: one more is something to be felt.
     var strokes = 0, falls = 0, thuds = 0
-    /// What there is to be done with their spear, and how many deer it has hit since the island was there.
+    /// What there is to be done with their spear, and how many animals it has hit since the island was there.
     var aim = Aim.none, hits = 0
     enum Aim: Equatable, Sendable {
         /// They have none, or no hand for it.
         case none
         case atHand
-        /// They stand there with it. It would go off if they let go of it now, or not yet. And whether there is a deer in the middle of the picture.
+        /// They stand there with it. It would go off if they let go of it now, or not yet. And whether there is an animal in the middle of the picture.
         case aims(isReady: Bool, isOnQuarry: Bool)
     }
     /// What would keep them awake if they lay down now, where there is a shelter to do that in.
