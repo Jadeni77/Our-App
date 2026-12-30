@@ -112,23 +112,26 @@ struct HaresTests {
         #expect((2.5...4.5).contains(quickest), "\(quickest) radians a second")
     }
 
-    /// **Two that live side by side do not sit in one another**, neither in the morning nor later.
-    @Test func twoThatLiveSideBySideKeepApart() {
-        let homes = [Self.middle, Self.middle + SIMD2(3, 1)], far = { (hares: Hares) in simd_distance(hares.all[0].place, hares.all[1].place) }
-        #expect((0..<200).map { far(some(homes, day: $0)) }.min()! > 0.55)
-        var times = 0
-        for day in 0..<6 {
-            var hares = some(homes, day: day), wasNear = false
+    /// **Those that live side by side do not sit in one another**, neither in the morning nor later. Here are six of them in one place.
+    @Test func thoseThatLiveSideBySideKeepApart() {
+        let homes = (0..<6).map { Self.middle + SIMD2(Double($0 % 3), Double($0 / 3)) }
+        func nearest(_ hares: Hares) -> Double {
+            var far = Double.infinity
+            for one in hares.all { for other in hares.all where other.id < one.id { far = min(far, simd_distance(one.place, other.place)) } }
+            return far
+        }
+        #expect((0..<100).map { nearest(some(homes, day: $0)) }.min()! > 0.55)
+        var long = 0.0
+        for day in 0..<3 {
+            var hares = some(homes, day: day)
             // Ten pictures a second are enough for that.
-            for _ in 0..<9_000 {
+            for _ in 0..<6_000 {
                 hares.step(0.1, near: nil, on: Self.meadow)
-                let isNear = far(hares) < 0.3
-                if isNear, !wasNear { times += 1 }
-                wasNear = isNear
+                long += nearest(hares) < 0.3 ? 0.1 : 0
             }
         }
-        // In an hour and a half. They may brush past one another still.
-        #expect(times < 3, "\(times) times")
+        // In half an hour. Two of them may brush past one another still.
+        #expect(long < 3, "\(long) s")
     }
 
     /// Where the grass ends and the wood begins they stay on the grass.
@@ -644,18 +647,22 @@ struct HaresTests {
         let flights: [(x: Double, z: Double, side: Double, day: Int)] = [
             (352, 154, 0, 11), (457, 193, 6, 47), (262, 106, 0, 25), (466, 295, 1, 2), (376, 139, 3, 26), (430, 94, 5, 18), (211, 118, 7, 46), (418, 97, 2, 29),
             (337, 142, 7, 0), (349, 178, 0, 44), (193, 121, 6, 12), (337, 97, 7, 22), (337, 97, 5, 20), (457, 193, 4, 45), (364, 106, 7, 34), (265, 112, 2, 19)]
-        var held: [String] = [], ran = 0.0
+        var held: [String] = [], ran = 0.0, keptAway = 0
         for flight in flights {
-            var hares = some([SIMD2(flight.x, flight.z)], day: flight.day, on: Self.island), still = Standstill(), was = hares.all[0].place
+            var hares = some([SIMD2(flight.x, flight.z)], day: flight.day, on: Self.island), still = Standstill(), was = hares.all[0].place, nearest = Double.infinity
             live(&hares, from: was + SIMD2(sin(flight.side * .pi / 4), cos(flight.side * .pi / 4)) * 2, seconds: 6, on: Self.island) { hares, at in
                 still.look(hares)
+                if isOff(hares.all[0]) { nearest = min(nearest, simd_distance(hares.all[0].place, at)) }
                 (ran, was) = (ran + simd_distance(hares.all[0].place, was), hares.all[0].place)
                 return toward(was, from: at, Self.fast)
             }
             if still.longest > 1.2 { held.append("\(flight): \(still.longest) s") }
+            keptAway += nearest > 1.3 ? 1 : 0
         }
         #expect(held.isEmpty, "\(held)")
         #expect(ran > 30 * Double(flights.count), "\(ran) m")
+        // Mostly there is no way but past whoever is after it. Where there is another one, it does not run into their arms.
+        #expect(keptAway >= 3, "\(keptAway)")
     }
 
     /// Where somebody has built a fire none of them lives any more: they are some way off, and go about there as they do everywhere.
