@@ -239,7 +239,7 @@ struct IslandEngineTests: DrivesAnIsland {
             for _ in 0..<Int(seconds * 30) {
                 now += 1.0 / 30
                 time += 1.0 / 30
-                engine.renderer(renderer, updateAtTime: time)
+                engine.draw(renderer, at: time)
             }
         }
         go(60)
@@ -1183,7 +1183,7 @@ struct IslandEngineTests: DrivesAnIsland {
         /// Every picture of so many seconds.
         func watch(_ fire: FirePosition, for seconds: Double, from: Double) throws -> [Double] {
             try (1...Int(seconds * 30)).map { picture in
-                engine.renderer(renderer, updateAtTime: from + Double(picture) / 30)
+                engine.draw(renderer, at: from + Double(picture) / 30)
                 return try bare(fire)
             }
         }
@@ -1241,7 +1241,7 @@ struct IslandEngineTests: DrivesAnIsland {
         while engine.player.person?.who == .woman, time < 400 {
             try await Task.sleep(for: .milliseconds(20))
             time += 1
-            autoreleasepool { engine.renderer(renderer, updateAtTime: time) }
+            engine.draw(renderer, at: time)
         }
         #expect(engine.player.person?.who == .man)
         #expect(engine.player.person?.harness?.shown == had, "and has the same things on their back")
