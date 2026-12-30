@@ -250,7 +250,7 @@ struct GameAndIslandTests {
             both.game.turn(by: SIMD2(30, 0))
             return both.engine.told.heading - before
         }
-        let usual = turned(.none), slow = turned(.aims(isReady: true, isOnADeer: false)), slowest = turned(.aims(isReady: true, isOnADeer: true))
+        let usual = turned(.none), slow = turned(.aims(isReady: true, isOnQuarry: false)), slowest = turned(.aims(isReady: true, isOnQuarry: true))
         #expect(abs(usual) > 0.05 && abs(turned(.atHand) - usual) < 1e-9)
         #expect(abs(slow) < abs(usual) * 0.6 && abs(slowest) < abs(slow) * 0.7 && abs(slowest) > abs(usual) * 0.2, "\(usual), \(slow), \(slowest)")
 
@@ -262,7 +262,7 @@ struct GameAndIslandTests {
             return both.engine.told.pitch
         }
         #expect(abs(lowest(.none) - FollowCamera.pitchRange.upperBound) < 1e-9)
-        #expect(abs(lowest(.aims(isReady: true, isOnADeer: false)) - FollowCamera.lowestAim) < 1e-9)
+        #expect(abs(lowest(.aims(isReady: true, isOnQuarry: false)) - FollowCamera.lowestAim) < 1e-9)
     }
 
     /// And the view does not go on turning much when that finger lets go, or it would be past the deer again.
@@ -277,7 +277,7 @@ struct GameAndIslandTests {
             both.game.stopTurning(at: SIMD2(400, 0))
             return both.engine.told.heading - before
         }
-        let usual = goesOn(.none), slow = goesOn(.aims(isReady: true, isOnADeer: false))
+        let usual = goesOn(.none), slow = goesOn(.aims(isReady: true, isOnQuarry: false))
         #expect(abs(usual) > 0.1 && abs(slow) < abs(usual) * 0.6, "\(usual) and \(slow)")
     }
 
@@ -298,7 +298,7 @@ struct GameAndIslandTests {
             most = max(most, abs(down() - last))
             last = down()
         }
-        #expect(both.game.island.aim == .aims(isReady: true, isOnADeer: false) && abs(last - FollowCamera.lowestAim) < 0.03, "\(last)")
+        #expect(both.game.island.aim == .aims(isReady: true, isOnQuarry: false) && abs(last - FollowCamera.lowestAim) < 0.03, "\(last)")
         #expect(most < 0.1, "it goes \(most) in one picture")
     }
 
@@ -312,7 +312,7 @@ struct GameAndIslandTests {
         // Too short a tap, and it is on their back again.
         both.game.aim()
         await both.go(0.1)
-        #expect(both.game.island.aim == .aims(isReady: false, isOnADeer: false))
+        #expect(both.game.island.aim == .aims(isReady: false, isOnQuarry: false))
         both.game.throwIt()
         #expect(both.game.reply == .aim)
         await both.go(2)
@@ -320,7 +320,7 @@ struct GameAndIslandTests {
 
         both.game.aim()
         await both.go(2)
-        #expect(both.game.island.aim == .aims(isReady: true, isOnADeer: false))
+        #expect(both.game.island.aim == .aims(isReady: true, isOnQuarry: false))
         both.game.throwIt()
         await both.go(1)
         #expect(both.engine.driver.belongings.thrown != nil && both.game.island.aim == .none, "it is not there any more")

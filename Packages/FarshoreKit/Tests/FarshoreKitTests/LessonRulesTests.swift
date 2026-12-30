@@ -57,8 +57,8 @@ struct LessonRulesTests {
         func card(_ meat: Int, offer: Offer = .nothing, needs: SurvivalState = .rested, learned: Set<Lesson> = []) -> Lesson? {
             LessonRules.card(needs: needs, isFireLow: false, offer: offer, carried: Stock(wood: 3, meat: meat), learned: learned)
         }
-        #expect(card(0, offer: Offer(tap: .takeCrab(1))) == nil && card(0) == nil)
-        #expect(card(1) == .meat && card(1, offer: Offer(tap: .takeCrab(2))) == .meat)
+        #expect(card(0, offer: Offer(tap: .takeWhole(.crab(1)))) == nil && card(0) == nil)
+        #expect(card(1) == .meat && card(1, offer: Offer(tap: .takeWhole(.crab(2)))) == .meat)
         #expect(card(1, learned: [.meat]) == nil)
         #expect(card(1, needs: SurvivalState(warmth: 1, water: 0.1, food: 1)) == .water)
     }

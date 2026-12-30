@@ -92,9 +92,9 @@ public struct IslandDefinition: Sendable, Equatable {
                                                         SIMD2(379, 353), SIMD2(229, 413),
                                                     ],
                                                     hares: [
-                                                        // Two of them behind the beach, and one in the north of the bay.
-                                                        SIMD2(264, 298), SIMD2(268, 293), SIMD2(224, 202),
+                                                        // Two of them on the slope behind the landing, and one in the north of the bay.
+                                                        SIMD2(283, 267.5), SIMD2(286, 268.5), SIMD2(224.5, 205),
                                                         // Two inland, where the woods begin, and one in the south.
-                                                        SIMD2(328, 278), SIMD2(332, 273), SIMD2(234, 372),
+                                                        SIMD2(328, 274.5), SIMD2(331, 273.5), SIMD2(245.5, 365.5),
                                                     ])
 }

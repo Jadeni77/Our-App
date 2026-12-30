@@ -418,8 +418,8 @@ final class Game {
     /// How far the view turns under a finger, of how far it does as a rule. Whoever aims wants to hit something small, and least of all to get past it
     /// once it is in the middle.
     private var steadiness: Double {
-        guard case .aims(_, let isOnADeer) = island.aim else { return 1 }
-        return isOnADeer ? 0.3 : 0.5
+        guard case .aims(_, let isOnQuarry) = island.aim else { return 1 }
+        return isOnQuarry ? 0.3 : 0.5
     }
 
     private func send(isLooking: Bool) {
@@ -569,9 +569,9 @@ final class Game {
         case .takeMeat(let deer):
             haptics.play(.done)
             ask(.takeMeat(deer))
-        case .takeCrab(let crab):
+        case .takeWhole(let whole):
             haptics.play(.done)
-            ask(.takeCrab(crab))
+            ask(.takeWhole(whole))
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))

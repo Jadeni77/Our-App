@@ -38,10 +38,19 @@ enum HareRules {
     /// So many pieces of meat from one.
     static let pieces = 2
 
-    /// Metres from the middle of its place that it goes at most, and that it goes at a time.
-    static let wide = 9.0, stretch = 0.8...3.6
+    /// Metres from the middle of its place that it goes at most, and that it goes at a time. So far from there it keeps the grass short, and `edge` metres farther
+    /// off that is as high as anywhere. **So somebody can see it when it lies flat,** and they know from afar where one of them lives.
+    static let wide = 5.0, stretch = 0.8...3.0, edge = 3.0
     /// Metres round it that it needs. And metres that it keeps away from where somebody lives, and that nobody is near its place for it to come again.
     static let body = 0.13, shy = 14.0, unseen = 40.0
+}
+
+extension IslandThing {
+    /// Whether it is one of those that hares eat down to the ground round their places, besides the grass.
+    func isEaten(byThoseAt homes: [SIMD2<Double>]) -> Bool {
+        guard kind == .shrub || kind == .fern else { return false }
+        return homes.contains { hypot($0.x - x, $0.y - z) < HareRules.wide + (leaves?.wide ?? 0.5) }
+    }
 }
 
 extension DeerGround {

@@ -577,7 +577,8 @@ struct GameTests {
         let id = UUID(), log = LogName(tree: 3, n: 1)
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
                                                                      (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
-                                                                     (.takeMeat(4), .takeMeat(4)), (.takeCrab(1), .takeCrab(1)), (.roast(id), .roast(id))]
+                                                                     (.takeMeat(4), .takeMeat(4)), (.takeWhole(.crab(1)), .takeWhole(.crab(1))), (.takeWhole(.hare(1)), .takeWhole(.hare(1))),
+                                                                     (.roast(id), .roast(id))]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
@@ -870,7 +871,7 @@ struct GameTests {
         game.hear(news(aim: .atHand, hour: 0))
         game.aim()
         #expect(game.isAiming && asked.all == [.aim])
-        game.hear(news(aim: .aims(isReady: true, isOnADeer: true), hour: 0))
+        game.hear(news(aim: .aims(isReady: true, isOnQuarry: true), hour: 0))
         #expect(asked.all == [.aim], "nobody has let go of anything")
         game.throwIt()
         #expect(!game.isAiming && asked.all == [.aim, .letGo] && game.reply == nil)
@@ -883,7 +884,7 @@ struct GameTests {
         let fire = Offer(hold: .buildFire), (game, asked) = standing(at: fire)
         game.hear(news(offer: fire, aim: .atHand, hour: 0))
         game.aim()
-        game.hear(news(aim: .aims(isReady: false, isOnADeer: false), hour: 0))
+        game.hear(news(aim: .aims(isReady: false, isOnQuarry: false), hour: 0))
         game.throwIt()
         #expect(asked.all == [.aim, .letGo] && game.reply == .aim)
         // They lower it again, and the fire is back on the other button.
@@ -892,7 +893,7 @@ struct GameTests {
         #expect(await eventually { game.reply == nil })
         // It is not said to somebody who tries again.
         game.aim()
-        game.hear(news(aim: .aims(isReady: false, isOnADeer: false), hour: 0))
+        game.hear(news(aim: .aims(isReady: false, isOnQuarry: false), hour: 0))
         game.throwIt()
         game.aim()
         #expect(game.reply == nil)
@@ -900,7 +901,7 @@ struct GameTests {
 
     /// **A finger that is taken away has not let go.** Nobody throws their spear by answering the phone.
     @Test func whateverComesInBetweenDoesNotThrowIt() {
-        let ready = IslandReport.Aim.aims(isReady: true, isOnADeer: false)
+        let ready = IslandReport.Aim.aims(isReady: true, isOnQuarry: false)
         for what in ["a pause", "a need", "passing out"] {
             let (game, asked) = standing(at: .nothing)
             game.settings.learned = Set(Lesson.allCases).subtracting([.water])
@@ -973,7 +974,7 @@ struct GameTests {
     /// Whoever runs after a crab has no time to read. What it is good for they are told when they have it.
     @Test func whatACrabIsGoodForIsSaidWhenTheyHaveIt() {
         let game = playing()
-        game.hear(news(offer: Offer(tap: .takeCrab(1)), hour: 0))
+        game.hear(news(offer: Offer(tap: .takeWhole(.crab(1))), hour: 0))
         #expect(game.card == nil && game.isRunning)
         game.hear(news(carried: Stock(meat: 1), hour: 0))
         #expect(game.card == .meat && !game.isRunning)

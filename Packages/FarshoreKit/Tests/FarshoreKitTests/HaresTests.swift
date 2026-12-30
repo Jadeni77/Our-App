@@ -271,6 +271,26 @@ struct HaresTests {
         }
     }
 
+    /// **Somebody who comes there can see them.** They eat what grows low round their places, and nothing else that could hide one stands near the middle of any.
+    @Test func nothingHidesThemThere() {
+        let homes = IslandDefinition.farshore02.hares
+        var hides: [String] = [], eaten: [IslandThing.Kind: Int] = [:], farthest = 0.0
+        for thing in IslandThings.load(.farshore02, from: .module) {
+            let away = homes.map { hypot($0.x - thing.x, $0.y - thing.z) }.min() ?? 0
+            if thing.isEaten(byThoseAt: homes) {
+                eaten[thing.kind, default: 0] += 1
+                farthest = max(farthest, away)
+                continue
+            }
+            // Leaves over their heads hide nobody.
+            let low = thing.leaves.map { $0.from < 1 ? $0.wide : 0 } ?? 0
+            if away < 3.5 + max(low, thing.girth) { hides.append("\(thing.kind) \(away) m") }
+        }
+        #expect(hides.isEmpty, "\(hides)")
+        #expect(Set(eaten.keys) == [.shrub, .fern] && eaten.values.reduce(0, +) > 30, "\(eaten)")
+        #expect(farthest > HareRules.wide && farthest < HareRules.wide + 2, "\(farthest) m")
+    }
+
     /// Whoever chases them there for a long while never sees one in the water, in a tree, in a cliff or standing still in front of them.
     @Test func nothingIsInTheirWay() {
         let ground = Self.island, homes = IslandDefinition.farshore02.hares

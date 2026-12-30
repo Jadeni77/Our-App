@@ -19,9 +19,12 @@ final class HareNodes {
     }
 
     /// - Parameter held: where the one is that somebody has in their hands.
-    func show(_ hares: [Hare], seconds: Double, eye: SIMD3<Float>, held: (id: Int, at: simd_float4x4)?, on ground: (SIMD2<Double>) -> Double) {
-        for (hare, body) in zip(hares, bodies) { body.live(hare, seconds: seconds, eye: eye, held: held?.id == hare.id ? held?.at : nil, on: ground) }
+    func show(_ hares: [Hare], seconds: Double, eye: SIMD3<Float>, held: (what: Catch, at: simd_float4x4)?, on ground: (SIMD2<Double>) -> Double) {
+        for (hare, body) in zip(hares, bodies) { body.live(hare, seconds: seconds, eye: eye, held: held?.what == .hare(hare.id) ? held?.at : nil, on: ground) }
     }
+
+    /// How somebody takes hold of one that lies there: by its body, with a hand on either side.
+    func grasp(of id: Int) -> Grasp { Grasp(node: bodies[id].node, at: SIMD3(-0.032, 0.067, -0.05), along: nil, half: SIMD3(0.062, 0.05, 0.09)) }
 
     /// Every one of them, with both bodies and all of their skins, for the pictures that nobody sees.
     func rehearse(at place: SIMD3<Float>) {

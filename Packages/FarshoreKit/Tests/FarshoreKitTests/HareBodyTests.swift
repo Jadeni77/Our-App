@@ -129,11 +129,13 @@ import Testing
     /// It is on the ground whatever it does, and in none of it, but for when it leaps.
     @Test func itIsOnTheGround() throws {
         let body = try body(), marks = marker(body.model)
-        var low: (least: Float, most: Float) = (9, -9), leaps: Float = 0
+        var low: (least: Float, most: Float) = (9, -9), leaps: Float = 0, still = 0
         round(body) { hare in
             let at = marks(body).low
             low.least = min(low.least, at)
-            if case .flees = hare.doing { leaps = max(leaps, at) } else if hare.speed < 0.1 { low.most = max(low.most, at) }
+            still = hare.speed < 0.1 ? still + 1 : 0
+            // Where it stops it comes down from its last hop first.
+            if case .flees = hare.doing { leaps = max(leaps, at) } else if still > 5 { low.most = max(low.most, at) }
         }
         #expect(low.least > -0.015 && low.most < 0.015, "\(low)")
         #expect((0.06...0.2).contains(leaps), "\(leaps)")

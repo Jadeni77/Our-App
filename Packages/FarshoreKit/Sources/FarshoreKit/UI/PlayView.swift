@@ -62,8 +62,8 @@ struct PlayView: View {
             .padding(.bottom, 20 + ActionButton.size + 12)
             .animation(.spring(duration: 0.32, bounce: 0.25), value: game.island.aim == .none)
 
-            if case .aims(let isReady, let isOnADeer) = game.island.aim {
-                AimDot(isReady: isReady, isOnADeer: isOnADeer).ignoresSafeArea().transition(.opacity).allowsHitTesting(false)
+            if case .aims(let isReady, let isOnQuarry) = game.island.aim {
+                AimDot(isReady: isReady, isOnQuarry: isOnQuarry).ignoresSafeArea().transition(.opacity).allowsHitTesting(false)
             }
 
             if let hint = game.hint {

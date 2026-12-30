@@ -19,8 +19,8 @@ final class CrabNodes {
     }
 
     /// - Parameter held: where the one is that somebody has in their hand.
-    func show(_ crabs: [Crab], seconds: Double, eye: SIMD3<Float>, held: (id: Int, at: simd_float4x4)?, on ground: (SIMD2<Double>) -> Double) {
-        for (crab, body) in zip(crabs, bodies) { body.live(crab, seconds: seconds, eye: eye, held: held?.id == crab.id ? held?.at : nil, on: ground) }
+    func show(_ crabs: [Crab], seconds: Double, eye: SIMD3<Float>, held: (what: Catch, at: simd_float4x4)?, on ground: (SIMD2<Double>) -> Double) {
+        for (crab, body) in zip(crabs, bodies) { body.live(crab, seconds: seconds, eye: eye, held: held?.what == .crab(crab.id) ? held?.at : nil, on: ground) }
     }
 
     /// How somebody takes hold of one: by its shell, with a hand on either side.

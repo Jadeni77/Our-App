@@ -15,13 +15,16 @@ struct SpearRulesTests {
     private static func deer(at away: Double, facing heading: Double, _ doing: Deer.Doing = .grazes(9)) -> Deer {
         Deer(id: 4, kind: .doe, herd: 0, place: feet + SIMD2(0, away), heading: heading, doing: doing)
     }
+    private static func hare(at away: Double, facing heading: Double = 0.7, _ doing: Hare.Doing = .lies) -> Hare {
+        Hare(id: 7, place: feet + SIMD2(0, away), heading: heading, doing: doing)
+    }
 
     /// Thrown at that spot: where it ends, in what, how long that took, and how near it came to the spot.
-    private static func thrown(at spot: SIMD3<Double>, on ground: SpearRules.Ground, among deer: [Deer] = []) -> (hit: SpearRules.Hit?, end: SIMD3<Double>, seconds: Double, off: Double) {
+    private static func thrown(at spot: SIMD3<Double>, on ground: SpearRules.Ground, among quarry: [any Quarry] = []) -> (hit: SpearRules.Hit?, end: SIMD3<Double>, seconds: Double, off: Double) {
         var spear = SpearRules.Flight(from: hand(on: ground), toward: spot), off = Double.infinity, seconds = 0.0
         while seconds < 6 {
             let was = spear.at
-            let hit = spear.step(1.0 / 30, on: ground, among: deer)
+            let hit = spear.step(1.0 / 30, on: ground, among: quarry)
             let way = spear.at - was, far = max(simd_length(way), 1e-9), along = min(max(simd_dot(spot - was, way) / far, 0), far)
             off = min(off, simd_distance(spot, was + way / far * along))
             seconds += 1.0 / 30
@@ -71,6 +74,31 @@ struct SpearRulesTests {
         #expect(Self.thrown(at: middle - SIMD3(0, 0.55, 0), on: ground, among: [deer]).hit != .deer(4))
         #expect(Self.thrown(at: middle + SIMD3(1.1, 0, 0), on: ground, among: [deer]).hit != .deer(4))
         #expect(Self.thrown(at: middle - SIMD3(1.1, 0, 0), on: ground, among: [deer]).hit != .deer(4))
+    }
+
+    /// A hare is small, and most of the time it lies low. It is hit all the same by whoever aims at it, whatever it is at and wherever it looks.
+    @Test(arguments: [3.0, 6, 9], [-0.2, 0, 0.2]) func aHareIsHitWhateverItDoes(away: Double, rising: Double) {
+        let ground = Self.ground(rising: rising)
+        for heading in stride(from: 0.0, to: 6.2, by: 0.7) {
+            for doing in [Hare.Doing.sits(9), .nibbles(1), .listens(1), .hops(SIMD2(40, 40)), .lies] {
+                let hare = Self.hare(at: away, facing: heading, doing)
+                #expect(Self.thrown(at: SpearRules.middle(of: hare, on: ground.terrain), on: ground, among: [hare]).hit == .hare(7), "\(heading) rad, \(doing)")
+            }
+        }
+    }
+
+    /// A step beside it and over its ears it is the ground that is hit. And so it is where one lies that has been hit before, or was before it was taken.
+    @Test func besideAHareIsBesideIt() {
+        let ground = Self.ground()
+        for doing in [Hare.Doing.lies, .sits(9), .listens(1)] {
+            let hare = Self.hare(at: 7, facing: .pi / 2, doing), middle = SpearRules.middle(of: hare, on: ground.terrain)
+            for off in [SIMD3(0.7, 0, 0), SIMD3(-0.7, 0, 0), SIMD3(0, 0.7, 0)] {
+                #expect(Self.thrown(at: middle + off, on: ground, among: [hare]).hit == .ground, "\(doing), \(off)")
+            }
+        }
+        for doing in [Hare.Doing.falls(0), .falls(9), .isGone(9)] {
+            #expect(Self.thrown(at: SIMD3(32, 20.1, 21), on: ground, among: [Self.hare(at: 7, doing)]).hit == .ground, "\(doing)")
+        }
     }
 
     /// It takes a moment to get there.
@@ -170,15 +198,31 @@ struct SpearRulesTests {
         let middle = SpearRules.middle(of: deer, on: ground.terrain)
         let animal = SpearRules.sight(from: eye, along: simd_normalize(middle - eye), past: Self.feet, on: ground, among: [deer])
         #expect(animal.on == .deer(4) && simd_distance(animal.at, middle) < 0.4, "\(animal)")
+        let hare = Self.hare(at: 6), low = SpearRules.middle(of: hare, on: ground.terrain)
+        let small = SpearRules.sight(from: eye, along: simd_normalize(low - eye), past: Self.feet, on: ground, among: [deer, hare])
+        #expect(small.on == .hare(7) && simd_distance(small.at, low) < 0.3, "\(small)")
         let sky = SpearRules.sight(from: eye, along: simd_normalize(SIMD3(0.4, 0.5, 1)), past: Self.feet, on: ground, among: [])
         #expect(sky.on == nil && abs(simd_distance(sky.at, eye) - SpearRules.reach) < 1, "\(sky)")
     }
 
-    /// What the dot is on is what the spear gets to, although it does not start from where the view does.
-    @Test(arguments: [6.0, 10, 14]) func theSpearGoesWhereTheDotIs(away: Double) {
-        let ground = Self.ground(), eye = SIMD3(32.62, 21.6, 11.9), deer = Self.deer(at: away, facing: 1.2)
-        let seen = SpearRules.sight(from: eye, along: simd_normalize(SpearRules.middle(of: deer, on: ground.terrain) - eye), past: Self.feet, on: ground, among: [deer])
-        #expect(Self.thrown(at: seen.at, on: ground, among: [deer]).hit == .deer(4))
+    /// What the dot is on is what the spear gets to, although it does not start from where the view does. That goes for all of an animal, but for a hair's breadth
+    /// at its very edge.
+    @Test(arguments: [4.0, 9, 14]) func theSpearGoesWhereTheDotIs(away: Double) {
+        let ground = Self.ground(), eye = SIMD3(32.62, 21.6, 11.9)
+        for quarry in [Self.deer(at: away, facing: 1.2), Self.hare(at: away), Self.hare(at: away, .listens(1))] as [any Quarry] {
+            let middle = SpearRules.middle(of: quarry, on: ground.terrain), way = simd_normalize(middle - eye)
+            let side = simd_normalize(simd_cross(way, SIMD3(0, 1, 0))), up = simd_cross(side, way)
+            var seen = 0, missed = 0
+            for a in stride(from: -0.1, through: 0.1, by: 0.005) {
+                for b in stride(from: -0.1, through: 0.1, by: 0.005) {
+                    let dot = SpearRules.sight(from: eye, along: simd_normalize(way + side * a + up * b), past: Self.feet, on: ground, among: [quarry])
+                    guard dot.on == quarry.hit else { continue }
+                    seen += 1
+                    if Self.thrown(at: dot.at, on: ground, among: [quarry]).hit != quarry.hit { missed += 1 }
+                }
+            }
+            #expect(seen > 20 && missed * 25 < seen, "\(quarry.hit): \(missed) of \(seen) missed")
+        }
     }
 
     // MARK: - Where it lies

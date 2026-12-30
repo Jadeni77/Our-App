@@ -79,8 +79,8 @@ struct Hares: Sendable {
     mutating func strike(_ id: Int) { all[id].doing = .falls(0) }
 
     /// The nearest one that lies there and that somebody who stands there can get hold of.
-    func nearest(to place: SIMD2<Double>) -> Hare? {
-        all.filter { $0.isDown && simd_distance($0.place, place) <= ProximityRules.reachDistance }
+    func nearest(to place: SIMD2<Double>, where isMeant: (Int) -> Bool = { _ in true }) -> Hare? {
+        all.filter { $0.isDown && isMeant($0.id) && simd_distance($0.place, place) <= ProximityRules.reachDistance }
             .min { simd_distance($0.place, place) < simd_distance($1.place, place) }
     }
 

@@ -30,8 +30,8 @@ public final class PlayerNode: SCNNode {
     private(set) var errands: [Errand] = []
     /// What there was to hear of those in the last frame.
     private(set) var noises: [Noise] = []
-    /// The crabs that they have put away in the last frame.
-    private(set) var caught: [Int] = []
+    /// What they have put away whole in the last frame.
+    private(set) var caught: [Catch] = []
     /// Whether their thumb was on the stick in the last frame.
     private var isPushed = false
     /// Where the edge of their axe goes into the tree that they cut down, in the world: where it did
@@ -139,10 +139,10 @@ public final class PlayerNode: SCNNode {
     /// It is not there any more, or stays there after all.
     func leavePrey() { errands.removeAll { $0.prey != nil } }
 
-    /// The crab that they have in their hands, and where that is.
-    var held: (id: Int, at: simd_float4x4)? {
-        guard let crab = errands.first?.crab, let thing = person?.hands?.thing else { return nil }
-        return (crab, thing.simdWorldTransform)
+    /// The animal that they have in their hands, and where that is.
+    var held: (what: Catch, at: simd_float4x4)? {
+        guard let whole = errands.first?.whole, let thing = person?.hands?.thing else { return nil }
+        return (whole, thing.simdWorldTransform)
     }
 
     /// Does something with their hands, after whatever else they have been asked to do. What they
@@ -251,7 +251,7 @@ public final class PlayerNode: SCNNode {
     /// one. What they are asked to do with it comes before the thumb, for a moment, and so does going to bed: they come to a stop for that. A crab does
     /// until their hands are on it, or until they let go of the stick: nobody walks off from it by being on their way to it.
     private var share: Double {
-        if errands.contains(where: { $0.crab != nil && !$0.isReached && $0.isInPassing }) { return 0 }
+        if errands.contains(where: { $0.whole != nil && !$0.isReached && $0.isInPassing }) { return 0 }
         let first = errands.first, isAsked = (first?.waited ?? .infinity) < Self.patience
         if first?.bed != nil, isAsked { return 0 }
         // Out of the ground with it first, and then off.
@@ -282,7 +282,7 @@ public final class PlayerNode: SCNNode {
         // what they have in their hand they put away as they go.
         if asked != .zero {
             Errand.quiet(&errands)
-            for var errand in errands where !errand.isReached && !errand.goesOn && errand.haul == nil && errand.prey == nil && errand.crab == nil { noises += errand.go(on: 1) }
+            for var errand in errands where !errand.isReached && !errand.goesOn && errand.haul == nil && errand.prey == nil && errand.whole == nil { noises += errand.go(on: 1) }
             // A tree is not something that can be taken in passing, and neither is a log, or an animal.
             errands.removeAll { $0.goesOn ? !$0.isBegun : !$0.isReached || $0.prey != nil }
             for i in errands.indices where errands[i].goesOn { errands[i].isLeft = true }
@@ -362,7 +362,7 @@ public final class PlayerNode: SCNNode {
             if !haul.isLifting, carried != nil { return }
         }
         noises += errands[0].go(on: 1)
-        first.crab.map { caught.append($0) }
+        first.whole.map { caught.append($0) }
         errands.removeFirst()
     }
 

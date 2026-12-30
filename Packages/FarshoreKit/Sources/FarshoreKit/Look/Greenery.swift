@@ -77,14 +77,15 @@ final class Greenery {
     /// Everything here that fades with distance.
     var materials: [SCNMaterial] { [leaves, undergrowthLeaves, pictures, wood, stone] + meadow.materials }
 
-    init(things: [IslandThing], springs: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
+    /// - Parameter lawns: the middle of every place where hares keep the grass short.
+    init(things: [IslandThing], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
         outlines = props.pack.entries
         leaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
         undergrowthLeaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.undergrowth - 7, Self.undergrowth, 1, 0))
         pictures = props.leafy(props.pictures, shape: Shaders.farShape, reach: SIMD4(Self.far - 6, Self.far - 3, 0, 0))
         wood = props.solid(.wood, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
         stone = props.solid(.stone, reach: SIMD4(230, 260, 0, 1))
-        meadow = Meadow(terrain: terrain, springs: springs, props: props, in: bundle)
+        meadow = Meadow(terrain: terrain, springs: springs, lawns: lawns, props: props, in: bundle)
         root.addChildNode(meadow.root)
 
         let pack = props.pack, geometry = props.geometry
@@ -313,7 +314,7 @@ final class Greenery {
 final class Meadow {
     let root = SCNNode()
     private var rings: [(node: SCNNode, material: SCNMaterial, step: Float)] = []
-    private let springs: [SIMD2<Float>], terrain: Terrain
+    private let springs: [SIMD2<Float>], lawns: [SIMD3<Float>], terrain: Terrain
     var materials: [SCNMaterial] { rings.map(\.material) }
 
     /// Metres: between tufts, how far they reach, how tall, and where they start.
@@ -321,8 +322,9 @@ final class Meadow {
     private static let beyond = SIMD4<Float>(0.60, 38, 0.44, 10.5)
     private static let flowers = SIMD4<Float>(0.62, 24, 0.34, 0)
 
-    init(terrain: Terrain, springs: [SIMD2<Float>] = [], props: Props, in bundle: Bundle) {
+    init(terrain: Terrain, springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], props: Props, in bundle: Bundle) {
         self.springs = springs
+        self.lawns = lawns.map { SIMD3($0.x, $0.y, Float(HareRules.wide)) }
         self.terrain = terrain
         let heights = SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any)
         let cover = Textures.property(Textures.data(GroundCover.assetName(for: terrain.definition), "png", in: bundle))
@@ -355,13 +357,18 @@ final class Meadow {
         // The one spring near enough to be looked into, since no two are that close;
         // and the fires.
         let pools = springs.map { SIMD3($0.x, $0.y, Float(ForageField.pool) - 0.06) }
-        var places = simd_float4x4(columns: (Self.nowhere, Self.nowhere, Self.nowhere, Self.nowhere))
-        for (i, place) in (nearest(pools, 1) + nearest(bare, Firelight.most)).enumerated() { places[i] = SIMD4(place, 0) }
+        func given(_ spots: [SIMD3<Float>]) -> NSValue {
+            var places = simd_float4x4(columns: (Self.nowhere, Self.nowhere, Self.nowhere, Self.nowhere))
+            for (i, place) in spots.enumerated() { places[i] = SIMD4(place, 0) }
+            return NSValue(scnMatrix4: SCNMatrix4(places))
+        }
+        let places = given(nearest(pools, 1) + nearest(bare, Firelight.most)), short = given(nearest(lawns, 4))
         let over = max(eye.y - Float(terrain.height(atX: Double(eye.x), z: Double(eye.z))), 0), under = Floor.columns(floors, seenFrom: eye)
         for ring in rings {
             ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)
             ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, over, 0)), forKey: "plantReach")
-            ring.material.setValue(NSValue(scnMatrix4: SCNMatrix4(places)), forKey: "meadowBare")
+            ring.material.setValue(places, forKey: "meadowBare")
+            ring.material.setValue(short, forKey: "meadowLawns")
             ring.material.setValue(under, forKey: "meadowFloors")
         }
     }

@@ -60,7 +60,7 @@ enum LessonRules {
     }
 
     /// Which of the cards is due, if any. What the body needs comes before what a fire does, and
-    /// what can be made is the last of it. What to do with meat they are told at the first deer, or as soon as they have any: nobody reads while they run after a crab.
+    /// what can be made is the last of it. What to do with meat they are told at the first deer, or as soon as they have any: nobody reads while they run after a crab, or creep up on a hare.
     static func card(needs: SurvivalState, isFireLow: Bool, offer: Offer = .nothing, carried: Stock = .none, learned: Set<Lesson>) -> Lesson? {
         let taught = Set(Need.allCases.filter { learned.contains(Lesson($0)) })
         if let need = NeedSignalRules.needForFirstTimeCard(state: needs, taught: taught) { return Lesson(need) }

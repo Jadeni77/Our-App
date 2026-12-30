@@ -211,5 +211,6 @@ def fall(hare, ends, p):
 
 
 def held(hare, ends, p):
-    """Across somebody's two hands. Its head and its legs hang down."""
-    return standing(hare, spine(-20, 14, 44, 52, 58), (0, 0, 0), both(((0.050, 0.000, -0.215), 110, 100)), both(((0.034, -0.045, 0.078), 92, 60)), (0.3, -1, -0.1), ends)
+    """Across somebody's two hands. Its head and its legs hang down. The middle of its body is where it was as it lay there after `fall`: that is what they have hold of."""
+    pose, move = standing(hare, spine(-20, 14, 44, 52, 58), (0, 0, 0), both(((0.050, 0.000, -0.215), 110, 100)), both(((0.034, -0.045, 0.078), 92, 60)), (0.3, -1, -0.1), ends)
+    return pose, move + (-0.032, -0.133, 0)

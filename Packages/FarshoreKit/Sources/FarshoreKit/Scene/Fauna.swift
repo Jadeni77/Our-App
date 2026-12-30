@@ -3,13 +3,15 @@ import simd
 
 /// The animals of the island: what they are about, and what there is to be seen of it.
 ///
-/// What the deer do is up to `Wildlife`, what the gulls do to `Gulls`, and what the crabs do to `Crabs`. This tells them what there is to be noticed, and shows what comes of that.
+/// What the deer do is up to `Wildlife`, what the gulls do to `Gulls`, what the crabs do to `Crabs` and what the hares do to `Hares`. This tells them what there is to be
+/// noticed, and shows what comes of that.
 final class Fauna {
     private(set) var life: Wildlife
     private(set) var gulls: Gulls
     private(set) var crabs: Crabs
+    private(set) var hares: Hares
     /// `nil` where there is nothing to be looked at.
-    let nodes: WildlifeNodes?, birds: GullNodes?, shells: CrabNodes?
+    let nodes: WildlifeNodes?, birds: GullNodes?, shells: CrabNodes?, furs: HareNodes?
     private var ground: DeerGround, shore: Shore
     /// What there has been to hear of them since the last picture, and where.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
@@ -25,10 +27,12 @@ final class Fauna {
         life = Wildlife(terrain.definition.herds, day: SessionClock.number(of: dawn), hour: hour, on: ground)
         gulls = Gulls(terrain.definition.flocks, day: SessionClock.number(of: dawn), hour: hour, on: shore)
         crabs = Crabs(terrain.definition.crabs, day: SessionClock.number(of: dawn), on: shore)
+        hares = Hares(terrain.definition.hares, day: SessionClock.number(of: dawn), on: ground.forAHare)
         self.taken = taken
         nodes = isDressed ? WildlifeNodes(life.deer, in: bundle) : nil
         birds = isDressed ? GullNodes(gulls.all, in: bundle) : nil
         shells = isDressed ? CrabNodes(crabs.all, in: bundle) : nil
+        furs = isDressed ? HareNodes(hares.all, in: bundle) : nil
         if !DeerRules.missing(taken, at: dawn).isEmpty { settle(dawn: dawn, hour: hour, among: obstacles, camps: camps) }
     }
 
@@ -38,6 +42,7 @@ final class Fauna {
         life.settle(day: SessionClock.number(of: dawn), hour: hour, without: DeerRules.missing(taken, at: dawn), on: ground)
         gulls.settle(day: SessionClock.number(of: dawn), hour: hour, on: shore)
         crabs.settle(day: SessionClock.number(of: dawn), on: shore)
+        hares.settle(day: SessionClock.number(of: dawn), on: ground.forAHare)
     }
 
     /// What is in their way, and where somebody lives.
@@ -51,6 +56,7 @@ final class Fauna {
         noises = life.step(seconds, hour: hour, near: somebody, on: ground).map { (.snort, $0) }
         noises += gulls.step(seconds, hour: hour, near: somebody, on: shore)
         crabs.step(seconds, near: somebody, on: shore)
+        hares.step(seconds, near: somebody, on: ground.forAHare)
     }
 
     #if DEBUG
@@ -62,13 +68,18 @@ final class Fauna {
         life.hear(racket, at: place)
         gulls.hear(racket, at: place)
         crabs.hear(racket, at: place, on: shore)
+        hares.hear(racket, at: place)
     }
 
     /// Somebody there throws a spear. Any gull that sees that takes it as meant for itself.
     func seeThrow(from place: SIMD2<Double>) { gulls.startle(within: GullRules.throwing, of: place) }
 
-    /// A spear from there has hit that one.
+    /// All that a spear can hit.
+    var quarry: [any Quarry] { life.deer + hares.all }
+    /// A spear from there has hit that deer.
     func strike(_ id: Int, from place: SIMD2<Double>) { life.strike(id, from: place) }
+    /// And one has hit that hare.
+    func strike(hare id: Int) { hares.strike(id) }
 
     /// Somebody has it now.
     func take(_ id: Int, _ now: Date) {
@@ -76,25 +87,39 @@ final class Fauna {
         taken[id] = now
     }
 
-    /// The nearest crab that somebody who stands there can get hold of.
-    func crab(near place: SIMD2<Double>) -> Crab? { crabs.nearest(to: place, on: shore) }
-    /// They reach for that one, and it stays where it is. And then they have it, or have gone away.
-    func reach(for id: Int) { crabs.reach(for: id) }
-    func release(_ id: Int, isTaken: Bool) { if isTaken { crabs.take(id) } else { crabs.letGo(id) } }
+    /// The nearest that somebody who stands there can carry off whole: a crab that they can get hold of, or a hare that lies there.
+    /// - Parameter reached: what they reach for already.
+    func whole(near place: SIMD2<Double>, besides reached: [Catch] = []) -> (what: Catch, spot: SIMD2<Double>)? {
+        let crab = crabs.nearest(to: place, on: shore).map { (what: Catch.crab($0.id), spot: $0.place) }
+        let hare = hares.nearest(to: place) { !reached.contains(.hare($0)) }.map { (what: Catch.hare($0.id), spot: $0.place) }
+        return [crab, hare].compactMap { $0 }.min { simd_distance($0.spot, place) < simd_distance($1.spot, place) }
+    }
+    /// How somebody takes hold of it. `nil` where there is nothing to be looked at.
+    func grasp(of whole: Catch) -> Grasp? { switch whole { case .crab(let id): shells?.grasp(of: id); case .hare(let id): furs?.grasp(of: id) } }
+    /// They reach for that one, and a crab stays where it is then. And after that they have it, or have gone away.
+    func reach(for whole: Catch) { if case .crab(let id) = whole { crabs.reach(for: id) } }
+    func release(_ whole: Catch, isTaken: Bool) {
+        switch whole {
+        case .crab(let id): if isTaken { crabs.take(id) } else { crabs.letGo(id) }
+        case .hare(let id): if isTaken { hares.take(id) }
+        }
+    }
 
     /// - Parameters:
-    ///   - held: the crab that they have in their hands, and where that is.
+    ///   - held: the one that they have in their hands, and where that is.
     ///   - isSeen: nobody sees any of them asleep.
-    func show(seconds: Double, eye: SIMD3<Float>, held: (id: Int, at: simd_float4x4)?, isSeen: Bool) {
+    func show(seconds: Double, eye: SIMD3<Float>, held: (what: Catch, at: simd_float4x4)?, isSeen: Bool) {
         guard let nodes else { return }
         nodes.root.isHidden = !isSeen
         birds?.root.isHidden = !isSeen
         shells?.root.isHidden = !isSeen
+        furs?.root.isHidden = !isSeen
         // What there was to hear was in the last picture, and nothing has happened since.
         guard isSeen else { return noises = [] }
         let high = { [terrain = ground.terrain] (at: SIMD2<Double>) in terrain.height(atX: at.x, z: at.y) }
         birds?.show(gulls.all, seconds: seconds, eye: eye)
         shells?.show(crabs.all, seconds: seconds, eye: eye, held: held, on: high)
+        furs?.show(hares.all, seconds: seconds, eye: eye, held: held, on: high)
         noises += nodes.show(life.deer, seconds: seconds, eye: eye, ground: high)
     }
 }
