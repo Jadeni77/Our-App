@@ -187,7 +187,7 @@ struct IslandCrabTests: DrivesAnIsland {
         let out = try #require(ways.max { under(crab + SIMD2(sin($0), cos($0)) * 1.4) < under(crab + SIMD2(sin($1), cos($1)) * 1.4) }), at = crab + SIMD2(sin(out), cos(out)) * 1.4
         engine.player.place(x: at.x, z: at.y, facing: out + .pi, on: terrain)
         engine.write { ($0.input, $0.heading) = (.zero, out + .pi) }
-        engine.ask(.takeCrab(n))
+        engine.ask(.takeWhole(.crab(n)))
         let head = try #require(person.figure.bone("Head"))
         var lowest = Double.infinity
         #expect(isle.wait(6) {

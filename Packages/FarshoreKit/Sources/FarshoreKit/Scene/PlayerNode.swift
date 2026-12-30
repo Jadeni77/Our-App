@@ -473,7 +473,7 @@ public final class PlayerNode: SCNNode {
     /// Down for the first of them. In the sea they stay on their feet, for what they have dropped there floats. A crab does not.
     private func begin(_ terrain: Terrain) {
         errands[0].isBegun = true
-        let isAfloat = errands[0].crab == nil && terrain.definition.seaLevel - Double(position.y) > Self.shallow
+        let isAfloat = errands[0].whole == nil && terrain.definition.seaLevel - Double(position.y) > Self.shallow
         if let act = errands[0].act { person?.perform(act, isUpright: isAfloat) }
     }
 
