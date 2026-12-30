@@ -28,11 +28,15 @@ struct ShadeTests {
         renderer.pointOfView = eye
         atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
         atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
-        let size = Self.across, image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: size, height: size), antialiasingMode: .multisampling4X).cgImage)
-        var bytes = [UInt8](repeating: 0, count: size * size * 4)
-        CGContext(data: &bytes, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
-                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
-        return stride(from: 0, to: bytes.count, by: 4).map { i in (0..<3).map { pow(Double(bytes[i + $0]) / 255, 2.2) }.reduce(0, +) / 3 }
+        let size = Self.across
+        // Nothing of one picture is there any more when the next is taken.
+        return try autoreleasepool {
+            let image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: size, height: size), antialiasingMode: .multisampling4X).cgImage)
+            var bytes = [UInt8](repeating: 0, count: size * size * 4)
+            CGContext(data: &bytes, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: size, height: size))
+            return stride(from: 0, to: bytes.count, by: 4).map { i in (0..<3).map { pow(Double(bytes[i + $0]) / 255, 2.2) }.reduce(0, +) / 3 }
+        }
     }
     /// On wet sand, right over the sea.
     private static let middle = SIMD3<Float>(32.3, 0.15, 31.6), level = Ground.flat(at: Double(middle.y))
