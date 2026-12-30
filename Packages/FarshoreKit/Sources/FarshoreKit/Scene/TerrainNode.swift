@@ -61,14 +61,21 @@ public final class TerrainNode: SCNNode {
     /// What a chunk is drawn from, and from how many metres away on.
     private typealias Level = (mesh: TerrainMeshBuilder.Mesh, from: Double)
 
-    /// So many metres down no ground is to be seen through the water. The sea sees to that.
+    /// So many metres down in the sea nobody sees what the ground is like. It takes long to draw, and there would be nothing to show for it. Where it is
+    /// left out, one plain floor lies under all of the sea: see `Atmosphere`.
     static let unseen = 7.0
 
-    /// The finest first. None for seabed that lies deeper than that.
+    /// Whether all of it lies deeper than that.
+    static func isUnseen(_ index: ChunkIndex, in terrain: Terrain) -> Bool {
+        let n = ChunkGrid.cellsPerChunk, across = 0...n
+        let highest = across.flatMap { z in across.map { x in terrain.field.sample(x: index.x * n + x, z: index.z * n + z) } }.max() ?? 0
+        return Double(highest) / Double(UInt16.max) * terrain.definition.heightScale <= terrain.definition.seaLevel - unseen
+    }
+
+    /// The finest first. None for seabed that nobody sees.
     private func levels(of index: ChunkIndex) -> [Level] {
-        let full = TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: 1, skirt: 0.6), highest = full.points.map(\.y).max() ?? 0
-        guard Double(TerrainMeshBuilder.middle(of: index, in: terrain).y + highest) > terrain.definition.seaLevel - Self.unseen else { return [] }
-        return [(full, 0)] + Self.coarser.map { level in
+        guard !Self.isUnseen(index, in: terrain) else { return [] }
+        return [(TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: 1, skirt: 0.6), 0)] + Self.coarser.map { level in
             let lost = TerrainMeshBuilder.lost(from: index, in: terrain, everyNth: level.everyNth)
             return (TerrainMeshBuilder.mesh(for: index, in: terrain, everyNth: level.everyNth, skirt: 1.2 * Float(level.everyNth)),
                     max(level.from, lost * Self.patience))

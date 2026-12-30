@@ -15,6 +15,7 @@ final class Atmosphere {
     private let ambient = SCNNode()
     private let domeMaterial: SCNMaterial
     private let seaMaterial: SCNMaterial
+    private let seabedMaterial = IslandLook.seabedMaterial()
     private let ground: SCNMaterial
     private let terrain: Terrain
     private weak var scene: SCNScene?
@@ -74,14 +75,25 @@ final class Atmosphere {
         // The swell moves vertices the mesh does not know about.
         sea.boundingBox = (SCNVector3(-6000, -3, -6000), SCNVector3(6000, 3, 6000))
 
+        // Deep down the ground is not drawn, and beyond the edge of the map there is none. With nothing there, the sky shone up through the sea: a line of
+        // sight goes in near the beach, where the water is clear, and comes out over the deep. One flat square under everything will do, to a kilometre
+        // beyond the map. From that far down there is only a colour to be seen, and the ground has turned into it by then (`Shaders.seabed`).
+        let square = SCNPlane(width: terrain.extent + 2000, height: terrain.extent + 2000), middle = Float(terrain.extent / 2)
+        let lowest = Double(terrain.field.samples.min() ?? 0) / Double(UInt16.max) * terrain.definition.heightScale
+        square.firstMaterial = seabedMaterial
+        let seabed = SCNNode(geometry: square)
+        seabed.name = "seabed"
+        seabed.simdOrientation = simd_quatf(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
+        seabed.simdPosition = SIMD3(middle, Float(lowest) - 0.05, middle)
+        seabed.castsShadow = false
+
         ambient.light = SCNLight()
         ambient.light?.type = .ambient
-        for node in [dome, sea, keyLight, ambient] { root.addChildNode(node) }
+        for node in [dome, seabed, sea, keyLight, ambient] { root.addChildNode(node) }
         scene.rootNode.addChildNode(root)
         scene.background.contents = UIColor.black
         scene.lightingEnvironment.contents = IslandLook.surroundings()
-        dress(ground)
-        dress(seaMaterial)
+        for material in [ground, seabedMaterial, seaMaterial] { dress(material) }
     }
 
     /// Give this material the air. Safe to call twice.
@@ -153,6 +165,11 @@ final class Atmosphere {
         for pool in pools { set(pool, "poolLight", SIMD4(light, clock)) }
         set(seaMaterial, "seaKey", SIMD4(state.key, 0))
         set(seaMaterial, "seaKeyColor", SIMD4(key, 0))
+        // What the plain seabed is lit by. How much each of them counts for was found by trial, against sand as it is drawn.
+        var open: SIMD3<Float> = key * (max(state.key.y, 0) * 1.62)
+        open += state.ambient * (state.ambientIntensity / 1000)
+        open += Float(state.environment) * 0.52
+        for material in [ground, seabedMaterial] { set(material, "deepLight", SIMD4(open, seaLevel)) }
         set(ground, "gShape", SIMD4(size.x, seaLevel, size.y, clock))
         set(ground, "gSun", SIMD4(state.key, state.onTheGround))
         for id in playing.keys {

@@ -293,55 +293,172 @@ struct ShoreTests {
     }
 }
 
-/// Far out. Ground that lies so deep is not drawn at all.
+/// Far out. Ground that lies so deep is not drawn as ground: there is a plain floor instead, under the sea and beyond the edge of the map.
 @MainActor
 @Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
 struct DeepWaterTests {
-    /// How much brighter the water is over something white than over something black, seen from straight above: at most, of 255. And how blue it is over what
-    /// is black.
-    private func difference(at depth: Double, hour: Double) throws -> (most: Int, blue: Int) {
-        let level = 40.0, sea = Ground.drawn(seaLevel: level) { _, _ in level - depth }
-        let scene = SCNScene(), eye = SCNNode(), floor = SCNNode(geometry: SCNPlane(width: 200, height: 200))
-        let atmosphere = Atmosphere(scene: scene, terrain: sea, ground: IslandLook.groundMaterial(for: sea, in: .module), in: .module)
-        eye.camera = SCNCamera()
-        IslandLook.configure(camera: eye.camera!)
-        let down = simd_quatf(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
-        eye.simdOrientation = down
-        eye.simdPosition = SIMD3(32, Float(level) + 12, 32)
-        floor.simdOrientation = down
-        floor.simdPosition = SIMD3(32, Float(level - depth), 32)
-        floor.geometry?.firstMaterial?.lightingModel = .constant
-        scene.rootNode.addChildNode(eye)
-        scene.rootNode.addChildNode(floor)
-        let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
-        renderer.scene = scene
-        renderer.pointOfView = eye
-        atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
-        func look(over colour: UIColor) throws -> [UInt8] {
-            floor.geometry?.firstMaterial?.diffuse.contents = colour
-            let image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: 40, height: 40), antialiasingMode: .none).cgImage)
-            var bytes = [UInt8](repeating: 0, count: 40 * 40 * 4)
-            CGContext(data: &bytes, width: 40, height: 40, bitsPerComponent: 8, bytesPerRow: 160, space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
-                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: 40, height: 40))
-            return bytes
+    /// The sea with what is under it, and an eye.
+    @MainActor private final class Water {
+        let scene = SCNScene(), eye = SCNNode(), terrain: Terrain, ground: SCNMaterial
+        private let atmosphere: Atmosphere, renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil), wide: Int, tall: Int
+
+        init(over terrain: Terrain, _ wide: Int = 40, _ tall: Int = 40) {
+            (self.terrain, self.wide, self.tall) = (terrain, wide, tall)
+            ground = IslandLook.groundMaterial(for: terrain, in: .module)
+            atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
+            eye.camera = SCNCamera()
+            IslandLook.configure(camera: eye.camera!)
+            for node in [eye, TerrainNode(terrain: terrain, material: ground)] { scene.rootNode.addChildNode(node) }
+            renderer.scene = scene
+            renderer.pointOfView = eye
         }
-        let white = try look(over: .white), black = try look(over: .black)
-        let most = zip(white, black).map { abs(Int($0) - Int($1)) }.max()!, blue = stride(from: 2, to: black.count, by: 4).map { Int(black[$0]) }
-        return (most, blue.reduce(0, +) / blue.count)
+
+        /// From that far above the ground, or above the water where there is some, that way and that far down, in degrees.
+        func stand(at spot: SIMD2<Double>, up: Double, way: Double, down: Double) {
+            eye.simdPosition = SIMD3(Float(spot.x), Float(max(terrain.height(atX: spot.x, z: spot.y), terrain.definition.seaLevel) + up), Float(spot.y))
+            eye.simdOrientation = simd_quatf(angle: Float(way + 180) * .pi / 180, axis: SIMD3(0, 1, 0)) * simd_quatf(angle: -Float(down) * .pi / 180, axis: SIMD3(1, 0, 0))
+        }
+
+        /// Something flat in there that is all one colour.
+        func sheet(_ size: CGFloat, at spot: SIMD3<Double>) -> SCNNode {
+            let sheet = SCNNode(geometry: SCNPlane(width: size, height: size))
+            sheet.simdOrientation = simd_quatf(angle: -.pi / 2, axis: SIMD3(1, 0, 0))
+            sheet.simdPosition = SIMD3<Float>(spot)
+            sheet.geometry?.firstMaterial?.lightingModel = .constant
+            scene.rootNode.addChildNode(sheet)
+            return sheet
+        }
+
+        func picture(at hour: Double) throws -> [UInt8] {
+            atmosphere.apply(timeOfDay: hour, seconds: 0, clouds: 0, camera: eye)
+            return try autoreleasepool {
+                let image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: wide, height: tall), antialiasingMode: .none).cgImage)
+                var bytes = [UInt8](repeating: 0, count: wide * tall * 4)
+                CGContext(data: &bytes, width: wide, height: tall, bitsPerComponent: 8, bytesPerRow: wide * 4, space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: wide, height: tall))
+                return bytes
+            }
+        }
+
+        /// How much brighter it is with this in white than in black: at most, of 255.
+        func difference(of thing: SCNNode, at hour: Double) throws -> Int {
+            func look(_ colour: UIColor) throws -> [UInt8] {
+                thing.geometry?.firstMaterial?.diffuse.contents = colour
+                return try picture(at: hour)
+            }
+            return DeepWaterTests.most(try look(.white), try look(.black))
+        }
     }
 
-    /// Straight down through the water there is the same to see over something white as over something
-    /// black. The sky below shone through it wherever a piece of the ground was missing, and from up
-    /// on a cliff those were bright squares in the sea.
-    @Test(arguments: [0.02, 0.36, 0.68]) func nobodySeesWhatIsUnderIt(at hour: Double) throws {
-        let seen = try difference(at: TerrainNode.unseen, hour: hour)
-        #expect(seen.most <= 4, "\(seen.most) of 255 brighter")
-        #expect(seen.blue > 20, "and there is water to be seen")
+    private static func most(_ a: [UInt8], _ b: [UInt8]) -> Int { zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 0 }
+    private static func island() throws -> Terrain { Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02) }
+
+    /// Where they stand, how far up their eye is, which way they look and how far down, in degrees. All of them have deep water before them, the last four
+    /// the edge of the map as well.
+    private static let views: [(at: SIMD2<Double>, up: Double, way: Double, down: Double)] = [
+        (SIMD2(227.5, 253.6), 2.4, 280, 8), (SIMD2(195.1, 219.6), 1.9, 300, 8), (SIMD2(323, 84), 2.0, 180, 8), (SIMD2(386.3, 336.2), 1.7, 30, 8),
+        (SIMD2(94.2, 143.2), 2.4, 330, 16), (SIMD2(107.6, 147.7), 2.4, 310, 16), (SIMD2(275.8, 83.8), 2.1, 180, 28), (SIMD2(447.5, 208.8), 2.4, 130, 16),
+        (SIMD2(477.3, 182.7), 2.6, 90, 28), (SIMD2(472.6, 117.7), 2.3, 67.5, 14), (SIMD2(482.5, 178.6), 2.4, 135, 14), (SIMD2(483.1, 171.7), 2.4, 45, 28)]
+
+    /// **Nothing shines through the sea from under it**, wherever one looks at it from: there is the same to see over something white as over something black.
+    /// The sky did, wherever a piece of the ground was missing. From up on a cliff those were bright squares in the water, and from the beach pale pieces with
+    /// straight edges: a line of sight goes in where it is shallow, and comes to where the ground is missing after that.
+    @Test func nobodySeesWhatIsUnderIt() throws {
+        let terrain = try Self.island(), above = Water(over: terrain, 120, 120), shore = Water(over: terrain, 320, 180), under = SIMD3(terrain.extent / 2, -60, terrain.extent / 2)
+        let sheets = (above.sheet(5000, at: under), shore.sheet(5000, at: under))
+        var seen: [Int] = []
+        // All of it from high up, and some of what is beyond the map.
+        for x in stride(from: -60.0, through: terrain.extent + 60, by: 125) {
+            for z in stride(from: -60.0, through: terrain.extent + 60, by: 125) {
+                above.stand(at: SIMD2(x, z), up: 130, way: 0, down: 90)
+                seen.append(try above.difference(of: sheets.0, at: 0.36))
+            }
+        }
+        #expect(seen.max()! <= 1, "from above: \(seen) of 255 brighter")
+        seen = try Self.views.map { shore.stand(at: $0.at, up: $0.up, way: $0.way, down: $0.down); return try shore.difference(of: sheets.1, at: 0.688) }
+        #expect(seen.max()! <= 1, "from the shore: \(seen) of 255 brighter")
+    }
+
+    /// **And nobody can tell where the ground ends and the plain floor begins.** With all of it drawn as ground, and more ground beyond the edge of the map, it
+    /// looks the same.
+    @Test(arguments: [0.36, 0.688]) func nobodySeesWhereTheGroundEnds(at hour: Double) throws {
+        let terrain = try Self.island(), water = Water(over: terrain, 320, 180), all = SCNNode()
+        for x in 0..<terrain.chunkCountX {
+            for z in 0..<terrain.chunkCountZ where TerrainNode.isUnseen(ChunkIndex(x: x, z: z), in: terrain) {
+                let piece = SCNNode(geometry: TerrainMeshBuilder.geometry(for: ChunkIndex(x: x, z: z), in: terrain))
+                piece.simdPosition = TerrainMeshBuilder.middle(of: ChunkIndex(x: x, z: z), in: terrain)
+                piece.geometry?.firstMaterial = water.ground
+                all.addChildNode(piece)
+            }
+        }
+        #expect(all.childNodes.count > 40, "or there is nothing to compare")
+        let beyond = water.sheet(3000, at: SIMD3(terrain.extent / 2, terrain.height(atX: 0, z: 0) - 0.05, terrain.extent / 2))
+        beyond.geometry?.firstMaterial = water.ground
+        water.scene.rootNode.addChildNode(all)
+        let plain = try #require(water.scene.rootNode.childNode(withName: "seabed", recursively: true))
+        var seen: [Int] = []
+        for view in Self.views {
+            water.stand(at: view.at, up: view.up, way: view.way, down: view.down)
+            let pictures = try [true, false].map { isPlain in
+                (plain.isHidden, all.isHidden, beyond.isHidden) = (!isPlain, isPlain, isPlain)
+                return try water.picture(at: hour)
+            }
+            // A speck of foam comes out differently now and then.
+            seen.append(zip(pictures[0], pictures[1]).filter { abs(Int($0) - Int($1)) > 3 }.count)
+        }
+        #expect(seen.max()! <= 30, "\(seen) of 172800 are more than 3 of 255 apart")
+    }
+
+    /// Ground that lies so deep, seen without the water: as it is, and how it would be if it did not turn into the floor.
+    private func seabed(at depth: Double, hour: Double) throws -> (asItIs: [UInt8], itsOwn: [UInt8]) {
+        let level = 40.0, water = Water(over: Ground.drawn(seaLevel: level) { _, _ in level - depth })
+        for node in water.scene.rootNode.childNodes(passingTest: { node, _ in node.renderingOrder == 50 }) { node.isHidden = true }
+        // Drawn as ground, even where it is left out in the game.
+        water.sheet(200, at: SIMD3(32, level - depth + 0.02, 32)).geometry?.firstMaterial = water.ground
+        water.stand(at: SIMD2(32, 32), up: 6, way: 0, down: 90)
+        let asItIs = try water.picture(at: hour)
+        water.ground.shaderModifiers?[.fragment] = Shaders.outdoors
+        return (asItIs, try water.picture(at: hour))
+    }
+
+    /// It is as bright as the ground it stands for, at every hour. The ground turns into it on the way down, and must not get lighter as it does.
+    @Test(arguments: [0.04, 0.2, 0.36, 0.6, 0.688, 0.72, 0.88], [6.5, 11]) func itIsAsBrightAsTheGround(at hour: Double, _ depth: Double) throws {
+        func mean(_ picture: [UInt8]) -> SIMD3<Double> {
+            var sum = SIMD3<Double>()
+            for i in stride(from: 0, to: picture.count, by: 4) { sum += SIMD3(Double(picture[i]), Double(picture[i + 1]), Double(picture[i + 2])) }
+            return sum / Double(picture.count / 4)
+        }
+        let seen = try seabed(at: depth, hour: hour), plain = mean(seen.asItIs), own = mean(seen.itsOwn)
+        #expect(simd_reduce_max(simd_abs(plain - own)) < 8, "\(plain) and not \(own)")
+        #expect(plain != own, "or they are the same thing")
+    }
+
+    /// Down to where the light swims, it is sand.
+    @Test func theShallowsKeepTheirSand() throws {
+        let seen = try seabed(at: 3, hour: 0.36)
+        #expect(Self.most(seen.asItIs, seen.itsOwn) == 0)
     }
 
     /// **Near the beach one sees the sand through the water**, less and less of it as that gets deeper.
     @Test func theSandIsSeenThroughTheShallows() throws {
-        let seen = try [0.5, 1.5, 3, 4.5].map { try difference(at: $0, hour: 0.36).most }
+        let level = 40.0
+        let seen = try [0.5, 1.5, 3, 4.5].map { depth in
+            let water = Water(over: Ground.drawn(seaLevel: level) { _, _ in level - depth })
+            water.stand(at: SIMD2(32, 32), up: 12, way: 0, down: 90)
+            return try water.difference(of: water.sheet(200, at: SIMD3(32, level - depth + 0.02, 32)), at: 0.36)
+        }
         #expect(zip(seen, seen.dropFirst()).allSatisfy { $0 > $1 } && seen[0] > 180 && seen[2] > 110 && seen[3] > 60, "\(seen) of 255 brighter")
+    }
+
+    /// So is whoever stands in the shallows, however deep it is right behind them. To make the sea solid wherever a line of sight comes to the deep would take
+    /// their legs away.
+    @Test func whatStandsInTheShallowsIsSeen() throws {
+        let level = 12.0, water = Water(over: Ground.drawn(seaLevel: level) { x, _ in x < 32 ? level - 1 : 0 }, 80, 60), leg = SCNNode(geometry: SCNBox(width: 0.2, height: 0.6, length: 0.6, chamferRadius: 0))
+        leg.simdPosition = SIMD3(31, Float(level) - 0.5, 32)
+        leg.geometry?.firstMaterial?.lightingModel = .constant
+        water.scene.rootNode.addChildNode(leg)
+        water.stand(at: SIMD2(26, 32), up: 2.4, way: 90, down: 24)
+        let seen = try water.difference(of: leg, at: 0.36)
+        #expect(seen > 120, "\(seen) of 255 brighter")
     }
 }

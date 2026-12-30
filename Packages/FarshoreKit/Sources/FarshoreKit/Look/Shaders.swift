@@ -172,16 +172,36 @@ enum Shaders {
     /// lit it by the sky: the light of the fires, then the air between here and
     /// there, so that the far side of the bay belongs to the same sky as the one
     /// above it.
-    static let outdoors = """
+    static let outdoors = lastOfAll()
+
+    /// The same for the ground, and for the plain floor that is there instead of it where it lies so deep that nobody sees what it is like
+    /// (`TerrainNode.unseen`). On its way down the ground turns into that, and so nobody can tell where it ends.
+    ///
+    /// deepLight: the light that falls on open ground, and how high the sea stands.
+    static let seabed = lastOfAll("float4 deepLight;", """
+    float fsUnder = deepLight.w - fsWorld.y;
+    if (fsUnder > \(TerrainNode.unseen - 3)) {
+        // Wet sand: a gleam, and its own colour as far as the light gets down to it and back.
+        float3 fsDeep = deepLight.rgb * (0.0086 + float3(0.103, 0.073, 0.042) * exp(-fsUnder * \(swallowed)));
+        _output.color.rgb = mix(_output.color.rgb, fsDeep, smoothstep(\(TerrainNode.unseen - 3), \(TerrainNode.unseen - 0.6), fsUnder));
+    }
+    """)
+
+    /// How much of red, green and blue every metre of water takes. Red goes first.
+    private static let swallowed = "float3(0.42, 0.13, 0.10)"
+
+    private static func lastOfAll(_ arguments: String = "", _ first: String = "") -> String { """
     #pragma arguments
     \(airArguments)
     \(firelightArguments)
+    \(arguments)
     #pragma declaration
     \(sky)
     \(firelight)
     #pragma body
     float3 fsWorld = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 fsEye = scn_frame.inverseViewTransform[3].xyz;
+    \(first)
     float3 fsLit = fsByFire(fsWorld, normalize((scn_frame.inverseViewTransform * float4(_surface.normal, 0.0)).xyz),
         normalize(fsEye - fsWorld), _surface.diffuse.rgb, _surface.roughness, outdoorLook.y, fires);
     // Whatever is wet mirrors a low sun, many times as bright as white: a hole in the picture
@@ -189,7 +209,7 @@ enum Shaders {
     // and on the way there it keeps its colour. Sand at noon is not nearly that bright.
     float3 fsSeen = fsFitted(_output.color.rgb, outdoorLook.x * 1.4);
     _output.color.rgb = fsDistance(fsWithFire(fsSeen, fsLit, outdoorLook.x), fsWorld, fsEye, skySun, skyZenith, skyHorizon, skyGlow);
-    """
+    """ }
 
     /// A log that is not there yet: see `Outlines`. It is a little bigger than one that is, or the two would flicker.
     static let outlineShape = """
@@ -459,8 +479,6 @@ enum Shaders {
     // By how much water is looked through, and not by how deep it is: along
     // the surface even the shallows are solid colour.
     float clear = exp(-deep / max(v.y, 0.10) * 0.24);
-    // Far enough down there is no ground, and nobody may see that.
-    clear *= 1.0 - smoothstep(\(TerrainNode.unseen - 3), \(TerrainNode.unseen - 0.6), deep);
     float alpha = saturate(1.0 - clear * (1.0 - mirror));
     float3 c = mix(body, above, mirror) + glint * smoothstep(0.02, 0.35, deep);
     float3 white = float3(0.98, 0.97, 0.95);
@@ -641,8 +659,8 @@ enum Shaders {
     color *= mix(1.0, 0.50, damp);
     rough = mix(rough, 0.42, swash * 0.85);
     if (deep > 0.0) {
-        // Under water: colours go in order, red first, and light swims.
-        color *= exp(-deep * float3(0.42, 0.13, 0.10));
+        // Under water the colours go, and light swims.
+        color *= exp(-deep * \(swallowed));
         float w1 = gNoise.sample(gRepeat, p * 0.16 + t * float2(0.012, 0.008)).b;
         float w2 = gNoise.sample(gRepeat, p * 0.19 - t * float2(0.009, 0.013)).b;
         float net = pow(min(w1, w2), 5.0) * 2.2;
