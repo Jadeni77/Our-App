@@ -76,6 +76,9 @@ struct MarksTests {
         }
         show(Offer(tap: .takeCrab(1)), crab: SIMD2(40, 50))
         #expect(isOver(marks.glint, 40, 50))
+        // Close over it: a crab is no higher than a hand is wide.
+        let up = marks.glint.simdPosition.y - 4
+        #expect(up > 0.25 && up < 0.42)
         show(.nothing, crab: SIMD2(40, 50))
         #expect(marks.glint.opacity < 0.01)
     }

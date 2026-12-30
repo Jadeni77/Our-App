@@ -103,7 +103,7 @@ final class CrabBody {
     /// Small, there, and with both of its skins, for a picture that nobody sees.
     func rehearse(at place: SIMD3<Float>) {
         node.simdTransform = simd_float4x4(translation: place) * simd_float4x4(diagonal: SIMD4(0.3, 0.3, 0.3, 1))
-        for part in [node, near, far, shade] { part.isHidden = false }
+        for part in [node, near, far] { part.isHidden = false }
         shade.opacity = 1
         last = nil
     }
