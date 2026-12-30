@@ -54,16 +54,16 @@ extension Shaders {
     #pragma body
     float2 fsAt = in.fsShadeAt;
     float3 fsSun = normalize(in.fsShadeSun.xyz);
-    // Its shell is half as high as it is long, and stands over the ground. On the way from here to the sun: how near does that come to the middle of it, if
-    // its edge is at 1? The same for its legs, which let some of the light through.
+    // Its shell is half as high as it is long, and stands over the ground. A straight line from here to the sun: how near does that come to the middle of it,
+    // if its edge is at 1? The same for its legs, which let some of the light through. Below the ground the line never gets near either of them.
     float3 fsShell = float3(0.105, 0.036, 0.066), fsLegs = float3(0.175, 0.030, 0.110);
     float3 fsOff = float3(fsAt.x, 0.0, fsAt.y) - float3(0.0, 0.066, 0.004);
     float3 fsFrom = fsOff / fsShell, fsWay = fsSun / fsShell;
-    float fsNear = length(fsFrom - fsWay * min(dot(fsFrom, fsWay) / dot(fsWay, fsWay), 0.0));
+    float fsNear = length(fsFrom - fsWay * dot(fsFrom, fsWay) / dot(fsWay, fsWay));
     float fsDark = 1.0 - smoothstep(0.80, 1.18, fsNear);
     fsFrom = (fsOff + float3(0.0, 0.034, 0.0)) / fsLegs;
     fsWay = fsSun / fsLegs;
-    fsNear = length(fsFrom - fsWay * min(dot(fsFrom, fsWay) / dot(fsWay, fsWay), 0.0));
+    fsNear = length(fsFrom - fsWay * dot(fsFrom, fsWay) / dot(fsWay, fsWay));
     fsDark = max(fsDark, 0.5 * (1.0 - smoothstep(0.45, 1.15, fsNear)));
     // And little of the sky is to be seen from under it.
     float2 fsUnder = fsAt / float2(0.150, 0.108);

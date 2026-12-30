@@ -12,8 +12,8 @@ struct ShadeTests {
     private static let across = 160, wide = 0.8
 
     /// Level sand from straight above, east to the right and south down: how bright every dot is, row by row from the top, as light and not as the screen has it.
-    private func light(at hour: Double, with things: [SCNNode], shade: SCNMaterial? = nil) throws -> [Double] {
-        let scene = SCNScene(), renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil), terrain = Ground.flat(at: Double(Self.middle.y)), eye = SCNNode()
+    private func light(at hour: Double, with things: [SCNNode], shade: SCNMaterial? = nil, on terrain: Terrain = level) throws -> [Double] {
+        let scene = SCNScene(), renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil), eye = SCNNode()
         let ground = IslandLook.groundMaterial(for: terrain, in: .module), atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
         if let shade { atmosphere.shade(shade) }
         // An eye without the film of the game's camera, which makes less of whatever is bright.
@@ -35,13 +35,15 @@ struct ShadeTests {
         return stride(from: 0, to: bytes.count, by: 4).map { i in (0..<3).map { pow(Double(bytes[i + $0]) / 255, 2.2) }.reduce(0, +) / 3 }
     }
     /// On wet sand, right over the sea.
-    private static let middle = SIMD3<Float>(32.3, 0.15, 31.6)
+    private static let middle = SIMD3<Float>(32.3, 0.15, 31.6), level = Ground.flat(at: Double(middle.y))
 
     /// What share of the light the shadow takes away, dot by dot, and where that is: metres to the east and to the south of the middle.
-    private func shadow(at hour: Double) throws -> [(at: SIMD2<Double>, dark: Double)] {
+    /// - Parameter turned: which way the crab looks.
+    private func shadow(at hour: Double, turned: Float = 0, on terrain: Terrain = level) throws -> [(at: SIMD2<Double>, dark: Double)] {
         let paint = Shade.material(), sheet = SCNNode(geometry: Shade.sheet(paint))
         sheet.simdPosition = Self.middle
-        let without = try light(at: hour, with: []), with = try light(at: hour, with: [sheet], shade: paint)
+        sheet.simdOrientation = simd_quatf(angle: turned, axis: SIMD3(0, 1, 0))
+        let without = try light(at: hour, with: [], on: terrain), with = try light(at: hour, with: [sheet], shade: paint, on: terrain)
         return zip(without, with).enumerated().map { i, dots in
             let x = Double(i % Self.across) + 0.5, y = Double(i / Self.across) + 0.5, half = Double(Self.across) / 2
             return (SIMD2(x / half - 1, y / half - 1) * Self.wide, 1 - dots.1 / max(dots.0, 1e-6))
@@ -56,12 +58,12 @@ struct ShadeTests {
     /// The way that shadows fall, on the ground.
     private func away(_ sun: SIMD3<Float>) -> SIMD2<Double> { -simd_normalize(SIMD2(Double(sun.x), Double(sun.z))) }
 
-    /// **It falls away from the sun**, or from the moon, and the lower that is, the farther.
+    /// **It falls away from the sun**, or from the moon, whichever way the crab looks, and the lower that is, the farther.
     @Test func itFallsAwayFromTheSun() throws {
         var far: [Double] = []
         // Early in the morning, at noon, late in the afternoon and with the moon up.
-        for hour in [0.05, 0.12, 0.3, 0.6, 0.86] {
-            let dots = try shadow(at: hour), all = dots.reduce(0) { $0 + $1.dark }
+        for (n, hour) in [0.05, 0.12, 0.3, 0.6, 0.86].enumerated() {
+            let dots = try shadow(at: hour, turned: Float(n) * 1.1), all = dots.reduce(0) { $0 + $1.dark }
             let middle = dots.reduce(SIMD2<Double>.zero) { $0 + $1.at * ($1.dark / all) }, away = away(SkyState(timeOfDay: hour).key)
             far.append(simd_dot(middle, away))
             #expect(abs(simd_dot(middle, SIMD2(-away.y, away.x))) < 0.01, "at \(hour) it falls to \(middle)")
@@ -81,6 +83,23 @@ struct ShadeTests {
         // As far off as the shadow of its shell falls, where it has as much of the sky as anybody.
         let own = try dark(shadow(at: hour), at: away * 0.34)
         #expect(abs(own - other) < 0.03, "\(own), and others \(other)")
+    }
+
+    /// Its legs let some of the light through: on either side of the shadow of its shell there is a lighter one.
+    @Test func itsLegsHaveOneAsWell() throws {
+        let hour = 0.3, dots = try shadow(at: hour), key = SkyState(timeOfDay: hour).key
+        // Where the middle of its shell throws its own.
+        let there = away(key) * 0.066 * Double(simd_length(SIMD2(key.x, key.z)) / key.y)
+        let middle = dark(dots, at: there), beside = (dark(dots, at: there + SIMD2(0.13, 0)) + dark(dots, at: there - SIMD2(0.13, 0))) / 2
+        #expect(middle > 0.7 && (0.18...0.5).contains(beside), "\(middle) in the middle, and \(beside) beside that")
+    }
+
+    /// The sand is never quite level, and does not come through it.
+    @Test func theSandDoesNotComeThroughIt() throws {
+        // Every other metre it is some millimetres higher, and lower in between.
+        let uneven = Ground.drawn(seaLevel: 0) { x, z in Double(Self.middle.y) + (Int(x + z) % 2 == 0 ? 0.008 : -0.004) }
+        let all = try [Self.level, uneven].map { try shadow(at: 0.3, on: $0).reduce(0) { $0 + $1.dark } }
+        #expect(abs(all[1] / all[0] - 1) < 0.1, "\(all)")
     }
 
     /// Without a sun and a moon it is a soft dark spot right under it, because there it has little of the sky.

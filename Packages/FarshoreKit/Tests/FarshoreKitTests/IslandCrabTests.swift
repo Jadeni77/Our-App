@@ -59,14 +59,30 @@ struct IslandCrabTests: DrivesAnIsland {
         #expect(off < 0.01 && wrong == 0 && !seen.isEmpty && seen.count < 6, "\(off) m, \(wrong) of them seen or not seen by mistake, \(seen)")
     }
 
-    /// **Their shadows fall as the sun has it**, at every hour.
+    /// Each of them moves in its own time, and not all of them as one.
+    @Test func eachOfThemHasItsOwnTime() throws {
+        let wilds = try ashore(9), bodies = try #require(wilds.engine.fauna.shells).bodies
+        let still = zip(wilds.crabs, bodies).filter { $0.0.doing == .sits }.map { $0.1.bones.map(\.simdOrientation) }
+        var alike = 0
+        for (n, one) in still.enumerated() {
+            for other in still.dropFirst(n + 1) {
+                let off = zip(one, other).map { 1 - abs(simd_dot($0.vector, $1.vector)) }.max() ?? 0
+                if off < 1e-6 { alike += 1 }
+            }
+        }
+        #expect(still.count > 2 && alike == 0, "\(alike) pairs of \(still.count)")
+    }
+
+    /// **Their shadows fall as the sun has it**, at every hour, and what they are painted with has the light and the air of that hour as well.
     @Test func theirShadowsGoWithTheSun() throws {
-        let wilds = try ashore(9), engine = wilds.engine, shade = try #require(engine.fauna.shells).shade
+        let wilds = try ashore(9), engine = wilds.engine, shells = try #require(engine.fauna.shells)
+        func given(_ paint: SCNMaterial, _ key: String) throws -> SIMD4<Float> { SIMD4<Float>(try #require(paint.value(forKey: key) as? NSValue).scnVector4Value) }
         for hour in [0.1, 0.4, 0.65] {
             engine.wake(now: engine.wallClock().addingTimeInterval(-hour * SessionClock.dayLength))
             wilds.isle.frame()
-            let state = SkyState(timeOfDay: hour), given = SIMD4<Float>(try #require(shade.value(forKey: "shadeSun") as? NSValue).scnVector4Value)
-            #expect(simd_distance(given, SIMD4(state.key, state.sunshine)) < 0.02, "at \(hour): \(given)")
+            let state = SkyState(timeOfDay: hour), shade = try given(shells.shade, "shadeSun"), air = try given(shells.shell, "skySun")
+            #expect(simd_distance(shade, SIMD4(state.key, state.sunshine)) < 0.02, "at \(hour): \(shade)")
+            #expect(simd_distance(air, SIMD4(state.sun, state.sunDisc)) < 0.02, "at \(hour): \(air)")
         }
     }
 
@@ -132,6 +148,11 @@ struct IslandCrabTests: DrivesAnIsland {
         let shell = body.node.simdConvertPosition(SIMD3(0, 0.066, 0), to: nil), palms = isle.palms
         let off = palms.map { simd_distance($0, shell) }
         #expect(off.allSatisfy { $0 < 0.16 }, "\(off) m from its shell")
+        // And the others are where they were as well.
+        for (crab, body) in zip(wilds.crabs, try #require(engine.fauna.shells).bodies) where crab.id != n {
+            let at = body.node.simdWorldPosition
+            #expect(simd_distance(SIMD2(Double(at.x), Double(at.z)), crab.place) < 0.05, "number \(crab.id) is at \(at)")
+        }
         #expect(engine.driver.belongings.carried == .none && wilds.sound.own.contains(.stone))
         // From there it goes with them, without a jump, and not without them.
         var last = body.node.simdWorldPosition, jump: Float = 0, far: Float = 0, isSeen = true

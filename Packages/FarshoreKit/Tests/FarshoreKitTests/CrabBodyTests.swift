@@ -117,12 +117,45 @@ import Testing
         }
     }
 
-    /// Its claws are up when it threatens somebody, and when somebody reaches for it.
+    /// **Its legs take a moment from one thing to the next**: when it stops, and when somebody lifts it up.
+    @Test func itsLegsTakeAMoment() throws {
+        let body = try body(), toes = try ends(body, Self.feet)
+        func own() -> [SIMD3<Float>] { let home = body.node.simdWorldTransform.inverse; return toes().map { let at = home * SIMD4($0, 1); return SIMD3(at.x, at.y, at.z) } }
+        /// How far any of them goes at once in the pictures after that, and how far in all of them.
+        func change(_ next: () -> Void) -> (once: Float, all: Float) {
+            let from = own()
+            var was = from, once: Float = 0
+            for _ in 0..<20 {
+                next()
+                let now = own()
+                once = max(once, zip(now, was).map { simd_distance($0, $1) }.max() ?? 0)
+                was = now
+            }
+            return (once, zip(was, from).map { simd_distance($0, $1) }.max() ?? 0)
+        }
+        var one = crab(.goes(.zero), heading: -.pi / 2, speed: CrabRules.stroll)
+        for _ in 0..<17 { one.place += SIMD2(cos(one.heading), -sin(one.heading)) * one.speed * Self.picture; live(body, one) }
+        one.speed = 0
+        let stops = change { live(body, one) }
+        live(body, crab(.isCaught), 1)
+        let lifted = change { live(body, crab(.isCaught), held: simd_float4x4(translation: SIMD3(151, 13.4, 180.2))) }
+        #expect(stops.all > 0.02 && stops.once < 0.6 * stops.all, "as it stops: \(stops) m")
+        #expect(lifted.all > 0.03 && lifted.once < 0.4 * lifted.all, "as it is lifted up: \(lifted) m")
+    }
+
+    /// Its claws are up when it threatens somebody, and when somebody reaches for it. They stay up as it turns to whoever goes round it.
     @Test func itHoldsUpItsClaws() throws {
         let body = try body(), claws = try ends(body, ["handL", "handR"]), ground = Float(Self.beach.ground(SIMD2(151.4, 180)))
         func high(_ doing: Crab.Doing) -> Float { live(body, crab(doing), 1); return (claws().map(\.y).min() ?? 0) - ground }
         #expect(high(.threatens(0.5)) > 0.11 && high(.isCaught) > 0.11)
         #expect(high(.sits) < 0.08 && high(.goes(.zero)) < 0.08)
+        var one = crab(.threatens(0.5)), lowest = high(.threatens(0.5))
+        for _ in 0..<30 {
+            one.heading += 0.1
+            live(body, one)
+            lowest = min(lowest, (claws().map(\.y).min() ?? 0) - ground)
+        }
+        #expect(lowest > 0.125, "\(lowest) m")
     }
 
     /// One claw after the other goes down to the sand when it feeds, as long as the rules say that it does.
@@ -134,15 +167,22 @@ import Testing
             for (k, claw) in claws().enumerated() { low[k] = min(low[k], claw.y - Float(Self.beach.ground(SIMD2(Double(claw.x), Double(claw.z))))) }
         }
         #expect(low[0] < 0.02 && low[1] < 0.02, "\(low) m over the sand")
+        // How far it has got with that is what the rules say, and nothing else.
+        func at(_ long: Double) -> [SIMD3<Float>] { live(body, crab(.feeds(long)), 1.5); return claws() }
+        let once = at(1.2), again = at(1.2), later = at(2.4)
+        #expect(zip(once, again).allSatisfy { simd_distance($0, $1) < 0.001 } && zip(once, later).contains { simd_distance($0, $1) > 0.01 })
     }
 
-    /// **It digs itself in**: with all of it in the sand it is not there any more.
+    /// **It digs itself in**, with its legs: with all of it in the sand it is not there any more.
     @Test func itDigsItselfIn() throws {
-        let body = try body(), marks = try ends(body, ["body"]), ground = Float(Self.beach.ground(SIMD2(151.4, 180)))
+        let body = try body(), marks = try ends(body, ["body"]), feet = try ends(body, Self.feet), ground = Float(Self.beach.ground(SIMD2(151.4, 180)))
         var last: Float = 9
         for sunk in [0, 0.25, 0.5, 0.75, 0.99] {
             live(body, crab(.hides(20), sunk: sunk), 0.3)
-            let high = marks()[0].y - ground
+            let high = marks()[0].y - ground, were = feet()
+            live(body, crab(.hides(20), sunk: sunk))
+            let gone = zip(feet(), were).map { simd_distance($0, $1) }.max() ?? 0
+            #expect((gone > 0.002) == (sunk > 0), "\(sunk): its feet go \(gone) m from one picture to the next")
             #expect(high < last - (sunk > 0 ? 0.01 : 0) && !body.node.isHidden, "\(sunk): \(high) m")
             last = high
         }
@@ -175,8 +215,9 @@ import Testing
 
     /// **In somebody's hand it is where that is**, however that is turned, and its legs go on.
     @Test func itIsInTheHand() throws {
-        let body = try body(), toes = try ends(body, Self.feet), one = crab(.isCaught)
-        live(body, one, 0.5)
+        let body = try body(), toes = try ends(body, Self.feet), claws = try ends(body, ["handL", "handR"]), one = crab(.isCaught)
+        live(body, one, 0.8)
+        let threat = claws().map { (body.node.simdWorldTransform.inverse * SIMD4($0, 1)).y }
         var hand = simd_float4x4(simd_quatf(angle: 1.1, axis: simd_normalize(SIMD3(1, 2, 0.4))))
         hand.columns.3 = SIMD4(151, 13.4, 180.2, 1)
         live(body, one, 0.6, held: hand)
@@ -184,6 +225,9 @@ import Testing
         let before = toes()
         live(body, one, held: hand)
         #expect(zip(toes(), before).contains { simd_distance($0, $1) > 0.002 }, "it is dead")
+        // It does not hold them up any more.
+        let up = claws().map { (hand.inverse * SIMD4($0, 1)).y }
+        #expect(zip(up, threat).allSatisfy { $0 < $1 - 0.04 }, "\(up) and before \(threat) m")
         // Farther off than it is ever drawn otherwise, for whoever looks from there sees the hand.
         #expect(!body.node.isHidden)
     }
@@ -215,6 +259,9 @@ import Testing
         #expect(!body.near.isHidden && body.far.isHidden && !body.node.isHidden)
         live(body, one, from: Double(CrabBody.reach.full) + 1)
         #expect(body.near.isHidden && !body.far.isHidden)
+        // Whoever comes down the beach sees from there that something moves at the water.
+        live(body, one, from: 30)
+        #expect(!body.node.isHidden)
         for border in [CrabBody.reach.full, CrabBody.reach.again] {
             var changes = 0, was = body.near.isHidden
             for step in 0..<60 {
@@ -246,7 +293,7 @@ import Testing
         let body = try body()
         live(body, crab(.hides(20), sunk: 1))
         body.rehearse(at: SIMD3(1, 2, 3))
-        #expect(!body.node.isHidden && !body.near.isHidden && !body.far.isHidden && simd_distance(body.node.simdWorldPosition, SIMD3(1, 2, 3)) < 1e-5)
+        #expect([body.node, body.near, body.far, body.shade].allSatisfy { !$0.isHidden && $0.opacity == 1 } && simd_distance(body.node.simdWorldPosition, SIMD3(1, 2, 3)) < 1e-5)
         live(body, crab())
         #expect(simd_length(body.node.simdWorldTransform.columns.0) > 0.999, "it is still as small as for the rehearsal")
     }
