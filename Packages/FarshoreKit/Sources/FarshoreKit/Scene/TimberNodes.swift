@@ -36,6 +36,8 @@ final class TimberNodes: SCNNode, Grounded {
     /// What everything that lies there is made of, and what a tree is that does not stand where it grew.
     private let lying: SCNMaterial, falling: (wood: SCNMaterial, leaves: SCNMaterial)
     var terrain: Terrain { didSet { (bits.terrain, logs.terrain, shelters.terrain) = (terrain, terrain, terrain) } }
+    /// Nobody digs where a log lies or a shelter stands, but there are leaves everywhere.
+    func hasChanged(at cells: Set<CellIndex>) { bits.hasChanged(at: cells) }
     private let timber: Timber, greenery: Greenery
     /// Where on a tree there are leaves, in its own space.
     private let leaves: [SIMD3<Float>]

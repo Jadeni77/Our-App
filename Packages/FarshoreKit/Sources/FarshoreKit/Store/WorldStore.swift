@@ -408,12 +408,13 @@ public final class WorldStore {
         try commit()
     }
 
-    /// All that has been done to the ground. A record that makes no sense counts for nothing.
-    public func earth(worldID: UUID) throws -> Earthwork {
+    /// All that has been done to the ground. A record that makes no sense counts for nothing: the ground there is as the island was made.
+    /// - Parameter far: how many square metres the island is long each way.
+    public func earth(worldID: UUID, within far: Int) throws -> Earthwork {
         var latest: [CellIndex: (row: FarshoreTerrainEdit, plot: Earthwork.Plot)] = [:]
         for row in try context.fetch(FetchDescriptor<FarshoreTerrainEdit>(predicate: #Predicate { $0.worldID == worldID })) {
             let cell = CellIndex(x: row.cellX, z: row.cellZ)
-            guard let plot = row.plot, latest[cell].map({ row.isLater(than: $0.row) }) != false else { continue }
+            guard let plot = row.plot, min(cell.x, cell.z) >= 0, max(cell.x, cell.z) < far, latest[cell].map({ row.isLater(than: $0.row) }) != false else { continue }
             latest[cell] = (row, plot)
         }
         return Earthwork(latest.mapValues(\.plot))

@@ -13,6 +13,7 @@ final class Spearing: Grounded {
         get { ground.terrain }
         set { ground.terrain = newValue }
     }
+    func hasChanged(at cells: Set<CellIndex>) { thrown.settle(on: terrain) }
     /// What there has been to hear of it since the last picture, and where. Not in their hands: that is `Cast`.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
     /// Which of the deer it is in.

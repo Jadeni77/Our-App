@@ -15,13 +15,26 @@ public struct Earthwork: Sendable, Equatable {
     /// What is there for a point that nobody has touched. One that has been filled up again to where it was is something else: nothing
     /// grows on it.
     static let untouched = Int16.min
+    /// So many millimetres lower or higher than it was nobody ever makes it. What says so is broken.
+    static let most = 2_000
     /// Where more than so much of the ground is `bare`, nothing is left of what grew there.
     static let torn = 0.3
 
     /// Every square metre that somebody has been at.
     private(set) var plots: [CellIndex: Plot] = [:]
+    /// All of them are between those two. How high the ground is gets asked for thousands of times in a picture, and most of that is about places
+    /// where nobody has ever dug: there is nothing to be looked up for those.
+    private var low = SIMD2(Int.max, Int.max), high = SIMD2(Int.min, Int.min)
 
-    init(_ plots: [CellIndex: Plot] = [:]) { self.plots = plots.filter { $0.value != Self.none } }
+    init(_ plots: [CellIndex: Plot] = [:]) {
+        self.plots = plots.filter { $0.value != Self.none }
+        for cell in self.plots.keys { reach(cell) }
+    }
+    private mutating func reach(_ cell: CellIndex) {
+        let at = SIMD2(cell.x, cell.z)
+        (low, high) = (SIMD2(min(low.x, at.x), min(low.y, at.y)), SIMD2(max(high.x, at.x), max(high.y, at.y)))
+    }
+    public static func == (a: Earthwork, b: Earthwork) -> Bool { a.plots == b.plots }
     private static let none = Plot(repeating: untouched)
 
     private static func home(_ i: Int, _ j: Int) -> (plot: CellIndex, at: Int) {
@@ -40,6 +53,7 @@ public struct Earthwork: Sendable, Equatable {
             var plot = plots[home.plot] ?? Self.none
             plot[home.at] = newValue.map { Int16(min(max(($0 * 1000).rounded(), -32_767), 32_767)) } ?? Self.untouched
             plots[home.plot] = plot == Self.none ? nil : plot
+            reach(home.plot)
         }
     }
 
@@ -55,14 +69,16 @@ public struct Earthwork: Sendable, Equatable {
     /// What the four points round a place have in common, each as much as it is near. One that nobody has touched counts for nothing.
     private func between(_ x: Double, _ z: Double, _ worth: (Int16) -> Double) -> Double {
         guard !plots.isEmpty else { return 0 }
-        let u = x * Double(Self.fine), v = z * Double(Self.fine), i = Int(u.rounded(.down)), j = Int(v.rounded(.down))
-        let across = u - Double(i), along = v - Double(j)
-        func at(_ i: Int, _ j: Int) -> Double {
-            let home = Self.home(i, j)
-            guard let much = plots[home.plot]?[home.at], much != Self.untouched else { return 0 }
+        let u = x * Double(Self.fine), v = z * Double(Self.fine), i = Int(u.rounded(.down)), j = Int(v.rounded(.down)), first = Self.home(i, j)
+        // The points beyond it may be the next one's.
+        guard first.plot.x >= low.x - 1, first.plot.x <= high.x, first.plot.z >= low.y - 1, first.plot.z <= high.y else { return 0 }
+        let across = u - Double(i), along = v - Double(j), plot = plots[first.plot]
+        func at(_ aside: Int, _ on: Int) -> Double {
+            let home = Self.home(i + aside, j + on)
+            guard let much = (home.plot == first.plot ? plot : plots[home.plot])?[home.at], much != Self.untouched else { return 0 }
             return worth(much)
         }
-        let near = at(i, j) * (1 - across) + at(i + 1, j) * across, far = at(i, j + 1) * (1 - across) + at(i + 1, j + 1) * across
+        let near = at(0, 0) * (1 - across) + at(1, 0) * across, far = at(0, 1) * (1 - across) + at(1, 1) * across
         return near * (1 - along) + far * along
     }
 

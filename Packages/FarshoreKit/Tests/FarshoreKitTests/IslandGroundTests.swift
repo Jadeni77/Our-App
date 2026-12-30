@@ -72,6 +72,30 @@ struct IslandGroundTests: DrivesAnIsland {
         #expect(down.allSatisfy { abs($0 - 0.5) < 0.1 }, "\(down)")
     }
 
+    /// **And so is all that lies about there**: their spear, what they left where they went down, and the leaves of a tree.
+    @Test(arguments: [0.6, -0.6]) func whatLiesAboutIsOnTheNewGround(deep: Double) throws {
+        let terrain = try island(), engine = makeEngine(terrain, camp: try camp(), isDressed: true), spot = try clearing(on: terrain, IslandThings.load(terrain.definition, from: .module), forage(on: terrain))
+        let bits = try #require(engine.woodcutting?.nodes.childNodes.lazy.compactMap { $0 as? Bits }.first), spear = engine.spearing.thrown, eye = SIMD3(Float(spot.x), Float(terrain.height(atX: spot.x, z: spot.y)) + 2, Float(spot.y))
+        bits.burst(from: (0..<60).map { eye + SIMD3(Float($0 % 8) * 0.2 - 0.7, -1, Float($0 / 8) * 0.2 - 0.7) }, size: 2)
+        for _ in 0..<300 { bits.step(1.0 / 30, eye: eye) }
+        spear.rehearse(at: eye)
+        _ = spear.lie(on: SpearRules.Ground(terrain: terrain, obstacles: .none))
+        engine.heap.show(Dropped(x: spot.x + 0.4, z: spot.y, stock: Stock(wood: 4, stone: 3)))
+        /// How far each of them is over the ground, by the middle of it, or by where it lies.
+        func overs(_ terrain: Terrain) -> [String: Double] {
+            func over(_ at: SIMD3<Float>) -> Double { Double(at.y) - terrain.height(atX: Double(at.x), z: Double(at.z)) }
+            let leaves = bits.childNodes.filter { !$0.isHidden }.map { over($0.simdPosition) }
+            return ["leaves": leaves.max { abs($0) < abs($1) } ?? .infinity, "spear": over(SIMD3<Float>(spear.top)), "bundle": over(engine.heap.loads[.bundle]!.simdPosition), "sack": over(engine.heap.loads[.sack]!.simdPosition)]
+        }
+        #expect(overs(terrain).values.allSatisfy { abs($0) < 0.1 }, "\(overs(terrain))")
+        var dug = terrain
+        dug.dig(spot, deep: deep, flat: 1.4)
+        engine.reshape(to: dug.earth)
+        for _ in 0..<3 { bits.step(1.0 / 30, eye: eye) }
+        let now = overs(dug)
+        #expect(now.values.allSatisfy { abs($0) < 0.1 }, "\(now)")
+    }
+
     /// **The hole is there tomorrow**, for everybody. And what there is on the island is where it was all along: none of that is worked out from what somebody has
     /// done to the ground, or a bush would go somewhere else because of a hole.
     @Test func aHoleFromAnotherDayIsThere() throws {

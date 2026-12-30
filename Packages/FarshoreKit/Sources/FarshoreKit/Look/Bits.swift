@@ -173,6 +173,13 @@ final class Bits: SCNNode, Grounded {
         if bit.node.isHidden != isFar { bit.node.isHidden = isFar }
     }
 
+    /// Where somebody has dug, what lay there went with the earth, and what is under that now nobody sees any more.
+    func hasChanged(at cells: Set<CellIndex>) {
+        func isOff(_ bit: Bit) -> Bool { bit.flight.map { abs($0.to.y - surface($0.to)) > 0.03 } ?? false }
+        for i in chips.indices where isOff(chips[i]) { clear(&chips[i]) }
+        for i in leaves.indices where isOff(leaves[i]) { clear(&leaves[i]) }
+    }
+
     /// Another day. The wind has taken all of it.
     func settle() {
         for i in chips.indices { clear(&chips[i]) }

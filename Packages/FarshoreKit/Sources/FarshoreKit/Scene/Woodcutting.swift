@@ -18,6 +18,7 @@ final class Woodcutting: Grounded {
     let nodes: TimberNodes
     private let timber: Timber
     var terrain: Terrain { didSet { nodes.terrain = terrain } }
+    func hasChanged(at cells: Set<CellIndex>) { nodes.hasChanged(at: cells) }
     /// What they have put an axe to since they came here, and are not through with.
     private var fellings: [Int: Felling] = [:]
     /// The one on its way down.

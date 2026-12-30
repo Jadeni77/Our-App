@@ -298,8 +298,8 @@ public final class FarshoreTerrainEdit {
     /// `nil` if that is not what is in it.
     var plot: Earthwork.Plot? {
         guard points.count == MemoryLayout<Earthwork.Plot>.size else { return nil }
-        let bytes = [UInt8](points)
-        return (0..<16).reduce(into: Earthwork.Plot()) { $0[$1] = Int16(bitPattern: UInt16(bytes[2 * $1]) | UInt16(bytes[2 * $1 + 1]) << 8) }
+        let bytes = [UInt8](points), plot = (0..<16).reduce(into: Earthwork.Plot()) { $0[$1] = Int16(bitPattern: UInt16(bytes[2 * $1]) | UInt16(bytes[2 * $1 + 1]) << 8) }
+        return (0..<16).allSatisfy { plot[$0] == Earthwork.untouched || abs(Int(plot[$0])) <= Earthwork.most } ? plot : nil
     }
 
     /// **Derived from where it is, because there is one of every square metre** (F14), as there is of every tree.

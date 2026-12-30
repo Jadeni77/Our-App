@@ -10,7 +10,8 @@ struct BitsTests {
     /// A hillside, and somewhere on a tree that stands there.
     @MainActor private struct Hillside {
         static let frame = 1.0 / 60
-        let terrain = Ground.drawn { x, _ in 50 + (x - 32) * 0.3 }, bits: Bits
+        private(set) var terrain = Ground.drawn { x, _ in 50 + (x - 32) * 0.3 }
+        let bits: Bits
         let notch = SIMD3<Float>(32, 50.8, 32), out = SIMD3<Float>(0, 0, -1)
         private let eye = SIMD3<Float>(32, 52, 27)
 
@@ -29,6 +30,11 @@ struct BitsTests {
             return low
         }
 
+        mutating func dig(_ spot: SIMD2<Double>, deep: Double) {
+            terrain.dig(spot, deep: deep)
+            bits.terrain = terrain
+            bits.hasChanged(at: Set(terrain.earth.plots.keys))
+        }
         func strike(isFirst: Bool = false) { bits.chips(from: notch, out, isFirst: isFirst) }
         func shed(_ n: Int, from height: Float = 5) { bits.leaves(from: (0..<n).map { notch + SIMD3(Float($0 % 5) * 0.3, height - 0.8, Float($0 / 5) * 0.3) }, size: 2) }
         func burst(_ n: Int, high: Float = 0.7) { bits.burst(from: (0..<n).map { notch + SIMD3(Float($0 % 5) * 0.3, high, Float($0 / 5) * 0.1) }, size: 2) }
@@ -232,6 +238,29 @@ struct BitsTests {
         #expect(hill.bits.childNodes.allSatisfy { !$0.castsShadow }, "they share their shapes")
         let paints = Set(hill.bits.childNodes.flatMap { $0.geometry?.materials ?? [] }.map(ObjectIdentifier.init))
         #expect(Set(hill.bits.outdoors.map(ObjectIdentifier.init)) == paints)
+    }
+
+    /// **What lies where somebody digs goes with the earth**, or is under it. What lies beside that stays where it is.
+    @Test(arguments: [0.4, -0.4]) func whatLiesWhereSomebodyDigsIsGone(deep: Double) throws {
+        var hill = try Hillside()
+        for _ in 0..<5 { hill.strike() }
+        hill.burst(80)
+        hill.go(8)
+        let lying = hill.there.map(\.simdPosition), spot = SIMD2(32.4, 31.2)
+        hill.dig(spot, deep: deep)
+        hill.go(0.1)
+        let now = hill.there.map(\.simdPosition), off = now.map { abs($0.y - hill.ground($0)) }.max() ?? 0
+        #expect(off < 0.03, "one is \(off) m off the ground")
+        #expect(now.count < lying.count - 20 && now.count > 20, "\(now.count) of \(lying.count)")
+        let apart = lying.filter { hypot(Double($0.x) - spot.x, Double($0.z) - spot.y) > 1.2 }
+        #expect(apart.count > 10 && apart.allSatisfy(now.contains), "nobody has been at those")
+        // Coming back does not bring them back, and the next stroke has them again.
+        hill.go(0.1, from: SIMD3(32, 52, -10))
+        hill.go(0.1)
+        #expect(hill.there.count == now.count)
+        hill.strike()
+        hill.go(0.1)
+        #expect(hill.there.count > now.count)
     }
 
     /// Another day: it has all been blown away.

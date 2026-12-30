@@ -133,11 +133,11 @@ struct FarshoreContainerTests {
         hole[1_000, 1_000] = -0.4
         do {
             let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
-            #expect(try opened.store.earth(worldID: opened.worldID) == Earthwork())
+            #expect(try opened.store.earth(worldID: opened.worldID, within: 512) == Earthwork())
             try opened.store.dig(hole, at: Set(hole.plots.keys), worldID: opened.worldID, now: Date())
         }
         let again = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
-        #expect(try again.store.earth(worldID: again.worldID) == hole)
+        #expect(try again.store.earth(worldID: again.worldID, within: 512) == hole)
         #expect(try again.store.livePlacements(worldID: again.worldID).count == (hasWood ? 1 : 2))
     }
 }

@@ -111,6 +111,27 @@ struct ThrownSpearTests {
         #expect(simd_distance(Throw.at(last, 0), thrown.end) < 0.001)
     }
 
+    /// **It goes down with the ground**, and up with it, wherever somebody digs: where it stands, and where it lies.
+    @Test(arguments: [true, false], [0.5, -0.5]) func itGoesDownWithTheGround(stands: Bool, deep: Double) throws {
+        let thrown = Throw(at: SIMD3(32, 20, 24), on: try Self.ground()).go(3)
+        if !stands { _ = thrown.spear.lie(on: thrown.ground) }
+        thrown.go(0.1)
+        let (was, over) = (thrown.spear.lie, stands ? thrown.over : thrown.overs.max()!), spot = SIMD2(thrown.spear.top.x, thrown.spear.top.z)
+        /// How far any end of it is from where it was.
+        func off() -> Float { [0, Spear.long].map { up in simd_distance(simd_make_float3(thrown.spear.lie * SIMD4(0, up, 0, 1)), simd_make_float3(was * SIMD4(0, up, 0, 1))) }.max()! }
+        thrown.ground.terrain.dig(spot + SIMD2(-12, 9), deep: deep)
+        thrown.spear.settle(on: thrown.ground.terrain)
+        #expect(off() < 0.001, "somebody digs somewhere else, and it goes \(off()) m")
+        thrown.ground.terrain.dig(stands ? SIMD2(thrown.point.x, thrown.point.z) : spot, deep: deep, flat: 1.4)
+        thrown.spear.settle(on: thrown.ground.terrain)
+        thrown.go(0.1)
+        let now = stands ? thrown.over : thrown.overs.max()!
+        #expect(abs(now - over) < 0.02, "it was \(over) m over the ground, and is \(now) m now")
+        #expect(abs(Double(thrown.spear.lie.columns.3.y - was.columns.3.y) + deep) < 0.02)
+        #expect(simd_distance(SIMD2(thrown.spear.top.x, thrown.spear.top.z), spot) < 0.02, "it is not anywhere else")
+        #expect(thrown.lies.count == 1)
+    }
+
     // MARK: - In wood
 
     /// **In a trunk it sticks where there is one**, and stays there within reach of a hand.
@@ -123,6 +144,11 @@ struct ThrownSpearTests {
         #expect(simd_distance(SIMD2(outside.x, outside.z), middle) > 0.15, "and the rest of it is not")
         #expect(abs(thrown.point.y - 20 - up) < 0.1 && thrown.way.z > 0.9 && thrown.way.y > -0.2)
         #expect(thrown.lies.count == 1 && thrown.over > 0.2)
+        // Whatever somebody does to the ground: it is in the tree.
+        let was = thrown.spear.lie
+        thrown.ground.terrain.dig(SIMD2(40, 40), deep: 0.5)
+        thrown.spear.settle(on: thrown.ground.terrain)
+        #expect(thrown.spear.lie == was)
     }
 
     /// One that only brushes the bark falls down beside the tree.
