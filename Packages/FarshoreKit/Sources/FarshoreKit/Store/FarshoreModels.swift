@@ -151,7 +151,7 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…0008`.
+    /// fire anyone has written. The next derived thing takes `…0009`.
     ///
     /// **One known edge.** Put the spawn fire out, and if the island later has
     /// no fire burning at all (two devices can each put out a different fire
@@ -263,13 +263,59 @@ public final class FarshoreSpend {
     }
 }
 
+/// What somebody has done to one square metre of the ground: see `Earthwork`.
+///
+/// **There is one for every square metre that anybody has dug in, and it is never taken away** (F6). A hole that has been
+/// filled is as high again as the island was there, and that is what its record says then. So nobody ever has to find out
+/// whether there never was one, or whether it was deleted on another phone.
+///
+/// The same CloudKit rules as the rest: defaults everywhere and nothing unique.
+@Model
+public final class FarshoreTerrainEdit {
+    /// Names the square metre and not the row, as on a placement: two phones can each write one before either has heard of
+    /// the other. The later one counts then.
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// Which one it is, as in `CellIndex`.
+    public var cellX: Int = 0
+    public var cellZ: Int = 0
+    /// How many millimetres each of its sixteen points is higher than the island was, two bytes for each, the lower one first.
+    public var points: Data = Data()
+    public var updatedAt: Date = Date.now
+    /// Nil until slice 6, as on a placement.
+    public var authorID: String?
+
+    init(worldID: UUID, cell: CellIndex, plot: Earthwork.Plot, updatedAt: Date) {
+        self.id = Self.derivedID(of: cell, worldID: worldID)
+        self.worldID = worldID
+        (cellX, cellZ) = (cell.x, cell.z)
+        self.points = Self.points(of: plot)
+        self.updatedAt = updatedAt
+    }
+
+    static func points(of plot: Earthwork.Plot) -> Data { withUnsafeBytes(of: (0..<16).reduce(into: Earthwork.Plot()) { $0[$1] = plot[$1].littleEndian }) { Data($0) } }
+
+    /// `nil` if that is not what is in it.
+    var plot: Earthwork.Plot? {
+        guard points.count == MemoryLayout<Earthwork.Plot>.size else { return nil }
+        let bytes = [UInt8](points)
+        return (0..<16).reduce(into: Earthwork.Plot()) { $0[$1] = Int16(bitPattern: UInt16(bytes[2 * $1]) | UInt16(bytes[2 * $1 + 1]) << 8) }
+    }
+
+    /// **Derived from where it is, because there is one of every square metre** (F14), as there is of every tree.
+    static func derivedID(of cell: CellIndex, worldID: UUID) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000008")!
+        return uuidV5(namespace: namespace, name: worldID.uuidString + "/" + String(cell.x) + "/" + String(cell.z))
+    }
+}
+
 /// What this package persists — **all of it**.
 ///
 /// The newest version of the store has to be made of these, and says so itself: see
 /// `FarshoreSchemaV1`. The F3 tripwire test asserts against them.
 public enum FarshoreStore {
     public static let models: [any PersistentModel.Type] = [
-        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self
+        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self, FarshoreTerrainEdit.self
     ]
 }
 

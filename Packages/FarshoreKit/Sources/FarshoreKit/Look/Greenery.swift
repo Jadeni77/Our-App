@@ -73,7 +73,7 @@ final class Greenery: Grounded {
     private let outlines: [String: MeshPack.Entry]
     private var fires: [FirePosition] = []
     private var shelters: [Shelter] = []
-    /// Where everything stands that can be walked through, by the square metre, and which of it has been dug up.
+    /// Where everything stands, by the square metre, and where something has been dug up.
     private let rooted: [CellIndex: [SIMD2<Double>]]
     private var uprooted: Set<SIMD2<Double>> = []
     private var lastEye = SIMD3<Float>(repeating: .infinity)
@@ -84,7 +84,7 @@ final class Greenery: Grounded {
     /// - Parameter lawns: the middle of every place where hares keep the grass short.
     init(things: [IslandThing], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
         self.terrain = terrain
-        rooted = Dictionary(grouping: things.filter { $0.girth == 0 }.map { SIMD2($0.x, $0.z) }) { terrain.cell(atX: $0.x, z: $0.y) }
+        rooted = Dictionary(grouping: things.map { SIMD2($0.x, $0.z) }) { terrain.cell(atX: $0.x, z: $0.y) }
         outlines = props.pack.entries
         leaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
         undergrowthLeaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.undergrowth - 7, Self.undergrowth, 1, 0))

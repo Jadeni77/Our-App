@@ -392,6 +392,35 @@ public final class WorldStore {
         }
     }
 
+    // MARK: - The ground
+
+    /// Somebody has dug in those square metres, and that is how they are now. One save.
+    ///
+    /// Every copy of a record says so then, as with everything that two phones can both have written.
+    public func dig(_ earth: Earthwork, at cells: Set<CellIndex>, worldID: UUID, now: Date) throws {
+        let ids = Dictionary(uniqueKeysWithValues: cells.map { ($0, FarshoreTerrainEdit.derivedID(of: $0, worldID: worldID)) }), all = Array(ids.values)
+        let known = Dictionary(grouping: try context.fetch(FetchDescriptor<FarshoreTerrainEdit>(predicate: #Predicate { all.contains($0.id) })), by: \.id)
+        for (cell, id) in ids {
+            guard let plot = earth.plots[cell] else { continue }
+            guard let rows = known[id] else { context.insert(FarshoreTerrainEdit(worldID: worldID, cell: cell, plot: plot, updatedAt: now)); continue }
+            for row in rows { (row.points, row.updatedAt) = (FarshoreTerrainEdit.points(of: plot), now) }
+        }
+        try commit()
+    }
+
+    /// All that has been done to the ground. A record that makes no sense counts for nothing.
+    public func earth(worldID: UUID) throws -> Earthwork {
+        var latest: [CellIndex: (row: FarshoreTerrainEdit, plot: Earthwork.Plot)] = [:]
+        for row in try context.fetch(FetchDescriptor<FarshoreTerrainEdit>(predicate: #Predicate { $0.worldID == worldID })) {
+            let cell = CellIndex(x: row.cellX, z: row.cellZ)
+            guard let plot = row.plot, latest[cell].map({ row.isLater(than: $0.row) }) != false else { continue }
+            latest[cell] = (row, plot)
+        }
+        return Earthwork(latest.mapValues(\.plot))
+    }
+
+    // MARK: - Taking down
+
     /// Tombstones, never deletes.
     ///
     /// Looks the rows up by id in **this store's current context** instead of
@@ -460,6 +489,14 @@ extension FarshoreSpend: Counted {}
 public enum WorldStoreError: Error, Equatable {
     /// `remove` was handed a placement this store has no row for, or a log was to be moved that is gone.
     case placementNotFound(UUID)
+}
+
+private extension FarshoreTerrainEdit {
+    /// Which of two that are about the same square metre counts. If they were written at the same moment, what they say decides, so that it is the same one on
+    /// every phone.
+    func isLater(than other: FarshoreTerrainEdit) -> Bool {
+        updatedAt != other.updatedAt ? updatedAt > other.updatedAt : other.points.lexicographicallyPrecedes(points)
+    }
 }
 
 private extension FarshorePlacement {

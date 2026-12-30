@@ -118,6 +118,17 @@ struct DugLookTests {
             let seen = try look(Self.ground { $0.dig(Self.middle, deep: deep) }, isPlain: true)
             #expect(seen.rock(0..<1.6) == 0, "\(seen.rock(0..<1.6)) of it, \(deep) m deep")
         }
+        // Nor where the turf is torn above one: a hundred metres of that, side by side.
+        var trenches = Self.ground { _ in }
+        for j in 100...156 {
+            for i in 100...156 {
+                let deep = 0.9 - abs((Double(i) / 4).truncatingRemainder(dividingBy: 3) - 1.5)
+                if deep > 0 { trenches.earth[i, j] = -deep }
+            }
+        }
+        let torn = try look(trenches, wide: 12, isPlain: true)
+        #expect(torn.rock(0..<6) == 0, "\(torn.rock(0..<6)) of it")
+        #expect((0.4...0.8).contains(torn.earth(0..<6)), "\(torn.earth(0..<6))")
         // Where there was rock before, there is.
         let cliff = try look(Ground.drawn(seaLevel: 1) { x, _ in 18 + x }, isPlain: true)
         #expect(cliff.rock(0..<1.6) > 0.9)
@@ -135,6 +146,7 @@ struct DugLookTests {
         let seen = try look(Self.ground { $0.dig(Self.middle, deep: 0.3, flat: 0.6) }), earth = seen.mean(0..<0.5), meadow = seen.mean(1.3..<1.6)
         #expect(earth.x > earth.y * 1.15 && earth.y > earth.z * 1.15, "\(earth)")
         #expect(earth.x / earth.y > meadow.x / meadow.y * 1.15, "\(earth) and \(meadow)")
+        #expect(earth.x < earth.z * 3, "and not orange: \(earth)")
     }
 
     /// Under the sand of a beach there is sand. It is damp, and that is all there is to it.

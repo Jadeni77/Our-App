@@ -64,9 +64,9 @@ struct FarshoreModelsTests {
     /// burnt down, nor where somebody dropped what they carried. Adding another
     /// model is a legitimate thing to do — this test exists so it has to be
     /// done deliberately, by someone who reads this comment first.
-    @Test func onlyWhatIsBuiltAndWhatIsGatheredIsPersisted() {
+    @Test func onlyWhatIsBuiltDugAndGatheredIsPersisted() {
         let names = FarshoreStore.models.map { String(describing: $0) }.sorted()
-        #expect(names == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreWorld"])
+        #expect(names == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreTerrainEdit", "FarshoreWorld"])
     }
 
     /// What was picked up and what was used are two kinds of record and one shape, which

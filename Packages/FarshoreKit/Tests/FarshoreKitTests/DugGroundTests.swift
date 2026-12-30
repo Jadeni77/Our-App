@@ -50,6 +50,18 @@ struct DugGroundTests {
         #expect(missing == 0)
     }
 
+    /// Between its points as well. That is where their feet are.
+    @Test(arguments: spots) func betweenItsPointsItIsWhereItIs(_ spot: SIMD2<Double>) {
+        let terrain = Self.slope([spot]), chunk = (x: Int(spot.x) / 32, z: Int(spot.y) / 32)
+        let mesh = Self.mesh(chunk.x, chunk.z, terrain), points = Self.placed(mesh, chunk.x, chunk.z, terrain)
+        var worst = 0.0
+        for t in stride(from: 0, to: mesh.indices.count, by: 3) {
+            let middle = (points[Int(mesh.indices[t])] + points[Int(mesh.indices[t + 1])] + points[Int(mesh.indices[t + 2])]) / 3
+            worst = max(worst, abs(middle.y - terrain.height(atX: middle.x, z: middle.z)))
+        }
+        #expect(worst < 0.03, "\(worst) m")
+    }
+
     /// Where the fine ground ends, the coarse ground goes on from the very same points. Between two that only lie side by side there is a line of sky.
     @Test(arguments: spots) func itIsOneSheetWithoutAGap(_ spot: SIMD2<Double>) {
         let terrain = Self.slope([spot])
@@ -160,6 +172,7 @@ struct DugGroundTests {
         let before = Self.mesh(0, 0, terrain.untouched), same = try #require(before.points.firstIndex { $0.x == mesh.points[floor].x && $0.z == mesh.points[floor].z })
         #expect(abs(mesh.was[floor].x - before.normals[same].y) < 0.001)
         #expect(mesh.was[floor].x > 0.9 && mesh.normals[rim].y < 0.85)
+        #expect(mesh.was[rim].x > 0.9, "what is steep there now was not before")
     }
 
     /// A heap takes away some of the sky beside it, and has all of it itself.

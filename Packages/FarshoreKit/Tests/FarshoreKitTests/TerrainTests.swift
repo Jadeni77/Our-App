@@ -85,5 +85,7 @@ struct TerrainTests {
         #expect(was.height(atX: 10, z: 10) == terrain.original(atX: 10, z: 10))
         #expect(was.earth == Earthwork())
         #expect(terrain.levelled(at: [SIMD2(30, 30)]).earth == terrain.earth, "a spring does not fill a hole")
+        // Nor does one pull it down that has been dug right there. It would be somewhere else on the next day.
+        #expect(terrain.levelled(at: [SIMD2(10, 10)]).field.samples == was.levelled(at: [SIMD2(10, 10)]).field.samples)
     }
 }

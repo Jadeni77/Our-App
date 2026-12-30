@@ -476,6 +476,25 @@ struct GreeneryTests {
         #expect(try covered(Field(things, high: 0.5, earth: beach.terrain.earth)) == after, "on the next day")
     }
 
+    /// How bare the ground is at a spot is up to the four points round it, and those can be in the next square metre. So what stands right
+    /// beside one that has been dug goes with it, to the west of it, to the north, and in the corner between.
+    @Test func whatStandsAtTheEdgeOfAHoleGoesWithIt() throws {
+        let places = [SIMD2(31.88, 31.6), SIMD2(32.6, 30.88), SIMD2(31.92, 30.92), SIMD2(31.6, 32.4)], beach = try Field(places.map { IslandThing(kind: .fern, x: $0.x, z: $0.y, turn: 0.4, scale: 0.5, variant: 0) }, high: 0.5)
+        func covered() throws -> [Double] {
+            let seen = try beach.look(at: SIMD2(32, 31))
+            return places.map { seen.covered(0..<0.12, of: SIMD2<Float>($0 - SIMD2(32, 31))) }
+        }
+        let before = try covered()
+        #expect(before.allSatisfy { $0 > 0.01 }, "\(before): or there is nothing to clear")
+        beach.dig { ground in
+            for j in 124...132 { for i in 128...136 { ground.earth[i, j] = -0.1 } }
+        }
+        #expect(beach.terrain.earth.isTorn(atX: places[2].x, z: places[2].y) && !beach.terrain.earth.isTorn(atX: places[3].x, z: places[3].y))
+        let after = try covered()
+        #expect(after[0] == 0 && after[1] == 0 && after[2] == 0, "\(after)")
+        #expect(after[3] == before[3], "a step farther off it stays")
+    }
+
     /// Nor is it there in the picture of it that stands for it from across the island. A tree is, however near somebody digs.
     @Test func aHoleSeenFromFarOffHasNoShrubInIt() throws {
         let beach = try Field([IslandThing(kind: .shrub, x: 32.3, z: 31, turn: 0, scale: 1.2, variant: 0),

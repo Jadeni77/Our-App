@@ -551,8 +551,6 @@ enum Shaders {
         // It does not hold on where the ground is steeper than it was.
         torn += smoothstep(0.03, 0.16, in.fsDug.z - up.y) * 0.45;
         earth = smoothstep(0.42, 0.60, torn);
-        // However steep somebody makes it, there is no more rock than there was.
-        steep = min(steep, 1.0 - in.fsDug.z);
     }
 
     float sand = smoothstep(\(GroundCover.sand.none), \(GroundCover.sand.all), above + (mid.r - 0.5) * 1.5 + (broad.r - 0.5) * 1.2);

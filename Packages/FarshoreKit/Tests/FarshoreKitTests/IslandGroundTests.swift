@@ -49,4 +49,45 @@ struct IslandGroundTests: DrivesAnIsland {
         #expect(forgotten.isEmpty, "\(forgotten)")
         #expect(after.count >= before.count - 1)
     }
+
+    /// And what there is to be seen goes by it at once: the ground itself, and a stone that lay there.
+    @Test func whatIsThereIsDrawnOnTheNewGround() throws {
+        let terrain = try island(), points = forage(on: terrain), engine = makeEngine(terrain, camp: try camp(), isDressed: true)
+        let stone = try #require(points.first { $0.supply == .stone && hypot($0.x - terrain.landing.x, $0.z - terrain.landing.z) < 60 })
+        /// The ground there, as far as its nearest point says, and the stone.
+        func high() throws -> [Float] {
+            let ground = try #require(engine.scene.rootNode.childNodes.first { $0 is TerrainNode }), size = Double(ChunkGrid.cellsPerChunk)
+            let middle = SIMD2(Float((stone.x / size).rounded(.down) + 0.5), Float((stone.z / size).rounded(.down) + 0.5)) * Float(size)
+            let chunk = try #require(ground.childNodes.first { simd_distance(SIMD2($0.simdPosition.x, $0.simdPosition.z), middle) < 1 })
+            let points = try #require(chunk.geometry?.sources(for: .vertex).first).places.map { $0 + chunk.simdPosition }
+            func off(_ at: SIMD3<Float>) -> Float { hypot(at.x - Float(stone.x), at.z - Float(stone.z)) }
+            let nearest = try #require(points.min { (off($0), -$0.y) < (off($1), -$1.y) }), node = try #require(engine.forageNodes.childNodes.first { off($0.simdPosition) < 0.01 })
+            return [nearest.y, node.simdPosition.y]
+        }
+        let before = try high()
+        var dug = terrain
+        dug.dig(SIMD2(stone.x, stone.z), deep: 0.5, flat: 0.4)
+        engine.reshape(to: dug.earth)
+        let down = try zip(before, high()).map { $0 - $1 }
+        #expect(down.allSatisfy { abs($0 - 0.5) < 0.1 }, "\(down)")
+    }
+
+    /// **The hole is there tomorrow**, for everybody. And what there is on the island is where it was all along: none of that is worked out from what somebody has
+    /// done to the ground, or a bush would go somewhere else because of a hole.
+    @Test func aHoleFromAnotherDayIsThere() throws {
+        let terrain = try island(), camp = try camp(), points = forage(on: terrain), open = try clearing(on: terrain, IslandThings.load(terrain.definition, from: .module), points)
+        var dug = terrain
+        dug.dig(open, deep: 0.8, flat: 0.4)
+        for point in points.filter({ $0.kind != .spring }).prefix(3) { dug.dig(SIMD2(point.x, point.z), deep: 1.1) }
+        try camp.store.dig(dug.earth, at: Set(dug.earth.plots.keys), worldID: camp.worldID, now: Date())
+
+        let engine = makeEngine(terrain, camp: camp, isDressed: true, sound: Recorder()), isle = try Isle(engine, terrain, points)
+        let grounds = grounds(in: engine), forgotten = grounds.filter { $0.terrain.earth != dug.earth }.map(\.where)
+        #expect(grounds.count > 12 && forgotten.isEmpty, "\(forgotten)")
+        #expect(engine.forage == points)
+        engine.player.place(x: open.x, z: open.y, facing: 0, on: terrain)
+        isle.frame()
+        let deep = terrain.height(atX: open.x, z: open.y) - Double(engine.player.position.y)
+        #expect(abs(deep - 0.8) < 0.02, "they stand \(deep) m deep in it")
+    }
 }

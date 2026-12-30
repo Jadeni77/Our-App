@@ -344,7 +344,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let forage = food + loose.map(\.point), trees = FellingRules.trees(among: grown, besides: food)
         self.forage = forage
         yields = forage.map { SIMD2($0.x, $0.z) }
-        let terrain = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
+        // All of that is worked out from the island as it always was. From here on it is as somebody has left it.
+        var changed = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
+        changed.earth = Self.earth(kept)
+        let terrain = changed
         self.terrain = terrain
         let cover = isDressed || sound != nil ? GroundCover.load(for: terrain, from: .module) : nil
         heard = sound.map { sound in
@@ -629,6 +632,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         do { return try kept.store.takenDeer(worldID: kept.worldID) } catch {
             log.error("could not read which deer were taken: \(error.localizedDescription)")
             return [:]
+        }
+    }
+
+    /// What somebody has done to the ground. If that cannot be read it is as if nobody ever had, for now.
+    private static func earth(_ kept: (store: WorldStore, worldID: UUID)?) -> Earthwork {
+        guard let kept else { return Earthwork() }
+        do { return try kept.store.earth(worldID: kept.worldID) } catch {
+            log.error("could not read where somebody has dug: \(error.localizedDescription)")
+            return Earthwork()
         }
     }
 

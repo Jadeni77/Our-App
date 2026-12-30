@@ -84,6 +84,7 @@ struct EarthworkTests {
         #expect(earth[6, 5] == 0.2)
         earth[6, 5] = nil
         #expect(earth == Earthwork(), "and a square metre that nobody has touched is none")
+        #expect(Earthwork([CellIndex(x: 1, z: 1): Earthwork.Plot(repeating: Earthwork.untouched)]) == Earthwork(), "not even one that has been written down")
     }
 
     @Test func itKnowsWhereItHasChanged() {

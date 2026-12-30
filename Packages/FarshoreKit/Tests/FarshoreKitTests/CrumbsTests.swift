@@ -38,6 +38,15 @@ struct CrumbsTests {
         #expect((80...500).contains(corners), "\(corners) corners for a square metre")
     }
 
+    /// None lies in the grass at the edge. Where only single points are bare there is nearly nothing but edge, and of the crumbs that there would
+    /// be in the middle of a field more than half are not there.
+    @Test func thereAreNoneInTheGrassAtTheEdge() {
+        var field = Ground.flat(), spots = Ground.flat()
+        for j in 4..<124 { for i in 4..<124 { field.earth[i, j] = 0.1; if i % 4 == 2, j % 4 == 2 { spots.earth[i, j] = 0.1 } } }
+        let all = Double(Self.crumbs(0, field).points.count) / (120 * 120), some = Double(Self.crumbs(0, spots).points.count) / (30 * 30)
+        #expect(some > 0 && some < all * 0.55, "\(some) of \(all) at a point")
+    }
+
     /// Every crumb is one piece of ground's, or it would be there twice.
     @Test func noneOfThemIsThereTwice() {
         let terrain = Self.dug(), left = Self.crumbs(0, terrain).points, right = Self.crumbs(1, terrain).points
