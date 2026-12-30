@@ -13,8 +13,17 @@ import mesh
 def openness(animal):
     """How much of the light around it reaches every point: less in folds, in the armpits and inside the ears."""
     points, faces = animal.points, animal.faces
-    outwards = mesh.normals(points, faces)
-    solid = BVHTree.FromPolygons(points.tolist(), faces[:animal.parts[2][0]].tolist())      # without the eyes
+    found = light(points, mesh.normals(points, faces), (points, faces[:animal.parts[2][0]]), 0.45, 0.003)      # without the eyes
+    mean = mesh.neighbours(faces, len(points))
+    for _ in range(3):
+        found = 0.5 * found + 0.5 * (mean @ found)
+    return dict(share=found)
+
+
+def light(points, outwards, solid, far, off):
+    """How much of the light around gets to those places, 0 to 1. `solid` is what is in its way, as points and triangles. What is
+    farther away than `far` is not in its way, and the light starts so far `off` the skin."""
+    solid = BVHTree.FromPolygons(solid[0].tolist(), solid[1].tolist())
     # The rays spread like the light of an even sky.
     count = 40
     share = (np.arange(count) + 0.5) / count
@@ -22,19 +31,18 @@ def openness(animal):
     rays = np.stack([np.sqrt(share) * np.cos(turn), np.sqrt(share) * np.sin(turn), np.sqrt(1 - share)], 1)
     found = np.zeros(len(points))
     for k, (point, out) in enumerate(zip(points, outwards)):
+        if not out.any():
+            continue                                        # it has no outside: skin on both sides of it, back to back
         aside = np.cross(out, [0, 1.0, 0] if abs(out[1]) < 0.9 else [1.0, 0, 0])
         aside /= np.linalg.norm(aside)
-        start = Vector(point + out * 0.003)
+        start = Vector(point + out * off)
         closed = 0.0
         for ray in rays[:, 0:1] * aside + rays[:, 1:2] * np.cross(out, aside) + rays[:, 2:3] * out:
-            hit, _, _, away = solid.ray_cast(start, Vector(ray), 0.45)
+            hit, _, _, away = solid.ray_cast(start, Vector(ray), far)
             if hit is not None:
-                closed += 1.0 - away / 0.45 * 0.8
+                closed += 1.0 - away / far * 0.8
         found[k] = 1 - closed / count
-    mean = mesh.neighbours(faces, len(points))
-    for _ in range(3):
-        found = 0.5 * found + 0.5 * (mean @ found)
-    return dict(share=found)
+    return found
 
 
 def relief(animal, hair, coat, body_file):

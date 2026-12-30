@@ -26,9 +26,11 @@ public struct IslandDefinition: Sendable, Equatable {
     public let herds: [Herd]
     /// And the gulls.
     public let flocks: [Flock]
+    /// And where at the edge of the water there is a crab.
+    public let crabs: [SIMD2<Double>]
 
     public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double,
-                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = [], flocks: [Flock] = []) {
+                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = [], flocks: [Flock] = [], crabs: [SIMD2<Double>] = []) {
         self.assetName = assetName
         self.cellSize = cellSize
         self.heightScale = heightScale
@@ -37,6 +39,7 @@ public struct IslandDefinition: Sendable, Equatable {
         self.outlook = outlook
         self.herds = herds
         self.flocks = flocks
+        self.crabs = crabs
     }
 
     /// A crescent bay that faces the sunset, a headland either side of it,
@@ -77,5 +80,11 @@ public struct IslandDefinition: Sendable, Equatable {
                                                         // And the one in the southeast.
                                                         Flock(4, places: [.init(sand: SIMD2(388, 334), sea: SIMD2(421, 359)), .init(sand: SIMD2(372, 347), sea: SIMD2(386, 386)),
                                                                           .init(sand: SIMD2(356, 356), sea: SIMD2(362, 397))]),
+                                                    ],
+                                                    crabs: [
+                                                        // Along the bay, the first of them where somebody comes to the water from the landing.
+                                                        SIMD2(208, 255), SIMD2(222, 297), SIMD2(198, 236), SIMD2(210, 314),
+                                                        // The two beaches on the other side.
+                                                        SIMD2(379, 353), SIMD2(229, 413),
                                                     ])
 }

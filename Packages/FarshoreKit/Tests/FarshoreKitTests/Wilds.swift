@@ -5,10 +5,11 @@ import Testing
 
 /// Somebody on the island with the animals that it has, as a session begins.
 @MainActor struct Wilds {
-    let isle: Isle, sound: Recorder
+    let isle: Isle, sound: Recorder, heard: Heard, camp: Camp
     var engine: IslandEngine { isle.engine }
     var deer: [Deer] { engine.fauna.life.deer }
     var gulls: [Gull] { engine.fauna.gulls.all }
+    var crabs: [Crab] { engine.fauna.crabs.all }
 
     /// Where some of them are, about.
     func middle(of herd: Int) -> SIMD2<Double> { Self.middle(deer.filter { $0.herd == herd }.map(\.place)) }
@@ -31,11 +32,11 @@ import Testing
 }
 
 extension DrivesAnIsland {
-    @MainActor func wilds(opening framing: Cinema.Framing = .follow, isShown: Bool = true) throws -> Wilds {
-        let terrain = try island(), sound = Recorder()
-        let isle = try Isle(makeEngine(terrain, camp: try camp(), opening: framing, isDressed: true, sound: sound), terrain, forage(on: terrain), isShown: isShown)
+    @MainActor func wilds(opening framing: Cinema.Framing = .follow, with stock: Stock = Stock(wood: 40, stone: 40), isShown: Bool = true) throws -> Wilds {
+        let terrain = try island(), sound = Recorder(), heard = Heard(), camp = try camp(with: stock)
+        let isle = try Isle(makeEngine(terrain, camp: camp, opening: framing, isDressed: true, sound: sound, heard: heard), terrain, forage(on: terrain), isShown: isShown)
         isle.keepTime()
         if isShown { isle.frame() }
-        return Wilds(isle: isle, sound: sound)
+        return Wilds(isle: isle, sound: sound, heard: heard, camp: camp)
     }
 }

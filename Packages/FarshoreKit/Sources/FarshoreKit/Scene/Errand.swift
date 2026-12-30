@@ -83,6 +83,11 @@ struct Errand {
     /// The deer (`Deer.id`) whose meat they take. Nothing is theirs before they are at it, and what comes of it then is up to somebody else: see `Blink`.
     var prey: Int?
 
+    /// The crab (`Crab.id`) that they take hold of. It is theirs when they are done with it, and not before: see `IslandEngine.land`.
+    var crab: Int?
+    /// Whether they were on their way somewhere when they were asked to, and still are. Whoever goes after a crab has their thumb on the stick.
+    var isInPassing = false
+
     /// They go to bed in that shelter. What comes of it is up to somebody else: see `Night`.
     var bed: Site?
     /// The shelter that they go round to the front of, whatever it is that they do there.
@@ -186,6 +191,11 @@ struct Errand {
     }
     /// How far from the middle of it that is at most, in metres.
     private static let knees = 0.08
+
+    /// Taking hold of a crab that sits there, with both hands.
+    static func catching(_ crab: Crab, _ grasp: Grasp?) -> Errand {
+        Errand(act: .stone, spot: crab.place, edge: CrabRules.body, noises: [(.stone, 0)], grasp: grasp, crab: crab.id)
+    }
 
     /// Making one of those, right where they are: see `PlayerNode.onward`.
     static func making(_ tool: Tool) -> Errand {

@@ -13,6 +13,7 @@ import SceneKit
 enum Textures {
     static let device = MTLCreateSystemDefaultDevice()
     private static let log = Logger(subsystem: "FarshoreKit", category: "Textures")
+    /// What has been read once is there for every island that comes after it: nobody changes a picture.
     private static let cache = OSAllocatedUnfairLock<[String: MTLTexture]>(uncheckedState: [:])
 
     static func color(_ name: String, _ ext: String = "jpg", in bundle: Bundle = .module) -> Any? {
@@ -46,6 +47,8 @@ enum Textures {
     /// carry eight textures of its own and no more, and the ground alone wants
     /// that many.
     static func layers(_ names: [String], isColor: Bool, in bundle: Bundle) -> MTLTexture? {
+        let all = names.joined(separator: "+")
+        if let held = cache.withLockUnchecked({ $0[all] }) { return held }
         let pictures = names.compactMap { load($0, "jpg", isColor: isColor, in: bundle) }
         guard let first = pictures.first, pictures.count == names.count,
               pictures.allSatisfy({ $0.width == first.width && $0.height == first.height && $0.pixelFormat == first.pixelFormat })
@@ -68,12 +71,17 @@ enum Textures {
         }
         copy.endEncoding()
         commands.commit()
-        cache.withLockUnchecked { held in names.forEach { held[$0] = nil } }
+        cache.withLockUnchecked { held in
+            names.forEach { held[$0] = nil }
+            held[all] = stack
+        }
         return stack
     }
 
     /// One tall picture, cut into equal squares and stacked as layers.
     static func stack(_ name: String, _ ext: String, layers: Int, isColor: Bool, in bundle: Bundle) -> MTLTexture? {
+        let cut = "\(name)/\(layers)"
+        if let held = cache.withLockUnchecked({ $0[cut] }) { return held }
         guard let device, let tall = load(name, ext, isColor: isColor, in: bundle) else { return nil }
         let shape = MTLTextureDescriptor()
         shape.textureType = .type2DArray
@@ -95,7 +103,7 @@ enum Textures {
         copy.generateMipmaps(for: stack)
         copy.endEncoding()
         commands.commit()
-        cache.withLockUnchecked { $0[name] = nil }
+        cache.withLockUnchecked { ($0[name], $0[cut]) = (nil, stack) }
         return stack
     }
 

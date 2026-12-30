@@ -4,13 +4,13 @@ import SceneKit
 enum Plumage {
     /// - Parameter name: which of its two bodies.
     static func material(_ name: String, in bundle: Bundle) -> SCNMaterial {
-        let material = SCNMaterial()
+        let material = IslandLook.outdoors(surface: Shaders.plumage, geometry: Shaders.personShape)
         material.name = name
         material.lightingModel = .physicallyBased
         material.setValue(Textures.property(Textures.color(name, in: bundle)), forKey: "plumeColor")
         // Nowhere, until somebody says.
         for light in ["coatSun", "coatGround", "coatKey"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: light) }
-        return IslandLook.outdoors(material, surface: Shaders.plumage, geometry: Shaders.personShape)
+        return material
     }
 }
 

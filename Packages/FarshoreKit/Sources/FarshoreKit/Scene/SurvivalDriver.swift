@@ -167,11 +167,11 @@ public final class SurvivalDriver {
         return true
     }
 
-    /// The meat of a deer goes into their sack, as much of it as there is room for. `false`, and nothing at all has changed, if that is
-    /// none, or if it could not be written down: `keep` does that.
+    /// The meat of a deer goes into their sack, or of something that has less, as much of it as there is room for. `false`, and nothing at
+    /// all has changed, if that is none, or if it could not be written down: `keep` does that.
     @discardableResult
-    public func takeMeat(keep: (Stock) -> Bool = { _ in true }) -> Bool {
-        let much = Stock(meat: min(MeatRules.pieces, PackRules.most - belongings.carried.meat))
+    public func takeMeat(_ pieces: Int = MeatRules.pieces, keep: (Stock) -> Bool = { _ in true }) -> Bool {
+        let much = Stock(meat: min(pieces, PackRules.most - belongings.carried.meat))
         guard much.meat > 0, keep(much) else { return false }
         gain(much)
         return true

@@ -225,6 +225,45 @@ struct Buck: Shape {
     }
 }
 
+/// A crab from above, with its claws ahead.
+struct CrabAbove: Shape {
+    /// Its width by its height.
+    static let shape: CGFloat = 1.24
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        let line = box.height
+        var shell = Path()
+        shell.move(to: at(0.255, 0.555))
+        shell.addCurve(to: at(0.745, 0.555), control1: at(0.33, 0.375), control2: at(0.67, 0.375))
+        shell.addCurve(to: at(0.60, 0.86), control1: at(0.79, 0.68), control2: at(0.70, 0.83))
+        shell.addQuadCurve(to: at(0.40, 0.86), control: at(0.50, 0.885))
+        shell.addCurve(to: at(0.255, 0.555), control1: at(0.30, 0.83), control2: at(0.21, 0.68))
+        shell.closeSubpath()
+        // One side of it. The other is the same the other way round.
+        var legs = Path()
+        for (from, knee, foot) in [((0.27, 0.60), (0.095, 0.475), (0.015, 0.60)), ((0.27, 0.68), (0.075, 0.625), (0.025, 0.79)), ((0.31, 0.77), (0.125, 0.775), (0.10, 0.955))] as [((CGFloat, CGFloat), (CGFloat, CGFloat), (CGFloat, CGFloat))] {
+            legs.move(to: at(from.0, from.1))
+            legs.addQuadCurve(to: at(foot.0, foot.1), control: at(knee.0, knee.1))
+        }
+        var arm = Path()
+        arm.move(to: at(0.32, 0.50))
+        arm.addQuadCurve(to: at(0.175, 0.27), control: at(0.165, 0.45))
+        // It is open toward the other one.
+        var claw = Path()
+        claw.move(to: at(0.13, 0.32))
+        claw.addCurve(to: at(0.335, 0.015), control1: at(0.06, 0.13), control2: at(0.17, -0.02))
+        claw.addQuadCurve(to: at(0.235, 0.16), control: at(0.245, 0.06))
+        claw.addQuadCurve(to: at(0.385, 0.115), control: at(0.30, 0.165))
+        claw.addCurve(to: at(0.13, 0.32), control1: at(0.375, 0.27), control2: at(0.24, 0.36))
+        claw.closeSubpath()
+        let half = claw.union(arm.strokedPath(StrokeStyle(lineWidth: line * 0.085, lineCap: .round)))
+            .union(legs.strokedPath(StrokeStyle(lineWidth: line * 0.062, lineCap: .round, lineJoin: .round)))
+        let other = half.applying(CGAffineTransform(translationX: 2 * box.midX, y: 0).scaledBy(x: -1, y: 1))
+        return shell.union(half).union(other)
+    }
+}
+
 /// A post, and logs that lean side by side on what it holds up.
 struct LeanTo: Shape {
     func path(in box: CGRect) -> Path {
@@ -373,7 +412,7 @@ struct StockRow: View {
         case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
         case .roast: (have, places) = (carried, Stock(meat: min(carried.meat, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
         }
     }
 

@@ -28,8 +28,29 @@ struct IslandLookTests {
     /// material that does not is a black cut-out on the horizon at dusk.
     @Test func everythingOutdoorsFadesIntoTheDistance() {
         #expect(IslandLook.plain(.red, roughness: 1).shaderModifiers?[.fragment] == Shaders.outdoors)
-        let dressed = IslandLook.outdoors(SCNMaterial(), surface: "a", geometry: "b").shaderModifiers
-        #expect(dressed == [.fragment: Shaders.outdoors, .surface: "a", .geometry: "b"])
+        #expect(IslandLook.outdoors(surface: "a", geometry: "b").shaderModifiers == [.fragment: Shaders.outdoors, .surface: "a", .geometry: "b"])
+        #expect(IslandLook.outdoors(surface: "a", lighting: "c", last: "d").shaderModifiers == [.fragment: "d", .surface: "a", .lightingModel: "c"])
+    }
+
+    /// SceneKit reads a shader from beginning to end for every material that it is given to. That was a good third of the time that it took to build an
+    /// island, so each kind is read only once.
+    @Test func anotherOfTheSameKindTakesNoTime() {
+        let read: [SCNShaderModifierEntryPoint: String] = [.surface: "a", .fragment: Shaders.outdoors]
+        func shortest(_ make: () -> SCNMaterial) -> Duration { (0..<5).map { _ in ContinuousClock().measure { for _ in 0..<20 { _ = make() } } }.min()! }
+        let anew = shortest { let material = SCNMaterial(); material.shaderModifiers = read; return material }
+        #expect(shortest { IslandLook.outdoors(surface: "a") } < anew / 4)
+    }
+
+    /// And yet none of them has what another one was given.
+    @Test func eachOfThemIsOneOfItsOwn() {
+        let one = IslandLook.outdoors(surface: "a")
+        one.name = "one"
+        one.lightingModel = .constant
+        one.setValue(1, forKey: "plantReach")
+        let other = IslandLook.outdoors(surface: "a")
+        #expect(other !== one && other.name == nil && other.lightingModel != .constant && other.value(forKey: "plantReach") == nil)
+        other.setValue(2, forKey: "plantReach")
+        #expect(one.value(forKey: "plantReach") as? Int == 1 && one.name == "one" && one.lightingModel == .constant)
     }
 
     /// Grass stands on it, and foam ends where it comes out of the water. So what the

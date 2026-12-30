@@ -9,9 +9,9 @@ struct MarksTests {
     private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
 
     /// Long enough for what comes to have come and what goes to have gone.
-    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
+    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, crab: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
         for frame in 0..<90 {
-            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, spear: spear, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, crab: crab, spear: spear, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
         }
     }
 
@@ -65,6 +65,22 @@ struct MarksTests {
         #expect(marks.sign.geometry?.firstMaterial?.readsFromDepthBuffer == false, "there are trees and hills in between")
         show(.nothing)
         #expect(marks.sign.opacity < 0.01)
+    }
+
+    /// One that runs takes the light along, from the first picture on: it is not on its way there while the crab is somewhere else already.
+    @Test func theGlintRunsWithACrab() {
+        for step in 0..<10 {
+            let at = SIMD2(40 + 0.03 * Double(step), 50)
+            marks.show(Offer(tap: .takeCrab(1)), at: nowhere, fires: [], crab: at, isHolding: false, eye: .zero, seconds: Double(step) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            #expect(abs(marks.glint.simdPosition.x - Float(at.x)) < 1e-4 && abs(marks.glint.simdPosition.z - 50) < 1e-4)
+        }
+        show(Offer(tap: .takeCrab(1)), crab: SIMD2(40, 50))
+        #expect(isOver(marks.glint, 40, 50))
+        // Close over it: a crab is no higher than a hand is wide.
+        let up = marks.glint.simdPosition.y - 4
+        #expect(up > 0.25 && up < 0.42)
+        show(.nothing, crab: SIMD2(40, 50))
+        #expect(marks.glint.opacity < 0.01)
     }
 
     /// A deer that lies there has the light over it. The spear in it is no other thing, and one that lies beside it is.

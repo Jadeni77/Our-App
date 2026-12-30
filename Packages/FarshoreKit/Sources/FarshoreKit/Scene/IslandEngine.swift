@@ -98,6 +98,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case takeSpear
         /// The meat of that deer.
         case takeMeat(Int)
+        /// That crab.
+        case takeCrab(Int)
         /// They aim that. They let go of it, or do not throw it after all.
         case aim, letGo, lower
         /// A stick on that fire, and a piece of meat over it.
@@ -127,7 +129,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .takeSpear, .takeMeat, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -402,6 +404,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let gulls = fauna.birds {
             [gulls.plumage.stands, gulls.plumage.flies].forEach(atmosphere.dress)
             scene.rootNode.addChildNode(gulls.root)
+        }
+        if let crabs = fauna.shells {
+            atmosphere.dress(crabs.shell)
+            atmosphere.shade(crabs.shade)
+            scene.rootNode.addChildNode(crabs.root)
         }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
@@ -868,9 +875,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// The nearest deer that lies there.
     private var prey: Prey? { fauna.life.prey(from: SIMD2(player.worldX, player.worldZ), speared: spearing.prey) }
-    /// Whether they are at one and have no room for any of it.
+    /// And the nearest crab that they could get hold of.
+    private var crab: (id: Int, spot: SIMD2<Double>)? { fauna.crab(near: SIMD2(player.worldX, player.worldZ)).map { ($0.id, $0.place) } }
+    /// Whether they are at one of those and have no room for any of it.
     private var hasNoRoomForMeat: Bool {
-        prey.map { simd_distance($0.spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance && !PackRules.hasRoom(for: .meat, beside: carried) } ?? false
+        guard !PackRules.hasRoom(for: .meat, beside: carried) else { return false }
+        return crab != nil || prey.map { simd_distance($0.spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance } ?? false
     }
 
     /// The player asked for the meat of the one that was on the button. They go up to it, and until they are there nothing is different: see `carve`.
@@ -892,6 +902,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             }
         }
         self.blink = blink.isOver ? nil : blink
+    }
+
+    /// The player asked for the crab that was on the button. It stays where it is from then on, and is theirs when they have put it away: see `land`.
+    private func takeCrab(_ tapped: Int) {
+        guard offer.tap == .takeCrab(tapped), let crab = fauna.crabs.all.first(where: { $0.id == tapped }) else { return }
+        fauna.reach(for: tapped)
+        player.see(to: .catching(crab, fauna.shells?.grasp(of: tapped)))
+    }
+
+    /// Whichever they reached for they have now, or have not after all. If it cannot be written down that they have it, it is where it was.
+    private func land(_ now: Date) {
+        for crab in fauna.crabs.all where crab.isCaught && !player.errands.contains(where: { $0.crab == crab.id }) {
+            let isTheirs = player.caught.contains(crab.id) && driver.takeMeat(CrabRules.pieces) { meat in written("a crab") { try $0.gather(meat, worldID: $1, now: now) } }
+            fauna.release(crab.id, isTaken: isTheirs)
+        }
     }
 
     /// The player asked to roast a piece over the fire that was on the button.
@@ -1211,7 +1236,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             return player.shouldered == nil ? .nothing : PlacementRules.offer(withLogAtX: player.worldX, z: player.worldZ, hearths: hearths, shelters: shelters, hasRoom: room != nil, hasRoomForAShelter: site != nil)
         }
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
-        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
+        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, crab: crab, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling,
                                          isHungry: MeatRules.isHungry(needs))
@@ -1395,6 +1420,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             placementNodes.rehearse(at: place)
             fauna.nodes?.rehearse(at: place)
             fauna.birds?.rehearse(at: place)
+            fauna.shells?.rehearse(at: place)
             spearing.thrown.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
@@ -1433,7 +1459,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                              z: stage["z"] ?? thing.map { $0.z - cos(turned) * 1.7 } ?? player.worldZ,
                              facing: stage["facing"] ?? turned, on: terrain)
             }
-            if let away = stage["gulls"] { visit(away, stage) }
+            if let away = stage["gulls"] { visit(fauna.gulls.all.filter(\.isStanding).map(\.place), away, stage) }
+            if let away = stage["crabs"] { visit(fauna.crabs.all.filter { $0.sunk == 0 }.map(\.place), away, stage) }
             if let many = stage["deer"] { herd(Int(many), stage) }
             if stage["aim"] != nil { driver.own(.spear) }
             if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
@@ -1451,6 +1478,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if case .roast(let fire)? = offer.tap { ask(.roast(fire)) }
         }
         if stage["carve"] == 1, player.errands.isEmpty, case .takeMeat(let id)? = offer.tap { ask(.takeMeat(id)) }
+        if stage["catch"] == 1, player.errands.isEmpty, case .takeCrab(let id)? = offer.tap { ask(.takeCrab(id)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1460,11 +1488,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
         if stage["hold"] != nil { inbox.isHolding = true }
     }
-    /// They stand so many metres from the nearest gull that is on its feet, and look at it.
-    private func visit(_ away: Double, _ stage: Stage) {
-        let here = SIMD2(player.worldX, player.worldZ), way = stage["heading"] ?? player.facing
-        guard let gull = fauna.gulls.all.filter(\.isStanding).min(by: { simd_distance($0.place, here) < simd_distance($1.place, here) }) else { return }
-        let spot = gull.place - SIMD2(sin(way), cos(way)) * away
+    /// They stand so many metres from the nearest of those places, and look at it, or past it.
+    private func visit(_ places: [SIMD2<Double>], _ away: Double, _ stage: Stage) {
+        let here = SIMD2(player.worldX, player.worldZ), way = stage["heading"] ?? player.facing, ahead = SIMD2(sin(way), cos(way))
+        guard let place = places.min(by: { simd_distance($0, here) < simd_distance($1, here) }) else { return }
+        let spot = place - ahead * away - SIMD2(-ahead.y, ahead.x) * (stage["beside"] ?? 0)
         player.place(x: spot.x, z: spot.y, facing: way, on: terrain)
     }
 
@@ -1557,6 +1585,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         attend(inbox)
         carve(dt, now)
         throwIt()
+        land(now)
         carry()
 
         // After what was asked for, so that whatever has been picked waits for their hands from
@@ -1576,7 +1605,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
-                   prey: prey, spear: lostSpear, isHolding: inbox.isHolding,
+                   prey: prey, crab: crab?.spot, spear: lostSpear, isHolding: inbox.isHolding,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
             let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: inbox.isHolding, at: site) : []
@@ -1632,7 +1661,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps)
         }
         let struck = hunt(dt)
-        fauna.show(seconds: dt, eye: camera.simdWorldPosition, isSeen: !isAsleep)
+        fauna.show(seconds: dt, eye: camera.simdWorldPosition, held: player.held, isSeen: !isAsleep)
         struck.flatMap { fauna.nodes?.body(of: $0) }.map(spearing.stay)
         spearing.thrown.follow()
         // One that was on the run when it was hit goes on for a bit, and the spear with it.
@@ -1700,6 +1729,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .takeBack: takeBack()
             case .takeSpear: takeSpear()
             case .takeMeat(let deer): takeMeat(deer)
+            case .takeCrab(let crab): takeCrab(crab)
             case .aim: aim(stick: inbox.input)
             case .letGo: player.letGo()
             case .lower: player.lower()

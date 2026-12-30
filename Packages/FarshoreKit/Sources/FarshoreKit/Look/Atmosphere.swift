@@ -27,6 +27,8 @@ final class Atmosphere {
     private var playing: [ObjectIdentifier: Firelight.Thing] = [:]
     /// Pools, which are lit the way the sea is.
     private var pools: [SCNMaterial] = []
+    /// The shadows that something small lays on the ground by itself.
+    private var shades: [SCNMaterial] = []
     private(set) var state = SkyState(timeOfDay: 0)
     /// How much of the sky is cloud.
     var cover: Float = 0.44
@@ -114,6 +116,9 @@ final class Atmosphere {
         pools.append(material)
     }
 
+    /// What is painted like that lies on the ground on the side of something that the sun does not get to.
+    func shade(_ material: SCNMaterial) { shades.append(material) }
+
     /// Whoever is playing, from now on: every material they are made of, and those of
     /// what they have on their back. What the one before them was made of is let go.
     func dress(player node: SCNNode, load: [SCNMaterial] = []) {
@@ -163,6 +168,7 @@ final class Atmosphere {
         light += (state.horizon + state.zenith) * 0.10
         set(seaMaterial, "seaLight", SIMD4(light, 0))
         for pool in pools { set(pool, "poolLight", SIMD4(light, clock)) }
+        for shade in shades { set(shade, "shadeSun", SIMD4(state.key, state.sunshine)) }
         set(seaMaterial, "seaKey", SIMD4(state.key, 0))
         set(seaMaterial, "seaKeyColor", SIMD4(key, 0))
         // What the plain seabed is lit by. How much each of them counts for was found by trial, against sand as it is drawn.

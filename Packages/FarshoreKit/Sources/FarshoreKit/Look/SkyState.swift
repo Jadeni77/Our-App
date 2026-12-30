@@ -33,6 +33,13 @@ public struct SkyState: Equatable, Sendable {
     var keyIntensity: Float
     /// How much of it there is on level ground, where 1 lights a white wall to white.
     var onTheGround: Float { keyIntensity / 1000 * max(key.y, 0) }
+    /// What share of the light on level ground that is, 0 to 1. The rest comes from everywhere: `ambient`, and the sky that surfaces reflect, of which a level
+    /// one gets 0.42 (measured).
+    var sunshine: Float {
+        func bright(_ color: SIMD3<Float>) -> Float { simd_dot(color, SIMD3(0.2126, 0.7152, 0.0722)) }
+        let sun = onTheGround * bright(keyColor), rest = ambientIntensity / 1000 * bright(ambient) + environment * 0.42
+        return sun / (sun + rest)
+    }
     /// Light from everywhere else: the sky's own, and what bounces.
     var ambient: SIMD3<Float>
     var ambientIntensity: Float
