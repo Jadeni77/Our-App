@@ -157,7 +157,7 @@ struct Hares: Sendable {
         case .flees(let long):
             all[i].doing = .flees(long + seconds)
             run(i, seconds, ground)
-            if minds[i].left <= 0, somebody.map({ simd_distance($0, all[i].place) > HareRules.safe }) ?? true { listen(i, for: HareRules.listening.upperBound) }
+            if minds[i].left <= 0 { listen(i, for: HareRules.listening.upperBound) }
         case .falls(let long):
             all[i].doing = .falls(long + seconds)
             stop(i, seconds, ground)

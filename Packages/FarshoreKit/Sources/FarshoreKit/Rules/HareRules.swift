@@ -25,7 +25,7 @@ enum HareRules {
     static let wheeling = 3.5, turning = 8.0
     /// How far each of its turns goes as it runs, in radians, and seconds from one to the next.
     static let turns = (40 * Double.pi / 180)...(80 * Double.pi / 180), straight = 0.4...0.7
-    /// Metres that it runs, and metres from somebody at which it stops.
+    /// Metres that it runs. And metres from somebody at which it runs away from them, whatever has frightened it.
     static let far = 30.0...45.0, safe = 18.0
 
     /// Seconds that it sits, that it eats, and that it listens for no reason at all.

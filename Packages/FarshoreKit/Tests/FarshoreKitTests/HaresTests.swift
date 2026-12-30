@@ -56,10 +56,11 @@ struct HaresTests {
 
     /// Left alone they sit, nibble, go a few hops and listen now and then: each of these, and none of them all the time. They stay round their place.
     @Test func leftAloneTheyDoAllSortsOfThings() {
-        var hares = some(), (sits, nibbled, hopped, listened) = (0, 0, 0, 0), all = 0, farthest = 0.0, fastest = 0.0
+        var hares = some(), (sits, nibbled, hopped, listened) = (0, 0, 0, 0), all = 0, farthest = 0.0, fastest = 0.0, heading = hares.all[0].heading, quickest = 0.0
         pass(&hares, 1_200) { hares in
             let one = hares.all[0]
             all += 1
+            (quickest, heading) = (max(quickest, abs((one.heading - heading).remainder(dividingBy: 2 * .pi)) / Self.picture), one.heading)
             switch one.doing {
             case .sits: sits += 1
             case .nibbles: nibbled += 1
@@ -73,6 +74,8 @@ struct HaresTests {
         #expect((0.15...0.55).contains(shares[0]) && (0.25...0.65).contains(shares[1]) && (0.05...0.30).contains(shares[2]) && (0.02...0.20).contains(shares[3]), "\(shares)")
         #expect(farthest < HareRules.roams + 0.5 && farthest > 2.5, "\(farthest) m")
         #expect((0.7...0.9).contains(fastest), "\(fastest) m/s")
+        // Half a turn takes it most of a second.
+        #expect((2.5...4.5).contains(quickest), "\(quickest) radians a second")
     }
 
     // MARK: - Somebody comes
@@ -85,8 +88,8 @@ struct HaresTests {
             var hares = some(day: day), heard = true, lay: Double?, left: Double?
             live(&hares, from: Self.middle + SIMD2(0, 40), seconds: 90) { hares, at in
                 let one = hares.all[0], far = simd_distance(one.place, at)
-                // Farther off than that it goes on with what it is at. Now and then it listens for no reason at all.
-                if far > ears + 0.2 { (unmoved, all) = (unmoved + (listens(one) ? 0 : 1), all + 1) }
+                // A little farther off than that it goes on with what it is at. Now and then it listens for no reason at all.
+                if far > ears + 0.2, far < ears + 4 { (unmoved, all) = (unmoved + (listens(one) ? 0 : 1), all + 1) }
                 if far < ears - 0.2, far > flat + 0.2, !listens(one) { heard = false }
                 if one.doing == .lies, lay == nil { lay = far }
                 if isOff(one) { left = far }
@@ -116,15 +119,17 @@ struct HaresTests {
 
     /// And once they have gone it gets up, looks round and is at what it was at before.
     @Test func whenNobodyIsThereAnyMoreItGetsUp() {
-        var hares = some(), hasLain = false, hasListened = false
+        var hares = some(), hasLain = false, hasListened = false, rose = 0.0
         live(&hares, from: Self.middle + SIMD2(0, 20), seconds: 200) { hares, at in
             let one = hares.all[0], far = simd_distance(one.place, at)
             if one.doing == .lies { hasLain = true }
-            if hasLain, listens(one) { hasListened = true }
+            if hasLain, listens(one), !hasListened { (hasListened, rose) = (true, far) }
             if hasLain, far > 30 { return nil }
             return hasLain ? SIMD2(0, 2) : toward(one.place, from: at, 0.7)
         }
         #expect(hasLain && hasListened)
+        // It notices them for thirteen metres, and is not so sure for another four seconds.
+        #expect((19.0...23.0).contains(rose), "\(rose) m")
         pass(&hares, 30)
         #expect(hares.all[0].doing != .lies && !isOff(hares.all[0]))
     }
@@ -134,13 +139,16 @@ struct HaresTests {
     /// **Off it goes in sharp turns this way and that**, faster than anybody, for some forty metres, and away from whoever is after it.
     @Test func itRunsInZigzags() {
         for day in 0..<10 {
-            var hares = some(day: day), run: [(at: SIMD2<Double>, heading: Double, speed: Double)] = [], from = SIMD2<Double>.zero
+            var hares = some(day: day), run: [(at: SIMD2<Double>, heading: Double, speed: Double)] = [], from = SIMD2<Double>.zero, stopped = 0.0
             live(&hares, from: Self.middle + SIMD2(0, 14), seconds: 40) { hares, at in
                 let one = hares.all[0]
                 if isOff(one) {
                     if run.isEmpty { from = at }
                     run.append((one.place, one.heading, one.speed))
-                } else if !run.isEmpty { return nil }
+                } else if !run.isEmpty {
+                    stopped = simd_distance(one.place, at)
+                    return nil
+                }
                 return toward(one.place, from: at, Self.fast)
             }
             guard let start = run.first, let end = run.last else { Issue.record("day \(day): it never ran"); continue }
@@ -148,6 +156,7 @@ struct HaresTests {
             #expect((30...52).contains(gone), "day \(day): \(gone) m")
             #expect(simd_distance(end.at, from) > simd_distance(start.at, from) + 20, "day \(day)")
             #expect((9.0...9.6).contains(run.map(\.speed).max()!), "day \(day)")
+            #expect(stopped > 17.5, "day \(day): it stops \(stopped) m in front of them")
             // Every turn to one side and back again: how far its course swings, from one end to the other.
             var swings: [Double] = [], last = start.heading, side = 0.0
             for (one, next) in zip(run, run.dropFirst()) {
@@ -183,10 +192,29 @@ struct HaresTests {
         pass(&hares, 1)
         let one = hares.all[0], way = at - one.place
         #expect(abs((atan2(way.x, way.y) - one.heading).remainder(dividingBy: 2 * .pi)) < 0.4)
-        var hopped = 0
-        pass(&hares, 300) { if case .hops = $0.all[0].doing { hopped += 1 } }
+        var hopped = 0, waited = 0.0
+        pass(&hares, 300) { hares in
+            if hops(hares.all[0]) { hopped += 1 }
+            if hopped == 0 { waited += Self.picture }
+        }
+        #expect((12.0...31.0).contains(waited), "\(waited) s")
         #expect(simd_distance(hares.all[0].place, Self.middle) < HareRules.roams + 0.5)
         #expect(hopped > 900)
+    }
+
+    /// A spear that comes down on the far side of it sends it toward whoever has thrown it, but not into their arms.
+    @Test(arguments: [9.0, 12.0, 16.0]) func whatComesDownBehindItDoesNotDriveItIntoTheirArms(away: Double) {
+        for day in 0..<12 {
+            var hares = some(day: day), nearest = Double.infinity, runs = false
+            let place = hares.all[0].place, at = place + SIMD2(0, away)
+            hares.hear(.spear, at: place - SIMD2(0, 2))
+            live(&hares, from: at, seconds: 5) { hares, at in
+                runs = runs || isOff(hares.all[0])
+                nearest = min(nearest, simd_distance(hares.all[0].place, at))
+                return .zero
+            }
+            #expect(runs && nearest > 5, "day \(day): \(nearest) m")
+        }
     }
 
     /// A tree that comes down puts it to flight from far off, a spear only when it comes down beside it, and an axe not at all.
