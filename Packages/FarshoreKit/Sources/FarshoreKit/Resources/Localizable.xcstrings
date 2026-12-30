@@ -127,6 +127,34 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做長矛" } }
       }
     },
+    "farshore.action.makeSpade" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Make spade" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做铲子" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做鏟子" } }
+      }
+    },
+    "farshore.action.dig" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Dig hole" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "挖坑" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "挖坑" } }
+      }
+    },
+    "farshore.action.level" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Level ground" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "平整地面" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "平整地面" } }
+      }
+    },
+    "farshore.action.level.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to level the ground" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按平整地面" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按平整地面" } }
+      }
+    },
     "farshore.action.takeSpear" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Take spear" } },
@@ -316,6 +344,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長矛" } }
       }
     },
+    "farshore.pack.spade" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Spade" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "铲子" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "鏟子" } }
+      }
+    },
     "farshore.pack.full" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can't carry more" } },
@@ -363,6 +398,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make a spear from three sticks and a stone. Hold its button to aim, and let go to throw it." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用三根树枝和一块石头可以做一支长矛。\n按住长矛按钮瞄准，松手就能投出去。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用三根樹枝和一塊石頭可以做一支長矛。\n按住長矛按鈕瞄準，鬆手就能投出去。" } }
+      }
+    },
+    "farshore.need.spade.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make a spade from two sticks and two stones. Tap its button to dig a hole. Hold it to level the ground." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用两根树枝和两块石头可以做一把铲子。\n点一下铲子按钮挖坑，长按可以平整周围的地面。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用兩根樹枝和兩塊石頭可以做一把鏟子。\n點一下鏟子按鈕挖坑，長按可以平整周圍的地面。" } }
       }
     },
     "farshore.need.meat.first" : {
@@ -419,6 +461,20 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Too hungry to sleep" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "太饿，睡不着" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "太餓，睡不著" } }
+      }
+    },
+    "farshore.level.already" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "It's already level here" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这里已经很平了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這裡已經很平了" } }
+      }
+    },
+    "farshore.level.impossible" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can't level the ground here" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这里没法平整地面" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這裡沒辦法平整地面" } }
       }
     },
     "farshore.moment.cold" : {
@@ -1014,6 +1070,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "A shelter takes about 9 logs. Hold the button with a log on your shoulder to start one. Hold it empty-handed to take the last log off again. You can have up to 3." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭一个木棚大约需要 9 段木头。肩上扛着木头时，长按按钮就能开始搭。空着手长按，可以取下最后一段。最多可以有 3 个。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭一個木棚大約需要 9 段木頭。肩上扛著木頭時，長按按鈕就能開始搭。空著手長按，可以取下最後一段。最多可以有 3 個。" } }
+      }
+    },
+    "farshore.guide.spade" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A spade takes 2 sticks and 2 stones. Stand still and tap its button to dig a hole. Hold it to level the ground around you, so that you can build on a slope too." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做一把铲子需要 2 根树枝和 2 块石头。站住不动，点一下铲子按钮就能挖坑。长按可以平整周围的地面，这样在山坡上也能生火、搭木棚。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做一把鏟子需要 2 根樹枝和 2 塊石頭。站住不動，點一下鏟子按鈕就能挖坑。長按可以平整周圍的地面，這樣在山坡上也能生火、搭木棚。" } }
       }
     },
     "farshore.guide.sleep" : {

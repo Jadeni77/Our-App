@@ -9,9 +9,9 @@ struct MarksTests {
     private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
 
     /// Long enough for what comes to have come and what goes to have gone.
-    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, from eye: SIMD3<Float> = .zero) {
+    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, level: SIMD2<Double>? = nil, from eye: SIMD3<Float> = .zero) {
         for frame in 0..<90 {
-            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, whole: whole, spear: spear, isHolding: isHolding, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, whole: whole, spear: spear, isHolding: isHolding, level: level, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
         }
     }
 
@@ -42,6 +42,25 @@ struct MarksTests {
         #expect(marks.glint.opacity < 0.01 && marks.ring.opacity < 0.01)
         show(Offer(tap: .feed(fire.id, isOut: false), hold: .putOut(fire.id, isOut: false)), isHolding: true)
         #expect(marks.ring.opacity > 0.9)
+    }
+
+    /// Round somebody who is about to make the ground level there is a bigger one, and it lies on whatever shape that is now.
+    @Test func whatWillBeLevelHasARingAroundIt() throws {
+        let middle = SIMD2(20.0, 21)
+        func ring() throws -> (far: [Double], over: [Double]) {
+            let points = try #require(marks.ring.geometry?.sources(for: .vertex).first).places
+            return (points.map { hypot(Double($0.x) - middle.x, Double($0.z) - middle.y) }, points.map { Double($0.y) - Double($0.x) / 10 })
+        }
+        show(Offer(hold: .buildFire), level: middle)
+        let (far, over) = try ring()
+        #expect(marks.ring.opacity > 0.9)
+        #expect(far.allSatisfy { abs($0 - DiggingRules.round) < 0.05 } && over.allSatisfy { $0 > 0.02 && $0 < 0.12 })
+        // A fire in the same place gets one of its own size.
+        marks.show(Offer(hold: .buildFire), at: BuildSpot(x: middle.x, z: middle.y, height: 0), fires: [], isHolding: true, eye: .zero, seconds: 0, dt: 1) { x, _ in x / 10 }
+        let round = try ring().far
+        #expect(round.allSatisfy { $0 > FireKit.radius && $0 < FireKit.radius + 0.3 })
+        show(Offer(hold: .buildFire))
+        #expect(marks.ring.opacity < 0.01)
     }
 
     /// Ashes are easily lost in the grass, so it is over them for whoever comes with a log as well.

@@ -87,7 +87,7 @@ struct ReadableWordsTests {
 
     /// Nor may what else a button can do, or why it did not, be lost on it. Those are smaller
     /// still, and one of them is the colour of embers.
-    @Test(arguments: [("action.putOut.hold", false), ("action.putOut.hold", true), ("missing.both", true)], ["en", "zh-Hans"]) func aSmallLineCanBeReadOnSand(_ note: (name: String, isLoud: Bool), _ language: String) throws {
+    @Test(arguments: [("action.putOut.hold", false), ("action.putOut.hold", true), ("missing.both", true), ("level.already", true)], ["en", "zh-Hans"]) func aSmallLineCanBeReadOnSand(_ note: (name: String, isLoud: Bool), _ language: String) throws {
         let contrast = try Self.contrast(ButtonNote(name: "farshore." + note.name, isLoud: note.isLoud).smoked(), on: Self.sand, in: language)
         #expect(contrast > 4.5)
     }

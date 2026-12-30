@@ -315,12 +315,19 @@ public enum DiggingRules {
 
     // MARK: - A level place
 
-    /// What there is to do until the ground round somebody is as high as it is under their feet. `nil` if it is that already, if the
-    /// hillside is so steep that there would be no end to the bank, or if there is no way round it.
+    /// Why the ground round somebody is not made level.
+    enum NotLevelled: String, CaseIterable, Error {
+        /// It is that already.
+        case already
+        /// They stand on rock or in the sea, the hillside is so steep that there would be no end to the bank, or there is no way round it.
+        case impossible
+    }
+
+    /// What there is to do until the ground round somebody is as high as it is under their feet.
     static func level(round place: SIMD2<Double>, facing: Double, on terrain: Terrain, among obstacles: Obstacles, besides others: [Obstacle] = [],
-                      kind: (Double, Double) -> GroundCover.Kind) -> Dig? {
+                      kind: (Double, Double) -> GroundCover.Kind) -> Result<Dig, NotLevelled> {
         let level = terrain.height(atX: place.x, z: place.y)
-        guard level > terrain.definition.seaLevel, let soil = soil(kind(place.x, place.y)) else { return nil }
+        guard level > terrain.definition.seaLevel, let soil = soil(kind(place.x, place.y)) else { return .failure(.impossible) }
         let patch = Patch(round: place, on: terrain, keeping: kept(near: place, among: obstacles, besides: others), kind: kind)
         var goals: [(spot: Int, to: Double)] = [], worst = 0.0, isEndless = false
         /// How much is too high and how much too low, and where the middle of each is.
@@ -338,8 +345,8 @@ public enum DiggingRules {
             if to < now { cut += SIMD3(at.x, at.y, 1) * much } else { fill += SIMD3(at.x, at.y, 1) * much }
         }
         // Nobody sees less than that.
-        guard worst > 0.08, !isEndless,
-              let strokes = strokes(round: place, facing: facing, cut: cut, fill: fill, on: terrain, among: obstacles) else { return nil }
+        guard worst > 0.08 else { return .failure(.already) }
+        guard !isEndless, let strokes = strokes(round: place, facing: facing, cut: cut, fill: fill, on: terrain, among: obstacles) else { return .failure(.impossible) }
         let points = goals.map { goal -> Dig.Point in
             let at = patch.at(goal.spot), now = patch.now[goal.spot], isCut = goal.to < now
             // What is nearest to where the blade goes in goes first, and what is nearest to where the earth lands.
@@ -356,7 +363,7 @@ public enum DiggingRules {
             }
             return Dig.Point(i: patch.first.x + goal.spot % patch.side, j: patch.first.y + goal.spot / patch.side, isCut: isCut, heights: heights)
         }
-        return Dig(strokes: strokes, points: points)
+        return .success(Dig(strokes: strokes, points: points))
     }
 
     /// Where they stand for that. They are behind what is too high and throw it to where it is too low, and on a hillside that is from

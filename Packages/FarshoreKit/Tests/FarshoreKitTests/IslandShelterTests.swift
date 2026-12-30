@@ -103,9 +103,9 @@ struct IslandShelterTests: DrivesAnIsland {
             try site.turn(to: hour)
             try site.lift(0)
             try site.walk(to: 0, 1.9)
-            site.engine.write { $0.isHolding = true }
+            site.engine.write { $0.held = .buildShelter }
             site.isle.wait(1) { false }
-            site.engine.write { $0.isHolding = false }
+            site.engine.write { $0.held = nil }
             return try #require(outlines.childNodes.first { !$0.isHidden }?.geometry?.firstMaterial?.value(forKey: "outlineLight") as? NSValue).scnVector4Value.w
         }
         let day = try bright(at: 0.3), night = try bright(at: 0.85)
@@ -119,10 +119,10 @@ struct IslandShelterTests: DrivesAnIsland {
         try site.lift(0)
         try site.walk(to: 0, 1.9)
         #expect(seen() == 0)
-        site.engine.write { $0.isHolding = true }
+        site.engine.write { $0.held = .buildShelter }
         site.isle.wait(1) { false }
         #expect(seen() > 6, "\(seen()) logs of it")
-        site.engine.write { $0.isHolding = false }
+        site.engine.write { $0.held = nil }
         site.isle.wait(1) { false }
         #expect(seen() == 0)
     }

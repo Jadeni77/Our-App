@@ -17,17 +17,18 @@ struct ActionButton: View {
     let isLeftHanded: Bool
 
     @State private var isDown = false
-    @State private var filled = 0.0
 
+    /// Whether it is this one that they lean on. Their spade has another.
+    private var isHolding: Bool { game.isHolding(offer) }
     /// What it is about: what a tap does, and once it is being held, what that does.
-    private var action: ContextualAction? { game.isHolding ? offer.hold : offer.main }
+    private var action: ContextualAction? { isHolding ? offer.hold : offer.main }
 
     /// A fire can go down almost anywhere, almost always. The offer is there and
     /// does not insist, or say a word, until the light goes or the cold gets in.
-    private var isQuiet: Bool {
-        guard offer.main == .buildFire else { return false }
-        return game.island.hour < Moment.lowSunHour && game.island.needs.warmth > 0.6 && !isDown && game.reply == nil
+    static func isQuiet(_ offer: Offer, _ island: IslandReport, reply: Game.Reply?, isDown: Bool) -> Bool {
+        offer.main == .buildFire && island.hour < Moment.lowSunHour && island.needs.warmth > 0.6 && !isDown && (reply?.isAboutATool ?? true)
     }
+    private var isQuiet: Bool { Self.isQuiet(offer, game.island, reply: game.reply, isDown: isDown) }
     /// Whether they have what it takes. The button is there all the same, or it could not say
     /// what is missing.
     private var isWithinReach: Bool { action.map { game.island.carried.covers($0.price) } ?? true }
@@ -38,9 +39,7 @@ struct ActionButton: View {
             if !isLeftHanded { words }
             ZStack {
                 GlassDisc(isPressed: isDown)
-                Circle().trim(from: 0, to: filled)
-                    .stroke(Theme.ember, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).padding(1.5)
+                HoldRing(isHeld: isHolding)
                 if let action {
                     ActionGlyph(action: action)
                         .foregroundStyle(isDown ? Theme.ember : Theme.bone)
@@ -59,10 +58,7 @@ struct ActionButton: View {
         }
         .animation(.spring(duration: 0.25), value: isDown)
         .animation(.easeInOut(duration: 0.5), value: isQuiet)
-        .animation(.easeInOut(duration: 0.18), value: game.isHolding)
-        .onChange(of: game.isHolding) { _, isHolding in
-            withAnimation(isHolding ? .linear(duration: Game.holding) : .easeOut(duration: 0.22)) { filled = isHolding ? 1 : 0 }
-        }
+        .animation(.easeInOut(duration: 0.18), value: isHolding)
         // It takes a while to go, and by then they may be leaning on the next one.
         .onDisappear { if isDown { letGo() } }
         .accessibilityElement(children: .ignore)
@@ -85,7 +81,7 @@ struct ActionButton: View {
             Text(named: "farshore.action." + (action?.name ?? "")).lettering(18, .medium, relativeTo: .headline).tracking(1)
                 .contentTransition(.opacity)
             // It keeps its place while something else is said, or the words would jump.
-            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.opacity(game.isHolding && offer.tap != nil ? 0 : 1) }
+            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.opacity(isHolding && offer.tap != nil ? 0 : 1) }
             if let note = Self.note(for: offer, reply: game.reply, isDown: isDown, carried: game.island.carried) {
                 ButtonNote(name: note.name, isLoud: note.isLoud).id(note.name).transition(.opacity)
             }
@@ -104,13 +100,28 @@ struct ActionButton: View {
         case .missing(let what): return ("farshore.missing." + what.rawValue, true)
         case .awake(let why): return ("farshore.awake." + why.rawValue, true)
         case .hold where offer.tap == nil: return ("farshore.action.hold", true)
-        case .hold, .aim, nil: break
+        case .hold, .aim, .level, nil: break
         }
         guard let held = offer.hold else { return nil }
         // Nobody who is about to make an axe has to be told of a fire that they have too little for.
         if offer.tap != nil, !carried.covers(held.price) { return nil }
         if offer.tap != nil { return ("farshore.action.\(held.name).hold", isDown || reply == .hold) }
         return isDown ? ("farshore.action.hold", true) : nil
+    }
+}
+
+/// How long a button has been held, round the edge of it.
+struct HoldRing: View {
+    let isHeld: Bool
+    @State private var filled = 0.0
+
+    var body: some View {
+        Circle().trim(from: 0, to: filled)
+            .stroke(Theme.ember, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+            .rotationEffect(.degrees(-90)).padding(1.5)
+            .onChange(of: isHeld) { _, isHeld in
+                withAnimation(isHeld ? .linear(duration: Game.holding) : .easeOut(duration: 0.22)) { filled = isHeld ? 1 : 0 }
+            }
     }
 }
 
@@ -144,6 +155,7 @@ extension ContextualAction {
         case .putOut(_, let isOut): return isOut ? "remove" : "putOut"
         case .make(.axe): return "makeAxe"
         case .make(.spear): return "makeSpear"
+        case .make(.spade): return "makeSpade"
         case .cutDown: return "cutDown"
         case .stop: return "stop"
         case .lift: return "lift"
@@ -154,6 +166,8 @@ extension ContextualAction {
         case .takeLog: return "takeLog"
         case .sleep: return "sleep"
         case .getUp: return "getUp"
+        case .dig: return "dig"
+        case .level: return "level"
         }
     }
 }
@@ -193,38 +207,108 @@ struct PressPad: UIViewRepresentable {
     }
 }
 
-/// Their spear, for as long as it is on their back or over their shoulder. A finger that stays on it aims, and one that leaves it throws. It is there
-/// nearly all of the time, so it does not insist, and does not say a word before somebody has only tapped it.
-struct SpearButton: View {
-    static let size: CGFloat = 62
+/// What they have on their back that has a button of its own, over the big one: their spear, and beside it their spade. Each has its place, and keeps it
+/// whether the other one is there or not. They do not insist, and there is not a word beside them before there is a finger on one.
+struct ToolButtons: View {
+    static let size: CGFloat = 62, between: CGFloat = 14
 
     let game: Game
     let isLeftHanded: Bool
 
+    @State private var isOnTheSpade = false
+
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: Self.between) {
             if !isLeftHanded { note }
-            ZStack {
-                GlassDisc(isPressed: game.isAiming)
-                SpearAcross().foregroundStyle(game.isAiming ? Theme.ember : Theme.bone).frame(width: Self.size * 0.46, height: Self.size * 0.46)
+            ForEach(isLeftHanded ? [Tool.spear, .spade] : [.spade, .spear], id: \.self) { tool in
+                ZStack {
+                    Color.clear
+                    if tool == .spear, game.island.aim != .none { SpearButton(game: game).transition(.scale(scale: 0.7).combined(with: .opacity)) }
+                    if tool == .spade, game.island.spade != .nothing { SpadeButton(game: game, offer: game.island.spade, isDown: $isOnTheSpade).transition(.opacity) }
+                }
+                .frame(width: Self.size, height: Self.size)
             }
-            .frame(width: Self.size, height: Self.size)
-            .opacity(game.isAiming ? 1 : 0.72)
-            .scaleEffect(game.isAiming ? 0.92 : 1)
-            .overlay { PressPad(isDown: game.aim, isLifted: game.throwIt, isTaken: game.putItAway, isMoved: game.turn) }
             if isLeftHanded { note }
         }
-        .animation(.spring(duration: 0.25), value: game.isAiming)
+        .animation(.spring(duration: 0.32, bounce: 0.25), value: game.island.aim == .none)
+        // It comes whenever they stand still, and is not to catch the eye each time.
+        .animation(.easeInOut(duration: 0.35), value: game.island.spade == .nothing)
         .animation(.easeInOut(duration: 0.2), value: game.reply)
+        .animation(.easeInOut(duration: 0.2), value: isOnTheSpade)
+    }
+
+    @ViewBuilder private var note: some View {
+        if let name = Self.note(reply: game.reply, isOnTheSpade: isOnTheSpade && game.island.spade.hold != nil) {
+            ButtonNote(name: name, isLoud: true).smoked().id(name).transition(.opacity).allowsHitTesting(false)
+        }
+    }
+
+    /// The small line beside them: what a finger has to stay there for, or why that cannot be done.
+    static func note(reply: Game.Reply?, isOnTheSpade: Bool) -> String? {
+        switch reply {
+        case .aim, .level(nil): return "farshore.action.hold"
+        case .level(let why?): return "farshore.level." + why.rawValue
+        case .hold, .missing, .awake, nil: return isOnTheSpade ? "farshore.action.level.hold" : nil
+        }
+    }
+}
+
+/// Their spear, for as long as it is on their back or over their shoulder. A finger that stays on it aims, and one that leaves it throws.
+struct SpearButton: View {
+    let game: Game
+
+    var body: some View {
+        ZStack {
+            GlassDisc(isPressed: game.isAiming)
+            SpearAcross().foregroundStyle(game.isAiming ? Theme.ember : Theme.bone).frame(width: ToolButtons.size * 0.46, height: ToolButtons.size * 0.46)
+        }
+        .opacity(game.isAiming ? 1 : 0.72)
+        .scaleEffect(game.isAiming ? 0.92 : 1)
+        .overlay { PressPad(isDown: game.aim, isLifted: game.throwIt, isTaken: game.putItAway, isMoved: game.turn) }
+        .animation(.spring(duration: 0.25), value: game.isAiming)
         .onDisappear(perform: game.putItAway)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("farshore.action.throwSpear", bundle: .module))
         // Whoever has the screen read to them has to be able to leave a finger on it, too.
         .accessibilityDirectTouch()
     }
+}
 
-    @ViewBuilder private var note: some View {
-        if game.reply == .aim { ButtonNote(name: "farshore.action.hold", isLoud: true).smoked().transition(.opacity).allowsHitTesting(false) }
+/// Their spade, while they stand where there is something to be dug. A tap digs a hole, and a finger that stays on it makes the ground level.
+struct SpadeButton: View {
+    let game: Game
+    let offer: Offer
+    @Binding var isDown: Bool
+
+    private var isHolding: Bool { game.isHolding(offer) }
+
+    var body: some View {
+        ZStack {
+            GlassDisc(isPressed: isDown)
+            HoldRing(isHeld: isHolding)
+            if let action = isHolding ? offer.hold : offer.main {
+                ActionGlyph(action: action).foregroundStyle(isDown ? Theme.ember : Theme.bone).frame(width: ToolButtons.size * 0.46, height: ToolButtons.size * 0.46)
+                    .id(action).transition(.opacity)
+            }
+        }
+        .opacity(isDown ? 1 : 0.72)
+        .scaleEffect(isDown ? 0.92 : 1)
+        .overlay { PressPad(isDown: { isDown = true; game.lean(on: offer) }, isLifted: { isDown = false; game.lift() }, isTaken: letGo) }
+        .animation(.spring(duration: 0.25), value: isDown)
+        .animation(.easeInOut(duration: 0.18), value: isHolding)
+        .onDisappear { if isDown { letGo() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(named: "farshore.action." + (offer.main?.name ?? "")))
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { offer.main.map(game.press) }
+        .accessibilityActions {
+            if offer.tap != nil, let held = offer.hold { Button { game.press(held) } label: { Text(named: "farshore.action." + held.name) } }
+        }
+    }
+
+    private func letGo() {
+        isDown = false
+        game.letGoOfTheButton()
     }
 }
 
@@ -271,6 +355,8 @@ struct ActionGlyph: View {
                 .overlay { Capsule().frame(width: 2.5).rotationEffect(.degrees(45)).scaleEffect(1.12) }
         case .make(.axe): StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .make(.spear): SpearAcross()
+        case .make(.spade), .dig: SpadeAcross()
+        case .level: SpadeOnALine()
         case .cutDown: FallingTree()
         case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
         case .lift: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).rotationEffect(.degrees(-22))

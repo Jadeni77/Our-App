@@ -136,6 +136,63 @@ struct SpearBelow: View {
     }
 }
 
+/// A stick with a flat stone bound to the end of it, standing on that.
+struct StoneSpade: Shape {
+    /// Its width by its height.
+    static let shape: CGFloat = 0.36
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        var stick = Path()
+        stick.move(to: at(0.43, 0.02))
+        stick.addQuadCurve(to: at(0.60, 0.01), control: at(0.52, -0.015))
+        stick.addQuadCurve(to: at(0.60, 0.70), control: at(0.54, 0.36))
+        stick.addQuadCurve(to: at(0.41, 0.70), control: at(0.505, 0.725))
+        stick.addQuadCurve(to: at(0.43, 0.02), control: at(0.37, 0.36))
+        stick.closeSubpath()
+        // Broad at the shoulders, and it comes to an edge that nobody has made quite even.
+        var stone = Path()
+        stone.move(to: at(0.10, 0.615))
+        stone.addQuadCurve(to: at(0.90, 0.60), control: at(0.52, 0.565))
+        stone.addQuadCurve(to: at(0.97, 0.80), control: at(1.03, 0.68))
+        stone.addQuadCurve(to: at(0.54, 1), control: at(0.86, 0.96))
+        stone.addQuadCurve(to: at(0.04, 0.815), control: at(0.18, 0.975))
+        stone.addQuadCurve(to: at(0.10, 0.615), control: at(-0.03, 0.69))
+        stone.closeSubpath()
+        // The cord that holds it, twice round.
+        var cord = Path()
+        for y in [0.565, 0.645] {
+            cord.move(to: at(0.24, y + 0.012))
+            cord.addLine(to: at(0.77, y - 0.012))
+        }
+        return stick.union(stone).subtracting(cord.strokedPath(StrokeStyle(lineWidth: box.height * 0.026)))
+    }
+}
+
+/// The same as somebody holds it who is about to dig.
+struct SpadeAcross: View {
+    var body: some View {
+        GeometryReader { box in
+            let high = min(box.size.width, box.size.height) * 1.2
+            StoneSpade().frame(width: high * StoneSpade.shape, height: high).rotationEffect(.degrees(34)).position(x: box.size.width / 2, y: box.size.height / 2)
+        }
+    }
+}
+
+/// The same over ground that is level.
+struct SpadeOnALine: View {
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height), high = side * 0.98
+            ZStack {
+                StoneSpade().frame(width: high * StoneSpade.shape, height: high).rotationEffect(.degrees(34)).offset(y: -side * 0.10)
+                Capsule().frame(width: side * 1.02, height: side * 0.085).offset(y: side * 0.50)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+}
+
 /// A slim tree on its way down, and its stump.
 struct FallingTree: Shape {
     func path(in box: CGRect) -> Path {
@@ -412,7 +469,7 @@ struct StockRow: View {
         case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
         case .roast: (have, places) = (carried, Stock(meat: min(carried.meat, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level: return nil
         }
     }
 

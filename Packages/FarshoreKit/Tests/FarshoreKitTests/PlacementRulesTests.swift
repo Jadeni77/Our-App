@@ -486,9 +486,11 @@ struct PlacementRulesTests {
     @Test func onlyWhatChangesTheIslandHasToBeHeld() {
         let id = UUID()
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
-        #expect([ContextualAction.buildShelter, .takeLog(id)].allSatisfy { $0.isHeld })
+        #expect([ContextualAction.buildShelter, .takeLog(id), .level].allSatisfy { $0.isHeld })
         #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .make(.axe), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id), .sleep(id), .getUp].contains { $0.isHeld })
         #expect(![ContextualAction.make(.spear), .make(.spade), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id)].contains { $0.isHeld || $0.waits })
+        // Whoever leans on that button has something else in mind than a hole.
+        #expect(!ContextualAction.dig.isHeld && ContextualAction.dig.waits)
     }
 
     /// Asked by the button, which shows it, and by the engine, which takes it.

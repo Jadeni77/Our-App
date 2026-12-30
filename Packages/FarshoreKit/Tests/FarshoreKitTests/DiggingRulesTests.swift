@@ -23,7 +23,13 @@ struct DiggingRulesTests {
     }
     private static func level(_ terrain: Terrain, round place: SIMD2<Double> = here, facing: Double = 0, among obstacles: Obstacles = .none, besides others: [Obstacle] = [],
                               kind: @escaping (Double, Double) -> GroundCover.Kind = { _, _ in .grass }) -> Dig? {
-        DiggingRules.level(round: place, facing: facing, on: terrain, among: obstacles, besides: others, kind: kind)
+        try? DiggingRules.level(round: place, facing: facing, on: terrain, among: obstacles, besides: others, kind: kind).get()
+    }
+    /// Why it cannot be done there. `nil` if it can.
+    private static func whyNotLevel(_ terrain: Terrain, round place: SIMD2<Double> = here, among obstacles: Obstacles = .none,
+                                    kind: @escaping (Double, Double) -> GroundCover.Kind = { _, _ in .grass }) -> DiggingRules.NotLevelled? {
+        guard case .failure(let why) = DiggingRules.level(round: place, facing: 0, on: terrain, among: obstacles, kind: kind) else { return nil }
+        return why
     }
 
     private static func aLevel(_ terrain: Terrain, round place: SIMD2<Double> = here, facing: Double = 0, among obstacles: Obstacles = .none, besides others: [Obstacle] = [],
@@ -365,12 +371,13 @@ struct DiggingRulesTests {
 
     @Test func onceItIsLevelThereIsNothingToDo() throws {
         let hill = Self.hill(0.3)
-        let onALevel = Self.level(Self.hill(0)) != nil, onNearlyOne = Self.level(Self.hill(0.03)) != nil
-        #expect(!onALevel)
-        #expect(!onNearlyOne, "nobody sees that")
+        let onALevel = Self.whyNotLevel(Self.hill(0)), onNearlyOne = Self.whyNotLevel(Self.hill(0.03)), onAHill = Self.whyNotLevel(hill)
+        #expect(onALevel == .already)
+        #expect(onNearlyOne == .already, "nobody sees that")
+        #expect(onAHill == nil)
         let after = try Self.aLevel(hill).done(on: hill)
-        let again = Self.level(after) != nil, beside = Self.level(after, round: Self.here + SIMD2(1.2, 0)) != nil
-        #expect(!again)
+        let again = Self.whyNotLevel(after), beside = Self.level(after, round: Self.here + SIMD2(1.2, 0)) != nil
+        #expect(again == .already)
         #expect(beside, "but it can be made bigger")
     }
 
@@ -401,10 +408,13 @@ struct DiggingRulesTests {
     }
 
     @Test func whereItIsTooSteepItCannotBeMadeLevel() {
-        let steep = Self.level(Self.hill(0.75)) != nil, steepSand = Self.level(Self.hill(0.5), kind: { _, _ in .sand }) != nil
-        #expect(!steep && !steepSand)
-        let sand = Self.level(Self.hill(0.3), kind: { _, _ in .sand }) != nil, rock = Self.level(Self.hill(0.3), kind: { _, _ in .rock }) != nil
-        #expect(sand && !rock)
+        let steep = Self.whyNotLevel(Self.hill(0.75)), steepSand = Self.whyNotLevel(Self.hill(0.5), kind: { _, _ in .sand })
+        #expect(steep == .impossible && steepSand == .impossible)
+        let sand = Self.whyNotLevel(Self.hill(0.3), kind: { _, _ in .sand }), rock = Self.whyNotLevel(Self.hill(0.3), kind: { _, _ in .rock })
+        #expect(sand == nil && rock == .impossible)
+        // Rock can be as level as it likes: nobody has made that, and nobody can.
+        let levelRock = Self.whyNotLevel(Self.hill(0), kind: { _, _ in .rock })
+        #expect(levelRock == .impossible)
     }
 
     @Test func aTreeInAPlaceThatIsMadeLevelKeepsItsGround() throws {
@@ -462,8 +472,8 @@ struct DiggingRulesTests {
             let way = Double(n) / 12 * 2 * .pi
             return Obstacle(x: Self.here.x + sin(way) * 1.4, z: Self.here.y + cos(way) * 1.4, radius: 0.1)
         }
-        let isPossible = Self.level(hill) != nil, isShutIn = Self.level(hill, among: Obstacles(trunks)) == nil
-        #expect(isPossible && isShutIn)
+        let isPossible = Self.level(hill) != nil, isShutIn = Self.whyNotLevel(hill, among: Obstacles(trunks))
+        #expect(isPossible && isShutIn == .impossible)
     }
 
     // MARK: - On the island
@@ -491,7 +501,7 @@ struct DiggingRulesTests {
             if DiggingRules.hole(from: at, facing: facing, on: Self.island.terrain, among: Self.island.obstacles, kind: Self.kind) != nil { holes += 1 }
             guard Self.island.terrain.steepness(atX: at.x, z: at.y, within: 1.5) > 0.15, Self.kind(at.x, at.y) != .sand else { continue }
             slopes += 1
-            if DiggingRules.level(round: at, facing: facing, on: Self.island.terrain, among: Self.island.obstacles, kind: Self.kind) != nil { levels += 1 }
+            if Self.level(Self.island.terrain, round: at, facing: facing, among: Self.island.obstacles, kind: Self.kind) != nil { levels += 1 }
         }
         #expect(all > 200 && slopes > 80)
         #expect(Double(holes) > 0.93 * Double(all), "\(holes) of \(all)")
@@ -505,7 +515,7 @@ struct DiggingRulesTests {
             var terrain = Self.island.terrain, at = start.at
             for go in 0..<7 {
                 let facing = random.nextDouble() * 2 * .pi, isLevel = n % 3 == 2 && go % 3 == 2
-                let dig = isLevel ? DiggingRules.level(round: at, facing: facing, on: terrain, among: Self.island.obstacles, kind: Self.kind)
+                let dig = isLevel ? Self.level(terrain, round: at, facing: facing, among: Self.island.obstacles, kind: Self.kind)
                                   : DiggingRules.hole(from: at, facing: facing, on: terrain, among: Self.island.obstacles, kind: Self.kind)
                 guard let dig, let last = dig.strokes.last else { continue }
                 goes += 1

@@ -164,7 +164,7 @@ struct IslandDiggingTests: DrivesAnIsland {
     @Test func theEarthIsAlwaysSomewhere() throws {
         let one = try worker(), before = one.ground
         one.engine.ask(.dig)
-        var was = (out: 0.0, down: 0.0), last: [SIMD3<Double>] = [], wrong: [String] = [], thrown = 0, landed = 0, longest = 0.0, hit = 0
+        var was = (out: 0.0, down: 0.0), last: [SIMD3<Double>] = [], wrong: [String] = [], thrown = 0, longest = 0.0, hit = 0
         let (hits, _) = try one.work { n in
             if one.player.heard.hasStruck { hit = n }
             let now = moved(before, one.ground, round: one.place), loads = one.spadework.loads
@@ -328,20 +328,28 @@ struct IslandDiggingTests: DrivesAnIsland {
     // MARK: - When they can
 
     /// They need the spade for it, both hands, and to stand still, and there has to be ground that can be dug.
-    @Test func whatItTakes() throws {
+    @Test func whatItTakes() async throws {
         let one = try worker()
-        #expect(one.engine.canDig && !one.engine.canLevel, "\(one.engine.canDig) \(one.engine.canLevel)")
+        let both = Offer(tap: .dig, hold: .level)
+        #expect(one.engine.spade.offer == both && one.engine.spade.notLevelled == .already, "\(one.engine.spade)")
         one.engine.write { $0.input = SIMD2(0, 1) }
         one.isle.wait(0.5) { false }
-        #expect(!one.engine.canDig, "they walk")
+        #expect(one.engine.spade.offer == .nothing, "they walk")
         one.engine.write { $0.input = .zero }
         one.isle.wait(1) { false }
-        #expect(one.engine.canDig)
+        #expect(one.engine.spade.offer == both)
         one.engine.ask(.dig)
         for _ in 0..<3 { one.isle.frame() }
-        #expect(!one.engine.canDig && one.player.isDigging, "they are at it")
+        #expect(one.engine.spade.offer == .nothing && one.player.isDigging, "they are at it")
+        await landed()
+        #expect(one.heard.last.aim == .none, "both hands are at the spade")
+        #expect(one.heard.last.offer == Offer(tap: .stop) && one.heard.last.spade == .nothing)
         try one.work()
         one.isle.wait(0.3) { false }
+        await landed()
+        #expect(one.heard.last.aim == .atHand && one.heard.last.spade == Offer(hold: .level))
+        // From there it does not get any deeper. But it can be filled again.
+        #expect(one.engine.spade.offer == Offer(hold: .level) && one.engine.spade.notLevelled == nil, "\(one.engine.spade)")
         // In the sea there is nothing to dig.
         let terrain = one.ground, landing = SIMD2(terrain.landing.x, terrain.landing.z), low = terrain.definition.seaLevel - 0.3
         var sea: SIMD2<Double>?
@@ -350,13 +358,47 @@ struct IslandDiggingTests: DrivesAnIsland {
             if terrain.height(atX: spot.x, z: spot.y) < low { sea = spot }
         }
         one.stand(at: try #require(sea), 0)
-        #expect(!one.engine.canDig, "they stand in the sea")
+        #expect(one.engine.spade.offer == .nothing, "they stand in the sea")
+    }
+
+    /// The button is about where they look now. Beside a rock there is a hole to be dug on the one side and none on the other.
+    @Test func whatCanBeDoneIsAboutWhereTheyLook() throws {
+        let one = try worker(), terrain = one.ground, cover = GroundCover.load(for: terrain, from: .module), landing = SIMD2(terrain.landing.x, terrain.landing.z)
+        func isAHole(_ at: SIMD2<Double>, _ facing: Double) -> Bool {
+            DiggingRules.hole(from: at, facing: facing, on: terrain, among: one.engine.obstacles) { cover?.kind(atX: $0, z: $1, on: terrain) ?? .water } != nil
+        }
+        var place: (at: SIMD2<Double>, facing: Double)?
+        for n in 0..<6000 where place == nil {
+            let way = Double(n) * 0.5, at = landing + SIMD2(sin(way), cos(way)) * (6 + Double(n) * 0.02)
+            guard ShelterRules.canBe(at, on: terrain, among: one.engine.obstacles), !one.engine.forage.contains(where: { hypot($0.x - at.x, $0.z - at.y) < 5 }),
+                  let facing = [0, 1.6, 3.2, 4.8].first(where: { isAHole(at, $0) && !isAHole(at, $0 + .pi) }) else { continue }
+            place = (at, facing)
+        }
+        let there = try #require(place)
+        one.stand(at: there.at, there.facing)
+        #expect(one.engine.spade.offer.tap == .dig)
+        for (turn, tap) in [(Double.pi, nil), (0, ContextualAction.dig)] {
+            one.look(there.facing + turn)
+            one.isle.wait(1.2) { false }
+            #expect(one.engine.spade.offer.tap == tap, "\(turn)")
+        }
+    }
+
+    /// And about what is there by now, also for whoever has not moved since.
+    @Test func whatCanBeDoneIsAskedAgain() throws {
+        let one = try worker(slope: 0.18...0.3)
+        one.isle.wait(0.3) { false }
+        #expect(one.engine.spade.offer.hold == .level && one.engine.spade.notLevelled == nil)
+        let before = one.ground, dig = try DiggingRules.level(round: one.isle.place, facing: 0, on: before, among: .none) { _, _ in .grass }.get()
+        one.engine.reshape(to: dig.earth(before.earth, after: dig.strokes.count))
+        one.isle.wait(0.7) { false }
+        #expect(one.engine.spade.notLevelled == .already)
     }
 
     /// Without one there is nothing to be asked for, and nothing comes of it.
     @Test func withoutASpadeTheyDoNotDig() throws {
         let one = try worker(tools: [.axe, .spear])
-        #expect(!one.engine.canDig)
+        #expect(one.engine.spade.offer == .nothing)
         one.engine.ask(.dig)
         one.isle.wait(1) { false }
         #expect(one.player.errands.isEmpty && one.ground.earth == Earthwork())
@@ -365,11 +407,48 @@ struct IslandDiggingTests: DrivesAnIsland {
     /// On a slope it can be made level. Once it is there is nothing left of that to be done.
     @Test func onASlopeItCanBeMadeLevel() throws {
         let one = try worker(slope: 0.18...0.3)
-        #expect(one.engine.canLevel)
+        #expect(one.engine.spade.offer.hold == .level && one.engine.spade.notLevelled == nil)
         one.engine.ask(.level)
         try one.work(60)
         one.stand(at: one.place, one.facing)
-        #expect(!one.engine.canLevel)
+        #expect(one.engine.spade.notLevelled == .already)
+        one.engine.ask(.level)
+        one.isle.wait(1) { false }
+        #expect(one.player.errands.isEmpty, "there is nothing left of that to be done")
+    }
+
+    /// **While they lean on the button, a ring on the ground shows how much of it that is.** Nothing else has one then, whatever there is on the other button.
+    @Test func aRingShowsWhatWillBeLevel() throws {
+        let one = try worker(slope: 0.18...0.3)
+        let marks = try #require(one.engine.scene.rootNode.childNodes.compactMap { $0 as? Marks }.first), ring = marks.ring
+        one.isle.wait(0.5) { false }
+        #expect(ring.opacity < 0.02)
+        one.engine.write { $0.held = .level }
+        one.isle.wait(0.8) { false }
+        #expect(ring.opacity > 0.9)
+        let hoop = try #require(ring.geometry?.sources(for: .vertex).first), points = hoop.places, far = points.map { simd_distance(SIMD2(Double($0.x), Double($0.z)), one.isle.place) }
+        #expect(abs(far.min()! - DiggingRules.round) < 0.1 && abs(far.max()! - DiggingRules.round) < 0.1, "\(far.min()!) … \(far.max()!)")
+        let ground = one.ground, over = points.map { Double($0.y) - ground.height(atX: Double($0.x), z: Double($0.z)) }
+        #expect(over.min()! > 0.02 && over.max()! < 0.12, "\(over.min()!) … \(over.max()!)")
+        one.engine.write { $0.held = nil }
+        one.isle.wait(1) { false }
+        #expect(ring.opacity < 0.02)
+        // It is on the button of the spade that they lean, and what the other one can be held for is not what they mean.
+        one.engine.write { $0.held = .putOut(UUID(), isOut: false) }
+        one.isle.wait(0.5) { false }
+        #expect(ring.opacity < 0.02)
+    }
+
+    /// It is there before anybody looks, once: or the first stroke is what the picture stands still for.
+    @Test func theEarthIsMadeReadyBeforeAnybodyLooks() throws {
+        let camp = try camp(with: .none, tools: [.spade]), terrain = try island(), engine = makeEngine(terrain, camp: camp, isDressed: true), forage = engine.forage, isle = try Isle(engine, terrain, forage, isShown: false)
+        var seen: [Bool] = []
+        for _ in 0..<(IslandEngine.framesUnseen + 3) {
+            isle.frame()
+            seen.append(engine.spadework.spadefuls.allSatisfy { !$0.node.isHidden && $0.node.parent != nil && $0.node.opacity > 0 })
+        }
+        #expect(seen.prefix(IslandEngine.framesUnseen - 1).allSatisfy { $0 }, "\(seen)")
+        #expect(engine.spadework.spadefuls.allSatisfy { $0.node.isHidden })
     }
 
     // MARK: - What is told of it

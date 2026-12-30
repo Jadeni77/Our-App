@@ -49,6 +49,12 @@ final class Spadeful {
         say(speed: SIMD3<Float>(load.speed), after: Float(seconds))
     }
 
+    /// To be seen there, for as long as nobody looks: see `IslandEngine.framesUnseen`.
+    func rehearse(at place: SIMD3<Float>) {
+        lie(on: matrix_identity_float4x4, 1)
+        node.simdWorldPosition = place
+    }
+
     func hide() {
         (much, isInTheAir) = (0, false)
         node.isHidden = true

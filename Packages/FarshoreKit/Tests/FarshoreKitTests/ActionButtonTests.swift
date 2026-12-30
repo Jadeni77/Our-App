@@ -1,3 +1,4 @@
+import simd
 import SwiftUI
 import Testing
 import UIKit
@@ -48,6 +49,16 @@ struct ActionButtonTests {
         let both = Offer(tap: .make(.axe), hold: .buildFire)
         #expect(note(both, carried: FireRules.price) == "farshore.action.buildFire.hold" && note(both, isDown: true, carried: FireRules.price) == "!farshore.action.buildFire.hold")
         #expect(note(both, carried: Tool.axe.price) == nil && note(both, isDown: true, carried: Tool.axe.price) == nil)
+    }
+
+    /// A fire can go down almost anywhere. By day the offer is only there, and what one of their tools has to say for itself is no reason to say more.
+    @Test func aFireIsOfferedWithoutAWord() throws {
+        func isQuiet(_ reply: Game.Reply?, hour: Double = 0.3, warmth: Double = 1, isDown: Bool = false, _ offer: Offer = Offer(hold: .buildFire)) -> Bool {
+            ActionButton.isQuiet(offer, IslandReport(needs: SurvivalState(warmth: warmth, water: 1, food: 1), hour: hour), reply: reply, isDown: isDown)
+        }
+        #expect(isQuiet(nil) && isQuiet(.aim) && isQuiet(.level(nil)) && isQuiet(.level(.already)))
+        #expect(!isQuiet(.hold) && !isQuiet(.missing(.wood)))
+        #expect(!isQuiet(nil, hour: 0.8) && !isQuiet(nil, warmth: 0.5) && !isQuiet(nil, isDown: true) && !isQuiet(nil, Offer(tap: .takeBack, hold: .buildFire)))
     }
 
     // MARK: - A finger on it
@@ -132,8 +143,8 @@ struct ActionButtonTests {
 
         /// It is there at once. Whoever waited for the next picture would let all the other tests
         /// go first that are waiting for the main thread, and the button before it would be gone.
-        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none) {
-            game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), aim: aim, isPlaying: true, isDrawn: true))
+        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none, spade: Offer = .nothing) {
+            game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), spade: spade, aim: aim, isPlaying: true, isDrawn: true))
             window.rootViewController?.view.setNeedsLayout()
             window.layoutIfNeeded()
         }
@@ -223,6 +234,72 @@ struct ActionButtonTests {
         glass.show(Offer(hold: .buildFire))
         #expect(await eventually { glass.asked == [.aim, .lower] })
         #expect(!glass.game.isAiming)
+    }
+
+    // MARK: - Their spade
+
+    /// **Three buttons, and each has its place.** The one of their spade is where it is whether they have a spear or not, and on the side of the thumb.
+    @Test func theirSpadeHasAPlaceOfItsOwn() async throws {
+        let onSoil = Offer(tap: .dig, hold: .level)
+        for isLeftHanded in [false, true] {
+            let glass = try Glass(Offer(hold: .buildFire), pace: 5000)
+            glass.game.settings.isLeftHanded = isLeftHanded
+            /// Where they are when nothing moves any more, from left to right.
+            func places(_ many: Int) async -> [CGRect] {
+                var last: [CGRect] = []
+                for _ in 0..<80 {
+                    let now = glass.pads.map { $0.convert($0.bounds, to: glass.window) }.sorted { $0.midX < $1.midX }
+                    // They come in smaller than they are.
+                    if now.count == many, now == last, now.allSatisfy({ $0.width >= Theme.touch }) { break }
+                    last = now
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+                return last
+            }
+            glass.show(Offer(hold: .buildFire), .atHand, spade: onSoil)
+            let all = await places(3)
+            try #require(all.count == 3, "\(all)")
+            for (n, place) in all.enumerated() {
+                #expect(glass.window.bounds.contains(place) && place.width >= Theme.touch, "\(place)")
+                for other in all.dropFirst(n + 1) { #expect(!place.insetBy(dx: -8, dy: -8).intersects(other), "\(place) and \(other)") }
+            }
+            let spade = try #require(isLeftHanded ? all.last : all.first)
+            glass.show(Offer(hold: .buildFire), spade: onSoil)
+            let two = await places(2), alone = try #require(isLeftHanded ? two.last : two.first)
+            #expect(simd_distance(SIMD2(alone.midX, alone.midY), SIMD2(spade.midX, spade.midY)) < 1, "\(spade), and without a spear \(alone)")
+        }
+    }
+
+    /// A finger that leaves it has asked for a hole, and one that is taken away for nothing.
+    @Test func aFingerOnTheirSpade() async throws {
+        let onSoil = Offer(tap: .dig, hold: .level)
+        for isTaken in [false, true] {
+            let glass = try Glass(.nothing, pace: 5000)
+            glass.show(.nothing, spade: onSoil)
+            let pad = try #require(glass.pads.first), finger = Finger()
+            finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
+            pad.touchesBegan([finger], with: nil)
+            #expect(glass.asked.isEmpty)
+            isTaken ? pad.touchesCancelled([finger], with: nil) : pad.touchesEnded([finger], with: nil)
+            #expect(glass.asked == (isTaken ? [] : [.dig]))
+        }
+        // They walk off with a finger on it.
+        let glass = try Glass(.nothing, pace: 0.2)
+        glass.show(.nothing, spade: onSoil)
+        glass.press(try #require(glass.pads.first))
+        #expect(await eventually { glass.game.isHolding })
+        glass.show(.nothing)
+        #expect(await eventually { glass.pads.isEmpty })
+        #expect(!glass.game.isHolding && glass.asked.isEmpty)
+    }
+
+    /// Beside their tools there is nothing to be read until there is a finger on one of them.
+    @Test func whatIsSaidBesideTheirTools() {
+        func note(_ reply: Game.Reply? = nil, isOnTheSpade: Bool = false) -> String? { ToolButtons.note(reply: reply, isOnTheSpade: isOnTheSpade) }
+        #expect(note() == nil && note(.hold) == nil && note(.missing(.wood)) == nil)
+        #expect(note(.aim) == "farshore.action.hold" && note(.level(nil)) == "farshore.action.hold")
+        #expect(note(isOnTheSpade: true) == "farshore.action.level.hold")
+        #expect(note(.level(.already), isOnTheSpade: true) == "farshore.level.already" && note(.level(.impossible)) == "farshore.level.impossible")
     }
 
     /// A button that goes while they lean on it lets go. What they had begun is not done after it

@@ -26,6 +26,8 @@ struct IslandReport: Equatable, Sendable {
     /// How many times they have struck a tree since the island was there, and pushed their spade into the ground, how many trees have hit
     /// that, and how many logs that they had on their shoulder: one more is something to be felt.
     var strokes = 0, digs = 0, falls = 0, thuds = 0
+    /// What their spade is good for where they stand, on a button of its own. And why the ground is not made level there, if it is not.
+    var spade = Offer.nothing, notLevelled: DiggingRules.NotLevelled?
     /// What there is to be done with their spear, and how many animals it has hit since the island was there.
     var aim = Aim.none, hits = 0
     enum Aim: Equatable, Sendable {
@@ -54,6 +56,14 @@ struct IslandReport: Equatable, Sendable {
     var isDrawn = false
     /// How finely it can be drawn and still keep up — see `FrameGovernor`.
     var sharpness = 1.0
+
+    /// What is on the button now that this is on. Their spade has one of its own.
+    func offer(beside action: ContextualAction) -> Offer {
+        switch action {
+        case .dig, .level: return spade
+        default: return offer
+        }
+    }
 
     static func rounded(_ needs: SurvivalState) -> SurvivalState {
         // Up, so that the last hundredth is not mistaken for nothing: nothing
@@ -150,8 +160,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var pitch: Double = FollowCamera.restingPitch
         /// Whether a finger is still turning the view, or has let it go.
         var isLooking = false
-        /// Whether they are leaning on a button that has to be held.
-        var isHolding = false
+        /// What they are leaning on a button for, if that has to be held.
+        var held: ContextualAction?
         /// What the camera is there to show, and how long to take getting there.
         var framing = Cinema.Framing.follow
         var glide = 0.0
@@ -868,7 +878,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Whether they could aim it now. That takes hands, and nothing in them that they need both for.
     private var canAim: Bool {
-        atHand.contains(.spear) && player.person?.hands != nil && !player.isHauling && !player.isFelling && night == nil && player.errands.allSatisfy { $0.bed == nil }
+        atHand.contains(.spear) && player.person?.hands != nil && !player.isHauling && !player.isFelling && !player.isDigging && night == nil && player.errands.allSatisfy { $0.bed == nil }
     }
 
     /// Where it is to be looked for.
@@ -934,7 +944,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private var hole: Dig? {
         DiggingRules.hole(from: SIMD2(player.worldX, player.worldZ), facing: look.heading, on: terrain, among: solid, besides: rooted, kind: kind)
     }
-    private var level: Dig? {
+    private var level: Result<Dig, DiggingRules.NotLevelled> {
         DiggingRules.level(round: SIMD2(player.worldX, player.worldZ), facing: look.heading, on: terrain, among: solid, besides: rooted, kind: kind)
     }
 
@@ -943,8 +953,23 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isDigging && !player.isToThrow && night == nil
             && player.errands.allSatisfy { $0.bed == nil } && !spadework.isAtWork
     }
-    var canDig: Bool { isFreeToDig && hole != nil }
-    var canLevel: Bool { isFreeToDig && level != nil }
+
+    /// What there is to be done with it where they stand, for whoever has a thumb to do it with, and what keeps them from making it level there.
+    private(set) var spade: (offer: Offer, notLevelled: DiggingRules.NotLevelled?) = (.nothing, nil)
+    /// Where that was, and for how long it still holds. It takes some working out, and mostly they only stand there: so it is only asked again when they look
+    /// somewhere else, and now and then for what may have changed round them.
+    private var spaded: (at: SIMD2<Double>, heading: Double, left: Double)?
+    private func seeToTheSpade(_ dt: Double) {
+        guard isFreeToDig else { (spade, spaded) = ((.nothing, nil), nil); return }
+        let here = SIMD2(player.worldX, player.worldZ)
+        if let last = spaded, simd_distance(last.at, here) < 0.02, abs(last.heading - look.heading) < 0.05, last.left > dt { spaded?.left -= dt; return }
+        spaded = (here, look.heading, 0.5)
+        let isAHole = hole != nil
+        switch level {
+        case .success: spade = (Offer(tap: isAHole ? .dig : nil, hold: .level), nil)
+        case .failure(let why): spade = isAHole ? (Offer(tap: .dig, hold: .level), why) : (.nothing, nil)
+        }
+    }
 
     /// The player asked for that.
     private func dig(_ what: Dig?) {
@@ -954,6 +979,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// What has become of the ground since the last picture.
     private func dig(_ dt: Double, _ now: Date) {
+        // Out of the way before anybody is shown one: see `framesUnseen`.
+        if framesDrawn == Self.framesUnseen { spadework.spadefuls.forEach { $0.hide() } }
         let events = spadework.step(dt, player, on: terrain) { earth, cells in written("the ground") { try $0.dig(earth, at: cells, worldID: $1, now: now) } }
         for event in events {
             switch event {
@@ -1522,6 +1549,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             fauna.shells?.rehearse(at: place)
             fauna.furs?.rehearse(at: place)
             spearing.thrown.rehearse(at: place)
+            spadework.spadefuls.forEach { $0.rehearse(at: place) }
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
         guard cinema.isPlaying else { return camera.show(shot.clear(of: terrain)) }
@@ -1580,6 +1608,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         if stage["carve"] == 1, player.errands.isEmpty, case .takeMeat(let id)? = offer.tap { ask(.takeMeat(id)) }
         if stage["catch"] == 1, player.errands.isEmpty, case .takeWhole(let one)? = offer.tap { ask(.takeWhole(one)) }
+        if stage["dig"] == 1, spade.offer.tap == .dig { ask(.dig) }
+        if stage["level"] == 1, spade.offer.hold == .level, spade.notLevelled == nil { ask(.level) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1587,7 +1617,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         inbox.heading = stage["heading"] ?? inbox.heading
         inbox.pitch = stage["pitch"] ?? inbox.pitch
         if let walk = stage["walk"] { inbox.input = SIMD2(0, walk) }
-        if stage["hold"] != nil { inbox.isHolding = true }
+        if let hold = stage["hold"] { inbox.held = hold == 2 ? spade.offer.hold : offer.hold }
     }
     /// They stand so many metres from the nearest of those places, and look at it, or past it.
     private func visit(_ places: [SIMD2<Double>], _ away: Double, _ stage: Stage) {
@@ -1705,12 +1735,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         light(hour, seen, seconds: time - began, dt: dt, spent: spent)
         live(hour, dt)
         sound(hour, seen)
-        let offer = isPlaying ? offer : .nothing
+        let offer = isPlaying ? offer : .nothing, isHolding = inbox.held != nil && inbox.held == offer.hold
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
-                   prey: prey, whole: whole?.spot, spear: lostSpear, isHolding: inbox.isHolding,
+                   prey: prey, whole: whole?.spot, spear: lostSpear, isHolding: isHolding, level: isPlaying && inbox.held == .level ? SIMD2(player.worldX, player.worldZ) : nil,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
-            let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: inbox.isHolding, at: site) : []
+            let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: isHolding, at: site) : []
             woodcutting.nodes.outlines.show(outlines, light: atmosphere.state.onTheGround, dt)
         }
         if let mouth = player.person?.mouth {
@@ -1722,10 +1752,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         framesDrawn += 1
         governor.expect(1 / Double(inbox.framesPerSecond))
         if framesDrawn > 60 { governor.note(frame: elapsed) }
+        seeToTheSpade(dt)
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
                           carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor ?? (hasNoRoomForMeat ? .meat : nil) : nil, isFireLow: isPlaying && isFireLow,
-                          hasDropped: dropped != nil, strokes: strokes, digs: digs, falls: falls, thuds: thuds, aim: isPlaying ? aim : .none, hits: hits,
+                          hasDropped: dropped != nil, strokes: strokes, digs: digs, falls: falls, thuds: thuds,
+                          spade: isPlaying ? spade.offer : .nothing, notLevelled: isPlaying ? spade.notLevelled : nil, aim: isPlaying ? aim : .none, hits: hits,
                           awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: dark > 0,
                           isHomeAShelter: { if case .shelter = home { true } else { false } }(),
                           hour: (hour * 400).rounded(.down) / 400,
@@ -1841,7 +1873,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .putOut(let fire): putOut(fire, now: now)
             case .make(let tool): make(tool, now: now)
             case .dig: dig(hole)
-            case .level: dig(level)
+            case .level: dig(try? level.get())
             case .cutDown(let tree): cutDown(tree)
             case .stop: player.stop()
             case .lift(let log): lift(log)

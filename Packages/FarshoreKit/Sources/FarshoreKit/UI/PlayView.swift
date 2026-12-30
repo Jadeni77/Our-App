@@ -49,18 +49,18 @@ struct PlayView: View {
                 }
             }
             .padding(.horizontal, 30)
-            .padding(.bottom, 20 + ActionButton.size + 18 + (game.island.aim == .none ? 0 : SpearButton.size + 14))
+            // Over whatever there can be under it. The button of their spade comes and goes with every step.
+            .padding(.bottom, 20 + ActionButton.size + 18 + (game.island.aim == .none && !game.island.tools.contains(.spade) ? 0 : ToolButtons.size + 14))
             .allowsHitTesting(false)
             .animation(.easeInOut(duration: 0.35), value: game.isPackShown)
 
             ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
                 Color.clear
-                if game.island.aim != .none { SpearButton(game: game, isLeftHanded: isLeftHanded).transition(.scale(scale: 0.7).combined(with: .opacity)) }
+                ToolButtons(game: game, isLeftHanded: isLeftHanded)
             }
-            // Its middle is over the middle of the other one.
-            .padding(.horizontal, 22 + (ActionButton.size - SpearButton.size) / 2)
+            // The middle of the outer one is over the middle of the big one.
+            .padding(.horizontal, 22 + (ActionButton.size - ToolButtons.size) / 2)
             .padding(.bottom, 20 + ActionButton.size + 12)
-            .animation(.spring(duration: 0.32, bounce: 0.25), value: game.island.aim == .none)
 
             if case .aims(let isReady, let isOnQuarry) = game.island.aim {
                 AimDot(isReady: isReady, isOnQuarry: isOnQuarry).ignoresSafeArea().transition(.opacity).allowsHitTesting(false)
@@ -206,6 +206,7 @@ struct LessonCard: View {
         case .fire: Campfire(isLine: true).frame(width: 46)
         case .axe: StoneAxe().stroke(lineWidth: 1).aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .spear: StoneSpear().stroke(lineWidth: 1).aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 62).rotationEffect(.degrees(42))
+        case .spade: StoneSpade().stroke(lineWidth: 1).aspectRatio(StoneSpade.shape, contentMode: .fit).frame(height: 56).rotationEffect(.degrees(28))
         case .meat: Haunch().stroke(lineWidth: 1).aspectRatio(Haunch.shape, contentMode: .fit).frame(width: 54).rotationEffect(.degrees(32))
         case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)
         default: symbol("drop")

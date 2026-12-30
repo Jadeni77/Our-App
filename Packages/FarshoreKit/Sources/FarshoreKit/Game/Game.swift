@@ -55,9 +55,11 @@ final class Game {
     }
     /// Whether everything is dark, while the scene behind it is changed.
     private(set) var isDark = false
-    /// Whether they are leaning on a button that has to be held, and have been for long
-    /// enough to mean it.
-    private(set) var isHolding = false
+    /// What they are leaning on a button for, once they have been for long enough to mean it.
+    private(set) var heldFor: ContextualAction?
+    var isHolding: Bool { heldFor != nil }
+    /// Whether it is the button with that on it.
+    func isHolding(_ offer: Offer) -> Bool { heldFor != nil && heldFor == offer.hold }
     /// Whether a finger is on their spear: see `aim`.
     private(set) var isAiming = false
     /// What the button has to say for itself, for a moment after a press that did nothing.
@@ -67,10 +69,20 @@ final class Game {
         case aim
         /// It has to be held, and was let go of.
         case hold
+        /// The same for the button of their spade, if they were to make the ground level. Or why it cannot be done there.
+        case level(DiggingRules.NotLevelled?)
         /// There is too little of something for it.
         case missing(Missing)
         /// They would only lie awake.
         case awake(SleepRules.Awake)
+
+        /// Whether it is said beside one of the buttons that their tools have.
+        var isAboutATool: Bool {
+            switch self {
+            case .aim, .level: return true
+            case .hold, .missing, .awake: return false
+            }
+        }
 
         enum Missing: String, CaseIterable {
             case wood, stone, both
@@ -250,9 +262,9 @@ final class Game {
             card = lesson
             letGo()
         }
-        // What it says is about what is on it. Their spear has a button of its own.
-        if news.offer != before.offer, reply != .aim, !isRehearsing { reply = nil }
-        goOnHolding(for: news.offer)
+        // What it says is about what is on it. Their tools have buttons of their own.
+        if news.offer != before.offer, reply?.isAboutATool != true, !isRehearsing { reply = nil }
+        goOnHolding(for: news)
         if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
         listenToHeart()
     }
@@ -488,7 +500,8 @@ final class Game {
 
     /// With the finger on it something else has come to be on the button. What is not there any more is not held for, and what can be held for only
     /// now begins to count.
-    private func goOnHolding(for offer: Offer) {
+    private func goOnHolding(for news: IslandReport) {
+        guard let offer = (held ?? tapped).map(news.offer) else { return }
         if let held, offer.hold != held {
             let tapped = tapped
             letGoOfTheButton()
@@ -501,7 +514,7 @@ final class Game {
     private func count(_ held: ContextualAction) {
         if tapped == nil {
             guard !refuses(held) else { return }
-            hold(true)
+            hold(for: held)
         }
         haptics.play(.light)
         self.held = held
@@ -510,23 +523,24 @@ final class Game {
                 try? await Task.sleep(for: .seconds(Self.tapping * pace))
                 guard let self, !Task.isCancelled else { return }
                 self.tapped = nil
+                guard !refuses(held) else { (holdTask, self.held) = (nil, nil); return }
                 haptics.play(.light)
-                hold(true)
+                hold(for: held)
             }
             try? await Task.sleep(for: .seconds(Self.holding * pace))
             guard let self, !Task.isCancelled else { return }
             (holdTask, self.held) = (nil, nil)
             press(held)
-            hold(false)
+            hold(for: nil)
         }
     }
 
     /// It leaves again. That was a tap, if it could have been one and was as short as one;
     /// if not, it was too soon for anything to have been done.
     func lift() {
-        let tapped = tapped
+        let tapped = tapped, held = held
         guard letGoOfTheButton() else { return }
-        if let tapped { press(tapped) } else { answer(.hold) }
+        if let tapped { press(tapped) } else { answer(held == .level ? .level(nil) : .hold) }
     }
 
     /// Whatever it had begun is not done.
@@ -537,13 +551,13 @@ final class Game {
         guard holdTask != nil || tapped != nil else { return false }
         holdTask?.cancel()
         (holdTask, tapped, held) = (nil, nil, nil)
-        hold(false)
+        hold(for: nil)
         return true
     }
 
-    private func hold(_ isDown: Bool) {
-        isHolding = isDown
-        engine?.write { $0.isHolding = isDown }
+    private func hold(for held: ContextualAction?) {
+        heldFor = held
+        engine?.write { $0.held = held }
     }
 
     /// The button. **What was on it goes with the press** — see
@@ -611,6 +625,12 @@ final class Game {
         case .getUp:
             haptics.play(.light)
             ask(.getUp)
+        case .dig:
+            haptics.play(.done)
+            ask(.dig)
+        case .level:
+            haptics.play(.heavy)
+            ask(.level)
         }
     }
 
@@ -623,6 +643,7 @@ final class Game {
     }
     private func whyNot(_ action: ContextualAction) -> Reply? {
         if case .sleep = action, let awake = island.awake { return .awake(awake) }
+        if case .level = action, let why = island.notLevelled { return .level(why) }
         return Reply.Missing(for: action.price, of: island.carried).map(Reply.missing)
     }
 
@@ -846,11 +867,12 @@ final class Game {
             case "warmth": card = .warmth
             case "fire": card = .fire
             case "axe": card = .axe
+            case "spade": card = .spade
             case "shelter": card = .shelter
             case "out": isOut = true
             default: break
             }
-            if let said = stage.word("reply") { reply = Reply.Missing(rawValue: said).map(Reply.missing) ?? .hold }
+            if let said = stage.word("reply") { reply = Reply.Missing(rawValue: said).map(Reply.missing) ?? DiggingRules.NotLevelled(rawValue: said).map(Reply.level) ?? .hold }
             hint = stage.word("hint").flatMap(Lesson.init)
             moment = stage.word("moment").flatMap(Moment.init)
         }

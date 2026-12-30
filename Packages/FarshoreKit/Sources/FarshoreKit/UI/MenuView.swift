@@ -169,6 +169,10 @@ struct PauseView: View {
                         StoneSpear().aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 27).rotationEffect(.degrees(24)).padding(.trailing, 4)
                             .accessibilityElement().accessibilityLabel(Text("farshore.pack.spear", bundle: .module))
                     }
+                    if game.island.tools.contains(.spade) {
+                        StoneSpade().aspectRatio(StoneSpade.shape, contentMode: .fit).frame(height: 25).rotationEffect(.degrees(24)).padding(.trailing, 4)
+                            .accessibilityElement().accessibilityLabel(Text("farshore.pack.spade", bundle: .module))
+                    }
                     StockRow(game.island.carried)
                 }
                 .opacity(0.9).padding(.top, 4)

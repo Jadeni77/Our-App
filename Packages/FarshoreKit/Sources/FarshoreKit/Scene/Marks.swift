@@ -8,7 +8,8 @@ import UIKit
 /// which; and, only while the button
 /// is being held, a ring on the ground where a fire would go or round the one
 /// that would go out. A fire is one of three there will ever be. It should not
-/// be a surprise where it lands.
+/// be a surprise where it lands. Round somebody who is about to make the ground level there
+/// is a bigger one: that much of it.
 ///
 /// And what you left where you fell has a sign over it, from wherever on the island you
 /// are. You did not choose the place, and it was dark. Your spear has one as well, where it has come down.
@@ -19,7 +20,7 @@ final class Marks: SCNNode {
     let spear = SCNNode()
     private let glow: SCNMaterial
     private var seen = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
-    private var ringed: SIMD2<Double>?
+    private var ringed: (at: SIMD2<Double>, far: Double)?
 
     /// Metres above the ground, over each kind of thing.
     private static func height(over kind: ForagePoint.Kind) -> Double {
@@ -68,12 +69,13 @@ final class Marks: SCNNode {
     ///   - prey: the deer that lies there.
     ///   - whole: where the animal is that they could carry off.
     ///   - spear: where theirs is, if that is not on them: the middle of it, and how high its upper end is.
+    ///   - level: where they stand who are about to make the ground round them level.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
     func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, log: (at: SIMD2<Double>, thick: Double)? = nil, dropped: SIMD2<Double>? = nil,
-              prey: Prey? = nil, whole: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool,
+              prey: Prey? = nil, whole: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool, level: SIMD2<Double>? = nil,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
-        var around: SIMD2<Double>?
+        var around: (at: SIMD2<Double>, far: Double)?
         func hang(_ node: SCNNode, _ height: Double, over at: SIMD2<Double>) {
             node.simdPosition = SIMD3(Float(at.x), Float(ground(at.x, at.y) + height), Float(at.y))
         }
@@ -90,7 +92,7 @@ final class Marks: SCNNode {
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
         case .takeSpear: about = lying.map { (SIMD2($0.x, $0.z), $0.y - ground($0.x, $0.z) + Self.overASpear.glint) }
         // And of a shelter there is more to be seen than a light: see `Outlines`.
-        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, nil: break
+        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, nil: break
         }
         if let about {
             wanted.glint = 1
@@ -108,15 +110,16 @@ final class Marks: SCNNode {
             spear.simdPosition = SIMD3(Float(lying.x), Float(lying.y + Self.overASpear.sign), Float(lying.z))
         }
         switch offer.hold {
-        case .buildFire where isHolding: around = SIMD2(spot.x, spot.z)
-        case .putOut(let id, _) where isHolding: around = fires.first { $0.id == id }.map { SIMD2($0.x, $0.z) }
+        case .buildFire where isHolding: around = (SIMD2(spot.x, spot.z), Self.roundAFire)
+        case .putOut(let id, _) where isHolding: around = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.roundAFire) }
         default: break
         }
+        if let level { around = (level, DiggingRules.round) }
         if let around {
             wanted.ring = 1
-            if ringed.map({ abs($0.x - around.x) + abs($0.y - around.y) > 0.02 }) ?? true {
+            if ringed.map({ $0.far != around.far || simd_distance($0.at, around.at) > 0.02 }) ?? true {
                 ringed = around
-                ring.geometry = Self.band(at: around, ground)
+                ring.geometry = Self.band(at: around.at, around.far, ground)
                 ring.geometry?.firstMaterial = glow
             }
         }
@@ -188,9 +191,11 @@ final class Marks: SCNNode {
         return StoneSpear().path(in: CGRect(x: -wide / 2, y: -long / 2, width: wide, height: long)).applying(CGAffineTransform(translationX: box.midX, y: box.midY).rotated(by: 0.72)).cgPath
     }
 
+    private static let roundAFire = FireKit.radius + 0.12
+
     /// A hoop laid on whatever shape the ground is.
-    private static func band(at middle: SIMD2<Double>, _ ground: (Double, Double) -> Double) -> SCNGeometry {
-        let around = 72, radius = FireKit.radius + 0.12
+    private static func band(at middle: SIMD2<Double>, _ radius: Double, _ ground: (Double, Double) -> Double) -> SCNGeometry {
+        let around = 72
         var points: [SIMD3<Float>] = [], indices: [UInt32] = []
         for i in 0..<around {
             let angle = Double(i) / Double(around) * 2 * .pi
