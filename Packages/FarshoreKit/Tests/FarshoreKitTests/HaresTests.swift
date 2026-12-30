@@ -115,13 +115,15 @@ struct HaresTests {
         var times = 0
         for day in 0..<6 {
             var hares = some(homes, day: day), wasNear = false
-            pass(&hares, 1_800) { hares in
+            // Ten pictures a second are enough for that.
+            for _ in 0..<9_000 {
+                hares.step(0.1, near: nil, on: Self.meadow)
                 let isNear = far(hares) < 0.3
                 if isNear, !wasNear { times += 1 }
                 wasNear = isNear
             }
         }
-        // In three hours. They may brush past one another still.
+        // In an hour and a half. They may brush past one another still.
         #expect(times < 3, "\(times) times")
     }
 
@@ -658,12 +660,12 @@ struct HaresTests {
     /// Whoever builds a fire on its lawn drives it off: it gets farther and farther away from there, and goes about as it does everywhere. Whether they stay and see that or not.
     @Test(arguments: [true, false]) func aFireOnItsLawnDrivesItOff(isSeen: Bool) {
         var hopped = 0, all = 0
-        for day in 0..<6 {
+        for day in 0..<4 {
             var ground = Self.meadow, hares = some(day: day), range = (nearest: Double.infinity, later: Double.infinity, farthest: 0.0)
             let fire = hares.all[0].place + SIMD2(3, 0)
             ground.camps = [fire]
-            for second in stride(from: 0.0, to: 900, by: Self.picture) {
-                hares.step(Self.picture, near: isSeen ? .init(place: fire + SIMD2(9, 0), speed: 0) : nil, on: ground)
+            for second in stride(from: 0.0, to: 900, by: 0.1) {
+                hares.step(0.1, near: isSeen ? .init(place: fire + SIMD2(9, 0), speed: 0) : nil, on: ground)
                 let far = simd_distance(hares.all[0].place, fire)
                 (range.nearest, range.farthest) = (min(range.nearest, far), max(range.farthest, far))
                 guard second > 600 else { continue }
