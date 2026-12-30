@@ -373,21 +373,25 @@ struct HarnessTests {
     }
 
     /// **The spade lies on whatever is under it**, with its stone up behind their left shoulder and the end of it at their right hip: a hand
-    /// gets round it there from below. It is in nothing that they have on, however much that is.
+    /// gets round it there from below. It is in nothing that they have on, however much that is, and only presses against the cloth of a full sack.
     @Test(arguments: Person.Who.allCases, [0, 1, 4, PackRules.most]) func theSpadeIsOnWhatIsThere(_ who: Person.Who, _ many: Int) throws {
         let (person, harness) = try someone(who)
         for (wood, stone, tools) in [(many, 0, [.axe, .spade]), (many, PackRules.most, Set(Tool.allCases))] as [(Int, Int, Set<Tool>)] {
             harness.show(Stock(wood: wood, stone: stone, meat: stone), tools: tools)
             let (foot, along, face, points) = try spade(harness), shoulder = person.bones[try #require(person.figure.bone("R UpperArm"))].simdWorldPosition, left = person.bones[try #require(person.figure.bone("L UpperArm"))].simdWorldPosition
             let grip = foot + along * Harness.low, arm = simd_length(person.figure.bones[try #require(person.figure.bone("R Forearm"))].offset) + simd_length(person.figure.bones[try #require(person.figure.bone("R Hand"))].offset)
-            #expect(grip.x < -0.03 && grip.x > shoulder.x && grip.y < shoulder.y - 0.35 && simd_distance(grip, shoulder) < arm, "\(grip), and their shoulder is at \(shoulder)")
+            // Their palm is farther out than their wrist.
+            #expect(grip.x < -0.03 && grip.x > shoulder.x && grip.y < shoulder.y - 0.35 && simd_distance(grip, shoulder) < arm + 0.07, "\(grip), and their shoulder is at \(shoulder)")
             let stone = foot + along * Spade.head
             #expect(stone.x > 0.10 && stone.x < left.x + 0.12 && stone.y > left.y + 0.2 && face.z < -0.9, "\(stone), and their left shoulder is at \(left). It faces \(face)")
             // What is under it, and what is beside it.
             let on = try posed(try body(person)) + posed(try #require(harness.straps[.sack]))
-            let load = try harness.loads.values.filter { !$0.isHidden }.flatMap { try some($0, every: 1) }, others = try [harness.axe, harness.loop, harness.spear].filter { !$0.isHidden }.flatMap { try some($0, every: 1) }
-            let gaps = [on, load, others].map { all in all.map { gap($0, foot, foot + along * Spade.head) }.min().map { $0 - Spade.thick / 2 } ?? .infinity }
-            #expect(gaps.min()! > -0.001 && min(gaps[0], gaps[1]) < 0.015, "\(who), \(wood) sticks and \(stone) in the sack: \(gaps) m off them, what they carry and what else is there")
+            func all(of load: PackKit.Load) throws -> [SIMD3<Float>] { try harness.loads[load].flatMap { $0.isHidden ? nil : try some($0, every: 1) } ?? [] }
+            let sticks = try all(of: .bundle), sack = try all(of: .sack), others = try [harness.axe, harness.loop, harness.spear].filter { !$0.isHidden }.flatMap { try some($0, every: 1) }
+            let gaps = [on, sticks, others, sack].map { all in all.map { gap($0, foot, foot + along * Spade.head) }.min().map { $0 - Spade.thick / 2 } ?? .infinity }
+            #expect(gaps[..<3].min()! > -0.001 && gaps[3] > -0.02, "\(who), \(wood) sticks: \(gaps) m off them, the sticks, what else is there and the sack")
+            // Without a spear there is room for one under it.
+            #expect(gaps[..<3].min()! < (tools.contains(.spear) ? 0.02 : 0.04), "\(who), \(wood) sticks: \(gaps) m off them, the sticks, what else is there and the sack")
             let off = points.map { point in on.map { simd_distance_squared($0, point) }.min()! }.min()!.squareRoot()
             #expect(off > 0.004, "\(who): some of it is \(off) m off them")
         }

@@ -509,7 +509,7 @@ final class Hands {
         }
         var lean = Lean().toward(needed, bow)
         if let strokes, strokes.tool == .spade {
-            if let ground, let (turn, low) = digging?.lean(at: strokes.beat, ground) { lean = Lean(turn: turn * strokes.body, hips: SIMD3(0, -low * strokes.body, 0)) }
+            if let ground, let (turn, hips) = digging?.lean(at: strokes.beat, ground) { lean = Lean(turn: turn * strokes.body, hips: hips * strokes.body) }
         } else if let strokes, let chopping {
             // If the tree is not quite where it would be best, their hips are over there with it.
             let off = trunk.map { SIMD2($0.at.x, $0.at.z) - chopping.stand(by: $0.thick) } ?? .zero
@@ -653,7 +653,8 @@ final class Hands {
             }
             if let strokes, let own = axe ?? spade {
                 let part = i == 0 ? strokes.right : strokes.left, place: Place = strokes.tool == .spade ? .hip : .pack
-                let on = Spot(hold: hold(arm, on: own, elbow: out(chest, joints, elbow(arm, strokes)), joints), place: i == 0 ? place : nil)
+                // At their hip a spade goes up from their hand nearly the way that their arm comes down.
+                let on = Spot(hold: hold(arm, on: own, bent: place == .hip && i == 0 ? 0.95 : 0.3, elbow: out(chest, joints, elbow(arm, strokes)), joints), place: i == 0 ? place : nil)
                 spot = Spot(hold: way(arm, from: spot, to: on, part, joints), place: part < 0.5 ? spot.place : on.place)
             }
             if i == 0, let cast, let spear {
@@ -736,7 +737,9 @@ final class Hands {
         func over(_ from: Chopping.Held, _ at: SIMD3<Float>, _ way: SIMD3<Float>, _ right: Float) -> Chopping.Held {
             Chopping.Held(grip: hips + out(pelvis, joints, at), turn: simd_quatf(from: from.along, to: simd_normalize(out(pelvis, joints, way))) * from.turn, right: right, left: 0.60)
         }
-        let behind = over(there, SIMD3(-0.32, 0.06, -0.33), SIMD3(-0.05, 0.98, -0.15), Harness.low), beside = over(behind, SIMD3(-0.42, 0.10, 0.02), SIMD3(-0.22, 0.93, 0.28), 0.16)
+        let behind = over(there, SIMD3(-0.32, 0.06, -0.33), SIMD3(-0.05, 0.98, -0.15), Harness.low), isNew = made != nil
+        // One that they have just made has its stone on their left, and goes past in front of their face: farther out.
+        let beside = over(behind, isNew ? SIMD3(-0.46, 0.18, 0.14) : SIMD3(-0.42, 0.10, 0.02), isNew ? SIMD3(-0.12, 0.70, 0.70) : SIMD3(-0.22, 0.93, 0.28), 0.16)
         let spot = SIMD2(Float(sin(DiggingRules.aside)), Float(cos(DiggingRules.aside)))
         let front = made(joints) ?? digging.held(at: strokes.beat, from: hips, to: ground ?? (SIMD3(spot.x, 0, spot.y) * 1.1, SIMD3(spot.x, 0, spot.y) * 2.7))
         let t = strokes.drawn, a = there.toward(behind, t), b = behind.toward(beside, t), c = beside.toward(front, t)
@@ -838,15 +841,16 @@ final class Hands {
 
     /// Round the handle, as far up it as that hand has it. The hand goes on from the forearm as nearly
     /// as a wrist can.
+    /// - Parameter bent: how far back along it their fingers may lie at most, for every bit that they go across it.
     /// - Parameter isOver: with the thumb toward the lower end of it, as whoever throws something long has it over their shoulder.
-    private func hold(_ arm: Arm, on axe: Chopping.Held, isOver: Bool = false, elbow: SIMD3<Float>, _ joints: Figure.Joints) -> Hold {
+    private func hold(_ arm: Arm, on axe: Chopping.Held, isOver: Bool = false, bent: Float = 0.3, elbow: SIMD3<Float>, _ joints: Figure.Joints) -> Hold {
         let isRight = arm.side < 0, spot = axe.at(isRight ? axe.right : axe.left), up = isOver ? -axe.along : axe.along, thumb = up * (isRight ? 1 : -1), shoulder = joints.places[arm.upper]
         let elbow = simd_normalize(elbow)
         var hold = Hold(wrist: spot - simd_normalize(spot - shoulder) * 0.08, turn: joints.turns[arm.hand], elbow: elbow)
         for _ in 0..<3 {
             let upper = joints.turns[figure.bones[arm.upper].parent] * turns(arm, hold, joints)[0], way = simd_normalize(spot - shoulder - upper.act(figure.bones[arm.fore].offset))
             let lean = simd_dot(way, up), across = way - up * lean, long = max(simd_length(across), 1e-3)
-            let fingers = simd_normalize(across / long + up * min(max(lean / long, -0.3), 0.6)), palm = simd_normalize(simd_cross(thumb, fingers))
+            let fingers = simd_normalize(across / long + up * min(max(lean / long, -bent), 0.6)), palm = simd_normalize(simd_cross(thumb, fingers))
             hold = Hold(at: spot, turn: simd_quatf(simd_float3x3(fingers, palm, simd_cross(fingers, palm))), elbow: elbow)
         }
         return hold
@@ -980,7 +984,13 @@ final class Hands {
     }
 
     /// Which way the elbow of the hand points that has it there.
-    private func benched(_ tool: Tool, _ joints: Figure.Joints) -> SIMD3<Float> { out(chest, joints, tool == .axe ? elbow(arms[0], .away(.axe)) : Self.under) }
+    private func benched(_ tool: Tool, _ joints: Figure.Joints) -> SIMD3<Float> {
+        switch tool {
+        case .axe: out(chest, joints, elbow(arms[0], .away(.axe)))
+        case .spear: out(chest, joints, Self.under)
+        case .spade: out(chest, joints, SIMD3(-0.85, -0.60, -0.20))
+        }
+    }
 
     // MARK: - The places
 
@@ -1146,7 +1156,7 @@ final class Hands {
     /// did, and by the time that it is in front of them as it is held there.
     private func inHand(_ tool: Tool, _ now: Double) -> Chopping.Held {
         let axe = bench(tool, joints, now), hold = hold(arms[0], on: axe, isOver: tool == .spear, elbow: benched(tool, joints), joints)
-        return inHand(axe, as: hold, thumb: tool == .axe ? 1 : -1, simd_smoothstep(Float(Making.handle), 0, Float(now)))
+        return inHand(axe, as: hold, thumb: tool == .spear ? -1 : 1, simd_smoothstep(Float(Making.handle), 0, Float(now)))
     }
     /// - Parameter part: how far it is held as it is there, 0 to 1. At nought it goes along the thumb, as anything does that is off their back.
     private func inHand(_ stick: Chopping.Held, as hold: Hold, thumb: Float, _ part: Float) -> Chopping.Held {

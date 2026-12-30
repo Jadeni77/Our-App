@@ -67,7 +67,7 @@ struct Figure {
         let speed: Double
         var hips: [SIMD3<Float>]
         /// Frame by frame, every bone in order.
-        let turns: [simd_quatf]
+        var turns: [simd_quatf]
         let bones: [Bone]
         /// Which of the bones are the feet: `Figure.feet`.
         let feet: [Int]

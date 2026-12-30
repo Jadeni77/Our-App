@@ -138,8 +138,9 @@ final class Person {
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
         guard what != .chop, what != .dig, what != .aim, what != .fetch else {
-            // Whoever still has their spear in their hand goes on with it from there, and does not stop first.
-            if what == .chop || what == .dig || hands?.cast == nil, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
+            // Whoever still has their spear in their hand goes on with it from there, and does not stop first. Nor does anybody who is at it already.
+            let goesOn = what == .chop || what == .dig ? act?.what == what : hands?.cast != nil
+            if !goesOn, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
             act = (what, 0, 0, true)
             hands?.begin(what, in: 0)
             return

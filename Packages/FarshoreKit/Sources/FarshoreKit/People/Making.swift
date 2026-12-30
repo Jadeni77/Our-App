@@ -40,8 +40,10 @@ enum Making {
     /// How long a pole is by then, of all that it will be, and how far up it their hand has it. It is longer than what they have on their
     /// back: they take it where they take any other stick, and it comes out of the bundle as they draw it to the front.
     static func pole(of tool: Tool, at now: Double) -> (long: Float, right: Float) {
-        let part = Float(simd_smoothstep(handle, 0.15, now)), long = tool == .spade ? Spade.stick : Spear.long
-        return (simd_mix(2 * PackKit.half / long, 1, part), simd_mix(PackKit.half + Harness.top.y, measures(of: tool).right, part))
+        // The one gets its stone at the end that they took it by, and the other one below that.
+        let isBelow = tool == .spear, long = isBelow ? Spear.stick : Spade.stick, taken = PackKit.half + (isBelow ? Harness.top.y : -Harness.top.y)
+        let part = Float(simd_smoothstep(handle, 0.15, now))
+        return (simd_mix(2 * PackKit.half / long, 1, part), simd_mix(taken, measures(of: tool).right, part))
     }
 
     /// How far from the middle of the handle the left hand is, in metres: at the stone, then as wide as it can go

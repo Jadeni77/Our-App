@@ -139,12 +139,12 @@ final class Harness {
             return held.inverse * lie
         }
         // Along the sticks and past the sack, on top of everything else. It goes across the lower end of the spear, and lies as if that were always
-        // there: they throw it often enough.
+        // there: they throw it often enough. It leans back a little even with nothing under it, or their head would touch it as they run.
         let end = SIMD3<Float>(shoulder.x + 0.10, shoulder.y - 0.56, 0), rising = simd_normalize(SIMD3<Float>(0.21, 1, 0))
         let hanging = Axe.parts.flatMap(\.points).map { simd_make_float3(there * SIMD4($0, 1)) }, pole = Spear.parts[0].points
         let spades = zip(sticks, spears).map { sticks, spear in
             let across = pole.map { simd_make_float3(held * spear * SIMD4($0, 1)) }
-            var lie = torso.lying(along: rising, at: end + rising * 0.5, wide: 0.022, long: 0.5, over: tied + sticks + hanging + across) { min(max($0 + 0.03, 0), 0.18) }
+            var lie = torso.lying(along: rising, at: end + rising * 0.5, wide: 0.022, long: 0.5, over: tied + sticks + hanging + across) { min(max($0 + 0.03, 0.08), 0.18) }
             lie.columns.3 -= lie.columns.1 * 0.5 + lie.columns.2 * (Spade.thick / 2 + 0.002)
             // The side that earth lies on looks away from them.
             return held.inverse * lie * simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 1, 0)))
