@@ -200,7 +200,7 @@ struct CreditsList: View {
     /// order it is written down in `ASSETS.md`.
     nonisolated static let recordists = ["felix.blume", "floft", "squashy555", "Sclolex", "chrov_", "samarobryn", "Nox_Sound", "spenceomatic", "ryansitz",
                                          "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "martinpufin", "Peter Cusack", "alas23/sala",
-                                         "Nicholas A. Judy", "Matthes", "soma611", "Canardo55", "daandraait", "natalie"]
+                                         "Nicholas A. Judy", "Matthes", "soma611", "Sounding Lines", "dlee", "Canardo55", "daandraait", "natalie"]
     /// Whose animals they are, and whose pictures showed how those move.
     nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Innovation Studio", "Julian Johnson-Mortimer", "Eadweard Muybridge"]
     /// What Carnegie Mellon asks everybody to say who uses its recordings, word for word.

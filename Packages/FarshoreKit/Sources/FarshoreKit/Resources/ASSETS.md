@@ -108,6 +108,10 @@ credits. Do not take that away while there is a deer, a gull or a hare on the is
 | `sound-struck.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-collapse.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
 | `sound-pull.m4a` | Freesound 556002 — Nox_Sound, Freesound 556042 — Nox_Sound, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
+| `sound-dig-earth.m4a` | Radio Aporee `aporee_23154_26915` — Sounding Lines, Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-dig-sand.m4a` | Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
+| `sound-load-earth.m4a` | Radio Aporee `aporee_23154_26915` — Sounding Lines, Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
+| `sound-load-sand.m4a` | Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-wings.m4a` | Freesound 205109 — floft | CC0 |
