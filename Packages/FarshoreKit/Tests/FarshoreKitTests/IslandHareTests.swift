@@ -95,7 +95,12 @@ struct IslandHareTests: DrivesAnIsland {
             node.isHidden = true
             let without = try picture(of: spot)
             node.isHidden = false
-            return Set((0..<part * part).filter { dot in (0..<3).reduce(0) { $0 + abs(Int(with[dot * 4 + $1]) - Int(without[dot * 4 + $1])) } > least })
+            func difference(_ dot: Int) -> Int {
+                var sum = 0
+                for colour in 0..<3 { sum += abs(Int(with[dot * 4 + colour]) - Int(without[dot * 4 + colour])) }
+                return sum
+            }
+            return Set((0..<part * part).filter { difference($0) > least })
         }
         var sides = 0, seen = 0
         for n in wilds.hares.indices {

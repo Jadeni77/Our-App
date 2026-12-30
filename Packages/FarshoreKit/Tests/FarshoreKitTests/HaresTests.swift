@@ -717,7 +717,11 @@ struct HaresTests {
     /// Where people live on all sides there is none that day, instead of one in the middle of a fire. There is one again once they have gone.
     @Test func whereThereIsNoRoomForItThereIsNone() {
         var ground = Self.meadow
-        ground.camps = [Self.middle] + (0..<8).map { Self.middle + SIMD2(sin(Double($0) * .pi / 4), cos(Double($0) * .pi / 4)) * 15 }
+        ground.camps = [Self.middle]
+        for n in 0..<8 {
+            let way = Double(n) * .pi / 4
+            ground.camps.append(Self.middle + SIMD2(sin(way), cos(way)) * 15)
+        }
         for day in 0..<20 {
             var hares = some(day: day, on: ground)
             #expect(hares.all[0].isGone, "day \(day): \(hares.all[0])")
