@@ -99,6 +99,31 @@ import Testing
         }
     }
 
+    /// **It gets round as it sits down and lean again as it gets up**, and not from one picture to the next.
+    @Test func itGetsRoundLittleByLittle() throws {
+        let body = try body(), model = body.model
+        /// How wide it is as it is drawn, behind its shoulders.
+        func wide() -> Float {
+            let isSitting = body.runs.root.isHidden, pelt = isSitting ? body.sits : body.runs, figure = isSitting ? model.sits : model.runs
+            let joints: Figure.Joints = (pelt.bones.map(\.simdWorldOrientation), pelt.bones.map(\.simdWorldPosition)), round = Float(pelt.near.morpher?.weight(forTargetAt: 0) ?? 0)
+            var off = [SIMD3<Float>](repeating: .zero, count: figure.points.count)
+            for point in figure.other { off[point.point] = point.off * round }
+            return figure.points.indices.filter { ["chest", "loin"].contains(figure.bones[Int(figure.holds[$0][0])].name) }.map { abs(figure.skin($0, joints, off[$0]).x) }.max() ?? 0
+        }
+        func own(_ doing: Hare.Doing) -> Hare { hare(doing, at: .zero, heading: 0) }
+        live(body, own(.nibbles(0)), 1)
+        let lean = wide()
+        var seen: [Float] = [lean]
+        for doing in [Hare.Doing.sits(9), .nibbles(0)] {
+            for _ in 0..<30 { live(body, own(doing)); seen.append(wide()) }
+            #expect(body.runs.near.morpher?.weight(forTargetAt: 0) == body.runs.far.morpher?.weight(forTargetAt: 0))
+        }
+        let steps = zip(seen, seen.dropFirst()).map { abs($1 - $0) }.max() ?? 9
+        #expect(seen[30] - lean > 0.03, "\(lean) and \(seen[30])")
+        #expect(steps < 0.012, "\(steps)")
+        #expect(abs((seen.last ?? 9) - lean) < 0.003)
+    }
+
     // MARK: - On the ground
 
     /// It is on the ground whatever it does, and in none of it, but for when it leaps.

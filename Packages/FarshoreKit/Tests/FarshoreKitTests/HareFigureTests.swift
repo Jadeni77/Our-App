@@ -122,6 +122,30 @@ struct HareFigureTests {
 
     /// **They are closed.** Only the sides that face whoever looks are drawn, so where something is missing one looks right through it. Nobody sees a hole of less
     /// than a millimetre.
+    /// **The lean one can be as round as the one that sits**, while it is held as that is: just as wide and as high from its shoulders to
+    /// its rump. The skin with fewer corners has fewer points to measure that by.
+    @Test(arguments: [("near", 0.018), ("far", 0.028)] as [(String, Float)]) func theLeanOneCanBeRound(part: String, most: Float) throws {
+        let ball = try sits(), lean = try runs(), sitting = try #require(ball.clips["sit"]).pose(through: 0), crouching = try #require(lean.clips["crouch"]).pose(through: 0)
+        var off = [SIMD3<Float>](repeating: .zero, count: lean.points.count)
+        for point in lean.other { off[point.point] = point.off }
+        /// How wide it is and how high its back, every three centimetres from in front of its haunches to behind them.
+        func outline(_ figure: Figure, _ pose: Figure.Pose, _ off: [SIMD3<Float>]?) -> [SIMD2<Float>] {
+            let joints = figure.joints(of: pose), head = Set(["head", "earL", "earR"])
+            let body = points(figure, part).filter { !head.contains(figure.bones[Int(figure.holds[$0][0])].name) }
+            let skin = body.map { figure.skin($0, joints, off?[$0] ?? .zero) }
+            return (-4...2).map { slice in
+                let middle = Float(slice) * 0.03, here = skin.filter { abs($0.z - middle) < 0.025 }
+                return SIMD2(here.map { abs($0.x) }.max() ?? 0, here.map(\.y).max() ?? 0)
+            }
+        }
+        func worst(_ off: [SIMD3<Float>]?) -> Float { zip(outline(lean, crouching, off), outline(ball, sitting, nil)).map { simd_reduce_max(abs($0 - $1)) }.max() ?? 9 }
+        #expect(worst(off) < most, "\(worst(off))")
+        #expect(worst(nil) > 0.035, "\(worst(nil))")
+        // Its head, its tail and its feet are what they are.
+        let same = points(lean, part, of: ["head", "earL", "earR", "tail"] + Self.hind + Self.fore)
+        #expect(same.allSatisfy { simd_length(off[$0]) < 0.012 }, "\(same.map { simd_length(off[$0]) }.max() ?? 0)")
+    }
+
     @Test(arguments: ["near", "far"]) func theyAreClosed(part: String) throws {
         for figure in [try sits(), try runs()] {
             let corners = triangles(figure, part)

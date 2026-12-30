@@ -18,6 +18,11 @@ final class Pelt {
         for (bone, turn) in zip(bones, pose.turns) { bone.simdOrientation = turn }
     }
 
+    /// How much it has of the other shape that there is of it, 0 to 1.
+    var other = 0.0 {
+        didSet { if other != oldValue { for skin in [near, far] { skin.morpher?.setWeight(other, forTargetAt: 0) } } }
+    }
+
     /// Nearer than `full` it has all of its corners, and it gets them back when it is nearer than `again`.
     func show(from away: Float, full: Float, again: Float) {
         (near.isHidden, far.isHidden) = away < (near.isHidden ? again : full) ? (false, true) : (true, false)

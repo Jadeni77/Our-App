@@ -48,7 +48,7 @@ struct SleepingTests {
         #expect(person.isAsleep)
         let skin = skin(person), low = skin.map(\.y).min()!, high = skin.map(\.y).max()!, long = skin.map(\.x).max()! - skin.map(\.x).min()!
         #expect((-0.06...0.03).contains(low) && high < 0.55 && (1.2...1.75).contains(long), "\(low) to \(high), \(long) long")
-        let eyes = self.skin(person, person.figure.lids.map(\.point)), eye = eyes.reduce(.zero, +) / Float(eyes.count), head = try at(person, "Head"), hips = try at(person, "Pelvis")
+        let eyes = self.skin(person, person.figure.other.map(\.point)), eye = eyes.reduce(.zero, +) / Float(eyes.count), head = try at(person, "Head"), hips = try at(person, "Pelvis")
         #expect(head.x < hips.x - 0.4 && eye.z > head.z + 0.05 && abs(eye.y - head.y) < 0.05, "their head is at \(head), and their eyes at \(eye)")
         for knee in ["L Calf", "R Calf"] { #expect(try at(person, knee).z > hips.z + 0.1) }
     }

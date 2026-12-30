@@ -20,8 +20,8 @@ final class HareBody {
     /// Whether it is held as something in between of two that it does. Its feet would go through the ground then, now and again.
     private var isBetween = false
     private var pose: Figure.Pose
-    /// How full its coat is, 0 to 1. One that sits there is as round as a ball, and one that gets up is not all at once.
-    private var swell = 0.0
+    /// How round it is, 0 to 1. One that sits there is a ball, and one that gets up is not lean all at once.
+    private var round = 0.0
     /// How much of it hangs in somebody's hands, 0 to 1.
     private var hangs = 0.0
     /// How far it leans as the ground does, 0 to 1. One that sits up holds itself straight.
@@ -55,7 +55,7 @@ final class HareBody {
         let isNew = last.map { simd_distance($0.place, hare.place) > 4 } ?? true, from = isNew ? (hare.place, hare.heading) : last ?? (hare.place, hare.heading)
         last = (hare.place, hare.heading)
         // It has been put there, and whatever it is about it has been at for a while.
-        if isNew { (was, since, before, swell, hangs, missed) = (Self.kind(hare.doing), 1, nil, 0, held == nil ? 0 : 1, (0, 0, 0, 0)) }
+        if isNew { (was, since, before, round, hangs, missed) = (Self.kind(hare.doing), 1, nil, 0, held == nil ? 0 : 1, (0, 0, 0, 0)) }
         node.simdTransform = held ?? lie(hare, isNew ? .infinity : seconds, ground)
         let away = simd_distance(node.simdPosition, eye)
         node.isHidden = hare.isGone || held == nil && away > Self.reach.gone
@@ -74,7 +74,7 @@ final class HareBody {
         pelt.show(from: away, full: Self.reach.full, again: Self.reach.again)
         guard isDue else { return }
         if isSitting { return sits.wear(model.sit.pose(at: clock)) }
-        runs.root.simdScale = SIMD3(1 + 0.14 * Float(swell), 1 + 0.06 * Float(swell), 1)
+        runs.other = simd_smoothstep(0, 1, round)
         runs.root.simdPosition.y = isBetween && held == nil ? max(-model.sole(pose), 0) : 0
         runs.wear(pose)
     }
@@ -95,15 +95,15 @@ final class HareBody {
     private func move(_ hare: Hare, held isHeld: Bool, _ seconds: Double) {
         let now = Self.kind(hare.doing)
         if now != was {
-            // The one that sits has hardly moved, and this is how the other one comes nearest to it.
-            if was == 0, since >= Self.settling { (pose, swell) = (model.crouch.pose(at: 0), 1) }
+            // The one that sits has hardly moved, and like this the other one looks as it does.
+            if was == 0, since >= Self.settling { (pose, round) = (model.crouch.pose(at: 0), 1) }
             // It goes off with both of its hind feet.
             if now == 3 || now == 5, was != 3, was != 5 { strides = 0 }
             let isUp = was == 2 && now != 5 && now != 6
             (was, since, before, slowly) = (now, 0, pose, isUp ? 0.3 : 0)
         }
         since += seconds
-        swell = min(max(swell + (now == 0 ? 1 : -1) * seconds / Self.settling, 0), 1)
+        round = min(max(round + (now == 0 ? 1 : -1) * seconds / Self.settling, 0), 1)
         hangs += ((isHeld ? 1 : 0) - hangs) * (1 - exp(-seconds * 9))
         isBetween = false
         let (wanted, into) = aim(hare, seconds), long = max(into, slowly)
@@ -144,10 +144,11 @@ final class HareBody {
         return simd_float4x4(columns: (SIMD4(side, 0), SIMD4(own, 0), SIMD4(ahead, 0), SIMD4(at, 1)))
     }
 
-    /// Small, there, and with both bodies and all of their skins, for a picture that nobody sees.
+    /// Small, there, and with both bodies, all of their skins and all of their shapes, for a picture that nobody sees.
     func rehearse(at place: SIMD3<Float>) {
         node.simdTransform = simd_float4x4(translation: place) * simd_float4x4(diagonal: SIMD4(0.3, 0.3, 0.3, 1))
         for part in [node, sits.root, sits.near, sits.far, runs.root, runs.near, runs.far] { part.isHidden = false }
+        runs.other = 1
         last = nil
     }
 }

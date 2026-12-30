@@ -486,25 +486,13 @@ final class Person {
             })
             geometry.materials = worn.map(\.1)
             let skin = Skin.node(geometry, hold, bones: bones, unposed: figure.unposed)
-            if !isHair { skin.morpher = lids(of: figure, geometry.elements) }
+            if !isHair { skin.morpher = Skin.Other(figure)?.morpher(geometry.elements) }
             // Hair stands up in strips, and each would draw a dark line across the next.
             // The head under it has a shadow already.
             skin.castsShadow = !isHair
             return skin
         }
         return (skins, bones, skins[0].morpher)
-    }
-
-    /// What shuts their eyes: how far every point of them goes for it, and that is nowhere for all but a few.
-    private static func lids(of figure: Figure, _ elements: [SCNGeometryElement]) -> SCNMorpher? {
-        guard !figure.lids.isEmpty else { return nil }
-        var off = [SIMD3<Float>](repeating: .zero, count: figure.points.count)
-        for lid in figure.lids { off[lid.point] = lid.off }
-        let morpher = SCNMorpher()
-        morpher.calculationMode = .additive
-        // Never without the normals: SceneKit makes some up then, and whoever blinks is black from head to foot.
-        morpher.targets = [SCNGeometry(sources: [.points(off), .normals(figure.turns(after: off))], elements: elements)]
-        return morpher
     }
 
     /// What the file of a figure calls that part of it.

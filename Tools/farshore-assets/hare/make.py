@@ -32,6 +32,7 @@ from PIL import Image
 import body
 import moves
 import packing
+import rounding
 import running
 
 
@@ -72,8 +73,11 @@ def main(source, resources):
     (near, far, picture), whole, scan = body.hare(os.path.join(source, "arctichare.glb"))
     write(os.path.join(resources, "hare-sits.body"), packing.file(near, skin(near), skin(far), sitting(near)))
     write(os.path.join(resources, "hare-sits.jpg"), jpeg(picture))
+    ball = near.posed(*moves.sit(near, body.ENDS, 0)), near.faces
     near, far, picture = running.hare(whole, scan)
-    write(os.path.join(resources, "hare-runs.body"), packing.file(near, skin(near), skin(far), moving(near)))
+    goes = rounding.rounded(near, *moves.crouch(near, running.ENDS), *ball)
+    round = goes, rounding.followed(near, goes, far)
+    write(os.path.join(resources, "hare-runs.body"), packing.file(near, skin(near), skin(far), moving(near), other=round))
     write(os.path.join(resources, "hare-runs.jpg"), jpeg(picture))
 
 
