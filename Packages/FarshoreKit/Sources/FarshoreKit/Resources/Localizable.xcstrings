@@ -948,9 +948,9 @@
     },
     "farshore.guide.hare" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hares live in the meadows. When you get close, one lies flat in the grass, and a few steps later it runs away. Throw your spear while it lies still, then tap the button to take it." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "野兔住在草地上。有人靠近时，它会先趴在草里一动不动，再近几步就会逃走。趁它趴着时投出长矛，然后点一下按钮把它捡起来。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "野兔住在草地上。有人靠近時，牠會先趴在草裡一動不動，再近幾步就會逃走。趁牠趴著時投出長矛，然後點一下按鈕把牠撿起來。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hares live where the grass is nibbled short. When you get close, one lies flat, and a few steps later it runs away. Throw your spear while it lies still, then tap the button to take it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出没。有人靠近时，它会先趴着一动不动，再近几步就会逃走。趁它趴着时投出长矛，然后点一下按钮把它捡起来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出沒。有人靠近時，牠會先趴著一動不動，再近幾步就會逃走。趁牠趴著時投出長矛，然後點一下按鈕把牠撿起來。" } }
       }
     },
     "farshore.guide.crab" : {
