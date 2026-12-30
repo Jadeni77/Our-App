@@ -38,6 +38,36 @@ struct HaresTests {
         return far < 0.05 ? .zero : way / far * pace
     }
 
+    /// How long one of them has been running without getting anywhere, whatever its speed says.
+    private struct Standstill {
+        private var since: [Int: (at: SIMD2<Double>, long: Double)] = [:]
+        private(set) var longest = 0.0
+        mutating func look(_ hares: Hares) {
+            for one in hares.all {
+                guard case .flees = one.doing, let last = since[one.id], simd_distance(last.at, one.place) < 0.7 else { since[one.id] = (one.place, 0); continue }
+                since[one.id] = (last.at, last.long + HaresTests.picture)
+                longest = max(longest, last.long + HaresTests.picture)
+            }
+        }
+    }
+    /// Stones side by side, from there to there.
+    private func wall(_ from: SIMD2<Double>, _ to: SIMD2<Double>) -> [Obstacle] {
+        let many = Int(simd_distance(from, to) / 0.4) + 1
+        return (0...many).map { n in
+            let at = from + (to - from) * (Double(n) / Double(many))
+            return Obstacle(x: at.x, z: at.y, radius: 0.3)
+        }
+    }
+    /// It has been driven off, and has just stopped. It is some thirty metres north of its place then.
+    private func drivenOff() -> Hares {
+        var hares = some(), hasRun = false
+        live(&hares, from: Self.middle + SIMD2(0, 14), seconds: 40) { hares, at in
+            hasRun = hasRun || isOff(hares.all[0])
+            return hasRun && !isOff(hares.all[0]) ? nil : toward(hares.all[0].place, from: at, Self.fast)
+        }
+        return hares
+    }
+
     // MARK: - Nobody about
 
     /// They are at home in the morning, each at its own place, and another day not quite where they were the day before.
@@ -76,6 +106,23 @@ struct HaresTests {
         #expect((0.7...0.9).contains(fastest), "\(fastest) m/s")
         // Half a turn takes it most of a second.
         #expect((2.5...4.5).contains(quickest), "\(quickest) radians a second")
+    }
+
+    /// **Two that live side by side do not sit in one another**, neither in the morning nor later.
+    @Test func twoThatLiveSideBySideKeepApart() {
+        let homes = [Self.middle, Self.middle + SIMD2(3, 1)], far = { (hares: Hares) in simd_distance(hares.all[0].place, hares.all[1].place) }
+        #expect((0..<200).map { far(some(homes, day: $0)) }.min()! > HareRules.between)
+        var times = 0
+        for day in 0..<6 {
+            var hares = some(homes, day: day), wasNear = false
+            pass(&hares, 1_800) { hares in
+                let isNear = far(hares) < 0.3
+                if isNear, !wasNear { times += 1 }
+                wasNear = isNear
+            }
+        }
+        // In three hours. They may brush past one another still.
+        #expect(times < 3, "\(times) times")
     }
 
     /// Where the grass ends and the wood begins they stay on the grass.
@@ -237,6 +284,35 @@ struct HaresTests {
         #expect(nearest > 0.12, "\(nearest) m")
     }
 
+    /// **One that they have in a corner darts to and fro there, and then runs out past their feet**, instead of against the rock.
+    @Test func inACornerItSlipsPastThem() {
+        for day in 0..<12 {
+            var ground = Self.meadow, hares = some(day: day), still = Standstill(), isOut = false
+            let place = hares.all[0].place, back = place - SIMD2(0, 1.2), left = SIMD2(-1.2, 0), right = SIMD2(1.2, 0), front = SIMD2(0.0, 7)
+            // A gap between rocks that ends behind it.
+            ground.obstacles = Obstacles(wall(back + left, back + right) + wall(back + left, back + left + front) + wall(back + right, back + right + front))
+            live(&hares, from: place + front, seconds: 12, on: ground) { hares, at in
+                still.look(hares)
+                isOut = isOut || hares.all[0].place.y > back.y + 7.5
+                return isOut ? nil : toward(hares.all[0].place, from: at, 1.2)
+            }
+            #expect(isOut && still.longest < 2, "day \(day): \(still.longest) s, \(hares.all[0])")
+        }
+    }
+
+    /// One that has something on all sides does not run on the spot for good.
+    @Test func oneThatCannotGetAwayGivesUp() {
+        var ground = Self.meadow, hares = some()
+        let place = hares.all[0].place
+        // So close that it cannot take a step.
+        ground.obstacles = Obstacles((0..<16).map { n in Obstacle(x: place.x + sin(Double(n) * .pi / 8) * 0.7, z: place.y + cos(Double(n) * .pi / 8) * 0.7, radius: 0.5) })
+        live(&hares, from: place + SIMD2(0, 2.4), seconds: 1, on: ground) { _, _ in .zero }
+        #expect(isOff(hares.all[0]))
+        // They have gone away again.
+        pass(&hares, 10, on: ground)
+        #expect(!isOff(hares.all[0]) && simd_distance(hares.all[0].place, place) < 1, "\(hares.all[0])")
+    }
+
     /// Then it stops and looks back, and later it hops home.
     @Test func laterItComesHome() {
         var hares = some(), hasRun = false, looked: Double?, at = Self.middle + SIMD2(0, 14)
@@ -311,6 +387,44 @@ struct HaresTests {
         #expect(simd_distance(hares.all[0].place, Self.middle) < HareRules.roams + 0.5, "\(hares.all[0])")
         // Half a turn on the spot takes about a second.
         #expect(longest < 2, "\(longest) s")
+    }
+
+    /// **Trunks that stand right in its way it goes round.** It does not forget the whole way home because of one.
+    @Test func onItsWayHomeItGoesRoundTrunks() {
+        var ground = Self.meadow, hares = drivenOff(), was = hares.all[0].place, leap = 0.0, goals: [SIMD2<Double>] = []
+        #expect(simd_distance(was, Self.middle) > 20)
+        // Somebody stands there, too far away for it to mind. They would see it if it were at home all at once.
+        let them = Wildlife.Somebody(place: Self.middle + SIMD2(0, 25), speed: 0)
+        for _ in 0..<Int(600 / Self.picture) {
+            hares.step(Self.picture, near: them, on: ground)
+            let place = hares.all[0].place
+            (leap, was) = (max(leap, simd_distance(place, was)), place)
+            // One a metre in front of it, whenever it sets out for the next spot.
+            guard case .hops(let goal) = hares.all[0].doing, simd_distance(goal, place) > 2, simd_distance(goal, Self.middle) > 6, !goals.contains(goal) else { continue }
+            goals.append(goal)
+            let at = place + simd_normalize(goal - place)
+            ground.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.3))
+        }
+        #expect(goals.count > 5, "\(goals.count)")
+        #expect(simd_distance(hares.all[0].place, Self.middle) < HareRules.roams + 0.5, "\(hares.all[0])")
+        // It is still slowing down in the first pictures. It has never been anywhere all at once.
+        #expect(leap < HareRules.run * Self.picture, "\(leap) m")
+    }
+
+    /// If there is no way home any more it stays where it has got to, and is at home again when nobody can see that: neither where it was, nor there.
+    @Test(arguments: [true, false]) func oneThatDoesNotFindHomeIsThereAgainUnseen(isSomebodyAtItsPlace: Bool) {
+        var ground = Self.meadow, hares = drivenOff()
+        let place = hares.all[0].place
+        ground.obstacles = Obstacles((0..<48).map { n in Obstacle(x: place.x + sin(Double(n) * .pi / 24) * 3, z: place.y + cos(Double(n) * .pi / 24) * 3, radius: 0.3) })
+        let them = isSomebodyAtItsPlace ? Self.middle + SIMD2(0, 25) : place - SIMD2(0, 30)
+        #expect((simd_distance(them, Self.middle) < HareRules.unseen) == isSomebodyAtItsPlace && (simd_distance(them, place) < HareRules.unseen) != isSomebodyAtItsPlace)
+        for _ in 0..<Int(300 / Self.picture) {
+            hares.step(Self.picture, near: .init(place: them, speed: 0), on: ground)
+            if simd_distance(hares.all[0].place, place) > 3 { break }
+        }
+        #expect(simd_distance(hares.all[0].place, place) < 3)
+        pass(&hares, 60, on: ground)
+        #expect(simd_distance(hares.all[0].place, Self.middle) <= HareRules.roams)
     }
 
     /// A spear that comes down on the far side of it sends it toward whoever has thrown it, but not into their arms.
@@ -482,12 +596,11 @@ struct HaresTests {
     /// Whoever chases them there for a long while never sees one in the water, in a tree, in a cliff or standing still in front of them.
     @Test func nothingIsInTheirWay() {
         let ground = Self.island, homes = IslandDefinition.farshore02.hares
-        var worst = (water: -99.0, steep: 0.0), inTrees = 0, runs = 0, stuck = 0
+        var worst = (water: -99.0, steep: 0.0), inTrees = 0, runs = 0, still = Standstill()
         for day in 0..<6 {
             var hares = Hares(homes, day: day, on: ground), random = SeededRandom(seed: UInt64(day) + 5), was = [Bool](repeating: false, count: homes.count)
             for (n, home) in homes.enumerated() {
                 let way = random.nextDouble() * 2 * .pi
-                var still = 0.0
                 live(&hares, from: home + SIMD2(sin(way), cos(way)) * 14, seconds: 45, on: ground) { hares, at in
                     for (i, one) in hares.all.enumerated() {
                         if isOff(one), !was[i] { runs += 1 }
@@ -497,16 +610,33 @@ struct HaresTests {
                         worst.steep = max(worst.steep, ground.terrain.steepness(atX: one.place.x, z: one.place.y, within: 0.6))
                         if !ground.isClear(one.place, HareRules.body - 0.01) { inTrees += 1 }
                     }
-                    let one = hares.all[n]
-                    still = isOff(one) && one.speed < 2 ? still + Self.picture : 0
-                    if still > 0.8 { stuck += 1; still = 0 }
-                    return toward(one.place, from: at, Self.fast)
+                    still.look(hares)
+                    return toward(hares.all[n].place, from: at, Self.fast)
                 }
             }
         }
         #expect(runs > 60, "\(runs)")
         #expect(worst.water < 0 && worst.steep < 1.4 && inTrees == 0, "\(worst), \(inTrees)")
-        #expect(stuck == 0, "\(stuck)")
+        #expect(still.longest < 2, "\(still.longest) s")
+    }
+
+    /// **At the edge of a cliff it turns round.** From each of these spots one that somebody was after got to where it is nearly too steep, and ran on the spot there from then on.
+    @Test func itGetsAwayFromACliff() {
+        let flights: [(x: Double, z: Double, side: Double, day: Int)] = [
+            (352, 154, 0, 11), (457, 193, 6, 47), (262, 106, 0, 25), (466, 295, 1, 2), (376, 139, 3, 26), (430, 94, 5, 18), (211, 118, 7, 46), (418, 97, 2, 29),
+            (337, 142, 7, 0), (349, 178, 0, 44), (193, 121, 6, 12), (337, 97, 7, 22), (337, 97, 5, 20), (457, 193, 4, 45), (364, 106, 7, 34), (265, 112, 2, 19)]
+        var held: [String] = [], ran = 0.0
+        for flight in flights {
+            var hares = some([SIMD2(flight.x, flight.z)], day: flight.day, on: Self.island), still = Standstill(), was = hares.all[0].place
+            live(&hares, from: was + SIMD2(sin(flight.side * .pi / 4), cos(flight.side * .pi / 4)) * 2, seconds: 6, on: Self.island) { hares, at in
+                still.look(hares)
+                (ran, was) = (ran + simd_distance(hares.all[0].place, was), hares.all[0].place)
+                return toward(was, from: at, Self.fast)
+            }
+            if still.longest > 1.2 { held.append("\(flight): \(still.longest) s") }
+        }
+        #expect(held.isEmpty, "\(held)")
+        #expect(ran > 30 * Double(flights.count), "\(ran) m")
     }
 
     /// Where somebody has built a fire none of them lives any more: they are some way off, and go about there as they do everywhere.
@@ -520,8 +650,53 @@ struct HaresTests {
                 range = (min(range.nearest, far), max(range.farthest, far))
                 (hopped, all) = (hopped + (hops(hares.all[0]) ? 1 : 0), all + 1)
             }
-            #expect(range.nearest > 13.5 && range.farthest < 22, "day \(day): \(range)")
+            #expect(range.nearest > 13.5 && range.farthest < 25, "day \(day): \(range)")
         }
         #expect((0.05...0.30).contains(Double(hopped) / Double(all)), "\(hopped) of \(all)")
+    }
+
+    /// Whoever builds a fire on its lawn drives it off: it gets farther and farther away from there, and goes about as it does everywhere. Whether they stay and see that or not.
+    @Test(arguments: [true, false]) func aFireOnItsLawnDrivesItOff(isSeen: Bool) {
+        var hopped = 0, all = 0
+        for day in 0..<6 {
+            var ground = Self.meadow, hares = some(day: day), range = (nearest: Double.infinity, later: Double.infinity, farthest: 0.0)
+            let fire = hares.all[0].place + SIMD2(3, 0)
+            ground.camps = [fire]
+            for second in stride(from: 0.0, to: 900, by: Self.picture) {
+                hares.step(Self.picture, near: isSeen ? .init(place: fire + SIMD2(9, 0), speed: 0) : nil, on: ground)
+                let far = simd_distance(hares.all[0].place, fire)
+                (range.nearest, range.farthest) = (min(range.nearest, far), max(range.farthest, far))
+                guard second > 600 else { continue }
+                range.later = min(range.later, far)
+                (hopped, all) = (hopped + (hops(hares.all[0]) ? 1 : 0), all + 1)
+            }
+            #expect(range.nearest > 2.9 && range.later > 13.5 && range.farthest < 30, "day \(day): \(range)")
+        }
+        #expect((0.05...0.30).contains(Double(hopped) / Double(all)), "\(hopped) of \(all)")
+    }
+
+    /// One that comes home to a fire stays some way off.
+    @Test func itDoesNotComeHomeToAFire() {
+        var ground = Self.meadow, hares = drivenOff(), nearest = Double.infinity, hopped = 0, pictures = 0
+        ground.camps = [Self.middle]
+        for second in stride(from: 0.0, to: 900, by: Self.picture) {
+            hares.step(Self.picture, near: .init(place: Self.middle, speed: 0), on: ground)
+            nearest = min(nearest, simd_distance(hares.all[0].place, Self.middle))
+            if second > 300 { (hopped, pictures) = (hopped + (hops(hares.all[0]) ? 1 : 0), pictures + 1) }
+        }
+        #expect(nearest > 13.5 && nearest < 20, "\(nearest) m")
+        #expect((0.04...0.35).contains(Double(hopped) / Double(pictures)), "\(hopped) of \(pictures)")
+    }
+
+    /// Where people live on all sides there is none that day, instead of one in the middle of a fire. There is one again once they have gone.
+    @Test func whereThereIsNoRoomForItThereIsNone() {
+        var ground = Self.meadow
+        ground.camps = [Self.middle] + (0..<8).map { Self.middle + SIMD2(sin(Double($0) * .pi / 4), cos(Double($0) * .pi / 4)) * 15 }
+        for day in 0..<20 {
+            var hares = some(day: day, on: ground)
+            #expect(hares.all[0].isGone, "day \(day): \(hares.all[0])")
+            hares.settle(day: day + 1, on: Self.meadow)
+            #expect(!hares.all[0].isGone)
+        }
     }
 }

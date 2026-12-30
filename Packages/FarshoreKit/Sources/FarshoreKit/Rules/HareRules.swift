@@ -43,8 +43,9 @@ enum HareRules {
     /// Metres from there that the grass is short, because hares eat it, and metres farther off where it is as high as anywhere. **So somebody can see one that lies
     /// flat,** over the high grass all round it as well, and they know from afar where one of them lives.
     static let wide = 5.0, edge = 3.0
-    /// Metres round it that it needs. And metres that it keeps away from where somebody lives, and that nobody is near its place for it to come again.
-    static let body = 0.13, shy = 14.0, unseen = 40.0
+    /// Metres round it that it needs, and that two of them keep from each other. And metres that it keeps away from where somebody lives, and that nobody is near for it to
+    /// be at its place again.
+    static let body = 0.13, between = 0.6, shy = 14.0, unseen = 40.0
 }
 
 extension IslandThing {

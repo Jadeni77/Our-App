@@ -120,8 +120,6 @@ struct HareFigureTests {
         }
     }
 
-    /// **They are closed.** Only the sides that face whoever looks are drawn, so where something is missing one looks right through it. Nobody sees a hole of less
-    /// than a millimetre.
     /// **The lean one can be as round as the one that sits**, while it is held as that is: just as wide and as high from its shoulders to
     /// its rump. The skin with fewer corners has fewer points to measure that by.
     @Test(arguments: [("near", 0.018), ("far", 0.028)] as [(String, Float)]) func theLeanOneCanBeRound(part: String, most: Float) throws {
@@ -146,6 +144,8 @@ struct HareFigureTests {
         #expect(same.allSatisfy { simd_length(off[$0]) < 0.012 }, "\(same.map { simd_length(off[$0]) }.max() ?? 0)")
     }
 
+    /// **They are closed.** Only the sides that face whoever looks are drawn, so where something is missing one looks right through it. Nobody sees a hole of less
+    /// than a millimetre.
     @Test(arguments: ["near", "far"]) func theyAreClosed(part: String) throws {
         for figure in [try sits(), try runs()] {
             let corners = triangles(figure, part)
