@@ -28,8 +28,8 @@ struct Hare: Identifiable, Equatable, Sendable {
     /// Metres a second.
     var speed = 0.0
 
-    /// Whether it lies there for somebody to take it.
-    var isDown: Bool { if case .falls(let long) = doing { long >= HareRules.falling && speed == 0 } else { false } }
+    /// Whether it lies there for somebody to take it. By then it has come to a stop, however fast it was.
+    var isDown: Bool { if case .falls(let long) = doing { long >= HareRules.falling } else { false } }
     var isGone: Bool { if case .isGone = doing { true } else { false } }
 
     var ahead: SIMD2<Double> { SIMD2(sin(heading), cos(heading)) }

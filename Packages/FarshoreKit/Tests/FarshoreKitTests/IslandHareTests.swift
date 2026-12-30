@@ -245,6 +245,9 @@ struct IslandHareTests: DrivesAnIsland {
         await landed()
         #expect(wilds.heard.last.offer.tap == .takeWhole(.hare(0)))
         let hold = try #require(engine.fauna.grasp(of: .hare(0))), there = body.node.simdConvertPosition(hold.at, to: nil)
+        // As it lies there, that is in it and not in the air.
+        let over = Double(there.y) - isle.terrain.height(atX: Double(there.x), z: Double(there.z)), aside = simd_distance(SIMD2(there.x, there.z), SIMD2<Float>(wilds.hares[0].place))
+        #expect((0.02...0.14).contains(over) && aside < 0.2, "\(over) m up, \(aside) m from its middle")
         wilds.sound.rewind()
         engine.ask(.takeWhole(.hare(0)))
         isle.frame()
@@ -253,16 +256,18 @@ struct IslandHareTests: DrivesAnIsland {
         let off = isle.palms.map { simd_distance($0, there) }
         #expect(off.count == 2 && off.allSatisfy { $0 < 0.17 }, "\(off) m from its body")
         #expect(engine.driver.belongings.carried == .none && wilds.sound.own.contains(.pick))
-        // From there it goes with them, without a jump, and not without them.
-        var last = body.node.simdConvertPosition(hold.at, to: nil), jump: Float = 0, far: Float = 0, isSeen = true
+        // From there it goes with them, without a jump, and not without them. All the others stay where they are.
+        let bodies = try #require(engine.fauna.furs).bodies
+        var last = body.node.simdConvertPosition(hold.at, to: nil), jump: Float = 0, far: Float = 0, isSeen = true, isAlone = true
         let after = isle.wait(4) {
             guard engine.player.held != nil else { return true }
             let at = body.node.simdConvertPosition(hold.at, to: nil), near = isle.palms.map { simd_distance($0, at) }.min() ?? 9
             (jump, far, last) = (max(jump, simd_distance(at, last)), max(far, near), at)
             isSeen = isSeen && !body.node.isHidden
+            for (hare, other) in zip(wilds.hares, bodies).dropFirst() where simd_distance(SIMD2(other.node.simdWorldPosition.x, other.node.simdWorldPosition.z), SIMD2<Float>(hare.place)) > 0.1 { isAlone = false }
             return false
         }
-        #expect(after != nil && isSeen)
+        #expect(after != nil && isSeen && isAlone)
         #expect(jump < 0.2 && far < 0.2, "it jumps \(jump) m and is \(far) m from their hands")
         #expect(wilds.hares[0].isGone && body.node.isHidden && !engine.player.errands.contains { $0.whole != nil })
         await landed()
