@@ -470,10 +470,11 @@ public final class PlayerNode: SCNNode {
         return way / away * Self.pace * (isTooNear ? -0.5 : 1) * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
     }
 
-    /// Down for the first of them.
+    /// Down for the first of them. In the sea they stay on their feet, for what they have dropped there floats. A crab does not.
     private func begin(_ terrain: Terrain) {
         errands[0].isBegun = true
-        if let act = errands[0].act { person?.perform(act, isUpright: terrain.definition.seaLevel - Double(position.y) > Self.shallow) }
+        let isAfloat = errands[0].crab == nil && terrain.definition.seaLevel - Double(position.y) > Self.shallow
+        if let act = errands[0].act { person?.perform(act, isUpright: isAfloat) }
     }
 
     /// How far they are off where they stand for a log: so much too near to it, and whether they are beside the middle

@@ -173,6 +173,36 @@ struct IslandCrabTests: DrivesAnIsland {
         #expect(isle.wait(2) { engine.player.pace > 0.8 } != nil)
     }
 
+    /// **In the sea they get down to it as well.** It has run from them until it is under water, and they reach for it from the other side, where they are in it up to their hips.
+    /// On their feet they would not get to it, and it would come up into their hands by itself.
+    @Test(arguments: [0, 2, 5]) func theyGetDownToItInTheSea(n: Int) throws {
+        let wilds = try ashore(5, from: n), engine = wilds.engine, isle = wilds.isle, terrain = isle.terrain, person = try #require(engine.player.person)
+        func under(_ at: SIMD2<Double>) -> Double { terrain.definition.seaLevel - terrain.height(atX: at.x, z: at.y) }
+        try #require(isle.wait(12) {
+            let way = wilds.crabs[n].place - isle.place
+            engine.write { ($0.input, $0.heading) = (SIMD2(0, 1), atan2(way.x, way.y)) }
+            return under(wilds.crabs[n].place) > 0.34
+        } != nil, "it never gets there")
+        let crab = wilds.crabs[n].place, ways: StrideTo<Double> = stride(from: 0, to: 2 * .pi, by: 0.1)
+        let out = try #require(ways.max { under(crab + SIMD2(sin($0), cos($0)) * 1.4) < under(crab + SIMD2(sin($1), cos($1)) * 1.4) }), at = crab + SIMD2(sin(out), cos(out)) * 1.4
+        engine.player.place(x: at.x, z: at.y, facing: out + .pi, on: terrain)
+        engine.write { ($0.input, $0.heading) = (.zero, out + .pi) }
+        engine.ask(.takeCrab(n))
+        let head = try #require(person.figure.bone("Head"))
+        var lowest = Double.infinity
+        #expect(isle.wait(6) {
+            lowest = min(lowest, Double(person.bones[head].simdWorldPosition.y) - terrain.definition.seaLevel)
+            return engine.player.held != nil
+        } != nil, "they never got to it")
+        try #require(under(isle.place) > 0.38, "\(under(isle.place)) m: or this proves nothing")
+        // Their hands are where it is on the bottom of the sea.
+        let place = wilds.crabs[n].place, shell = SIMD3(Float(place.x), Float(terrain.height(atX: place.x, z: place.y)) + 0.066, Float(place.y))
+        let off = isle.palms.map { simd_distance($0, shell) }
+        #expect(off.allSatisfy { $0 < 0.16 }, "\(off) m from its shell")
+        #expect(lowest > 0.1, "their head is \(lowest) m over the water")
+        #expect(isle.wait(4) { engine.driver.belongings.carried == Stock(meat: 1) } != nil)
+    }
+
     /// **Whoever walks off has not got it**, and it is off as well. That is so for whoever has let go of the stick since, and then goes somewhere else.
     @Test func whoeverWalksOffHasNotGotIt() async throws {
         let wilds = try ashore(6), engine = wilds.engine, isle = wilds.isle
