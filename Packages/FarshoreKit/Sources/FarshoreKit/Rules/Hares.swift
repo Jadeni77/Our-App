@@ -19,8 +19,8 @@ struct Hares: Sendable {
         var long = 0.0, calm = 0.0
         /// As it runs: which way it wants to, to which side it turns next, for how many seconds yet it goes straight on, and how many metres there are left.
         var way = 0.0, side = 1.0, turn = 0.0, left = 0.0
-        /// Where it has run, every few metres. It goes home the way that it has come. And how often it has tried by now to get round what is in its way to the next spot.
-        var trail: [SIMD2<Double>] = [], rounds = 0
+        /// Where it has run, every few metres. It goes home the way that it has come.
+        var trail: [SIMD2<Double>] = []
         /// The middle of where it goes about today, and whether that is only because it has not got back to its own place.
         var middle = SIMD2<Double>.zero, isAway = false
     }
@@ -195,27 +195,23 @@ struct Hares: Sendable {
 
     private mutating func hop(_ i: Int, to goal: SIMD2<Double>, _ seconds: Double, _ ground: DeerGround) {
         let way = goal - all[i].place, far = simd_length(way), was = all[i].place
-        guard far > 0.12 else { return arrive(i, at: goal) }
+        guard far > 0.12 else { return arrive(i) }
         let off = all[i].turn(to: atan2(way.x, way.y), HareRules.wheeling, seconds: seconds)
         // It turns round before it goes anywhere.
         all[i].hurry(to: abs(off) > 0.7 ? 0 : HareRules.hop, seconds: seconds)
         go(i, seconds, ground)
-        if all[i].speed > 0.5 * HareRules.hop, simd_distance(all[i].place, was) < 0.3 * all[i].speed * seconds { goRound(i, to: goal, ground) }
+        if all[i].speed > 0.5 * HareRules.hop, simd_distance(all[i].place, was) < 0.3 * all[i].speed * seconds { goAside(i, from: way, ground) }
     }
 
-    /// Something stands in its way there. On its way home it goes round that, and if it does not get past it does without that spot.
-    private mutating func goRound(_ i: Int, to goal: SIMD2<Double>, _ ground: DeerGround) {
-        guard let next = minds[i].trail.last else { return arrive(i, at: goal) }
-        let place = all[i].place, way = atan2(next.x - place.x, next.y - place.y), far = 1.4
-        let aside = [0.7, 1.1, 1.5, 2.0].flatMap { [$0, -$0] }.first { ground.room(from: place, along: way + $0, upTo: far) == far }
-        guard minds[i].rounds < 6, let aside else { return arrive(i, at: next) }
-        minds[i].rounds += 1
-        all[i].doing = .hops(place + SIMD2(sin(way + aside), cos(way + aside)) * far)
+    /// Something stands in its way there. It does without that spot, and goes a few steps to one side, so that it gets past.
+    private mutating func goAside(_ i: Int, from way: SIMD2<Double>, _ ground: DeerGround) {
+        let place = all[i].place, ahead = atan2(way.x, way.y), far = 1.4
+        guard let off = [0.7, 1.1, 1.5, 2.0].flatMap({ [$0, -$0] }).first(where: { ground.room(from: place, along: ahead + $0, upTo: far) == far }) else { return arrive(i) }
+        all[i].doing = .hops(place + SIMD2(sin(ahead + off), cos(ahead + off)) * far)
     }
 
     /// On its way home it goes on after a bite.
-    private mutating func arrive(_ i: Int, at goal: SIMD2<Double>) {
-        if goal == minds[i].trail.last { (_, minds[i].rounds) = (minds[i].trail.removeLast(), 0) }
+    private mutating func arrive(_ i: Int) {
         all[i].doing = minds[i].trail.isEmpty ? .nibbles(span(HareRules.eating, i)) : .nibbles(minds[i].random.nextDouble() < 0.25 ? span(HareRules.eating, i) / 2 : 0)
     }
     /// Metres from one spot of its trail to the next.
@@ -271,7 +267,7 @@ struct Hares: Sendable {
 
     private mutating func think(_ i: Int, _ somebody: SIMD2<Double>?, _ ground: DeerGround) {
         let place = all[i].place
-        if let next = minds[i].trail.last {
+        if let next = minds[i].trail.popLast() {
             if isWilder(next, than: place, ground) { return all[i].doing = .hops(next) }
             minds[i].trail = []
         }

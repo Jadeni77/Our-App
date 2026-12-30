@@ -50,6 +50,10 @@ struct HaresTests {
             }
         }
     }
+    /// Stones all round it, so close that it cannot take a step.
+    private func shutIn(_ place: SIMD2<Double>) -> Obstacles {
+        Obstacles((0..<16).map { n in Obstacle(x: place.x + sin(Double(n) * .pi / 8) * 0.7, z: place.y + cos(Double(n) * .pi / 8) * 0.7, radius: 0.5) })
+    }
     /// Stones side by side, from there to there.
     private func wall(_ from: SIMD2<Double>, _ to: SIMD2<Double>) -> [Obstacle] {
         let many = Int(simd_distance(from, to) / 0.4) + 1
@@ -306,8 +310,7 @@ struct HaresTests {
     @Test func oneThatCannotGetAwayGivesUp() {
         var ground = Self.meadow, hares = some()
         let place = hares.all[0].place
-        // So close that it cannot take a step.
-        ground.obstacles = Obstacles((0..<16).map { n in Obstacle(x: place.x + sin(Double(n) * .pi / 8) * 0.7, z: place.y + cos(Double(n) * .pi / 8) * 0.7, radius: 0.5) })
+        ground.obstacles = shutIn(place)
         live(&hares, from: place + SIMD2(0, 2.4), seconds: 1, on: ground) { _, _ in .zero }
         #expect(isOff(hares.all[0]))
         // They have gone away again.
@@ -391,8 +394,8 @@ struct HaresTests {
         #expect(longest < 2, "\(longest) s")
     }
 
-    /// **Trunks that stand right in its way it goes round.** It does not forget the whole way home because of one.
-    @Test func onItsWayHomeItGoesRoundTrunks() {
+    /// **What stands right in its way it goes round**, be it a trunk or a whole wall. It does not forget the way home because of that.
+    @Test(arguments: [0.0, 1.0]) func onItsWayHomeItGoesRoundThings(wide: Double) {
         var ground = Self.meadow, hares = drivenOff(), was = hares.all[0].place, leap = 0.0, goals: [SIMD2<Double>] = []
         #expect(simd_distance(was, Self.middle) > 20)
         // Somebody stands there, too far away for it to mind. They would see it if it were at home all at once.
@@ -401,16 +404,30 @@ struct HaresTests {
             hares.step(Self.picture, near: them, on: ground)
             let place = hares.all[0].place
             (leap, was) = (max(leap, simd_distance(place, was)), place)
-            // One a metre in front of it, whenever it sets out for the next spot.
+            // One a metre in front of it, whenever it has set out for the next spot.
             guard case .hops(let goal) = hares.all[0].doing, simd_distance(goal, place) > 2, simd_distance(goal, Self.middle) > 6, !goals.contains(goal) else { continue }
             goals.append(goal)
-            let at = place + simd_normalize(goal - place)
-            ground.obstacles.add(Obstacle(x: at.x, z: at.y, radius: 0.3))
+            let ahead = simd_normalize(goal - place), aside = SIMD2(ahead.y, -ahead.x) * wide
+            for one in wall(place + ahead - aside, place + ahead + aside) { ground.obstacles.add(one) }
         }
         #expect(goals.count > 5, "\(goals.count)")
         #expect(simd_distance(hares.all[0].place, Self.middle) < HareRules.roams + 0.5, "\(hares.all[0])")
         // It is still slowing down in the first pictures. It has never been anywhere all at once.
         #expect(leap < HareRules.run * Self.picture, "\(leap) m")
+    }
+
+    /// One that has no way to go sits there. It does not hop on the spot.
+    @Test func oneThatCannotTakeAStepDoesNotHop() {
+        var ground = Self.meadow, hares = drivenOff(), hopped = 0.0
+        let place = hares.all[0].place
+        ground.obstacles = shutIn(place)
+        for _ in 0..<Int(120 / Self.picture) {
+            hares.step(Self.picture, near: .init(place: Self.middle + SIMD2(0, 25), speed: 0), on: ground)
+            hopped += hops(hares.all[0]) ? Self.picture : 0
+        }
+        // It wants to, whenever it thinks of the next spot, and finds out.
+        #expect(hopped > 0.5 && hopped < 20, "\(hopped) s")
+        #expect(simd_distance(hares.all[0].place, place) < 0.5)
     }
 
     /// If there is no way home any more it stays where it has got to, and is at home again when nobody can see that: neither where it was, nor there.
