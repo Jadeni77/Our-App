@@ -28,8 +28,8 @@ final class Person {
         case roast
         /// A log off the ground and onto the shoulder.
         case lift
-        /// Felling a tree, on their feet: one stroke after the other, until they are told that it is done.
-        case chop
+        /// Felling a tree, and digging, on their feet: one stroke after the other, until they are told that it is done.
+        case chop, dig
         /// Drawing back their spear, on their feet as well, until they let go of it or lower it.
         case aim
         /// Getting it from where it is, on their feet, or off the ground.
@@ -137,9 +137,9 @@ final class Person {
     /// asked on the way up, they go back down from there.
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
-        guard what != .chop, what != .aim, what != .fetch else {
+        guard what != .chop, what != .dig, what != .aim, what != .fetch else {
             // Whoever still has their spear in their hand goes on with it from there, and does not stop first.
-            if what == .chop || hands?.cast == nil, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
+            if what == .chop || what == .dig || hands?.cast == nil, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
             act = (what, 0, 0, true)
             hands?.begin(what, in: 0)
             return
@@ -230,7 +230,7 @@ final class Person {
         case .roast: Roasting.seconds
         case .lift: 0.15
         case .wake: 0.5
-        case .chop, .aim, .fetch, .fall, .bed: .infinity
+        case .chop, .dig, .aim, .fetch, .fall, .bed: .infinity
         }
     }
 
@@ -353,11 +353,11 @@ final class Person {
     private func doing(_ pose: Figure.Pose, _ seconds: Double) -> Figure.Pose {
         guard let kneeling else { return pose }
         var wanted: Float = 0
-        if act?.what == .chop {
-            // For as long as the axe is anywhere but on their back.
-            if let hands, hands.isAtWork, let strokes = hands.strokes, let chopping = hands.chopping {
+        if act?.what == .chop || act?.what == .dig {
+            // For as long as the axe or the spade is anywhere but on their back.
+            if let own = hands?.body(over: pose) {
                 wanted = 1
-                actPose = goingOn(to: pose.toward(chopping.body(at: strokes.beat, over: pose), strokes.body), seconds)
+                actPose = goingOn(to: own, seconds)
             } else {
                 act = nil
             }

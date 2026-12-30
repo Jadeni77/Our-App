@@ -89,11 +89,14 @@ public enum Tool: String, CaseIterable, Sendable {
     case axe
     /// The same, on a pole that is as long as two of them.
     case spear
+    /// A broad flat stone on a pole, to dig with.
+    case spade
 
     public var price: Stock {
         switch self {
         case .axe: return Stock(wood: 2, stone: 1)
         case .spear: return Stock(wood: 3, stone: 1)
+        case .spade: return Stock(wood: 2, stone: 2)
         }
     }
 }

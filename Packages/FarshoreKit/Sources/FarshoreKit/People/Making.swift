@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// How an axe or a spear is made, down on one knee: a stick off their back in the one hand and a stone out of
+/// How a tool is made, down on one knee: a stick off their back in the one hand and a stone out of
 /// the sack in the other, the stone into the end of the stick, and a cord round both of them.
 ///
 /// **This is the only clock there is for it**, as `Laying` is for a fire. All in seconds from when the
@@ -32,15 +32,16 @@ enum Making {
         switch tool {
         case .axe: (Axe.head, 0.21, Axe.turns.count)
         case .spear: (Spear.head, 1.10, Spear.turns.count)
+        case .spade: (Spade.head, 0.75, Spade.turns.count)
         }
     }
     /// How much there is of it: see `PackKit.tools`.
     static func parts(of tool: Tool, at now: Double) -> Int { now < stone ? 0 : 1 + Int(share(at: now) * Double(measures(of: tool).turns)) }
     /// How long a pole is by then, of all that it will be, and how far up it their hand has it. It is longer than what they have on their
     /// back: they take it where they take any other stick, and it comes out of the bundle as they draw it to the front.
-    static func pole(at now: Double) -> (long: Float, right: Float) {
-        let part = Float(simd_smoothstep(handle, 0.15, now))
-        return (simd_mix(2 * PackKit.half / Spear.long, 1, part), simd_mix(PackKit.half + Harness.top.y, measures(of: .spear).right, part))
+    static func pole(of tool: Tool, at now: Double) -> (long: Float, right: Float) {
+        let part = Float(simd_smoothstep(handle, 0.15, now)), long = tool == .spade ? Spade.stick : Spear.long
+        return (simd_mix(2 * PackKit.half / long, 1, part), simd_mix(PackKit.half + Harness.top.y, measures(of: tool).right, part))
     }
 
     /// How far from the middle of the handle the left hand is, in metres: at the stone, then as wide as it can go

@@ -194,6 +194,7 @@ final class Shelters: SCNNode, Grounded {
         switch tool {
         case .axe: return it.carpentry.axe(on: it.logs[1].log.load, lying: it.logs[1].log.lie)
         case .spear: return it.carpentry.spear(on: it.logs.map { ($0.log.load, $0.log.lie) })
+        case .spade: return nil // STUB
         }
     }
 

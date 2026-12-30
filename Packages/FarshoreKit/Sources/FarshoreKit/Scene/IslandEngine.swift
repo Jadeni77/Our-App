@@ -397,7 +397,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         forageNodes = ForageNodes(points: ripe, loose: loose, on: terrain, props: props)
         let left = props.map { PackKit($0, in: .module) }, asleep = props.map { PackKit($0, in: .module) }
         (heap, beside) = (Heap(left, on: terrain), Heap(asleep, on: terrain))
-        spearing = Spearing(asleep?.spear, on: terrain, growing, props?.pack, cover: cover)
+        spearing = Spearing(asleep?.whole(.spear), on: terrain, growing, props?.pack, cover: cover)
         obstacles.fires = Self.stones(of: fires)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
         fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), dawn: dawn, hour: cinema.hour ?? 0, taken: Self.taken(kept), isDressed: isDressed, in: .module)

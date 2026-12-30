@@ -15,6 +15,8 @@ enum Spade {
     /// Which way the side looks that earth lies on, and where the middle of a load is on it.
     static let face = SIMD3<Float>(cos(bent), -sin(bent), 0)
     static let load = SIMD3<Float>(0, head, 0) + SIMD3(sin(bent), cos(bent), 0) * 0.135 + face * 0.012
+    /// Where the middle of its edge is.
+    static let edge = SIMD3<Float>(tan(bent) * (long - head), long, 0)
 
     /// The stick, the stone and the cord. Made once: see `PackKit.shapes`.
     static let parts: [MeshPack.Mesh] = made.parts

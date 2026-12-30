@@ -125,7 +125,7 @@ struct HarnessTests {
     @Test(arguments: Tool.allCases) func theStoneTheyBringIsTheOneThatGoesIn(tool: Tool) throws {
         let harness = try someone(.woman).harness
         harness.making = (tool, 1)
-        let stone = try #require(harness.chip(of: tool)), whole = try #require((tool == .axe ? harness.axe : harness.spear).geometry), (one, other) = (try places(stone), try places(whole))
+        let stone = try #require(harness.chip(of: tool)), whole = try #require(harness.node(of: tool).geometry), (one, other) = (try places(stone), try places(whole))
         #expect(whole.elements.count == 2 && stone.elements.map(\.data) == whole.elements.suffix(1).map(\.data))
         #expect(one == other)
     }
@@ -255,6 +255,9 @@ struct HarnessTests {
         #expect(seen() == [true, true, true, false])
         harness.show(Stock(stone: 2), tools: [.axe])
         #expect(seen() == [true, true, true, true])
+        // It holds a spade as well, which needs no loop.
+        harness.show(.none, tools: [.spade])
+        #expect(seen() == [false, false, true, false])
         harness.show(Stock(stone: 2), tools: [])
         #expect(seen() == [false, false, true, true])
         harness.show(.none, tools: [])
@@ -295,9 +298,9 @@ struct HarnessTests {
         }
     }
 
-    /// **It is in nobody's way**: not in that of their arms or their legs, however they go along, and not in that of their head, wherever they look.
-    @Test(arguments: Person.Who.allCases, [0.0, 1.4, LocomotionRules.walkSpeed]) func theSpearIsInNobodysWay(_ who: Person.Who, at speed: Double) throws {
-        let (person, harness) = try someone(who)
+    /// How near the middle of an arm, the middle of a leg and the skin of their head come to that, as they go along and look about.
+    /// - Parameter spots: where it is then, as it lies there. The first and the last of them are its ends.
+    private func room(for person: Person, at speed: Double, _ spots: (simd_float4x4) -> [SIMD3<Float>], of node: () -> SCNNode) throws -> (arm: Float, leg: Float, head: Float) {
         var limbs: [[Int]] = []
         for side in ["R", "L"] {
             for names in [["UpperArm", "Forearm", "Hand", "Finger2"], ["Thigh", "Calf", "Foot"]] { limbs.append(try names.map { try #require(person.figure.bone("\(side) \($0)")) }) }
@@ -306,23 +309,30 @@ struct HarnessTests {
         let figure = person.figure, head = try #require(figure.bone("Head"))
         let skull = figure.points.indices.filter { i in (0..<4).contains { figure.holds[i][$0] == UInt16(head) && figure.weights[i][$0] > 0.6 } }.map { simd_make_float3(figure.unposed[head] * SIMD4(figure.points[$0], 1)) }
         #expect(skull.count > 500)
+        var least = (arm: Float.infinity, leg: Float.infinity, head: Float.infinity)
+        for i in 0..<75 {
+            person.live(travelled: speed / 30, seconds: 1.0 / 30, gaze: sin(Double(i) / 12) * 1.2) { _ in 0 }
+            guard i > 30 else { continue }
+            let spots = spots(node().simdWorldTransform)
+            for (n, limb) in limbs.enumerated() {
+                let joints = limb.map { person.bones[$0].simdWorldPosition }
+                let near = zip(joints, joints.dropFirst()).flatMap { a, b in spots.map { gap($0, a, b) } }.min()!
+                if n % 2 == 0 { least.arm = min(least.arm, near) } else { least.leg = min(least.leg, near) }
+            }
+            if i % 5 == 0 {
+                let back = person.bones[head].simdWorldTransform.inverse, there = spots.map { simd_make_float3(back * SIMD4($0, 1)) }
+                least.head = min(least.head, skull.map { point in zip(there, there.dropFirst()).map { gap(point, $0, $1) }.min()! }.min()!)
+            }
+        }
+        return least
+    }
+
+    /// **It is in nobody's way**: not in that of their arms or their legs, however they go along, and not in that of their head, wherever they look.
+    @Test(arguments: Person.Who.allCases, [0.0, 1.4, LocomotionRules.walkSpeed]) func theSpearIsInNobodysWay(_ who: Person.Who, at speed: Double) throws {
+        let (person, harness) = try someone(who)
         for wood in [0, PackRules.most] {
             harness.show(Stock(wood: wood), tools: [.axe, .spear])
-            var least = (arm: Float.infinity, leg: Float.infinity, head: Float.infinity)
-            for i in 0..<75 {
-                person.live(travelled: speed / 30, seconds: 1.0 / 30, gaze: sin(Double(i) / 12) * 1.2) { _ in 0 }
-                guard i > 30 else { continue }
-                let lies = harness.spear.simdWorldTransform, spots = stride(from: Float(0), through: Spear.long, by: 0.06).map { simd_make_float3(lies * SIMD4(0, $0, 0, 1)) }
-                for (n, limb) in limbs.enumerated() {
-                    let joints = limb.map { person.bones[$0].simdWorldPosition }
-                    let near = zip(joints, joints.dropFirst()).flatMap { a, b in spots.map { gap($0, a, b) } }.min()!
-                    if n % 2 == 0 { least.arm = min(least.arm, near) } else { least.leg = min(least.leg, near) }
-                }
-                if i % 5 == 0 {
-                    let back = person.bones[head].simdWorldTransform.inverse, ends = [spots[0], spots[spots.count - 1]].map { simd_make_float3(back * SIMD4($0, 1)) }
-                    least.head = min(least.head, skull.map { gap($0, ends[0], ends[1]) }.min() ?? .infinity)
-                }
-            }
+            let least = try room(for: person, at: speed) { lies in stride(from: Float(0), through: Spear.long, by: 0.06).map { simd_make_float3(lies * SIMD4(0, $0, 0, 1)) } } of: { harness.spear }
             #expect(least.arm - Spear.thick / 2 > 0.05, "\(least.arm) m from the middle of an arm, with \(wood) sticks")
             #expect(least.leg - Spear.thick / 2 > 0.065, "\(least.leg) m from the middle of a leg, with \(wood) sticks")
             #expect(least.head - Spear.thick / 2 > 0.01, "\(least.head) m from their head, with \(wood) sticks")
@@ -330,18 +340,18 @@ struct HarnessTests {
     }
 
     /// It is seen on whoever has one, and does not jump when they put a stick to the others: it is over there a moment later.
-    @Test func oneMoreStickLiftsIt() throws {
-        let (person, harness) = try someone(.man)
+    @Test(arguments: [Tool.spear, .spade]) func oneMoreStickLiftsIt(_ tool: Tool) throws {
+        let (person, harness) = try someone(.man), node = harness.node(of: tool)
         person.harness = harness
-        #expect(harness.spear.isHidden)
-        harness.show(Stock(wood: 2), tools: [.spear])
-        #expect(!harness.spear.isHidden && harness.axe.isHidden)
-        func at() -> SIMD3<Float> { simd_make_float3(harness.spear.simdTransform * SIMD4(0, Harness.taken, 0, 1)) }
+        #expect(node.isHidden)
+        harness.show(Stock(wood: 2), tools: [tool])
+        #expect(!node.isHidden && harness.axe.isHidden)
+        func at() -> SIMD3<Float> { simd_make_float3(node.simdTransform * SIMD4(0, Harness.taken, 0, 1)) }
         // Whoever has just been seen for the first time has it where it belongs.
         let low = at()
         person.live(travelled: 0, seconds: 1.0 / 30, gaze: 0) { _ in 0 }
         #expect(at() == low)
-        harness.show(Stock(wood: PackRules.most), tools: [.spear])
+        harness.show(Stock(wood: PackRules.most), tools: [tool])
         var way = [low]
         for _ in 0..<60 {
             person.live(travelled: 0, seconds: 1.0 / 30, gaze: 0) { _ in 0 }
@@ -351,7 +361,48 @@ struct HarnessTests {
         #expect(steps.max()! < 0.02 && steps.reduce(0, +) > 0.03, "\(steps.max()!) m in one picture, \(steps.reduce(0, +)) m in all")
         #expect(steps.suffix(20).allSatisfy { $0 == 0 })
         harness.show(.none, tools: [])
-        #expect(harness.spear.isHidden)
+        #expect(node.isHidden)
+    }
+
+    // MARK: - The spade
+
+    /// Where the spade is as they stand there: the end of it, which way it goes, and every third corner of it.
+    private func spade(_ harness: Harness) throws -> (foot: SIMD3<Float>, along: SIMD3<Float>, face: SIMD3<Float>, points: [SIMD3<Float>]) {
+        let lies = harness.spade.simdWorldTransform
+        return (simd_make_float3(lies.columns.3), simd_make_float3(lies.columns.1), simd_make_float3(lies.columns.0), try some(harness.spade, every: 3))
+    }
+
+    /// **The spade lies on whatever is under it**, with its stone up behind their left shoulder and the end of it at their right hip: a hand
+    /// gets round it there from below. It is in nothing that they have on, however much that is.
+    @Test(arguments: Person.Who.allCases, [0, 1, 4, PackRules.most]) func theSpadeIsOnWhatIsThere(_ who: Person.Who, _ many: Int) throws {
+        let (person, harness) = try someone(who)
+        for (wood, stone, tools) in [(many, 0, [.axe, .spade]), (many, PackRules.most, Set(Tool.allCases))] as [(Int, Int, Set<Tool>)] {
+            harness.show(Stock(wood: wood, stone: stone, meat: stone), tools: tools)
+            let (foot, along, face, points) = try spade(harness), shoulder = person.bones[try #require(person.figure.bone("R UpperArm"))].simdWorldPosition, left = person.bones[try #require(person.figure.bone("L UpperArm"))].simdWorldPosition
+            let grip = foot + along * Harness.low, arm = simd_length(person.figure.bones[try #require(person.figure.bone("R Forearm"))].offset) + simd_length(person.figure.bones[try #require(person.figure.bone("R Hand"))].offset)
+            #expect(grip.x < -0.03 && grip.x > shoulder.x && grip.y < shoulder.y - 0.35 && simd_distance(grip, shoulder) < arm, "\(grip), and their shoulder is at \(shoulder)")
+            let stone = foot + along * Spade.head
+            #expect(stone.x > 0.10 && stone.x < left.x + 0.12 && stone.y > left.y + 0.2 && face.z < -0.9, "\(stone), and their left shoulder is at \(left). It faces \(face)")
+            // What is under it, and what is beside it.
+            let on = try posed(try body(person)) + posed(try #require(harness.straps[.sack]))
+            let load = try harness.loads.values.filter { !$0.isHidden }.flatMap { try some($0, every: 1) }, others = try [harness.axe, harness.loop, harness.spear].filter { !$0.isHidden }.flatMap { try some($0, every: 1) }
+            let gaps = [on, load, others].map { all in all.map { gap($0, foot, foot + along * Spade.head) }.min().map { $0 - Spade.thick / 2 } ?? .infinity }
+            #expect(gaps.min()! > -0.001 && min(gaps[0], gaps[1]) < 0.015, "\(who), \(wood) sticks and \(stone) in the sack: \(gaps) m off them, what they carry and what else is there")
+            let off = points.map { point in on.map { simd_distance_squared($0, point) }.min()! }.min()!.squareRoot()
+            #expect(off > 0.004, "\(who): some of it is \(off) m off them")
+        }
+    }
+
+    /// **It is in nobody's way**, neither in that of their arms and legs nor in that of their head, wherever they look.
+    @Test(arguments: Person.Who.allCases, [0.0, 1.4, LocomotionRules.walkSpeed]) func theSpadeIsInNobodysWay(_ who: Person.Who, at speed: Double) throws {
+        for wood in [0, PackRules.most] {
+            let (person, harness) = try someone(who)
+            harness.show(Stock(wood: wood), tools: Set(Tool.allCases))
+            let least = try room(for: person, at: speed) { lies in stride(from: Float(0), through: Spade.long, by: 0.05).map { simd_make_float3(lies * SIMD4(0, $0, 0, 1)) } + [-1, 1].map { simd_make_float3(lies * SIMD4(0, Spade.long - 0.1, $0 * Spade.wide / 2, 1)) } } of: { harness.spade }
+            #expect(least.arm - Spade.thick / 2 > 0.05, "\(least.arm) m from the middle of an arm, with \(wood) sticks")
+            #expect(least.leg - Spade.thick / 2 > 0.065, "\(least.leg) m from the middle of a leg, with \(wood) sticks")
+            #expect(least.head - Spade.thick / 2 > 0.01, "\(least.head) m from their head, with \(wood) sticks")
+        }
     }
 
     /// The loop is round the handle and on the strap, or the axe would be held by nothing.
@@ -435,7 +486,7 @@ struct HeapTests {
         try checkThatItLiesThere(heap)
     }
 
-    /// Neither their axe nor their spear is part of it, unless somebody says where that is.
+    /// None of their tools is part of it, unless somebody says where that is.
     @Test(arguments: Tool.allCases) func aToolIsWhereItIsPut(_ tool: Tool) throws {
         let kit = PackKit(try props(), in: .module), heap = Heap(kit, on: Ground.flat()), there = simd_float4x4(translation: SIMD3(21, 51, 30)), dropped = Dropped(x: 20, z: 30, stock: Stock(wood: 5))
         heap.show(dropped)
@@ -443,7 +494,7 @@ struct HeapTests {
         heap.show(dropped, tools: [tool: there])
         let node = try #require(heap.tools[tool])
         #expect(!node.isHidden && node.simdWorldTransform == there && heap.tools.values.filter { !$0.isHidden }.count == 1)
-        #expect(node.geometry === (tool == .axe ? kit.axe : kit.spear), "there is not all of it")
+        #expect(node.geometry === kit.whole(tool), "there is not all of it")
         heap.show(dropped)
         #expect(node.isHidden && !heap.isHidden)
     }

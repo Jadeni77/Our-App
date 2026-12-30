@@ -22,8 +22,8 @@ import Testing
         let palms: [SIMD3<Float>], tips: [SIMD3<Float>]
         /// How what they have in their hand lies there, and the corners of it.
         let lie: simd_float4x4?, thing: [SIMD3<Float>]
-        /// How their axe lies there, on their back or in their hands, and their spear.
-        let axe: simd_float4x4, spear: simd_float4x4
+        /// How their axe lies there, on their back or in their hands, their spear and their spade.
+        let axe: simd_float4x4, spear: simd_float4x4, spade: simd_float4x4
         let heard: Person.Sounds
         var middle: SIMD3<Float> { thing.reduce(.zero, +) / Float(max(thing.count, 1)) }
     }
@@ -34,11 +34,11 @@ import Testing
     var slope: Float = 0
     private(set) var looks: [Look] = []
 
-    init(_ who: Person.Who) throws {
+    init(_ who: Person.Who, tools: Set<Tool> = [.axe]) throws {
         let island = try #require(Self.island)
         person = try #require(Person(who, in: .module))
         harness = try #require(Harness(island, on: person, in: .module))
-        harness.show(Stock(wood: 3, stone: 2), tools: [.axe])
+        harness.show(Stock(wood: 3, stone: 2), tools: tools)
         person.harness = harness
         (figure, bones) = (person.figure, person.bones)
         stand()
@@ -76,7 +76,7 @@ import Testing
         let time = heard.isAtIt ? 0 : (looks.last?.time ?? -100) + Self.frame
         looks.append(Look(time: time, joints: joints, palms: ["R Hand", "L Hand"].map { at($0, SIMD3(0.095, 0.035, 0)) },
                           tips: ["R Finger22", "L Finger22"].map { at($0, SIMD3(0.025, 0, 0)) }, lie: thing?.simdWorldTransform, thing: corners, axe: harness.axe.simdWorldTransform,
-                          spear: harness.spear.simdWorldTransform, heard: heard))
+                          spear: harness.spear.simdWorldTransform, spade: harness.spade.simdWorldTransform, heard: heard))
     }
 
     /// From standing down for it, and up again.

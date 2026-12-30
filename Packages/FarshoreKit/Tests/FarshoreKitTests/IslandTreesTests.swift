@@ -100,7 +100,7 @@ struct IslandTreesTests: DrivesAnIsland {
         #expect(wood.isle.wait(4) { harness.shown == .none } != nil)
         #expect(harness.axe.isHidden && wood.isle.isHolding)
         // From when they take the stick down until it has gone over their shoulder, and their hand has let go of it.
-        let steps = wood.isle.watch(0.5 + Making.seconds + Strokes.draw + Strokes.back + 0.2) { harness.axe.isHidden ? -1 : harness.making?.parts ?? 99 }
+        let steps = wood.isle.watch(0.5 + Making.seconds + Chopping.times.draw + Strokes.back + 0.2) { harness.axe.isHidden ? -1 : harness.making?.parts ?? 99 }
         #expect(steps == [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99], "\(steps)")
         #expect(engine.player.errands.isEmpty)
         wood.isle.wait(2) { false }
