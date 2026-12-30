@@ -246,7 +246,7 @@ struct CrabsTests {
 
     /// **They come back when nobody is there any more**, and out of the water it is a while before they do.
     @Test func theyComeBack() {
-        var spots: Set<Int> = []
+        var spots: Set<Int> = [], long = 0.0
         for day in 1...6 {
             var crabs = some(day: day), seconds = 0.0
             func chase(_ crabs: inout Crabs) -> SIMD2<Double> {
@@ -273,8 +273,11 @@ struct CrabsTests {
             }
             #expect((20...90).contains(seconds), "day \(day): \(seconds) s")
             if case .goes(let goal) = again.all[1].doing { spots.insert(Int(goal.y * 10)) }
+            // Through the water it does not take its time as it does on the sand.
+            pass(&again, 60) { crabs in if case .goes = crabs.all[1].doing { long += Self.picture } }
         }
         #expect(spots.count > 3, "it always comes back to the same spot")
+        #expect(long / 6 < 30, "it takes them \(long / 6) s")
     }
 
     // MARK: - Somebody takes one
