@@ -55,13 +55,28 @@ struct Errand {
     /// their feet, for as long as it takes, and it is not they who say when it is done.
     var tree: Trunk?
     struct Trunk: Equatable { let name: Int, thick: Double }
+    /// What they do to the ground with their spade, and how far they have got with it.
+    var digs: Digs?
+    struct Digs {
+        let all: Dig
+        /// How many strokes of it they have done, and whether they are on their way to where the next one is, with the spade in their hands.
+        var done = 0, isOnTheWay = false
+        var isOver: Bool { done >= all.strokes.count }
+        /// The next one, or the last one there was.
+        var next: Dig.Stroke { all.strokes[min(done, all.strokes.count - 1)] }
+        /// The middle of all that they dig from where they stand for that one. They do not turn from one stroke to the next: their feet stay where they are.
+        var middle: SIMD2<Double> {
+            let all = all.strokes.filter { $0.stand == next.stand }
+            return all.reduce(.zero) { $0 + $1.into } / Double(all.count)
+        }
+    }
     /// They throw their spear at what they aim at: see `PlayerNode.mark`. It is not they either who say when.
     var isThrow = false
     /// They get it again from there, and take it by that. Until their hand is on it, it is not on them.
     var fetches: Grasp?
     /// Whether it goes on until they are told that it is enough.
-    var goesOn: Bool { tree != nil || isThrow }
-    /// Whether they have been told that, and whether they have walked off from it. The axe, or the spear,
+    var goesOn: Bool { tree != nil || digs != nil || isThrow }
+    /// Whether they have been told that, and whether they have walked off from it. The axe, the spade or the spear
     /// is on its way over their shoulder then, and until it is there they do nothing else.
     var isEnding = false, isLeft = false
 
@@ -169,6 +184,12 @@ struct Errand {
 
     /// Cutting down that tree, whose trunk is there, and so thick.
     static func felling(_ name: Int, at spot: SIMD2<Double>, thick: Double) -> Errand { Errand(act: .chop, spot: spot, edge: 0, tree: Trunk(name: name, thick: thick)) }
+
+    /// All of those strokes with their spade, each from where that is done.
+    static func digging(_ dig: Dig) -> Errand {
+        let digs = Digs(all: dig)
+        return Errand(act: .dig, spot: digs.middle, edge: 0, stand: digs.next.stand, digs: digs)
+    }
 
     /// Throwing their spear, right where they are.
     static func aiming() -> Errand { Errand(act: .aim, spot: .zero, edge: 0, isThrow: true) }

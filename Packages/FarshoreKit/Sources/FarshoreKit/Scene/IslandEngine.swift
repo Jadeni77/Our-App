@@ -23,9 +23,9 @@ struct IslandReport: Equatable, Sendable {
     var isFireLow = false
     /// Whether what they were carrying lies where they fell.
     var hasDropped = false
-    /// How many times they have struck a tree since the island was there, how many trees have hit the ground,
-    /// and how many logs that they had on their shoulder: one more is something to be felt.
-    var strokes = 0, falls = 0, thuds = 0
+    /// How many times they have struck a tree since the island was there, and pushed their spade into the ground, how many trees have hit
+    /// that, and how many logs that they had on their shoulder: one more is something to be felt.
+    var strokes = 0, digs = 0, falls = 0, thuds = 0
     /// What there is to be done with their spear, and how many animals it has hit since the island was there.
     var aim = Aim.none, hits = 0
     enum Aim: Equatable, Sendable {
@@ -108,6 +108,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case build
         case putOut(UUID)
         case make(Tool)
+        /// A hole where they look, and all the ground round them as high as it is under their feet.
+        case dig, level
         /// That tree (`Tree.name`), until it falls. And that is enough of it.
         case cutDown(Int)
         case stop
@@ -129,7 +131,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .dig, .level, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -178,6 +180,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Not `private`, for the same reason either.
     let fauna: Fauna
     let spearing: Spearing
+    let spadework: Spadework
     /// What cannot be walked through: the trunks and stones, which never
     /// change, and the fires, which do.
     private(set) var obstacles: Obstacles
@@ -185,6 +188,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// `wake(now:)`.
     private(set) var clock = SessionClock()
     private var terrain: Terrain
+    /// What grows or lies on it.
+    private let cover: GroundCover?
     /// The ground, as it is drawn. `nil` in an engine that nobody looks at.
     private let ground: TerrainNode?
     /// Everything there is to be had: to eat and drink, and then to carry off.
@@ -350,6 +355,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let terrain = changed
         self.terrain = terrain
         let cover = isDressed || sound != nil ? GroundCover.load(for: terrain, from: .module) : nil
+        self.cover = cover
         heard = sound.map { sound in
             let springs = forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) }
             return (by: sound, from: Listener(on: terrain, springs: springs, cover: cover))
@@ -398,6 +404,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let left = props.map { PackKit($0, in: .module) }, asleep = props.map { PackKit($0, in: .module) }
         (heap, beside) = (Heap(left, on: terrain), Heap(asleep, on: terrain))
         spearing = Spearing(asleep?.whole(.spear), on: terrain, growing, props?.pack, cover: cover)
+        spadework = Spadework(isDressed ? paint : nil, cover: cover)
         obstacles.fires = Self.stones(of: fires)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
         fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), dawn: dawn, hour: cinema.hour ?? 0, taken: Self.taken(kept), isDressed: isDressed, in: .module)
@@ -443,6 +450,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         scene.rootNode.addChildNode(heap)
         scene.rootNode.addChildNode(beside)
         scene.rootNode.addChildNode(spearing.thrown)
+        for load in spadework.spadefuls {
+            atmosphere.dress(load.paint)
+            scene.rootNode.addChildNode(load.node)
+        }
         if isDressed, let person = someone(who) { dress(as: person) }
         scene.rootNode.addChildNode(player)
         scene.rootNode.addChildNode(camera)
@@ -522,6 +533,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         driver.revive()
         settleFires()
         woodcutting?.settle(among: &obstacles)
+        spadework.settle().map(reshape)
         isDown = false
         clock = SessionClock(startedAt: now)
     }
@@ -909,6 +921,54 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return canAim ? .atHand : .none
     }
 
+    // MARK: - Digging
+
+    /// What nobody digs up although anybody can walk there: a berry bush, a spring, and what lies under the roof of a shelter.
+    private var rooted: [Obstacle] {
+        forage.filter { !$0.makesWay }.map { Obstacle(x: $0.x, z: $0.z, radius: $0.kind == .spring ? ForageField.bank : $0.edge) } + shelters.flatMap { shelter in
+            [0.6, -0.6].map { shelter.spot($0, -0.6) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.9) }
+        }
+    }
+    private func kind(_ x: Double, _ z: Double) -> GroundCover.Kind { cover?.kind(atX: x, z: z, on: terrain) ?? .water }
+    /// What there is for them to dig where they stand and look now, and to make level.
+    private var hole: Dig? {
+        DiggingRules.hole(from: SIMD2(player.worldX, player.worldZ), facing: look.heading, on: terrain, among: solid, besides: rooted, kind: kind)
+    }
+    private var level: Dig? {
+        DiggingRules.level(round: SIMD2(player.worldX, player.worldZ), facing: look.heading, on: terrain, among: solid, besides: rooted, kind: kind)
+    }
+
+    /// Whether they have the spade and their hands for it, and stand still.
+    private var isFreeToDig: Bool {
+        atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isDigging && !player.isToThrow && night == nil
+            && player.errands.allSatisfy { $0.bed == nil } && !spadework.isAtWork
+    }
+    var canDig: Bool { isFreeToDig && hole != nil }
+    var canLevel: Bool { isFreeToDig && level != nil }
+
+    /// The player asked for that.
+    private func dig(_ what: Dig?) {
+        guard isFreeToDig, let what else { return }
+        player.see(to: .digging(what))
+    }
+
+    /// What has become of the ground since the last picture.
+    private func dig(_ dt: Double, _ now: Date) {
+        let events = spadework.step(dt, player, on: terrain) { earth, cells in written("the ground") { try $0.dig(earth, at: cells, worldID: $1, now: now) } }
+        for event in events {
+            switch event {
+            case .strikes(let at, let isSand):
+                digs += 1
+                fauna.hear(.digging, at: at)
+                heard?.by.play(.dig(isSand: isSand))
+            case .lands(_, let isSand):
+                heard?.by.play(.earth(isSand: isSand))
+            }
+        }
+        spadework.earth.map(reshape)
+    }
+    private var digs = 0
+
     // MARK: - Meat
 
     /// The nearest deer that lies there.
@@ -1277,7 +1337,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
         var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, whole: whole, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
-                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling,
+                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling || player.isDigging,
                                          isHungry: MeatRules.isHungry(needs))
         if kept == nil { offer.hold = nil }
         return offer
@@ -1623,6 +1683,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         cut(dt, now)
         // They are told where they will wake up. A log that they have let go of may have made a shelter of it only now.
         if isDown, !wasDown { findHome() }
+        dig(dt, now)
         attend(inbox)
         carve(dt, now)
         throwIt()
@@ -1664,7 +1725,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
                           carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor ?? (hasNoRoomForMeat ? .meat : nil) : nil, isFireLow: isPlaying && isFireLow,
-                          hasDropped: dropped != nil, strokes: strokes, falls: falls, thuds: thuds, aim: isPlaying ? aim : .none, hits: hits,
+                          hasDropped: dropped != nil, strokes: strokes, digs: digs, falls: falls, thuds: thuds, aim: isPlaying ? aim : .none, hits: hits,
                           awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: dark > 0,
                           isHomeAShelter: { if case .shelter = home { true } else { false } }(),
                           hour: (hour * 400).rounded(.down) / 400,
@@ -1779,8 +1840,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .build: build(now: now)
             case .putOut(let fire): putOut(fire, now: now)
             case .make(let tool): make(tool, now: now)
+            case .dig: dig(hole)
+            case .level: dig(level)
             case .cutDown(let tree): cutDown(tree)
-            case .stop: player.stopFelling()
+            case .stop: player.stop()
             case .lift(let log): lift(log)
             case .putDown: putDown()
             case .burn(let fire): burn(fire)

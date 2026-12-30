@@ -59,7 +59,7 @@ final class Spadeful {
     private func say(speed: SIMD3<Float>, after seconds: Float) {
         let back = node.simdWorldTransform.inverse
         func own(_ way: SIMD3<Float>) -> SIMD3<Float> { simd_make_float3(back * SIMD4(way, 0)) }
-        let on = own(speed), down = own(SIMD3(0, -Float(SpearRules.drop), 0))
+        let on = own(speed), down = own(SIMD3(0, -Float(Dig.Load.drop), 0))
         paint.setValue(NSValue(scnVector4: SCNVector4(on.x, on.y, on.z, seconds)), forKey: "fsThrow")
         paint.setValue(NSValue(scnVector4: SCNVector4(down.x, down.y, down.z, much)), forKey: "fsFall")
     }

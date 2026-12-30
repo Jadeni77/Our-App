@@ -271,14 +271,38 @@ struct DiggingRulesTests {
         let before = Self.hill(0), dig = try Self.aHole(before)
         func at(cut: Double, filled: Double) -> (out: Double, down: Double) { Self.moved(from: before, to: before.with(dig.earth(before.earth, cut: cut, filled: filled))) }
         let two = at(cut: 2, filled: 2), half = at(cut: 2.5, filled: 2), out = at(cut: 3, filled: 2), three = at(cut: 3, filled: 3)
-        #expect(abs(half.out - (two.out + three.out) / 2) < 0.004 && half.down == two.down)
+        /// How much of the way it is from the one to the other.
+        func part(_ now: Double, _ from: Double, _ to: Double) -> Double { (now - from) / (to - from) }
+        #expect((0.25...0.75).contains(part(half.out, two.out, three.out)) && half.down == two.down, "\(part(half.out, two.out, three.out))")
         #expect(abs(out.out - three.out) < 1e-9 && out.down == two.down)
         // The next one comes out before the last has come down.
         let both = at(cut: 3.5, filled: 2.5), four = at(cut: 4, filled: 4)
-        #expect(abs(both.out - (three.out + four.out) / 2) < 0.004 && abs(both.down - (two.down + three.down) / 2) < 0.004, "\(both)")
+        #expect((0.25...0.75).contains(part(both.out, three.out, four.out)) && (0.25...0.75).contains(part(both.down, two.down, three.down)), "\(both)")
         for n in 0...6 { #expect(dig.earth(before.earth, after: n) == dig.earth(before.earth, cut: Double(n), filled: Double(n))) }
         #expect(dig.earth(before.earth, after: 0) == before.earth, "before the first one nothing has happened")
         #expect(dig.earth(before.earth, cut: 9, filled: 7) == dig.earth(before.earth, after: 6), "and after the last one no more")
+    }
+
+    /// **The ground breaks up from where the blade goes in**, and not everywhere at once. And a heap begins where the earth lands.
+    @Test(arguments: [true, false]) func itSpreads(_ isHole: Bool) throws {
+        let hill = Self.hill(0.25), dig = try isHole ? Self.aHole(hill) : Self.aLevel(hill), n = isHole ? 3 : 1, stroke = dig.strokes[n]
+        let whole = dig.earth(Earthwork(), after: n), next = dig.earth(Earthwork(), after: n + 1)
+        for isCut in [true, false] {
+            let middle = isCut ? stroke.into : stroke.onto, reach = dig.reach(of: n, isCut: isCut)
+            #expect(isHole ? reach > 0.5 && reach < 1.6 : reach > 1.5, "it goes \(reach) m far")
+            /// How much of it is done at every point that is about that far from there.
+            func done(_ part: Double, _ away: ClosedRange<Double>) -> [Double] {
+                let now = dig.earth(Earthwork(), cut: Double(n) + (isCut ? part : 1), filled: Double(n) + (isCut ? 0 : part))
+                return dig.points.filter { $0.isCut == isCut && away.contains(simd_distance($0.at, middle) / reach) }.compactMap { point -> Double? in
+                    let from = whole[point.i, point.j] ?? 0, to = next[point.i, point.j] ?? 0
+                    return abs(to - from) > 0.01 ? ((now[point.i, point.j] ?? 0) - from) / (to - from) : nil
+                }
+            }
+            let near = done(0.4, 0.0...0.35), far = done(0.4, 0.7...1.0), later = done(0.8, 0.7...0.9)
+            #expect(near.count > 0 && near.allSatisfy { $0 > 0.4 }, "\(near)")
+            #expect(far.count > 2 && far.allSatisfy { $0 == 0 }, "\(far)")
+            #expect(later.count > 0 && later.allSatisfy { $0 > 0.3 && $0 <= 1 }, "\(later)")
+        }
     }
 
     /// Wherever the blade is when it leaves it, and however fast that goes, it comes down on the heap, and nobody has to wait for it.
@@ -295,8 +319,8 @@ struct DiggingRulesTests {
     /// It leaves the blade as fast as that was going up, and from then on it falls like anything else.
     @Test func itGoesOnAsTheBladeWent() {
         let load = Dig.Load(from: SIMD3(0, 1, 0), to: SIMD3(1.3, 0.2, 0), rising: 2.7), after = [0, 0.1, 0.2].map { load.place($0).y }
-        #expect(abs((after[1] - after[0]) / 0.1 - (2.7 - 9.81 * 0.05)) < 1e-6)
-        #expect(abs((after[2] - 2 * after[1] + after[0]) / 0.01 + 9.81) < 1e-6)
+        #expect(abs((after[1] - after[0]) / 0.1 - (2.7 - Dig.Load.drop * 0.05)) < 1e-6)
+        #expect(abs((after[2] - 2 * after[1] + after[0]) / 0.01 + Dig.Load.drop) < 1e-6)
     }
 
     /// What somebody else has done to the ground meanwhile stays.
@@ -430,6 +454,16 @@ struct DiggingRulesTests {
             #expect(Shelter.shut(from: at, to: stroke.stand) { ShelterRules.canBe($0, on: terrain, among: obstacles) } == 0, "\(n)")
             at = stroke.stand
         }
+    }
+
+    /// They throw the earth from above. With trunks all round them there is no way to get there.
+    @Test func withNoWayRoundItItIsNotMadeLevel() {
+        let hill = Self.hill(0.2), trunks = (0..<12).map { n -> Obstacle in
+            let way = Double(n) / 12 * 2 * .pi
+            return Obstacle(x: Self.here.x + sin(way) * 1.4, z: Self.here.y + cos(way) * 1.4, radius: 0.1)
+        }
+        let isPossible = Self.level(hill) != nil, isShutIn = Self.level(hill, among: Obstacles(trunks)) == nil
+        #expect(isPossible && isShutIn)
     }
 
     // MARK: - On the island

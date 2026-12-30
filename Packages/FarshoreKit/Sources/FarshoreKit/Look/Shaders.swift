@@ -540,7 +540,8 @@ enum Shaders {
     float fsTop = fsEarth.z * smoothstep(0.35, 0.6, in.fsSide.y) * step(fract(in.fsOn.w * 0.618), 0.62);
     float3 fsGrown = gColors.sample(gRepeat, fsSpot * 0.6, uint(fsEarth.w)).rgb;
     fsColor = mix(fsColor, fsGrown * float3(0.44, 0.58, 0.28), fsTop * smoothstep(0.06, 0.12, dot(fsGrown, float3(0.3, 0.55, 0.15))));
-    _surface.diffuse = float4(fsColor * in.fsSide.w, 1.0);
+    // More of a lump is in the shade than of the ground that it comes from, and it is to be the same earth all the same.
+    _surface.diffuse = float4(fsColor * (in.fsSide.w * 1.35), 1.0);
     _surface.roughness = 0.95;
     _surface.metalness = 0.0;
     """

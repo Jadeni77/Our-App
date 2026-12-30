@@ -237,6 +237,8 @@ extension Noise {
         case .struck: return "sound-struck"
         case .pole: return "sound-pole"
         case .pull: return "sound-pull"
+        case .dig(let isSand): return isSand ? "sound-dig-sand" : "sound-dig-earth"
+        case .earth(let isSand): return isSand ? "sound-load-sand" : "sound-load-earth"
         case .collapse: return "sound-collapse"
         case .gull: return "sound-gull"
         case .wings: return "sound-wings"

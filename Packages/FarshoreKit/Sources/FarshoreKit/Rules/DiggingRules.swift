@@ -14,16 +14,26 @@ public struct Dig: Equatable, Sendable {
     /// island was made. That is before the first stroke and after every one, and `nil` as long as nobody has touched it.
     struct Point: Equatable, Sendable {
         let i: Int, j: Int, isCut: Bool, heights: [Double?]
+        var at: SIMD2<Double> { SIMD2(Double(i), Double(j)) / Double(Earthwork.fine) }
     }
     let points: [Point]
 
     /// The ground when so many loads are out of it, and so many have come down on it again. Between two whole numbers one of them is on its way:
     /// it goes down while the blade comes out of it, and gets higher when the earth lands somewhere else. That is later, and by then the next
     /// one can be out.
+    ///
+    /// The ground breaks up from where the blade is, and a heap begins where the earth lands. From there it goes on to every side.
     func earth(_ earth: Earthwork, cut: Double, filled: Double) -> Earthwork {
+        func way(_ done: Double, isCut: Bool) -> (whole: Int, part: Double, middle: SIMD2<Double>, reach: Double) {
+            let done = min(done, Double(strokes.count)), whole = Int(done), part = done - Double(whole)
+            guard part > 0 else { return (whole, 0, .zero, 1) }
+            return (whole, part, isCut ? strokes[whole].into : strokes[whole].onto, max(reach(of: whole, isCut: isCut), 0.1))
+        }
+        let out = way(cut, isCut: true), down = way(filled, isCut: false)
         var earth = earth
         for point in points {
-            let done = min(point.isCut ? cut : filled, Double(strokes.count)), whole = Int(done), part = done - Double(whole), from = point.heights[whole]
+            let (whole, all, middle, reach) = point.isCut ? out : down, from = point.heights[whole]
+            let part = all > 0 ? min(max(all * 1.5 - simd_distance(point.at, middle) / reach, 0) * 2, 1) : 0
             if part > 0, let to = point.heights[whole + 1] {
                 earth[point.i, point.j] = (from ?? 0) + (to - (from ?? 0)) * part
             } else if let from {
@@ -31,6 +41,14 @@ public struct Dig: Equatable, Sendable {
             }
         }
         return earth
+    }
+    /// How many metres from where the blade goes in for that stroke, or from where the earth lands, the ground is no more as it was.
+    func reach(of stroke: Int, isCut: Bool) -> Double {
+        let middle = isCut ? strokes[stroke].into : strokes[stroke].onto
+        return points.reduce(0) { far, point in
+            guard point.isCut == isCut, point.heights[stroke] != point.heights[stroke + 1] else { return far }
+            return max(far, simd_distance(point.at, middle))
+        }
     }
     /// And when all of that is over with so many of them.
     func earth(_ earth: Earthwork, after strokes: Int) -> Earthwork { self.earth(earth, cut: Double(strokes), filled: Double(strokes)) }
@@ -40,17 +58,20 @@ public struct Dig: Equatable, Sendable {
         let from: SIMD3<Double>, speed: SIMD3<Double>
         /// How long it takes to come down.
         let seconds: Double
+        /// By how much faster it falls every second. That is more than it would be: they throw it up so high that it would come down just as the
+        /// blade goes in again, and nobody could tell the one from the other.
+        static let drop = 15.0
 
         /// - Parameters:
         ///   - to: where it comes down.
         ///   - rising: how fast the blade goes up as it leaves that. Whoever has walked off gives it a push.
         init(from: SIMD3<Double>, to: SIMD3<Double>, rising: Double) {
-            let way = to - from, least = max(2 * SpearRules.drop * (way.y + 0.15), 0).squareRoot(), up = max(min(max(rising, 1.6), 3.4), least)
-            seconds = (up + (up * up - 2 * SpearRules.drop * way.y).squareRoot()) / SpearRules.drop
+            let way = to - from, least = max(2 * Self.drop * (way.y + 0.15), 0).squareRoot(), up = max(min(max(rising, 1.6), 3.4), least)
+            seconds = (up + (up * up - 2 * Self.drop * way.y).squareRoot()) / Self.drop
             (self.from, speed) = (from, SIMD3(way.x / seconds, up, way.z / seconds))
         }
 
-        func place(_ after: Double) -> SIMD3<Double> { from + speed * after - SIMD3(0, SpearRules.drop * after * after / 2, 0) }
+        func place(_ after: Double) -> SIMD3<Double> { from + speed * after - SIMD3(0, Self.drop * after * after / 2, 0) }
     }
 }
 
@@ -294,8 +315,8 @@ public enum DiggingRules {
 
     // MARK: - A level place
 
-    /// What there is to do until the ground round somebody is as high as it is under their feet. `nil` if it is that already, or if the
-    /// hillside is so steep that there would be no end to the bank.
+    /// What there is to do until the ground round somebody is as high as it is under their feet. `nil` if it is that already, if the
+    /// hillside is so steep that there would be no end to the bank, or if there is no way round it.
     static func level(round place: SIMD2<Double>, facing: Double, on terrain: Terrain, among obstacles: Obstacles, besides others: [Obstacle] = [],
                       kind: (Double, Double) -> GroundCover.Kind) -> Dig? {
         let level = terrain.height(atX: place.x, z: place.y)
@@ -317,8 +338,8 @@ public enum DiggingRules {
             if to < now { cut += SIMD3(at.x, at.y, 1) * much } else { fill += SIMD3(at.x, at.y, 1) * much }
         }
         // Nobody sees less than that.
-        guard worst > 0.08, !isEndless else { return nil }
-        let strokes = strokes(round: place, facing: facing, cut: cut, fill: fill, on: terrain, among: obstacles)
+        guard worst > 0.08, !isEndless,
+              let strokes = strokes(round: place, facing: facing, cut: cut, fill: fill, on: terrain, among: obstacles) else { return nil }
         let points = goals.map { goal -> Dig.Point in
             let at = patch.at(goal.spot), now = patch.now[goal.spot], isCut = goal.to < now
             // What is nearest to where the blade goes in goes first, and what is nearest to where the earth lands.
@@ -344,15 +365,15 @@ public enum DiggingRules {
     /// - Parameters:
     ///   - cut: how many cubic metres are too much, and where, times that.
     ///   - fill: the same for what is missing.
-    private static func strokes(round place: SIMD2<Double>, facing: Double, cut: SIMD3<Double>, fill: SIMD3<Double>, on terrain: Terrain, among obstacles: Obstacles) -> [Dig.Stroke] {
+    private static func strokes(round place: SIMD2<Double>, facing: Double, cut: SIMD3<Double>, fill: SIMD3<Double>, on terrain: Terrain, among obstacles: Obstacles) -> [Dig.Stroke]? {
         let much = max(cut.z, fill.z), few = 0.15 * much
         func middle(_ some: SIMD3<Double>) -> SIMD2<Double> { some.z > few ? SIMD2(some.x, some.y) / some.z : place }
         let down = middle(fill) - middle(cut), along = simd_length(down) > 0.2 ? atan2(down.x, down.y) : facing
         let asides: [Double] = much < 0.45 ? [0] : much < 1 ? [-0.55, 0.55] : [-0.95, 0.95, 0]
         func stand(_ way: Double, _ aside: Double, _ back: Double) -> SIMD2<Double> { place - SIMD2(sin(way), cos(way)) * back + SIMD2(cos(way), -sin(way)) * aside }
         func isFree(_ at: SIMD2<Double>) -> Bool { ShelterRules.canBe(at, on: terrain, among: obstacles) }
-        func three(from stand: SIMD2<Double>, _ way: Double, turns: [Double]) -> [Dig.Stroke] {
-            turns.map { turn in
+        func three(from stand: SIMD2<Double>, _ way: Double) -> [Dig.Stroke] {
+            [-0.24, 0.24, 0].map { turn in
                 let way = SIMD2(sin(way + turn), cos(way + turn))
                 return Dig.Stroke(stand: stand, into: stand + way * ahead, onto: stand + way * (ahead + beyond))
             }
@@ -362,12 +383,11 @@ public enum DiggingRules {
             for aside in asides {
                 let spots = [0, 0.3, -0.3, 0.6, -0.6].map { stand(along + turn, aside + $0, ahead + 0.65) }
                 guard let at = spots.first(where: { Shelter.shut(from: from, to: $0, where: isFree) == 0 }) else { break }
-                all += three(from: at, along + turn, turns: [-0.24, 0.24, 0])
+                all += three(from: at, along + turn)
                 from = at
             }
             if all.count == asides.count * 3 { return all }
         }
-        // From where they are, then: there they can be.
-        return asides.indices.flatMap { n in three(from: place, along + .pi, turns: [-0.6, 0.6, 0].map { $0 + Double(n) * 0.2 }) }
+        return nil
     }
 }

@@ -204,7 +204,7 @@ struct WoodcuttingTests {
         one.go(later)
         let there = SIMD2(one.player.worldX, one.player.worldZ)
         #expect(one.player.isFelling)
-        one.player.stopFelling()
+        one.player.stop()
         #expect(!one.player.isFelling, "and the button says so at once")
         one.go(4)
         #expect(one.hits.count <= 3 && one.player.errands.isEmpty && one.looks.last?.isDrawn == false)
@@ -222,7 +222,7 @@ struct WoodcuttingTests {
         one.ask()
         one.go(0.4)
         #expect(one.player.isFelling)
-        one.player.stopFelling()
+        one.player.stop()
         one.go(3)
         #expect(one.player.errands.isEmpty && one.hits.isEmpty && one.stand.y > 1.4)
     }

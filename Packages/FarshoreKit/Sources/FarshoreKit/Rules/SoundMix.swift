@@ -30,6 +30,8 @@ enum Noise: Hashable, Sendable {
     /// Their spear through the air. Its point into a trunk, into the ground, on a rock, into the sea and into a deer. All of it flat on the
     /// ground. And out of whatever it was in.
     case swish, thunk, stab, clatter, splash, struck, pole, pull
+    /// The blade of a spade that goes into the ground, and a load of earth or of sand that comes down.
+    case dig(isSand: Bool), earth(isSand: Bool)
     /// A deer that comes down on its side.
     case collapse
     case gull, owl
@@ -44,8 +46,8 @@ enum Noise: Hashable, Sendable {
     var takes: Int {
         switch self {
         case .step: return 8
-        case .stick, .cord, .hooves: return 4
-        case .clack, .chop, .snort: return 6
+        case .stick, .cord, .hooves, .earth: return 4
+        case .clack, .chop, .snort, .dig: return 6
         case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter, .sizzle, .bite, .wings: return 3
         case .pick, .stone, .gull, .log, .splash, .struck, .pole, .pull: return 2
         default: return 1
@@ -177,6 +179,9 @@ enum SoundMix {
         case .swish: return times(-12)
         case .thunk, .struck: return times(-6)
         case .stab, .clatter, .splash: return times(-8)
+        // It is right in front of them, and what comes off it comes down softly.
+        case .dig: return times(-6)
+        case .earth: return times(-9)
         case .pole, .pull: return times(-9)
         case .collapse: return times(-5)
         case .gull, .owl: return times(-7)

@@ -160,7 +160,7 @@ struct FellingATreeTests {
         glade.cutDown()
         glade.go(20) { glade.strokes == glade.many - 1 }
         glade.go(0.95)
-        glade.player.stopFelling()
+        glade.player.stop()
         glade.go(2) { glade.strokes == glade.many }
         let struck = glade.pictures
         glade.go(8) { glade.player.errands.isEmpty }
@@ -175,7 +175,7 @@ struct FellingATreeTests {
         let glade = try Glade()
         glade.cutDown()
         glade.go(20) { glade.strokes == glade.many - 1 }
-        glade.player.stopFelling()
+        glade.player.stop()
         glade.go(6) { glade.player.errands.isEmpty }
         func notch() -> String? { Mirror(reflecting: glade.woodcutting).descendant("asked", "some", "mark", "some").map { "\($0)" } }
         let one = notch()

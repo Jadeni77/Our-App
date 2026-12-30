@@ -1,0 +1,415 @@
+import Foundation
+import SceneKit
+import simd
+import SwiftData
+import Testing
+@testable import FarshoreKit
+
+/// Somebody with a spade out in the open, and what becomes of the ground there.
+@MainActor private final class Worker {
+    let isle: Isle, heard: Heard, sound: Recorder, camp: Camp
+    /// Where they stand to begin with, and which way they look.
+    let place: SIMD2<Double>, facing: Double
+    var engine: IslandEngine { isle.engine }
+    var player: PlayerNode { engine.player }
+    var spadework: Spadework { engine.spadework }
+    /// How the ground is now, for everybody.
+    var ground: Terrain { engine.heap.terrain }
+    /// The blade of their spade: the middle of what lies on it.
+    var blade: SIMD3<Double> { SIMD3<Double>(simd_make_float3(isle.harness.spade.simdWorldTransform * SIMD4(Spade.load, 1))) }
+    /// Whether it is in front of them, and not on their back or on its way there.
+    var hasItInHand: Bool { player.person?.hands?.strokes.map { $0.tool == .spade && $0.drawn == 1 } ?? false }
+    /// The loads of earth that there are to be seen.
+    var seen: [Spadeful] { spadework.spadefuls.filter { !$0.node.isHidden } }
+
+    init(_ isle: Isle, _ heard: Heard, _ sound: Recorder, _ camp: Camp, at place: SIMD2<Double>, facing: Double) {
+        (self.isle, self.heard, self.sound, self.camp, self.place, self.facing) = (isle, heard, sound, camp, place, facing)
+        isle.keepTime()
+        stand(at: place, facing)
+    }
+
+    func stand(at place: SIMD2<Double>, _ facing: Double) {
+        player.place(x: place.x, z: place.y, facing: facing, on: ground)
+        look(facing)
+        for _ in 0..<10 { isle.frame() }
+    }
+    func look(_ way: Double) {
+        let finger = way - engine.vantage.turned
+        engine.write { $0.heading = finger }
+    }
+
+    /// Where the earth goes that they are at, or were at last.
+    private(set) var onto: SIMD2<Double>?
+    /// Whether their spade is on their back again, and all of the earth has come down.
+    var isDone: Bool { player.errands.isEmpty && !spadework.isAtWork }
+    /// All of what they have been asked for, from now on.
+    /// - Returns: in which pictures the blade went into the ground, counted from now, and how many there were.
+    @discardableResult func work(_ seconds: Double = 40, _ look: (Int) -> Void = { _ in }) throws -> (hits: [Int], pictures: Int) {
+        var hits: [Int] = [], n = 0
+        try #require(isle.wait(seconds) {
+            n += 1
+            if player.heard.hasStruck { hits.append(n) }
+            if let digs = player.errands.first?.digs { onto = digs.next.onto }
+            look(n)
+            return n > 3 && isDone
+        } != nil, "they are still at it")
+        return (hits, n)
+    }
+    /// Until the blade has gone in so many times.
+    func work(until hits: Int) throws {
+        var left = hits
+        try #require(isle.wait(30) {
+            if player.heard.hasStruck { left -= 1 }
+            return left == 0
+        } != nil, "they do not dig")
+    }
+
+    /// As whoever opens the island next will find it.
+    func written() throws -> Earthwork { try WorldStore(context: ModelContext(camp.container)).earth(worldID: camp.worldID, within: Int(ground.extent)) }
+
+    /// Which way that is from them, and how far.
+    func off(_ spot: SIMD2<Double>) -> (turn: Double, away: Double) {
+        let way = spot - isle.place
+        return (atan2(way.x, way.y) - player.facing, simd_length(way))
+    }
+}
+
+/// How much earth is gone from the ground round there, and how much more there is of it, in cubic metres.
+private func moved(_ from: Terrain, _ to: Terrain, round spot: SIMD2<Double>) -> (out: Double, down: Double) {
+    var (out, down) = (0.0, 0.0)
+    for i in -32...32 {
+        for j in -32...32 {
+            let at = SIMD2((spot.x * 4).rounded(), (spot.y * 4).rounded()) / 4 + SIMD2(Double(i), Double(j)) / 4
+            let much = to.height(atX: at.x, z: at.y) - from.height(atX: at.x, z: at.y)
+            if much < 0 { out -= much / 16 } else { down += much / 16 }
+        }
+    }
+    return (out, down)
+}
+
+/// Digging, with everything on the island that has a part in it: from the tap to the hole that is there tomorrow.
+///
+/// What a hole is like is in `DiggingRulesTests`, how somebody digs in `DiggingTests`, and what becomes of everybody who stands on the ground in
+/// `IslandGroundTests`.
+@MainActor
+@Suite(.fewAtATime)
+struct IslandDiggingTests: DrivesAnIsland {
+    /// - Parameter slope: how steep the ground is where they stand. Without one it is about level.
+    private func worker(slope: ClosedRange<Double>? = nil, tools: Set<Tool> = Set(Tool.allCases), with stock: Stock = .none, facing: Double = 0.7) throws -> Worker {
+        let terrain = try island(), sound = Recorder(), heard = Heard(), camp = try camp(with: stock, tools: tools), points = forage(on: terrain)
+        let things = IslandThings.load(terrain.definition, from: .module)
+        let place = try slope.map { try hillside($0, on: terrain, things, points) } ?? clearing(on: terrain, things, points)
+        let engine = makeEngine(terrain, camp: camp, isDressed: true, sound: sound, heard: heard)
+        return Worker(try Isle(engine, terrain, points), heard, sound, camp, at: place, facing: facing)
+    }
+
+    /// The same as `clearing`, on a slope.
+    private func hillside(_ slope: ClosedRange<Double>, on terrain: Terrain, _ things: [IslandThing], _ points: [ForagePoint]) throws -> SIMD2<Double> {
+        let solid = Obstacles(things.map(\.obstacle)), cover = GroundCover.load(for: terrain, from: .module)
+        for away in stride(from: 15.0, to: 160, by: 2) {
+            for turn in stride(from: 0.0, to: 6.28, by: 0.1) {
+                let spot = SIMD2(terrain.landing.x + cos(turn) * away, terrain.landing.z + sin(turn) * away)
+                guard slope.contains(terrain.steepness(atX: spot.x, z: spot.y, within: 1.5)), slope.contains(terrain.steepness(atX: spot.x, z: spot.y, within: 3)),
+                      terrain.height(atX: spot.x, z: spot.y) > terrain.definition.seaLevel + 3, solid.isClear(x: spot.x, z: spot.y, radius: 4.5),
+                      [GroundCover.Kind.grass, .leaves].contains(cover?.kind(atX: spot.x, z: spot.y, on: terrain)),
+                      !points.contains(where: { hypot($0.x - spot.x, $0.z - spot.y) < 4.5 }) else { continue }
+                return spot
+            }
+        }
+        throw Nowhere()
+    }
+
+    // MARK: - A hole
+
+    /// A tap, and there is a hole in front of them, a little to the left, and what came out of it lies behind it. It is like that for everybody, and tomorrow as well.
+    @Test func theyDigAHole() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        let (hits, pictures) = try one.work()
+        #expect((4...7).contains(hits.count), "\(hits.count) strokes")
+        #expect(Double(pictures) * one.isle.pace < Double(hits.count) * 1.6 + 3.5, "it takes \(Double(pictures) * one.isle.pace) s")
+
+        let (out, down) = moved(before, one.ground, round: one.place)
+        #expect(out > 0.25 && abs(out - down) < 0.02 * out, "\(out) m³ came out, and \(down) lie there")
+        func change(_ turn: Double, _ away: Double) -> Double {
+            let at = one.place + SIMD2(sin(one.facing + turn), cos(one.facing + turn)) * away
+            return one.ground.height(atX: at.x, z: at.y) - before.height(atX: at.x, z: at.y)
+        }
+        let (hole, heap, under) = (change(DiggingRules.aside, DiggingRules.ahead), change(DiggingRules.aside, DiggingRules.ahead + DiggingRules.beyond), change(0, 0))
+        #expect(hole < -0.3 && heap > 0.15 && under == 0, "\(hole) m in it, \(heap) m behind it, \(under) m under them")
+        #expect(simd_distance(one.isle.place, one.place) < 0.05, "they have moved")
+
+        let written = try one.written()
+        #expect(written == one.ground.earth && written != Earthwork())
+        #expect(one.seen.isEmpty && one.player.person?.isBusy == false)
+        #expect(one.player.person?.hands?.isAtWork == false && one.isle.harness.spade.isHidden == false, "it is not on their back")
+    }
+
+    /// Where they look, and not where they happen to face.
+    @Test func theyDigWhereTheyLook() throws {
+        let one = try worker(), before = one.ground, way = one.facing + 2.4
+        one.look(way)
+        one.isle.wait(1) { false }
+        one.engine.ask(.dig)
+        try one.work(until: 1)
+        let into = try #require(one.player.errands.first?.digs?.all.strokes.first?.into), off = one.off(into)
+        #expect(abs(remainder(off.turn - DiggingRules.aside, 2 * .pi)) < 0.05, "it is \(off.turn) rad to their left")
+        #expect(abs(remainder(one.player.facing - way, 2 * .pi)) < 0.25, "they face \(one.player.facing), and it was to be \(way)")
+        try one.work()
+        #expect(before.height(atX: into.x, z: into.y) - one.ground.height(atX: into.x, z: into.y) > 0.3)
+    }
+
+    /// **The earth is somewhere all the time**: in the ground, on the blade, in the air, on the heap. It goes down where the blade comes out of it, and nothing is on the heap
+    /// before it has come down there.
+    @Test func theEarthIsAlwaysSomewhere() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        var was = (out: 0.0, down: 0.0), last: [SIMD3<Double>] = [], wrong: [String] = [], thrown = 0, landed = 0, longest = 0.0, hit = 0
+        let (hits, _) = try one.work { n in
+            if one.player.heard.hasStruck { hit = n }
+            let now = moved(before, one.ground, round: one.place), loads = one.spadework.loads
+            if now.out < was.out - 1e-6 || now.down < was.down - 1e-6 { wrong.append("\(n): some of it is back") }
+            if now.down > now.out + 1e-3 { wrong.append("\(n): \(now.down) m³ lie there, and only \(now.out) have come out") }
+            for (i, load) in loads.enumerated() {
+                guard let look = load.look else { wrong.append("\(n): nobody sees it"); continue }
+                if i > 0, look === loads[i - 1].look { wrong.append("\(n): it is two of them at once") }
+                // The older one of two was the only one there was in the last picture, or the older one then as well.
+                let before = last.count > i ? last[i] : nil
+                if load.isInTheAir {
+                    if !look.isInTheAir || look.node.isHidden { wrong.append("\(n): it is not to be seen in the air") }
+                    if let before, last.count == loads.count, simd_distance(before, load.spot) > 0.3 { wrong.append("\(n): it goes \(simd_distance(before, load.spot)) m in one picture") }
+                } else if load.down == 0 {
+                    if simd_distance(load.spot, one.blade) > 0.02 { wrong.append("\(n): it is \(simd_distance(load.spot, one.blade)) m off the blade") }
+                    longest = max(longest, Double(n - hit) * one.isle.pace)
+                    if load.out > 0.5, look.node.isHidden || look.much < 0.4 { wrong.append("\(n): there is nothing on the blade") }
+                } else if let onto = one.onto, simd_distance(SIMD2(load.spot.x, load.spot.z), onto) > 0.05 { wrong.append("\(n): it comes down somewhere else") }
+            }
+            (was, last) = ((now.out, now.down), loads.map(\.spot))
+        }
+        #expect(wrong.isEmpty, "\(wrong.count): \(wrong.prefix(6))")
+        #expect(longest > 0.6 && longest < 1.2, "they have it on the blade for \(longest) s")
+        #expect(hits.count > 3)
+    }
+
+    /// The ground gives way as the blade goes in, and not before. It is down before they throw what they have on it.
+    @Test func itGoesDownAsTheBladeComesOut() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        var outs: [(since: Double, out: Double, down: Double)] = [], hit: Int?, n = 0
+        try #require(one.isle.wait(8) {
+            n += 1
+            if one.player.heard.hasStruck { if hit != nil { return true }; hit = n }
+            let now = moved(before, one.ground, round: one.place)
+            outs.append((hit.map { Double(n - $0) * one.isle.pace } ?? -1, now.out, now.down))
+            return false
+        } != nil)
+        let load = try #require(outs.last?.out)
+        #expect(outs.filter { $0.since < 0 }.allSatisfy { $0.out == 0 }, "it gives way before they are in it")
+        #expect(load > 0.03 && outs.filter { $0.since > 0.3 }.allSatisfy { abs($0.out - load) < 1e-6 }, "it is still going down after 0.3 s")
+        #expect(outs.filter { $0.since > 0 && $0.since < 0.3 && $0.out > 0.001 && $0.out < load * 0.98 }.count > 2, "it goes down all at once")
+        #expect(outs.filter { $0.down > 0 }.allSatisfy { $0.since > 1.0 }, "it is on the heap after \(outs.first { $0.down > 0 }?.since ?? 0) s")
+        #expect(abs((outs.last?.down ?? 0) - load) < 0.02 * load, "\(outs.last?.down ?? 0) m³ are on the heap by the next stroke")
+    }
+
+    // MARK: - Enough
+
+    /// Told to stop, they finish the stroke that they are at. What is in the ground and what lies there are as they are after a whole number of strokes.
+    @Test func theyStopWhenTheyAreTold() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        try one.work(until: 2)
+        let all = try #require(one.player.errands.first?.digs?.all)
+        #expect(one.engine.player.isDigging)
+        one.isle.wait(0.3) { false }
+        one.engine.ask(.stop)
+        one.isle.frame()
+        #expect(!one.engine.player.isDigging)
+        let more = try one.work().hits.count
+        #expect(more == 0)
+        #expect(one.ground.earth == all.earth(before.earth, after: 2))
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    /// Whoever walks off does not take the earth along: it goes where it was to go.
+    @Test func whoWalksOffLeavesTheEarthThere() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        try one.work(until: 2)
+        let all = try #require(one.player.errands.first?.digs?.all)
+        one.isle.wait(0.15) { false }
+        one.engine.write { $0.input = SIMD2(0, -1) }
+        var gone = 0
+        try one.work { n in if one.spadework.loads.contains(where: { !$0.isInTheAir && $0.down == 0 }) { gone = n } }
+        #expect(Double(gone) * one.isle.pace < 0.25, "they walk about with it for \(Double(gone) * one.isle.pace) s")
+        #expect(simd_distance(one.isle.place, one.place) > 0.5)
+        #expect(one.ground.earth == all.earth(before.earth, after: 2))
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    /// Whoever goes down in the middle of it leaves a whole hole.
+    @Test func whoGoesDownLeavesItWhole() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        try one.work(until: 1)
+        let all = try #require(one.player.errands.first?.digs?.all)
+        one.isle.wait(0.4) { false }
+        one.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: -100, dt: 1_000_000, isNight: true, now: Date())
+        one.isle.wait(2) { false }
+        #expect(one.seen.isEmpty && !one.spadework.isAtWork)
+        #expect(one.ground.earth == all.earth(before.earth, after: 1))
+        one.engine.ask(.wake)
+        one.isle.wait(0.5) { false }
+        #expect(one.ground.earth == all.earth(before.earth, after: 1))
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    /// Once more in the same place, and it gets deeper.
+    @Test func theyCanGoOnWithIt() throws {
+        let one = try worker(), before = one.ground
+        one.engine.ask(.dig)
+        try one.work()
+        let once = one.ground, into = one.place + SIMD2(sin(one.facing + DiggingRules.aside), cos(one.facing + DiggingRules.aside)) * DiggingRules.ahead
+        one.stand(at: into, one.facing)
+        #expect(Double(one.player.position.y) < before.height(atX: into.x, z: into.y) - 0.3, "they do not stand in it")
+        one.engine.ask(.dig)
+        let hits = try one.work().hits.count
+        #expect(hits > 2 && one.ground.earth != once.earth)
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    // MARK: - A level place
+
+    /// Held, and it is level all round where they stood, as high as it was under their feet. They go round it for that with the spade in their hands.
+    @Test func theyMakeAPlaceLevel() throws {
+        let one = try worker(slope: 0.18...0.3), before = one.ground, level = before.height(atX: one.place.x, z: one.place.y)
+        one.engine.ask(.level)
+        try #require(one.isle.wait(3) { one.player.errands.first?.digs != nil } != nil, "they are not asked to")
+        let all = try #require(one.player.errands.first?.digs?.all), places = Set(all.strokes.map { "\($0.stand)" }).count
+        #expect(places > 1, "it is all done from one place")
+        var away: [Double] = [], walked = 0, onTheirBack = 0, hasBegun = false
+        let (hits, pictures) = try one.work(60) { _ in
+            guard let digs = one.player.errands.first?.digs else { return }
+            if one.player.heard.hasStruck {
+                hasBegun = true
+                away.append(simd_distance(one.isle.place, all.strokes[digs.done - 1].stand))
+            }
+            guard hasBegun, digs.isOnTheWay else { return }
+            walked += 1
+            if !one.hasItInHand { onTheirBack += 1 }
+        }
+        #expect(hits.count == all.strokes.count, "\(hits.count) of \(all.strokes.count)")
+        #expect(away.allSatisfy { $0 < 0.2 }, "they stand \(away) m from where they were to")
+        #expect(walked > 10 && onTheirBack == 0, "\(onTheirBack) of \(walked) pictures without it")
+        #expect(Double(pictures) * one.isle.pace < Double(hits.count) * 1.6 + Double(places) * 3 + 6, "it takes \(Double(pictures) * one.isle.pace) s")
+        var worst = 0.0
+        for i in -6...6 { for j in -6...6 where hypot(Double(i), Double(j)) <= 6 {
+            worst = max(worst, abs(one.ground.height(atX: one.place.x + Double(i) / 4, z: one.place.y + Double(j) / 4) - level))
+        } }
+        #expect(worst < 0.06, "it is \(worst) m off")
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    /// On the way from one place to the next they can walk off as well, and be told that it is enough.
+    @Test(arguments: [true, false]) func onTheWayTheyCanLeaveIt(_ isTold: Bool) throws {
+        let one = try worker(slope: 0.18...0.3), before = one.ground
+        one.engine.ask(.level)
+        try #require(one.isle.wait(20) { one.player.errands.first?.digs?.isOnTheWay == true && one.player.person?.hasItAlong == true } != nil, "they do not go anywhere")
+        let digs = try #require(one.player.errands.first?.digs)
+        one.isle.wait(0.2) { false }
+        if isTold { one.engine.ask(.stop) } else { one.engine.write { $0.input = SIMD2(1, 0) } }
+        one.isle.wait(0.2) { false }
+        #expect(!one.player.isDigging)
+        let more = try one.work(6).hits.count
+        #expect(more == 0 && one.ground.earth == digs.all.earth(before.earth, after: digs.done))
+        #expect(!one.hasItInHand)
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    // MARK: - When they can
+
+    /// They need the spade for it, both hands, and to stand still, and there has to be ground that can be dug.
+    @Test func whatItTakes() throws {
+        let one = try worker()
+        #expect(one.engine.canDig && !one.engine.canLevel, "\(one.engine.canDig) \(one.engine.canLevel)")
+        one.engine.write { $0.input = SIMD2(0, 1) }
+        one.isle.wait(0.5) { false }
+        #expect(!one.engine.canDig, "they walk")
+        one.engine.write { $0.input = .zero }
+        one.isle.wait(1) { false }
+        #expect(one.engine.canDig)
+        one.engine.ask(.dig)
+        for _ in 0..<3 { one.isle.frame() }
+        #expect(!one.engine.canDig && one.player.isDigging, "they are at it")
+        try one.work()
+        one.isle.wait(0.3) { false }
+        // In the sea there is nothing to dig.
+        let terrain = one.ground, landing = SIMD2(terrain.landing.x, terrain.landing.z), low = terrain.definition.seaLevel - 0.3
+        var sea: SIMD2<Double>?
+        for n in 0..<1200 where sea == nil {
+            let spot = landing + SIMD2(sin(Double(n) * 0.5), cos(Double(n) * 0.5)) * Double(n) * 0.1
+            if terrain.height(atX: spot.x, z: spot.y) < low { sea = spot }
+        }
+        one.stand(at: try #require(sea), 0)
+        #expect(!one.engine.canDig, "they stand in the sea")
+    }
+
+    /// Without one there is nothing to be asked for, and nothing comes of it.
+    @Test func withoutASpadeTheyDoNotDig() throws {
+        let one = try worker(tools: [.axe, .spear])
+        #expect(!one.engine.canDig)
+        one.engine.ask(.dig)
+        one.isle.wait(1) { false }
+        #expect(one.player.errands.isEmpty && one.ground.earth == Earthwork())
+    }
+
+    /// On a slope it can be made level. Once it is there is nothing left of that to be done.
+    @Test func onASlopeItCanBeMadeLevel() throws {
+        let one = try worker(slope: 0.18...0.3)
+        #expect(one.engine.canLevel)
+        one.engine.ask(.level)
+        try one.work(60)
+        one.stand(at: one.place, one.facing)
+        #expect(!one.engine.canLevel)
+    }
+
+    // MARK: - What is told of it
+
+    /// Every stroke can be heard and felt, and then what comes down, one after the other. It sounds of what is dug there.
+    @Test(arguments: [true, false]) func whatThereIsToHearAndToFeel(isSand: Bool) async throws {
+        // The first open place there is, from the landing on, is on the beach.
+        let one = try isSand ? worker() : worker(slope: 0.18...0.3)
+        one.isle.wait(0.5) { false }
+        let felt = one.heard.last.digs, from = one.sound.noises.count
+        one.engine.ask(.dig)
+        let hits = try one.work().hits.count
+        /// One after the other.
+        let noises = one.sound.noises.dropFirst(from).filter { [.dig(isSand: isSand), .earth(isSand: isSand)].contains($0) }
+        await landed()
+        #expect(hits > 2 && noises == (0..<hits).flatMap { _ in [.dig(isSand: isSand), .earth(isSand: isSand)] }, "\(noises)")
+        #expect(one.heard.last.digs - felt == hits)
+    }
+
+    // MARK: - Kept
+
+    /// **What could not be written down is written with the next stroke.** The hole is there all the same.
+    @Test func whatCouldNotBeWrittenIsKept() throws {
+        let one = try worker()
+        one.engine.ask(.dig)
+        try one.work(until: 1)
+        #expect(try one.written() != Earthwork())
+        var missing: Set<CellIndex> = [], tries = 0
+        let all = try #require(one.player.errands.first?.digs?.all), before = Earthwork()
+        // Whoever keeps it says no for a while.
+        let spadework = Spadework(nil), dig = Dig(strokes: all.strokes, points: all.points)
+        for n in 1...3 {
+            spadework.strike(n, of: dig, on: before) { earth, cells in
+                tries += 1
+                missing = cells
+                return n == 3
+            }
+        }
+        #expect(tries == 3 && missing == all.earth(before, after: 3).changed(from: before), "\(missing.count) square metres")
+        spadework.strike(4, of: dig, on: before) { _, cells in missing = cells; return true }
+        #expect(missing == all.earth(before, after: 4).changed(from: all.earth(before, after: 3)))
+    }
+}
