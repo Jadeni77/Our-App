@@ -297,11 +297,10 @@ struct ShoreTests {
 @MainActor
 @Suite(.serialized, .enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"))
 struct DeepWaterTests {
-    /// Straight down through the water there is the same to see over something white as over something
-    /// black. The sky below shone through it wherever a piece of the ground was missing, and from up
-    /// on a cliff those were bright squares in the sea.
-    @Test(arguments: [0.02, 0.36, 0.68]) func nobodySeesWhatIsUnderIt(at hour: Double) throws {
-        let level = 40.0, sea = Ground.drawn(seaLevel: level) { _, _ in level - TerrainNode.unseen }
+    /// How much brighter the water is over something white than over something black, seen from straight above: at most, of 255. And how blue it is over what
+    /// is black.
+    private func difference(at depth: Double, hour: Double) throws -> (most: Int, blue: Int) {
+        let level = 40.0, sea = Ground.drawn(seaLevel: level) { _, _ in level - depth }
         let scene = SCNScene(), eye = SCNNode(), floor = SCNNode(geometry: SCNPlane(width: 200, height: 200))
         let atmosphere = Atmosphere(scene: scene, terrain: sea, ground: IslandLook.groundMaterial(for: sea, in: .module), in: .module)
         eye.camera = SCNCamera()
@@ -310,7 +309,7 @@ struct DeepWaterTests {
         eye.simdOrientation = down
         eye.simdPosition = SIMD3(32, Float(level) + 12, 32)
         floor.simdOrientation = down
-        floor.simdPosition = SIMD3(32, Float(level - TerrainNode.unseen), 32)
+        floor.simdPosition = SIMD3(32, Float(level - depth), 32)
         floor.geometry?.firstMaterial?.lightingModel = .constant
         scene.rootNode.addChildNode(eye)
         scene.rootNode.addChildNode(floor)
@@ -328,7 +327,21 @@ struct DeepWaterTests {
         }
         let white = try look(over: .white), black = try look(over: .black)
         let most = zip(white, black).map { abs(Int($0) - Int($1)) }.max()!, blue = stride(from: 2, to: black.count, by: 4).map { Int(black[$0]) }
-        #expect(most <= 4, "\(most) of 255 brighter")
-        #expect(blue.reduce(0, +) / blue.count > 20, "and there is water to be seen")
+        return (most, blue.reduce(0, +) / blue.count)
+    }
+
+    /// Straight down through the water there is the same to see over something white as over something
+    /// black. The sky below shone through it wherever a piece of the ground was missing, and from up
+    /// on a cliff those were bright squares in the sea.
+    @Test(arguments: [0.02, 0.36, 0.68]) func nobodySeesWhatIsUnderIt(at hour: Double) throws {
+        let seen = try difference(at: TerrainNode.unseen, hour: hour)
+        #expect(seen.most <= 4, "\(seen.most) of 255 brighter")
+        #expect(seen.blue > 20, "and there is water to be seen")
+    }
+
+    /// **Near the beach one sees the sand through the water**, less and less of it as that gets deeper.
+    @Test func theSandIsSeenThroughTheShallows() throws {
+        let seen = try [0.5, 1.5, 3, 4.5].map { try difference(at: $0, hour: 0.36).most }
+        #expect(zip(seen, seen.dropFirst()).allSatisfy { $0 > $1 } && seen[0] > 180 && seen[2] > 110 && seen[3] > 60, "\(seen) of 255 brighter")
     }
 }

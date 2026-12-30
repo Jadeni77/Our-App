@@ -161,9 +161,41 @@ import Testing
             let turned = try looks(side, .looks(1))
             #expect(turned * side > 0 && abs(turned) > 0.5 && abs(turned) < 1.8, "to \(side): \(turned)")
         }
+        // With one eye, and not with its bill, which stays beside them.
+        let aside = try looks(1.4, .looks(1))
+        #expect((0.6...1.1).contains(aside), "\(aside)")
         // Now and then it looks elsewhere by itself.
         let calm = try looks(1.4, .stands), alone = try looks(nil, .stands)
         #expect(abs(calm - alone) < 0.01, "\(calm) and \(alone)")
+    }
+
+    /// Its whole neck turns, a little more from bone to bone.
+    @Test func itsNeckTurnsWithItsHead() throws {
+        func held(_ side: Double?) throws -> [simd_quatf] {
+            let body = try body()
+            var one = gull(.looks(1), heading: 0)
+            one.minds = side.map { one.place + SIMD2(sin($0), cos($0)) * 9 }
+            live(body, one, 1.5)
+            return try ["neck1", "neck2", "head"].map { body.stands.bones[try #require(body.model.stands.bone($0))].simdWorldOrientation }
+        }
+        let calm = try held(nil), turned = try held(1.4), by = zip(turned, calm).map { now, was in (now * was.inverse).angle }
+        #expect((0.15...0.4).contains(by[0] / by[2]) && (0.4...0.7).contains(by[1] / by[2]) && by[2] > 0.6, "\(by)")
+    }
+
+    /// As it turns on the spot it lifts its feet.
+    @Test func itStepsRoundAsItTurns() throws {
+        let body = try body(), toes = try ["toesL", "toesR"].map { try #require(body.model.stands.bone($0)) }
+        func highest(_ turns: Double) -> Float {
+            var one = gull(.stands), high: Float = -9, low: Float = 9
+            for _ in 0..<60 {
+                one.heading += turns * Self.picture
+                live(body, one)
+                for toe in toes { let y = body.stands.bones[toe].simdWorldPosition.y; (high, low) = (max(high, y), min(low, y)) }
+            }
+            return high - low
+        }
+        let still = highest(0), turning = highest(1.4)
+        #expect(turning > still + 0.015, "\(turning) and \(still) m")
     }
 
     /// It is seen to call, and to peck: its bill is wide open and up, or down at the sand.
@@ -199,8 +231,16 @@ import Testing
             live(body, one)
             gliding.append(marks(body).left.y)
         }
+        // When it works to get on it beats them as well, and not as hard.
+        var working: [Float] = []
+        one.beats = 1
+        for _ in 0..<30 {
+            live(body, one)
+            working.append(marks(body).left.y)
+        }
         func swing(_ highs: [Float]) -> Float { (highs.max() ?? 0) - (highs.min() ?? 0) }
         #expect(swing(climbing) > 0.7 && swing(gliding) < 0.1, "\(swing(climbing)) and \(swing(gliding)) m")
+        #expect(swing(working) > 0.4, "\(swing(working)) m")
     }
 
     /// In a turn its inner wing is down, and its bill points up when it climbs. Its head stays more level than the rest of it.
@@ -235,17 +275,58 @@ import Testing
             #expect(!half().near.isHidden && half().far.isHidden)
             live(body, one, from: Double(reach.full) + 3)
             #expect(half().near.isHidden && !half().far.isHidden)
-            var changes = 0, was = half().near.isHidden
-            for step in 0..<60 {
-                live(body, one, from: Double(reach.full + reach.again) / 2 + 0.7 * sin(Double(step)))
-                if half().near.isHidden != was { changes += 1 }
-                was = half().near.isHidden
+            for border in [reach.full, reach.again] {
+                var changes = 0, was = half().near.isHidden
+                for step in 0..<60 {
+                    live(body, one, from: Double(border) + 0.7 * sin(Double(step)))
+                    if half().near.isHidden != was { changes += 1 }
+                    was = half().near.isHidden
+                }
+                #expect(changes <= 1, "\(changes) at \(border) m")
             }
-            #expect(changes <= 1, "\(changes)")
             live(body, one, from: Double(reach.gone) + 5)
             #expect(body.node.isHidden)
             live(body, one, from: 5)
             #expect(!body.node.isHidden && !half().near.isHidden)
+        }
+    }
+
+    /// **From far off it is as fast as from close by**, although it is held anew for every other picture only.
+    @Test func fromFarOffItIsAsFast() throws {
+        let body = try body(), marks = marker(body.model)
+        func beats(from away: Double) -> (beats: Int, pictures: Int) {
+            var one = gull(.flies(20), high: 9, heading: 0), highs: [Float] = []
+            (one.speed, one.beats) = (GullRules.cruise, 1)
+            live(body, one, 1, from: away)
+            for _ in 0..<120 {
+                live(body, one, from: away)
+                highs.append(marks(body).left.y)
+            }
+            let middle = highs.reduce(0, +) / Float(highs.count), steps = zip(highs, highs.dropFirst())
+            return (steps.filter { $0 < middle && $1 >= middle }.count, steps.filter { abs($0 - $1) > 1e-5 }.count)
+        }
+        let near = beats(from: 5), far = beats(from: 100)
+        #expect(near.beats > 6 && abs(near.beats - far.beats) <= 1, "\(near.beats) beats, and \(far.beats)")
+        #expect(near.pictures > 110 && (55...62).contains(far.pictures), "\(near.pictures) and \(far.pictures) of 120 pictures")
+    }
+
+    /// **It is drawn as soon as any of it is in the picture**: whatever it does, all of its skin is in the room that it is said to take up.
+    @Test func allOfItIsInItsRoom() throws {
+        let body = try body()
+        for (half, figure) in [(body.stands, body.model.stands), (body.flies, body.model.flies)] {
+            for skin in [half.near, half.far] {
+                // What is hidden takes up none.
+                skin.isHidden = false
+                let room = skin.boundingBox, low = SIMD3<Float>(room.min), high = SIMD3<Float>(room.max)
+                var out: Float = -9
+                for clip in figure.clips.values {
+                    for n in 0..<10 {
+                        let joints = figure.joints(of: clip.pose(through: Double(n) / 10))
+                        for i in figure.points.indices { let at = figure.skin(i, joints); out = max(out, simd_reduce_max(simd_max(low - at, at - high))) }
+                    }
+                }
+                #expect(out < 0, "\(out) m outside of it")
+            }
         }
     }
 

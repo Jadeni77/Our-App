@@ -81,7 +81,53 @@ struct IslandGullTests: DrivesAnIsland {
         }
     }
 
+    /// They look round now and then, and each of them when it likes.
+    @Test func theyDoNotLookRoundAsOne() throws {
+        let wilds = try ashore(16), birds = try #require(wilds.engine.fauna.birds), head = try #require(birds.bodies[0].model.stands.bone("head"))
+        var alike = 0, pairs = 0
+        wilds.isle.wait(8) {
+            let calm = zip(wilds.gulls, birds.bodies).filter { one, _ in if case .stands = one.doing { one.flock == 0 } else { false } }.map { $0.1.stands.bones[head].simdOrientation }
+            for (i, one) in calm.enumerated() {
+                for other in calm[..<i] {
+                    pairs += 1
+                    if abs((one.inverse * other).angle) < 0.002 { alike += 1 }
+                }
+            }
+            return false
+        }
+        #expect(pairs > 100 && Double(alike) < 0.3 * Double(pairs), "\(alike) of \(pairs)")
+    }
+
+    /// The wind that they stand in is the one that the leaves move in.
+    @Test func itIsTheSameWindForAll() throws {
+        let wilds = try ashore(16)
+        var winds: [SIMD2<Float>] = []
+        wilds.engine.scene.rootNode.enumerateHierarchy { node, _ in
+            for material in node.geometry?.materials ?? [] {
+                if let wind = (material.value(forKey: "windClock") as? NSValue)?.scnVector4Value { winds.append(SIMD2(Float(wind.z), Float(wind.w))) }
+            }
+        }
+        #expect(winds.count > 5 && winds.allSatisfy { simd_distance($0, SIMD2<Float>(Breeze.way)) < 1e-4 }, "\(winds.count) things in the wind")
+    }
+
     // MARK: - What they notice
+
+    /// **They know what stands on the beach, and where somebody lives**, as every day begins.
+    @Test func theyAreToldWhatIsInTheirWay() throws {
+        let wilds = try ashore(30), fauna = wilds.engine.fauna, places = IslandDefinition.farshore02.flocks[0].places
+        for day in 0..<6 {
+            let dawn = Date(timeIntervalSinceReferenceDate: Double(day) * SessionClock.dayLength), camp = places[0].sand
+            fauna.settle(dawn: dawn, hour: 0.3, among: wilds.engine.obstacles, camps: [camp])
+            let near = flock(wilds, 0).map { simd_distance($0.place, camp) }.min() ?? 0
+            #expect(near > 14, "day \(day): one of them \(near) m from a camp")
+            // A rock in the middle of every one of their places.
+            var obstacles = wilds.engine.obstacles
+            for place in places { obstacles.add(Obstacle(x: place.sand.x, z: place.sand.y, radius: 1.6)) }
+            fauna.settle(dawn: dawn, hour: 0.3, among: obstacles, camps: [])
+            let on = flock(wilds, 0).filter { !$0.isAloft }.map { one in places.map { simd_distance($0.sand, one.place) }.min() ?? 0 }.min() ?? 0
+            #expect(on > 1.9, "day \(day): one of them stands in a rock, \(on) m from the middle of it")
+        }
+    }
 
     /// **Whoever walks up to them puts them to flight**, first one and then all of it, and hears every one of them go. The other flocks stay where they are.
     @Test func whoeverWalksUpToThemPutsThemToFlight() throws {

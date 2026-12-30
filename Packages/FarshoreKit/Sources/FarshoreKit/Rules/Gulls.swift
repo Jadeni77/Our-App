@@ -161,7 +161,7 @@ struct Gulls: Sendable {
             } else if long > 1.3, let somebody, away < (looks + flies) / 2 {
                 // It would rather walk than fly.
                 let way = (place - somebody.place) / max(away, 0.1), goal = place + way * 1.6
-                if shore.isSand(goal), isFree(i, on: goal) { all[i].doing = .walks(goal) }
+                if shore.isSand(goal) { all[i].doing = .walks(goal) }
             }
         case .walks where all[i].minds != nil: break
         default:
@@ -386,7 +386,7 @@ struct Gulls: Sendable {
         guard let spot = minds[i].spot ?? spot(for: i, near: sand, within: Self.wide, on: shore) else { return minds[i].left = 5 }
         minds[i].spot = spot
         let way = spot - all[i].place, far = simd_length(way), off = (atan2(way.x, way.y) - all[i].heading).remainder(dividingBy: 2 * .pi), foot = shore.ground(spot)
-        guard abs(off) < 0.08, (20...110).contains(far), all[i].height - foot < far * 0.32 else { return }
+        guard abs(off) < 0.08, all[i].height - foot < far * 0.32 else { return }
         // Not side by side with another one that is on its way down. There will be another chance, one round later.
         let me = SIMD3(all[i].place.x, all[i].height, all[i].place.y)
         let isFree = all.allSatisfy { other in
