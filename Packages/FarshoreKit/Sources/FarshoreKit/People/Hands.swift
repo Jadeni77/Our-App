@@ -334,6 +334,8 @@ final class Hands {
 
     /// Done with the tree or the hole, so many seconds from now.
     func finish(after seconds: Double) { strokes?.finish(after: seconds) }
+    /// Off to another place with it.
+    func carry() { strokes?.carry() }
 
     /// Off with the spear, if they have drawn it back by now. And back with it to where it was.
     func letGo() { cast?.letGo() }
@@ -741,7 +743,9 @@ final class Hands {
         // One that they have just made has its stone on their left, and goes past in front of their face: farther out.
         let beside = over(behind, isNew ? SIMD3(-0.46, 0.18, 0.14) : SIMD3(-0.42, 0.10, 0.02), isNew ? SIMD3(-0.12, 0.70, 0.70) : SIMD3(-0.22, 0.93, 0.28), 0.16)
         let spot = SIMD2(Float(sin(DiggingRules.aside)), Float(cos(DiggingRules.aside)))
-        let front = made(joints) ?? digging.held(at: strokes.beat, from: hips, to: ground ?? (SIMD3(spot.x, 0, spot.y) * 1.1, SIMD3(spot.x, 0, spot.y) * 2.7))
+        var front = made(joints) ?? digging.held(at: strokes.beat, from: hips, to: ground ?? (SIMD3(spot.x, 0, spot.y) * 1.1, SIMD3(spot.x, 0, spot.y) * 2.7))
+        // As they walk with it they have it across in front of them, with the stone up at their left shoulder.
+        if strokes.carried > 0 { front = front.toward(over(front, SIMD3(-0.20, 0.05, 0.23), SIMD3(0.50, 0.74, 0.45), 0.14), strokes.carried) }
         let t = strokes.drawn, a = there.toward(behind, t), b = behind.toward(beside, t), c = beside.toward(front, t)
         return a.toward(b, t).toward(b.toward(c, t), t)
     }
@@ -812,9 +816,10 @@ final class Hands {
     /// Which way an elbow points then, as their chest has it.
     private func elbow(_ arm: Arm, _ strokes: Strokes) -> SIMD3<Float> {
         let isRight = arm.side < 0, elbow = (strokes.tool == .spade ? digging?.elbows(at: strokes.beat) : chopping?.elbows(at: strokes.beat))?[isRight ? 0 : 1] ?? SIMD3(arm.side, -1, 0)
-        guard isRight else { return elbow }
+        let along = isRight ? SIMD3<Float>(-0.75, -0.60, -0.30) : SIMD3<Float>(0.55, -0.82, -0.10), front = simd_mix(elbow, along, SIMD3(repeating: strokes.carried))
+        guard isRight else { return front }
         // To a spade it goes back past their side.
-        return strokes.tool == .spade ? Self.bow(SIMD3(-0.60, -0.30, -0.70), SIMD3(-0.75, -0.35, -0.55), elbow, strokes.drawn) : Self.elbow(to: elbow, strokes.drawn)
+        return strokes.tool == .spade ? Self.bow(SIMD3(-0.60, -0.30, -0.70), SIMD3(-0.75, -0.35, -0.55), front, strokes.drawn) : Self.elbow(to: front, strokes.drawn)
     }
     /// Behind their shoulder it points up, and it gets down from there by way of their side.
     private static func elbow(to end: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {

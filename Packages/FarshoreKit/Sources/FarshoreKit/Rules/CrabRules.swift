@@ -11,10 +11,10 @@ enum CrabRules {
     /// And as far as that from somebody it goes by, if there is another way.
     static let aside = 1.5
 
-    /// Metres from something that comes down at which it is off. A tree shakes the ground farther than a spear, and an axe is nothing to it.
+    /// Metres from something that comes down at which it is off. A tree shakes the ground farther than a spear, and an axe is nothing to it, or a spade.
     static func shock(of racket: DeerRules.Racket) -> Double {
         switch racket {
-        case .chopping: return 0
+        case .chopping, .digging: return 0
         case .spear: return 3
         case .tree: return 12
         }

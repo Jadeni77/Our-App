@@ -493,6 +493,58 @@ enum Shaders {
     _output.color = float4(c * alpha, alpha);
     """
 
+    // MARK: - A load of earth
+
+    /// The lumps of it on their way: see `Spadeful`. Lying on the blade they are where they are. In the air they come apart and turn, and all of
+    /// them fall together.
+    /// fsThrow: metres a second as they leave the blade, and for how many seconds they have been in the air.
+    /// fsFall: how much faster they fall every second, and how big all of it is.
+    static let spadefulShape = """
+    #pragma arguments
+    float4 fsThrow;
+    float4 fsFall;
+    #pragma varyings
+    float4 fsOn;
+    float4 fsSide;
+    #pragma declaration
+    static float3 fsTurned(float3 p, float3 k, float a) { return p * cos(a) + cross(k, p) * sin(a) + k * dot(k, p) * (1.0 - cos(a)); }
+    #pragma body
+    float3 fsMiddle = float3(_geometry.texcoords[0], _geometry.texcoords[1].x);
+    float fsN = _geometry.texcoords[1].y, fsT = fsThrow.w;
+    float3 fsA = fract(sin(fsN * float3(12.99, 78.23, 37.72) + 0.5) * 437.58);
+    float3 fsB = fract(sin(fsN * float3(39.35, 11.14, 83.16) + 1.5) * 437.58) * 2.0 - 1.0;
+    float3 fsAxis = normalize(fsA - float3(0.49, 0.5, 0.51));
+    float fsTurn = fsT * (2.0 + 9.0 * fsA.y);
+    // The big ones come first, and hold their course.
+    float fsWild = mix(0.06, 0.36, clamp(fsN / 19.0, 0.0, 1.0));
+    // Where its picture is on it stays with it. And what lies deep in it, on the blade, has little of the sky.
+    out.fsOn = float4(_geometry.position.xyz + fsB, fsN);
+    out.fsSide = float4(_geometry.normal, mix(mix(0.45, 1.0, smoothstep(0.0, 0.06, _geometry.position.y)), 1.0, min(fsT * 5.0, 1.0)));
+    float3 fsOwn = fsTurned(_geometry.position.xyz - fsMiddle, fsAxis, fsTurn);
+    _geometry.position.xyz = (fsMiddle + (fsMiddle - float3(0.0, 0.04, 0.0)) * (2.0 * fsT) + fsOwn) * fsFall.w + fsB * (fsWild * fsT) + fsThrow.xyz * fsT + fsFall.xyz * (0.5 * fsT * fsT);
+    _geometry.normal = fsTurned(_geometry.normal, fsAxis, fsTurn);
+    """
+
+    /// fsEarth: how much of it is sand, how far down it comes from, how much of what grew or lay there is still on it, and which picture that is.
+    static let spadeful = """
+    #pragma arguments
+    texture2d_array<float> gColors;
+    float4 fsEarth;
+    #pragma declaration
+    \(soil)
+    #pragma body
+    float3 fsWay = abs(in.fsSide.xyz);
+    float2 fsSpot = fsWay.y > max(fsWay.x, fsWay.z) ? in.fsOn.xz : fsWay.x > fsWay.z ? in.fsOn.zy : in.fsOn.xy;
+    float3 fsColor = fsSoil(gColors, gColors.sample(gRepeat, fsSpot, 4).rgb, fsSpot, fsEarth.y, fsEarth.x);
+    // The top of the ground is the top of some of the lumps, and here and there it has come off.
+    float fsTop = fsEarth.z * smoothstep(0.35, 0.6, in.fsSide.y) * step(fract(in.fsOn.w * 0.618), 0.62);
+    float3 fsGrown = gColors.sample(gRepeat, fsSpot * 0.6, uint(fsEarth.w)).rgb;
+    fsColor = mix(fsColor, fsGrown * float3(0.44, 0.58, 0.28), fsTop * smoothstep(0.06, 0.12, dot(fsGrown, float3(0.3, 0.55, 0.15))));
+    _surface.diffuse = float4(fsColor * in.fsSide.w, 1.0);
+    _surface.roughness = 0.95;
+    _surface.metalness = 0.0;
+    """
+
     // MARK: - The ground
 
     /// What the ground's mesh says about ground that somebody has been at, on its way to `ground`: see `TerrainMeshBuilder.Mesh`.
@@ -502,6 +554,22 @@ enum Shaders {
     float4 fsDug;
     #pragma body
     out.fsDug = float4(_geometry.texcoords[0], _geometry.texcoords[1]);
+    """
+
+    /// Earth as somebody digs it up, in the ground and on a spade. `once` is what its picture shows there, `low` how far down it comes from, 0 to 1,
+    /// and `sand` how much of it is sand.
+    private static let soil = """
+    constexpr sampler gRepeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    static float3 fsSoil(texture2d_array<float> colors, float3 once, float2 p, float low, float sand) {
+        // The same picture again, large, or it is the same lumps every two metres.
+        float3 soil = once * mix(float3(1.0), colors.sample(gRepeat, p * 0.19 + 0.3, 4).rgb * 3.6, 0.35);
+        // As it comes it is orange where only the sky lights it.
+        soil = mix(soil, dot(soil, float3(0.3, 0.55, 0.15)) * float3(1.10, 0.98, 0.84), 0.4);
+        // What grew there has made the top of it dark. Farther down it is lighter.
+        soil *= mix(float3(1.19, 1.06, 0.93), float3(1.62, 1.35, 1.03), low);
+        // Under the sand of a beach there is sand, and that is damp.
+        return mix(soil, colors.sample(gRepeat, p * 0.36, 0).rgb * float3(0.62, 0.55, 0.46), sand);
+    }
     """
 
     static let ground = """
@@ -517,7 +585,7 @@ enum Shaders {
     #pragma declaration
     \(heights)
     \(floors)
-    constexpr sampler gRepeat(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(8));
+    \(soil)
     constexpr sampler gClamp(filter::linear, address::clamp_to_edge);
     struct FsLayer { float3 color; float3 normal; float rough; };
     static FsLayer fsLayer(texture2d_array<float> colors, texture2d_array<float> shapes, uint which, float2 uv) {
@@ -579,15 +647,7 @@ enum Shaders {
     earth *= 1.0 - dry;
     if (earth > 0.01) {
         FsLayer l = fsLayer(gColors, gShapes, 4, p * 0.5);
-        // The same picture again, large, or it is the same lumps every two metres.
-        float3 soil = l.color * mix(float3(1.0), gColors.sample(gRepeat, p * 0.19 + 0.3, 4).rgb * 3.6, 0.35);
-        // As it comes it is orange where only the sky lights it.
-        soil = mix(soil, dot(soil, float3(0.3, 0.55, 0.15)) * float3(1.10, 0.98, 0.84), 0.4);
-        // What grew there has made the top of it dark. Farther down it is lighter.
-        soil *= mix(float3(1.19, 1.06, 0.93), float3(1.62, 1.35, 1.03), smoothstep(0.12, 0.5, -in.fsDug.w));
-        // Under the sand of a beach there is sand, and that is damp.
-        soil = mix(soil, gColors.sample(gRepeat, p * 0.36, 0).rgb * float3(0.62, 0.55, 0.46), sand);
-        color += soil * earth;
+        color += fsSoil(gColors, l.color, p, smoothstep(0.12, 0.5, -in.fsDug.w), sand) * earth;
         lean += l.normal.xy * mix(1.5, 0.7, sand) * earth;
         rough += mix(l.rough, 0.95, 0.4) * earth;
         sand *= 1.0 - earth;

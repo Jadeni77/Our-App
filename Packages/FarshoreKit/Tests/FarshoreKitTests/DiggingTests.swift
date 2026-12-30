@@ -398,6 +398,67 @@ struct DiggingTests {
         checkThatNothingJumps(digger, who, ", asked again after \(pause) s")
     }
 
+    /// **They go on to the next place with it in their hands.** What they are at they finish first. Then they have it across in front of them,
+    /// with the stone up, and walk like that, and there they go on.
+    @Test(arguments: Person.Who.allCases) func theyTakeItAlongToTheNextPlace(_ who: Person.Who) throws {
+        let digger = try Digger(who), flesh = Flesh(digger.somebody)
+        digger.person.perform(.dig)
+        while !digger.step(), digger.looks.count < 300 {}
+        digger.person.takeAlong()
+        let asked = digger.looks.count
+        var most = 0.0
+        while !digger.person.hasItAlong, digger.looks.count < asked + 200 {
+            digger.step()
+            most = max(most, digger.person.hands?.strokes?.beat ?? 0)
+        }
+        let off = digger.looks.count
+        #expect(most > 1 + Digging.toss + 0.05 && Double(off - asked) * Handy.frame < 1.7, "\(who): off after \(Double(off - asked) * Handy.frame) s and \(most) strokes")
+        var speed = 0.0
+        for i in 0..<90 {
+            speed += ((i < 70 ? 1.6 : 0) - speed) * (1 - exp(-Handy.frame / 0.1))
+            digger.step(at: speed)
+        }
+        let there = digger.looks.count
+        var worst = (grip: Float(0), low: Float.infinity, near: Float.infinity, what: "")
+        for (i, look) in digger.looks.enumerated() where i >= off && i < there {
+            worst.grip = max(worst.grip, look.grips[0].off, look.grips[1].off)
+            worst.low = min(worst.low, look.edge.y)
+            guard i % 3 == 0 else { continue }
+            let near = flesh.apart(look, look.spade(0, 0.02), look.spade(0, Spade.head))
+            if near.off - Spade.thick / 2 < worst.near { (worst.near, worst.what) = (near.off - Spade.thick / 2, near.name) }
+        }
+        #expect(worst.grip < 0.02, "\(who): a hand is \(worst.grip) m off it")
+        #expect(worst.low > 1.3, "\(who): the stone is only \(worst.low) m up")
+        #expect(worst.near > 0, "\(who): it is \(-worst.near) m into the \(worst.what)")
+        digger.person.perform(.dig)
+        while !digger.step(), digger.looks.count < there + 300 {}
+        #expect(digger.hits.count == 2 && Double(digger.looks.count - there) * Handy.frame < 2, "\(who): \(Double(digger.looks.count - there) * Handy.frame) s until the next one")
+        checkThatNothingJumps(digger, who, ", on to the next place")
+        // And from there they put it away as ever.
+        digger.person.finish()
+        while digger.person.hands?.isAtWork == true, digger.looks.count < 3000 { digger.step() }
+        #expect(!digger.person.isBusy && !digger.person.hasItAlong)
+    }
+
+    /// Whoever walks off on the way there puts it away.
+    @Test func onTheWayThereTheyCanWalkOff() throws {
+        let digger = try Digger(.man)
+        digger.person.perform(.dig)
+        while !digger.step(), digger.looks.count < 300 {}
+        digger.person.takeAlong()
+        while !digger.person.hasItAlong, digger.looks.count < 600 { digger.step() }
+        digger.person.leave()
+        #expect(!digger.person.hasItAlong)
+        let from = digger.looks.count
+        var speed = 0.0
+        while digger.person.hands?.isAtWork == true, digger.looks.count < from + 300 {
+            speed += (1.4 - speed) * (1 - exp(-Handy.frame / 0.1))
+            digger.step(at: speed)
+        }
+        #expect(digger.looks.count < from + 120 && digger.hits.count == 1, "\(digger.looks.count - from) pictures")
+        checkThatNothingJumps(digger, .man, ", off on the way there")
+    }
+
     // MARK: - Off again
 
     /// **Whoever walks off puts it away as they go**, from wherever it is, and walks as anybody does.

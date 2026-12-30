@@ -61,11 +61,11 @@ enum Crumbs {
         }
     }
 
-    private typealias Shape = (points: [SIMD3<Float>], sides: [[Int]])
+    typealias Shape = (points: [SIMD3<Float>], sides: [[Int]])
     /// Eight sides, and twenty.
-    private static let crumb: Shape = ([SIMD3(1, 0, 0), SIMD3(-1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, -1, 0), SIMD3(0, 0, 1), SIMD3(0, 0, -1)],
+    static let crumb: Shape = ([SIMD3(1, 0, 0), SIMD3(-1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, -1, 0), SIMD3(0, 0, 1), SIMD3(0, 0, -1)],
                                        [[2, 4, 0], [2, 1, 4], [2, 5, 1], [2, 0, 5], [3, 0, 4], [3, 4, 1], [3, 1, 5], [3, 5, 0]])
-    private static let lump: Shape = {
+    static let lump: Shape = {
         let t = (1 + Float(5).squareRoot()) / 2
         let corners: [SIMD3<Float>] = [SIMD3(-1, t, 0), SIMD3(1, t, 0), SIMD3(-1, -t, 0), SIMD3(1, -t, 0), SIMD3(0, -1, t), SIMD3(0, 1, t),
                                        SIMD3(0, -1, -t), SIMD3(0, 1, -t), SIMD3(t, 0, -1), SIMD3(t, 0, 1), SIMD3(-t, 0, -1), SIMD3(-t, 0, 1)]

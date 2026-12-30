@@ -17,23 +17,40 @@ public struct Dig: Equatable, Sendable {
     }
     let points: [Point]
 
-    /// The ground in the middle of a stroke. It goes down while the blade comes out of it, and gets higher when the earth lands somewhere
-    /// else, which is later.
-    ///
-    /// - Parameters:
-    ///   - done: how many strokes are behind them.
-    ///   - out: how much of the next load is out of the ground, 0 to 1, and `down` how much of it has come down.
-    func earth(_ earth: Earthwork, after done: Int, out: Double = 0, down: Double = 0) -> Earthwork {
+    /// The ground when so many loads are out of it, and so many have come down on it again. Between two whole numbers one of them is on its way:
+    /// it goes down while the blade comes out of it, and gets higher when the earth lands somewhere else. That is later, and by then the next
+    /// one can be out.
+    func earth(_ earth: Earthwork, cut: Double, filled: Double) -> Earthwork {
         var earth = earth
         for point in points {
-            let share = point.isCut ? out : down, from = point.heights[done]
-            if share > 0, done < strokes.count, let to = point.heights[done + 1] {
-                earth[point.i, point.j] = (from ?? 0) + (to - (from ?? 0)) * share
+            let done = min(point.isCut ? cut : filled, Double(strokes.count)), whole = Int(done), part = done - Double(whole), from = point.heights[whole]
+            if part > 0, let to = point.heights[whole + 1] {
+                earth[point.i, point.j] = (from ?? 0) + (to - (from ?? 0)) * part
             } else if let from {
                 earth[point.i, point.j] = from
             }
         }
         return earth
+    }
+    /// And when all of that is over with so many of them.
+    func earth(_ earth: Earthwork, after strokes: Int) -> Earthwork { self.earth(earth, cut: Double(strokes), filled: Double(strokes)) }
+
+    /// A load of earth in the air, from when it leaves the blade.
+    struct Load: Equatable, Sendable {
+        let from: SIMD3<Double>, speed: SIMD3<Double>
+        /// How long it takes to come down.
+        let seconds: Double
+
+        /// - Parameters:
+        ///   - to: where it comes down.
+        ///   - rising: how fast the blade goes up as it leaves that. Whoever has walked off gives it a push.
+        init(from: SIMD3<Double>, to: SIMD3<Double>, rising: Double) {
+            let way = to - from, least = max(2 * SpearRules.drop * (way.y + 0.15), 0).squareRoot(), up = max(min(max(rising, 1.6), 3.4), least)
+            seconds = (up + (up * up - 2 * SpearRules.drop * way.y).squareRoot()) / SpearRules.drop
+            (self.from, speed) = (from, SIMD3(way.x / seconds, up, way.z / seconds))
+        }
+
+        func place(_ after: Double) -> SIMD3<Double> { from + speed * after - SIMD3(0, SpearRules.drop * after * after / 2, 0) }
     }
 }
 

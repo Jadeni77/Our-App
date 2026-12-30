@@ -269,14 +269,34 @@ struct DiggingRulesTests {
     /// The ground goes down while the blade comes out of it, and the heap grows when the earth lands. That is not at the same time.
     @Test func inTheMiddleOfAStrokeTheEarthIsInTheAir() throws {
         let before = Self.hill(0), dig = try Self.aHole(before)
-        func at(_ n: Int, out: Double = 0, down: Double = 0) -> (out: Double, down: Double) {
-            Self.moved(from: before, to: before.with(dig.earth(before.earth, after: n, out: out, down: down)))
-        }
-        let two = at(2), half = at(2, out: 0.5), out = at(2, out: 1), three = at(3)
+        func at(cut: Double, filled: Double) -> (out: Double, down: Double) { Self.moved(from: before, to: before.with(dig.earth(before.earth, cut: cut, filled: filled))) }
+        let two = at(cut: 2, filled: 2), half = at(cut: 2.5, filled: 2), out = at(cut: 3, filled: 2), three = at(cut: 3, filled: 3)
         #expect(abs(half.out - (two.out + three.out) / 2) < 0.004 && half.down == two.down)
         #expect(abs(out.out - three.out) < 1e-9 && out.down == two.down)
-        #expect(dig.earth(before.earth, after: 2, out: 1, down: 1) == dig.earth(before.earth, after: 3))
+        // The next one comes out before the last has come down.
+        let both = at(cut: 3.5, filled: 2.5), four = at(cut: 4, filled: 4)
+        #expect(abs(both.out - (three.out + four.out) / 2) < 0.004 && abs(both.down - (two.down + three.down) / 2) < 0.004, "\(both)")
+        for n in 0...6 { #expect(dig.earth(before.earth, after: n) == dig.earth(before.earth, cut: Double(n), filled: Double(n))) }
         #expect(dig.earth(before.earth, after: 0) == before.earth, "before the first one nothing has happened")
+        #expect(dig.earth(before.earth, cut: 9, filled: 7) == dig.earth(before.earth, after: 6), "and after the last one no more")
+    }
+
+    /// Wherever the blade is when it leaves it, and however fast that goes, it comes down on the heap, and nobody has to wait for it.
+    @Test func whatTheyThrowComesDownOnTheHeap() {
+        for up in [-3.0, 0, 1.5, 2.7, 9] {
+            for high in [-1.2, -0.3, 0, 0.8, 1.6] {
+                let from = SIMD3(10.0, 5, 10), to = SIMD3(10.9, 5 + high, 11.1), load = Dig.Load(from: from, to: to, rising: up)
+                #expect(simd_distance(load.place(load.seconds), to) < 1e-6, "\(load.place(load.seconds)) from \(up) m/s to \(high) m up")
+                #expect(load.place(0) == from && load.seconds > 0.25 && load.seconds < 1.3, "\(load.seconds) s from \(up) m/s to \(high) m up")
+            }
+        }
+    }
+
+    /// It leaves the blade as fast as that was going up, and from then on it falls like anything else.
+    @Test func itGoesOnAsTheBladeWent() {
+        let load = Dig.Load(from: SIMD3(0, 1, 0), to: SIMD3(1.3, 0.2, 0), rising: 2.7), after = [0, 0.1, 0.2].map { load.place($0).y }
+        #expect(abs((after[1] - after[0]) / 0.1 - (2.7 - 9.81 * 0.05)) < 1e-6)
+        #expect(abs((after[2] - 2 * after[1] + after[0]) / 0.01 + 9.81) < 1e-6)
     }
 
     /// What somebody else has done to the ground meanwhile stays.

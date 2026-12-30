@@ -167,6 +167,10 @@ final class Person {
     /// first.
     func finish(watching: Bool = false) { hands?.finish(after: watching ? 2.8 : 0.05) }
 
+    /// They are to go on somewhere else, and take the spade along in their hands. Whether they can set off with it, and until they are at it again.
+    func takeAlong() { hands?.carry() }
+    var hasItAlong: Bool { hands?.strokes?.isCarried == true }
+
     /// They let go of the spear, or put it back.
     func letGo() { hands?.letGo() }
     func lower() { hands?.lower() }

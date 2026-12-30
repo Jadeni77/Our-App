@@ -69,13 +69,18 @@ struct Strokes {
     let tool: Tool
     private let times: Times
 
-    private var ways = (right: Slide(), left: Slide(), drawn: Slide(), body: Slide(), swing: Slide())
+    private var ways = (right: Slide(), left: Slide(), drawn: Slide(), body: Slide(), swing: Slide(), carried: Slide())
     /// How far each hand is on its way to it, how far it is on its way from their back to where they
     /// begin, and how much of the body is in it.
     var right: Float { ways.right.at }
     var left: Float { ways.left.at }
     var drawn: Float { ways.drawn.at }
     var body: Float { ways.body.at }
+    /// How far they have it as they walk with it, 0 to 1.
+    var carried: Float { ways.carried.at }
+    private var isToGo = false
+    /// Whether they can go somewhere else with it now.
+    var isCarried: Bool { isToGo && !isLeaving && carried == 1 }
     /// How many strokes it has been. With a whole one the edge is in there.
     private(set) var beat: Double
     /// Whether it is on their back, or will be there next.
@@ -120,6 +125,13 @@ struct Strokes {
         (last, pause) = (isOnItsWay ? whole + 1 : whole, seconds)
     }
 
+    /// They are to go somewhere else with it, and to go on there: see `again`. A stroke that is on its way they finish.
+    mutating func carry() {
+        guard !isLeaving else { return }
+        if last == nil { last = ways.swing.at > 0 && beat - beat.rounded(.down) > times.committed ? Int(beat) + 1 : Int(beat) }
+        (isToGo, pause) = (true, .infinity)
+    }
+
     /// Back where it was, from wherever it is. Only what is as good as in there still gets there.
     mutating func leave() {
         next = nil
@@ -129,7 +141,7 @@ struct Strokes {
     /// Once more, with that one. It has to be on their back before they can take it from there, or another one.
     mutating func again(_ tool: Tool) {
         if tool != self.tool { leave() }
-        if isLeaving || tool != self.tool { next = tool } else { (last, isOff) = (nil, false) }
+        if isLeaving || tool != self.tool { next = tool } else { (last, isOff, isToGo) = (nil, false, false) }
     }
 
     /// - Returns: whether they have just got hold of it, and whether it has just hit.
@@ -147,15 +159,17 @@ struct Strokes {
         ways.left.go(to: !isLeaving && drawn > 0.25 ? 1 : 0, in: Self.reach, on: seconds)
         // They stand up straight for as long as it is on their back. Bent over backwards, they had the
         // stone in it.
-        ways.body.go(to: !isLeaving && drawn > 0.1 ? 1 : 0, in: Self.lean, on: seconds)
-        ways.swing.go(to: !isLeaving && !isDone && drawn > 0.55 ? 1 : 0, in: isLeaving ? 0.2 : 0.3, on: seconds)
+        let isOff = isToGo && isDone && !isLeaving
+        ways.body.go(to: !isLeaving && drawn > 0.1 && !isOff ? 1 : 0, in: Self.lean, on: seconds)
+        ways.carried.go(to: isOff ? 1 : 0, in: Self.lean, on: seconds)
+        ways.swing.go(to: !isLeaving && !isDone && drawn > 0.55 && carried < 0.4 ? 1 : 0, in: isLeaving ? 0.2 : 0.3, on: seconds)
         beat += seconds * rate * Double(ways.swing.at)
         if isDone, ways.swing.at == 0, !isLeaving {
             pause -= seconds
             if pause <= 0 { leave() }
         }
         let isThere = !hadIt && right == 1 && !isLeaving, hasStruck = Int(beat) > whole && !isLeaving
-        if isOff, hasStruck { (isLeaving, isOff) = (true, false) }
+        if self.isOff, hasStruck { (isLeaving, self.isOff) = (true, false) }
         return (isThere, hasStruck)
     }
 }
