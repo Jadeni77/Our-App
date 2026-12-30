@@ -36,7 +36,7 @@ def write(path, contents):
     print(f"{os.path.basename(path)}: {len(contents) // 1024} KB", flush=True)
 
 
-# So much larger than the one in the museum: from where the camera of the game is that one is hard to see. Its shell is 22 cm
+# So much larger than the one in the museum: from where the camera of the game is that one is hard to see. Its shell is 21 cm
 # wide then. The largest there are have one of about 30.
 LARGER = 1.2
 

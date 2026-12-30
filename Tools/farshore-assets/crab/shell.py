@@ -15,7 +15,7 @@ import relief
 from bones import Boned, about_y
 from mesh import smooth
 
-METRES = 0.001                  # the scan is in millimetres, and as large as the crab was
+METRES = 0.001                  # the scan is in millimetres: its shell is 17.5 cm wide
 # Its shell and the mirror image of its shell lie on top of each other best like this: so many degrees round to straight
 # ahead, about a place so far to the side and ahead.
 HEADING, MIDDLE = 6.32, (-3.455, 30.0)
