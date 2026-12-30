@@ -29,7 +29,7 @@ import Testing
             return try #require(own.max { simd_distance(figure.skin($0, still), still.places[bone]) < simd_distance(figure.skin($1, still), still.places[bone]) })
         }
         return {
-            let joints: Figure.Joints = (body.bones.map(\.simdWorldOrientation), body.bones.map(\.simdWorldPosition))
+            let joints: Figure.Joints = (body.pelt.bones.map(\.simdWorldOrientation), body.pelt.bones.map(\.simdWorldPosition))
             return points.map { figure.skin($0, joints) }
         }
     }
@@ -237,7 +237,7 @@ import Testing
     /// **It is drawn as soon as any of it is in the picture**: whatever it does, all of its skin is in the room that it is said to take up.
     @Test func allOfItIsInItsRoom() throws {
         let body = try body(), figure = body.model.figure
-        for skin in [body.near, body.far] {
+        for skin in [body.pelt.near, body.pelt.far] {
             // What is hidden takes up none.
             skin.isHidden = false
             let room = skin.boundingBox, low = SIMD3<Float>(room.min), high = SIMD3<Float>(room.max)
@@ -256,25 +256,25 @@ import Testing
     @Test func fromAfarItIsPlainer() throws {
         let body = try body(), one = crab()
         live(body, one, from: 2)
-        #expect(!body.near.isHidden && body.far.isHidden && !body.node.isHidden)
+        #expect(!body.pelt.near.isHidden && body.pelt.far.isHidden && !body.node.isHidden)
         live(body, one, from: Double(CrabBody.reach.full) + 1)
-        #expect(body.near.isHidden && !body.far.isHidden)
+        #expect(body.pelt.near.isHidden && !body.pelt.far.isHidden)
         // Whoever comes down the beach sees from there that something moves at the water.
         live(body, one, from: 30)
         #expect(!body.node.isHidden)
         for border in [CrabBody.reach.full, CrabBody.reach.again] {
-            var changes = 0, was = body.near.isHidden
+            var changes = 0, was = body.pelt.near.isHidden
             for step in 0..<60 {
                 live(body, one, from: Double(border) + 0.4 * sin(Double(step)))
-                if body.near.isHidden != was { changes += 1 }
-                was = body.near.isHidden
+                if body.pelt.near.isHidden != was { changes += 1 }
+                was = body.pelt.near.isHidden
             }
             #expect(changes <= 1, "\(changes) at \(border) m")
         }
         live(body, one, from: Double(CrabBody.reach.gone) + 1)
         #expect(body.node.isHidden)
         live(body, one, from: 2)
-        #expect(!body.node.isHidden && !body.near.isHidden)
+        #expect(!body.node.isHidden && !body.pelt.near.isHidden)
     }
 
     /// Whoever is put somewhere else is there, and as if it had always been there.
@@ -293,7 +293,7 @@ import Testing
         let body = try body()
         live(body, crab(.hides(20), sunk: 1))
         body.rehearse(at: SIMD3(1, 2, 3))
-        #expect([body.node, body.near, body.far, body.shade].allSatisfy { !$0.isHidden && $0.opacity == 1 } && simd_distance(body.node.simdWorldPosition, SIMD3(1, 2, 3)) < 1e-5)
+        #expect([body.node, body.pelt.near, body.pelt.far, body.shade].allSatisfy { !$0.isHidden && $0.opacity == 1 } && simd_distance(body.node.simdWorldPosition, SIMD3(1, 2, 3)) < 1e-5)
         live(body, crab())
         #expect(simd_length(body.node.simdWorldTransform.columns.0) > 0.999, "it is still as small as for the rehearsal")
     }

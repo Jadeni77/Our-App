@@ -83,8 +83,8 @@ struct Errand {
     /// The deer (`Deer.id`) whose meat they take. Nothing is theirs before they are at it, and what comes of it then is up to somebody else: see `Blink`.
     var prey: Int?
 
-    /// The crab (`Crab.id`) that they take hold of. It is theirs when they are done with it, and not before: see `IslandEngine.land`.
-    var crab: Int?
+    /// What they carry off whole. It is theirs when they are done with it, and not before: see `IslandEngine.land`.
+    var whole: Catch?
     /// Whether they were on their way somewhere when they were asked to, and still are. Whoever goes after a crab has their thumb on the stick.
     var isInPassing = false
 
@@ -192,9 +192,10 @@ struct Errand {
     /// How far from the middle of it that is at most, in metres.
     private static let knees = 0.08
 
-    /// Taking hold of a crab that sits there, with both hands.
-    static func catching(_ crab: Crab, _ grasp: Grasp?) -> Errand {
-        Errand(act: .stone, spot: crab.place, edge: CrabRules.body, noises: [(.stone, 0)], grasp: grasp, crab: crab.id)
+    /// Taking hold of one that is there, with both hands. A hare comes out of the grass, and of a crab there is something to be heard as well.
+    static func catching(_ whole: Catch, at spot: SIMD2<Double>, _ grasp: Grasp?) -> Errand {
+        let (body, noise) = switch whole { case .crab: (CrabRules.body, Noise.stone); case .hare: (HareRules.body, Noise.pick) }
+        return Errand(act: .stone, spot: spot, edge: body, noises: [(noise, 0)], grasp: grasp, whole: whole)
     }
 
     /// Making one of those, right where they are: see `PlayerNode.onward`.

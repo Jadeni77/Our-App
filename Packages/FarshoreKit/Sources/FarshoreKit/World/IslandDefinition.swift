@@ -28,9 +28,12 @@ public struct IslandDefinition: Sendable, Equatable {
     public let flocks: [Flock]
     /// And where at the edge of the water there is a crab.
     public let crabs: [SIMD2<Double>]
+    /// Where each of the hares lives.
+    public let hares: [SIMD2<Double>]
 
     public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double,
-                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = [], flocks: [Flock] = [], crabs: [SIMD2<Double>] = []) {
+                landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = [], flocks: [Flock] = [], crabs: [SIMD2<Double>] = [],
+                hares: [SIMD2<Double>] = []) {
         self.assetName = assetName
         self.cellSize = cellSize
         self.heightScale = heightScale
@@ -40,6 +43,7 @@ public struct IslandDefinition: Sendable, Equatable {
         self.herds = herds
         self.flocks = flocks
         self.crabs = crabs
+        self.hares = hares
     }
 
     /// A crescent bay that faces the sunset, a headland either side of it,
@@ -86,5 +90,11 @@ public struct IslandDefinition: Sendable, Equatable {
                                                         SIMD2(208, 255), SIMD2(222, 297), SIMD2(198, 236), SIMD2(210, 314),
                                                         // The two beaches on the other side.
                                                         SIMD2(379, 353), SIMD2(229, 413),
+                                                    ],
+                                                    hares: [
+                                                        // Two of them on the slope behind the landing, and one in the north of the bay.
+                                                        SIMD2(283, 267.5), SIMD2(286, 268.5), SIMD2(224.5, 205),
+                                                        // Two inland, where the woods begin, and one in the south.
+                                                        SIMD2(354, 249), SIMD2(354, 252), SIMD2(231, 352.5),
                                                     ])
 }

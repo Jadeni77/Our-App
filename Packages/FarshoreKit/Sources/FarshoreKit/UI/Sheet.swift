@@ -147,7 +147,7 @@ struct GuideList: View {
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"),
          (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 

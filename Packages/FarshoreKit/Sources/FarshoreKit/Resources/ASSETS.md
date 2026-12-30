@@ -6,7 +6,7 @@ listed here does not ship.
 
 Few sources, on purpose: **Poly Haven** for everything that grows, lies about or
 is walked on, **Microsoft Rocketbox** for the people, two works each from **Sketchfab**
-for the deer and the gulls and one for the crabs, **Freesound** for most of what is heard,
+for the deer and the gulls and one each for the crabs and the hares, **Freesound** for most of what is heard,
 and **Noto** for the lettering. One scanned library for the whole
 island is what keeps it from looking like a pile of other people's games.
 
@@ -55,11 +55,12 @@ What was recorded may go into anything that is sold, and may not be sold as it i
 | `gull-stands.body`, `gull-stands.jpg` | "Herring Gull" by Innovation Studio, at `https://sketchfab.com/3d-models/herring-gull-cb1b6006dbb64f5ba321abf27e0f97f9`: a scan of the stuffed one in the educational collection of the Carnegie Museum of Natural History | CC BY 4.0 |
 | `gull-flies.body`, `gull-flies.jpg` | "seagull v1" by Julian Johnson-Mortimer, at `https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64` | CC BY 4.0 |
 | `crab.body`, `crab.jpg` | "Европейский зелёный краб \| Carcinus maenas" by the State Darwin Museum in Moscow (darwinmuseum.ru), at `https://sketchfab.com/3d-models/carcinus-maenas-36fcdd98f9df46fb80750a8faeb5ea3d`: a scan of one in its collection. In the game it is a fifth larger and redder | CC0 |
-| `Animals-LICENSE.txt` | written here | what the four works ask to have said |
+| `hare-sits.body`, `hare-sits.jpg`, `hare-runs.body`, `hare-runs.jpg` | "Arctic Hare" by Innovation Studio, at `https://sketchfab.com/3d-models/arctic-hare-48caf8a64509421b9d8845e8b95bdac1`: a scan of the stuffed one in the educational collection of the Carnegie Museum of Natural History. It sits, so the body and the legs of the one that runs are made here, and only its head is that of the scan. In the game its coat is a brown one | CC BY 4.0 |
+| `Animals-LICENSE.txt` | written here | what the five works that are CC BY ask to have said |
 
 **CC BY asks for who made it, where it is, its licence, and that it was
 changed.** The app says so on the page of licences, and names all of them in the
-credits. Do not take that away while there is a deer or a gull on the island.
+credits. Do not take that away while there is a deer, a gull or a hare on the island.
 
 ## The sound
 
@@ -156,6 +157,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `gull/make.py` | `gull-*` | the two models as GLB; `bpy` |
 | `crab/make.py` | `crab.*` | the model as GLB; `bpy` |
+| `hare/make.py` | `hare-*` | the model as GLB; `bpy`. **All four files of one run**: the two bodies take turns, and one has to look like the other then |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
 | `sound.py` | `sound-*` | the recordings; `ffmpeg` and macOS's `afconvert` |

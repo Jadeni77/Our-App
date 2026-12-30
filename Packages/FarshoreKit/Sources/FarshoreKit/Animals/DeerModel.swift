@@ -33,10 +33,9 @@ final class DeerModel {
         pattern = Skin.Pattern(figure)
     }
 
-    /// One of its skins, on those bones.
-    func skin(_ name: String, _ paint: SCNMaterial, on bones: [SCNNode]) -> SCNNode {
+    func pelt(_ paint: SCNMaterial) -> Pelt {
         // From its nose to its rump, stretched out in flight, with its antlers up. Lying on its side it is as wide as it was tall.
-        pattern.skin(name, paint, on: bones, within: (SCNVector3(-1.3, -0.5, -1.4), SCNVector3(1.3, 2.0, 1.4)))
+        Pelt(figure, pattern, paint, within: (SCNVector3(-1.3, -0.5, -1.4), SCNVector3(1.3, 2.0, 1.4)))
     }
 
     /// When in a stride the left forehoof comes down: the first moment that it is as low as it gets, from the top of its way there.

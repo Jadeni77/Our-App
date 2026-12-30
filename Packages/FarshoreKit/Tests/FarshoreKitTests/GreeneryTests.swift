@@ -108,11 +108,11 @@ struct GreeneryTests {
         ///   - high: metres above the sea. At half of one there is only sand.
         ///   - rising: and how many more for every metre to the right.
         ///   - ground: or how high it is everywhere, if it is not as simple as that.
-        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0,
+        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0,
              ground: ((_ x: Double, _ z: Double) -> Double)? = nil) throws {
             terrain = Ground.drawn(ground ?? { x, _ in high + x * rising })
             props = try #require(Props(terrain: terrain, in: .module))
-            greenery = Greenery(things: things, springs: springs, terrain: terrain, props: props, in: .module)
+            greenery = Greenery(things: things, springs: springs, lawns: lawns, terrain: terrain, props: props, in: .module)
             atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module)
             greenery.materials.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(greenery.root)
@@ -207,6 +207,32 @@ struct GreeneryTests {
         let along = stride(from: Float(-8), through: 8, by: 2).map { Self.meadow + SIMD2(0, $0) }
         let grown = try along.filter { try cliff.look(at: $0).covered(0..<2.5) > 0 }
         #expect(grown.isEmpty, "at \(grown)")
+    }
+
+    /// Hares keep it short where they live. There is some, but far less of it, and a few steps on it is as high as anywhere. There are more of those places
+    /// than can be told at once, and the nearest of them count.
+    @Test(arguments: Growing.allCases) func itIsShortWhereHaresLive(_ kind: Growing) throws {
+        func covered(_ lawns: [SIMD2<Float>]) throws -> Double {
+            let field = try Field(lawns: lawns)
+            field.only(kind.shape)
+            return try field.look(at: Self.meadow).covered(0..<2.5)
+        }
+        let much = try covered([]), others = [SIMD2<Float>(2, 2), SIMD2(62, 2), SIMD2(2, 62), SIMD2(62, 62)]
+        let little = try covered(others + [Self.meadow]), asEver = try covered([Self.meadow + SIMD2(Float(HareRules.wide + HareRules.edge) + 4.5, 0)])
+        #expect(little > much / 30 && little < much / 2, "\(little) and not \(much)")
+        #expect(asEver == much, "\(asEver) and not \(much)")
+    }
+
+    /// Where several of them live round whoever looks, it is short in all of those places, and not only in the nearest.
+    @Test(arguments: Growing.allCases) func itIsShortInAllOfThosePlaces(_ kind: Growing) throws {
+        let last = SIMD2<Float>(8.5, 0), four = [SIMD2<Float>(-6, 0), SIMD2(-3, 6), SIMD2(-3, -6), last].map { Self.meadow + $0 }
+        func covered(_ lawns: [SIMD2<Float>]) throws -> Double {
+            let field = try Field(lawns: lawns)
+            field.only(kind.shape)
+            return try field.look(at: Self.meadow, wide: 22).covered(0..<1.5, of: last)
+        }
+        let much = try covered(four.dropLast()), short = try covered(four)
+        #expect(much > 0.02 && short < much / 2, "\(short) and not \(much)")
     }
 
     /// Grass ends where rock begins, whichever way a cliff looks. It was asked to the east and

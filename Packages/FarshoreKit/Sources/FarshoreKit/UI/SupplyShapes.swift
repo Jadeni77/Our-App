@@ -412,7 +412,7 @@ struct StockRow: View {
         case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
         case .roast: (have, places) = (carried, Stock(meat: min(carried.meat, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return nil
         }
     }
 

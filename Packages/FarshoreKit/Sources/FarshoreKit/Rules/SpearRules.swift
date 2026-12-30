@@ -13,11 +13,15 @@ enum SpearRules {
     static let reach = 30.0
 
     /// What it came down in.
-    enum Hit: Equatable, Sendable { case ground, wood, stone, sea, deer(Int) }
+    enum Hit: Equatable, Sendable {
+        case ground, wood, stone, sea, deer(Int), hare(Int)
+        /// Whether that is an animal.
+        var isQuarry: Bool { switch self { case .deer, .hare: true; case .ground, .wood, .stone, .sea: false } }
+    }
     /// And where: on the outside of that, and which way is out of it there.
     struct Landing: Sendable { let what: Hit, at: SIMD3<Double>, out: SIMD3<Double> }
 
-    /// All that it can come down in, but the deer.
+    /// All that it can come down in, but the animals.
     struct Ground {
         let terrain: Terrain
         /// What there is to walk into. Of the trees and the rocks among them `skins` knows better, and the others are as round as they are there.
@@ -67,14 +71,14 @@ enum SpearRules {
         init(from hand: SIMD3<Double>, toward spot: SIMD3<Double>) { (at, velocity) = (hand, SpearRules.thrown(from: hand, toward: spot)) }
 
         /// - Returns: what it has come down in, if it has.
-        mutating func step(_ seconds: Double, on ground: Ground, among deer: [Deer]) -> Landing? {
-            // As short that it is not through a deer or a trunk in one of them.
+        mutating func step(_ seconds: Double, on ground: Ground, among quarry: [any Quarry]) -> Landing? {
+            // As short that it is not through a hare or a trunk in one of them.
             let steps = max((seconds * 150).rounded(.up), 1), dt = seconds / steps
             for _ in 0..<Int(steps) {
                 let was = at
                 at += velocity * dt - SIMD3(0, drop * dt * dt / 2, 0)
                 velocity.y -= drop * dt
-                if let struck = deer.first(where: { SpearRules.isStruck($0, was, at, ground.terrain) }) { return Landing(what: .deer(struck.id), at: at, out: -simd_normalize(velocity)) }
+                if let struck = quarry.first(where: { SpearRules.isStruck($0, was, at, ground.terrain) }) { return Landing(what: struck.hit, at: at, out: -simd_normalize(velocity)) }
                 if let into = ground.hit(was, at) {
                     at = into.at
                     return into
@@ -94,39 +98,20 @@ enum SpearRules {
         return SIMD3(level.x, sin(up), level.y) * speed
     }
 
-    // MARK: - A deer
+    // MARK: - An animal
 
-    /// A part of it: everything as near as that to a line.
-    private typealias Part = (from: SIMD3<Double>, to: SIMD3<Double>, round: Double)
-
-    /// Its body from the rump to the chest, and its neck and head, as `DeerBody` holds them. Its legs are too thin to be hit.
-    private static func parts(of deer: Deer, on terrain: Terrain) -> [Part] {
-        let ahead = SIMD2(sin(deer.heading), cos(deer.heading))
-        func spot(_ far: Double, _ up: Double) -> SIMD3<Double> {
-            let at = deer.place + ahead * far
-            return SIMD3(at.x, terrain.height(atX: at.x, z: at.y) + up, at.y)
-        }
-        // A little more than there is of it, for a thumb on a small screen.
-        func whole(_ middle: Double, neck: Double, head: SIMD3<Double>) -> [Part] {
-            [(spot(-0.24, middle), spot(0.26, middle), 0.24), (spot(0.42, neck), head, 0.16)]
-        }
-        switch deer.doing {
-        case .grazes: return whole(0.64, neck: 0.55, head: spot(0.70, 0.14))
-        case .walks, .flees: return whole(0.65, neck: 0.72, head: spot(0.79, 0.95))
-        case .minds, .looks: return whole(0.72, neck: 0.80, head: spot(0.56, 1.17))
-        case .falls: return []
-        }
-    }
+    /// A part of one: everything as near as that to a line.
+    typealias Part = (from: SIMD3<Double>, to: SIMD3<Double>, round: Double)
 
     /// Where whoever wants to hit it looks.
-    static func middle(of deer: Deer, on terrain: Terrain) -> SIMD3<Double> {
-        guard let body = parts(of: deer, on: terrain).first else { return SIMD3(deer.place.x, terrain.height(atX: deer.place.x, z: deer.place.y), deer.place.y) }
+    static func middle(of quarry: any Quarry, on terrain: Terrain) -> SIMD3<Double> {
+        guard let body = quarry.parts(on: terrain).first else { return SIMD3(quarry.place.x, terrain.height(atX: quarry.place.x, z: quarry.place.y), quarry.place.y) }
         return (body.from + body.to) / 2
     }
 
-    static func isStruck(_ deer: Deer, _ from: SIMD3<Double>, _ to: SIMD3<Double>, _ terrain: Terrain) -> Bool {
-        guard simd_distance(deer.place, SIMD2(to.x, to.z)) < 1.5 else { return false }
-        return parts(of: deer, on: terrain).contains { apart(from, to, $0.from, $0.to) < $0.round }
+    static func isStruck(_ quarry: any Quarry, _ from: SIMD3<Double>, _ to: SIMD3<Double>, _ terrain: Terrain) -> Bool {
+        guard simd_distance(quarry.place, SIMD2(to.x, to.z)) < 1.5 else { return false }
+        return quarry.parts(on: terrain).contains { apart(from, to, $0.from, $0.to) < $0.round }
     }
 
     /// How far apart two lines are where they are nearest, from end to end.
@@ -146,13 +131,13 @@ enum SpearRules {
     /// - Parameters:
     ///   - eye: where the view is from: behind whoever throws. What is between the two of them is not aimed at.
     ///   - feet: where whoever throws stands.
-    static func sight(from eye: SIMD3<Double>, along way: SIMD3<Double>, past feet: SIMD2<Double>, on ground: Ground, among deer: [Deer]) -> (at: SIMD3<Double>, on: Hit?) {
+    static func sight(from eye: SIMD3<Double>, along way: SIMD3<Double>, past feet: SIMD2<Double>, on ground: Ground, among quarry: [any Quarry]) -> (at: SIMD3<Double>, on: Hit?) {
         let level = SIMD2(way.x, way.z), off = feet - SIMD2(eye.x, eye.z), step = 0.1
         var far = simd_length(level) > 0.1 ? max(simd_dot(off, level) / simd_dot(level, level), 0) + 0.5 : 0.5, was = eye + way * far
         while far < reach {
             far += step
             let at = eye + way * far
-            if let seen = deer.first(where: { isStruck($0, was, at, ground.terrain) }) { return (at, .deer(seen.id)) }
+            if let seen = quarry.first(where: { isStruck($0, was, at, ground.terrain) }) { return (at, seen.hit) }
             if let into = ground.hit(was, at) { return (into.at, into.what) }
             was = at
         }

@@ -26,14 +26,14 @@ struct IslandReport: Equatable, Sendable {
     /// How many times they have struck a tree since the island was there, how many trees have hit the ground,
     /// and how many logs that they had on their shoulder: one more is something to be felt.
     var strokes = 0, falls = 0, thuds = 0
-    /// What there is to be done with their spear, and how many deer it has hit since the island was there.
+    /// What there is to be done with their spear, and how many animals it has hit since the island was there.
     var aim = Aim.none, hits = 0
     enum Aim: Equatable, Sendable {
         /// They have none, or no hand for it.
         case none
         case atHand
-        /// They stand there with it. It would go off if they let go of it now, or not yet. And whether there is a deer in the middle of the picture.
-        case aims(isReady: Bool, isOnADeer: Bool)
+        /// They stand there with it. It would go off if they let go of it now, or not yet. And whether there is an animal in the middle of the picture.
+        case aims(isReady: Bool, isOnQuarry: Bool)
     }
     /// What would keep them awake if they lay down now, where there is a shelter to do that in.
     var awake: SleepRules.Awake?
@@ -98,8 +98,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case takeSpear
         /// The meat of that deer.
         case takeMeat(Int)
-        /// That crab.
-        case takeCrab(Int)
+        /// That crab, or that hare.
+        case takeWhole(Catch)
         /// They aim that. They let go of it, or do not throw it after all.
         case aim, letGo, lower
         /// A stick on that fire, and a piece of meat over it.
@@ -129,7 +129,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .takeBack, .takeSpear, .takeMeat, .takeCrab, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -349,7 +349,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // Food and water are placed clear of everything that was drawn; from
         // here on, only what is still standing is in anybody's way.
         obstacles = Obstacles(ForageField.cleared(grown, for: food).map(\.obstacle))
-        var growing = ForageField.dressed(grown, for: food), ripe = food
+        var growing = ForageField.dressed(grown, for: food).filter { !$0.isEaten(byThoseAt: terrain.definition.hares) }, ripe = food
         #if DEBUG
         // Nothing between the camera and the sun, for the picture on the icon, and no fruit
         // left hanging where a bush was.
@@ -361,7 +361,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #endif
         plants = growing.filter { [.bush, .shrub, .fern].contains($0.kind) }
         bent = growing.filter { $0.kind == .windbent }
-        greenery = props.map { Greenery(things: growing, springs: springs, terrain: terrain, props: $0, in: .module) }
+        greenery = props.map { Greenery(things: growing, springs: springs, lawns: terrain.definition.hares.map(SIMD2<Float>.init), terrain: terrain, props: $0, in: .module) }
         if let props, let greenery { woodcutting = Woodcutting(trees, props, among: greenery, on: terrain) } else { woodcutting = nil }
         // What was cut down before. What there is to be had on the island was worked out as if every tree still
         // stood: a berry bush does not go somewhere else because of one.
@@ -409,6 +409,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             atmosphere.dress(crabs.shell)
             atmosphere.shade(crabs.shade)
             scene.rootNode.addChildNode(crabs.root)
+        }
+        if let hares = fauna.furs {
+            [hares.fur.sits, hares.fur.runs].forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(hares.root)
         }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
@@ -846,13 +850,19 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// - Returns: which of them it has hit.
     private func hunt(_ dt: Double) -> Int? {
         var struck: Int?
-        for event in spearing.step(dt, player, seen: camera.shot, among: fauna.life.deer, obstacles) {
+        for event in spearing.step(dt, player, seen: camera.shot, among: fauna.quarry, obstacles) {
             switch event {
             case .hits(let into):
                 fauna.hear(.spear, at: SIMD2(into.at.x, into.at.z))
-                guard case .deer(let id) = into.what else { continue }
-                fauna.strike(id, from: SIMD2(player.worldX, player.worldZ))
-                (struck, hits) = (id, hits + 1)
+                switch into.what {
+                case .deer(let id):
+                    fauna.strike(id, from: SIMD2(player.worldX, player.worldZ))
+                    (struck, hits) = (id, hits + 1)
+                case .hare(let id):
+                    fauna.strike(hare: id)
+                    hits += 1
+                case .ground, .wood, .stone, .sea: break
+                }
             case .comesOff: driver.spearComesOff()
             case .drops: break
             case .lies(let spot): driver.spearCameDown(at: spot)
@@ -865,8 +875,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// What there is to be done with it, for whoever has a thumb to do it with.
     private var aim: IslandReport.Aim {
         if player.isAiming || player.isThrowing {
-            let isOnADeer = if case .deer? = spearing.sight { true } else { false }
-            return .aims(isReady: player.isReady || player.isThrowing, isOnADeer: isOnADeer)
+            return .aims(isReady: player.isReady || player.isThrowing, isOnQuarry: spearing.sight?.isQuarry == true)
         }
         return canAim ? .atHand : .none
     }
@@ -875,12 +884,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// The nearest deer that lies there.
     private var prey: Prey? { fauna.life.prey(from: SIMD2(player.worldX, player.worldZ), speared: spearing.prey) }
-    /// And the nearest crab that they could get hold of.
-    private var crab: (id: Int, spot: SIMD2<Double>)? { fauna.crab(near: SIMD2(player.worldX, player.worldZ)).map { ($0.id, $0.place) } }
+    /// And the nearest that they could carry off whole.
+    private var whole: (what: Catch, spot: SIMD2<Double>)? { fauna.whole(near: SIMD2(player.worldX, player.worldZ), besides: player.errands.compactMap(\.whole)) }
     /// Whether they are at one of those and have no room for any of it.
     private var hasNoRoomForMeat: Bool {
         guard !PackRules.hasRoom(for: .meat, beside: carried) else { return false }
-        return crab != nil || prey.map { simd_distance($0.spot, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance } ?? false
+        return [whole?.spot, prey?.spot].contains { $0.map { simd_distance($0, SIMD2(player.worldX, player.worldZ)) <= ProximityRules.reachDistance } ?? false }
     }
 
     /// The player asked for the meat of the one that was on the button. They go up to it, and until they are there nothing is different: see `carve`.
@@ -904,18 +913,19 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         self.blink = blink.isOver ? nil : blink
     }
 
-    /// The player asked for the crab that was on the button. It stays where it is from then on, and is theirs when they have put it away: see `land`.
-    private func takeCrab(_ tapped: Int) {
-        guard offer.tap == .takeCrab(tapped), let crab = fauna.crabs.all.first(where: { $0.id == tapped }) else { return }
+    /// The player asked for the crab or the hare that was on the button. It stays where it is from then on, and is theirs when they have put it away: see `land`.
+    private func takeWhole(_ tapped: Catch) {
+        guard offer.tap == .takeWhole(tapped), let spot = whole?.spot else { return }
         fauna.reach(for: tapped)
-        player.see(to: .catching(crab, fauna.shells?.grasp(of: tapped)))
+        player.see(to: .catching(tapped, at: spot, fauna.grasp(of: tapped)))
     }
 
     /// Whichever they reached for they have now, or have not after all. If it cannot be written down that they have it, it is where it was.
     private func land(_ now: Date) {
-        for crab in fauna.crabs.all where crab.isCaught && !player.errands.contains(where: { $0.crab == crab.id }) {
-            let isTheirs = player.caught.contains(crab.id) && driver.takeMeat(CrabRules.pieces) { meat in written("a crab") { try $0.gather(meat, worldID: $1, now: now) } }
-            fauna.release(crab.id, isTaken: isTheirs)
+        let left = fauna.crabs.all.filter(\.isCaught).map { Catch.crab($0.id) }.filter { crab in !player.errands.contains { $0.whole == crab } }
+        for whole in Set(player.caught + left) {
+            let isTheirs = player.caught.contains(whole) && driver.takeMeat(whole.pieces) { meat in written(whole.name) { try $0.gather(meat, worldID: $1, now: now) } }
+            fauna.release(whole, isTaken: isTheirs)
         }
     }
 
@@ -1236,7 +1246,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             return player.shouldered == nil ? .nothing : PlacementRules.offer(withLogAtX: player.worldX, z: player.worldZ, hearths: hearths, shelters: shelters, hasRoom: room != nil, hasRoomForAShelter: site != nil)
         }
         let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
-        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, crab: crab, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
+        var offer = PlacementRules.offer(point, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, whole: whole, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling,
                                          isHungry: MeatRules.isHungry(needs))
@@ -1421,6 +1431,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             fauna.nodes?.rehearse(at: place)
             fauna.birds?.rehearse(at: place)
             fauna.shells?.rehearse(at: place)
+            fauna.furs?.rehearse(at: place)
             spearing.thrown.rehearse(at: place)
             return camera.show(Shot(eye: eye, aim: aim, fov: 75))
         }
@@ -1461,6 +1472,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             }
             if let away = stage["gulls"] { visit(fauna.gulls.all.filter(\.isStanding).map(\.place), away, stage) }
             if let away = stage["crabs"] { visit(fauna.crabs.all.filter { $0.sunk == 0 }.map(\.place), away, stage) }
+            if let away = stage["hares"] { visit(fauna.hares.all.filter { !$0.isGone }.map(\.place), away, stage) }
             if let many = stage["deer"] { herd(Int(many), stage) }
             if stage["aim"] != nil { driver.own(.spear) }
             if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
@@ -1478,7 +1490,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if case .roast(let fire)? = offer.tap { ask(.roast(fire)) }
         }
         if stage["carve"] == 1, player.errands.isEmpty, case .takeMeat(let id)? = offer.tap { ask(.takeMeat(id)) }
-        if stage["catch"] == 1, player.errands.isEmpty, case .takeCrab(let id)? = offer.tap { ask(.takeCrab(id)) }
+        if stage["catch"] == 1, player.errands.isEmpty, case .takeWhole(let one)? = offer.tap { ask(.takeWhole(one)) }
         camera.distance = stage["near"] ?? FollowCamera.distance
         if let time = stage["time"] {
             clock = SessionClock(startedAt: Date().addingTimeInterval(-time * SessionClock.dayLength))
@@ -1605,7 +1617,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
-                   prey: prey, crab: crab?.spot, spear: lostSpear, isHolding: inbox.isHolding,
+                   prey: prey, whole: whole?.spot, spear: lostSpear, isHolding: inbox.isHolding,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
             let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: inbox.isHolding, at: site) : []
@@ -1729,7 +1741,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .takeBack: takeBack()
             case .takeSpear: takeSpear()
             case .takeMeat(let deer): takeMeat(deer)
-            case .takeCrab(let crab): takeCrab(crab)
+            case .takeWhole(let whole): takeWhole(whole)
             case .aim: aim(stick: inbox.input)
             case .letGo: player.letGo()
             case .lower: player.lower()

@@ -71,7 +71,7 @@ struct EyelidTests {
     @Test(arguments: Person.Who.allCases) func aShutEyeIsSkin(who: Person.Who) throws {
         let figure = try #require(Figure(named: "person-\(who.rawValue)", in: .module)), wide: Float = 0.2
         var high: Float = 0
-        for lid in figure.lids { high += figure.points[lid.point].y / Float(figure.lids.count) }
+        for lid in figure.other { high += figure.points[lid.point].y / Float(figure.other.count) }
         let portrait = try Portrait(who, high: high, wide: wide), across = Portrait.across, open = try portrait.light()
         portrait.shut(1)
         let shut = try portrait.light()

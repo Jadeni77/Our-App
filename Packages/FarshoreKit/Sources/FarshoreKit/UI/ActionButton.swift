@@ -136,7 +136,8 @@ extension ContextualAction {
         case .takeBack: return "takeBack"
         case .takeSpear: return "takeSpear"
         case .takeMeat: return "takeMeat"
-        case .takeCrab: return "takeCrab"
+        case .takeWhole(.crab): return "takeCrab"
+        case .takeWhole(.hare): return "takeHare"
         case .roast: return "roast"
         case .feed(_, let isOut): return isOut ? "light" : "feed"
         case .buildFire: return "buildFire"
@@ -227,18 +228,18 @@ struct SpearButton: View {
     }
 }
 
-/// Where the spear goes: the middle of the picture. It is faint until they have drawn back, and lights up on a deer.
+/// Where the spear goes: the middle of the picture. It is faint until they have drawn back, and lights up on an animal that it can hit.
 struct AimDot: View {
-    let isReady: Bool, isOnADeer: Bool
+    let isReady: Bool, isOnQuarry: Bool
 
     var body: some View {
         Circle()
-            .fill(isOnADeer ? Theme.ember : Theme.bone)
+            .fill(isOnQuarry ? Theme.ember : Theme.bone)
             .frame(width: 6, height: 6)
             .shadow(color: .black.opacity(0.7), radius: 2)
-            .scaleEffect(isOnADeer ? 1.4 : 1)
+            .scaleEffect(isOnQuarry ? 1.4 : 1)
             .opacity(isReady ? 1 : 0.4)
-            .animation(.easeOut(duration: 0.15), value: isOnADeer)
+            .animation(.easeOut(duration: 0.15), value: isOnQuarry)
             .animation(.easeOut(duration: 0.2), value: isReady)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .accessibilityHidden(true)
@@ -260,7 +261,8 @@ struct ActionGlyph: View {
         case .takeBack: SticksInABundle()
         case .takeSpear: SpearBelow()
         case .takeMeat: Haunch().aspectRatio(Haunch.shape, contentMode: .fit).scaleEffect(1.14).rotationEffect(.degrees(32))
-        case .takeCrab: CrabAbove().aspectRatio(CrabAbove.shape, contentMode: .fit)
+        case .takeWhole(.crab): CrabAbove().aspectRatio(CrabAbove.shape, contentMode: .fit)
+        case .takeWhole(.hare): Image(systemName: "hare.fill").resizable().scaledToFit()
         case .roast: HaunchOverAFire()
         case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
         case .buildFire: Campfire()

@@ -6,7 +6,7 @@ import simd
 final class CrabBody {
     let node = SCNNode()
     let model: CrabModel
-    let bones: [SCNNode], near: SCNNode, far: SCNNode
+    let pelt: Pelt
     /// Its shadow, on the ground under it.
     let shade: SCNNode
 
@@ -29,15 +29,13 @@ final class CrabBody {
 
     init(_ model: CrabModel, paint: SCNMaterial, shade sheet: SCNGeometry, startingAt clock: Double) {
         (self.model, self.clock) = (model, clock)
-        bones = Skin.bones(of: model.figure)
-        (near, far) = (model.skin("near", paint, on: bones), model.skin("far", paint, on: bones))
-        far.isHidden = true
+        pelt = model.pelt(paint)
         shade = SCNNode(geometry: sheet)
         shade.castsShadow = false
         // After the ground, and before the water over that.
         shade.renderingOrder = 30
-        for part in [bones[0], near, far, shade] { node.addChildNode(part) }
-        wear(model.stand.pose(at: clock))
+        for part in [pelt.root, shade] { node.addChildNode(part) }
+        pelt.wear(model.stand.pose(at: clock))
     }
 
     // MARK: - One picture
@@ -49,7 +47,7 @@ final class CrabBody {
         node.simdTransform = held ?? Self.lie(crab, ground)
         let away = simd_distance(node.simdPosition, eye)
         node.isHidden = held == nil && (crab.sunk == 1 || away > Self.reach.gone)
-        (near.isHidden, far.isHidden) = away < (near.isHidden ? Self.reach.again : Self.reach.full) ? (false, true) : (true, false)
+        pelt.show(from: away, full: Self.reach.full, again: Self.reach.again)
         // It stays on the ground while the crab goes down into that. In somebody's hand it has none.
         shade.isHidden = held != nil
         shade.simdPosition.y = Float(Self.deep * crab.sunk)
@@ -76,7 +74,7 @@ final class CrabBody {
         pose = pose.toward(model.threat.pose(at: clock), Float(threatens))
         // It turns with its claws up.
         pose = legs(of: pose.toward(model.run.pose(through: steps - floor(steps)), Float(goes)), claws: pose)
-        wear(pose.toward(model.held.pose(at: clock), Float(hangs)))
+        pelt.wear(pose.toward(model.held.pose(at: clock), Float(hangs)))
     }
 
     /// The legs of the one and the claws of the other.
@@ -84,11 +82,6 @@ final class CrabBody {
         var pose = going
         for bone in model.claws { pose.turns[bone] = claws.turns[bone] }
         return pose
-    }
-
-    private func wear(_ pose: Figure.Pose) {
-        bones[0].simdPosition = pose.hips
-        for (bone, turn) in zip(bones, pose.turns) { bone.simdOrientation = turn }
     }
 
     /// On the ground, however steep that is, or some of the way into it.
@@ -103,7 +96,7 @@ final class CrabBody {
     /// Small, there, and with both of its skins, for a picture that nobody sees.
     func rehearse(at place: SIMD3<Float>) {
         node.simdTransform = simd_float4x4(translation: place) * simd_float4x4(diagonal: SIMD4(0.3, 0.3, 0.3, 1))
-        for part in [node, near, far] { part.isHidden = false }
+        for part in [node, pelt.near, pelt.far] { part.isHidden = false }
         shade.opacity = 1
         last = nil
     }

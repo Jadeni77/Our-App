@@ -33,10 +33,10 @@ struct ThrownSpearTests {
         }
         static func at(_ lie: simd_float4x4, _ up: Double) -> SIMD3<Double> { SIMD3<Double>(simd_make_float3(lie * SIMD4(0, Float(up), 0, 1))) }
 
-        @discardableResult func go(_ seconds: Double, among deer: [Deer] = [], until isEnough: (Throw) -> Bool = { _ in false }) -> Throw {
+        @discardableResult func go(_ seconds: Double, among quarry: [any Quarry] = [], until isEnough: (Throw) -> Bool = { _ in false }) -> Throw {
             for _ in 0..<Int((seconds / Self.frame).rounded()) where !isEnough(self) {
                 time += Self.frame
-                events += spear.step(Self.frame, on: ground, among: deer).map { ($0, time) }
+                events += spear.step(Self.frame, on: ground, among: quarry).map { ($0, time) }
                 looks.append(spear.lie)
             }
             return self
@@ -278,7 +278,7 @@ struct ThrownSpearTests {
         #expect(Throw(at: SIMD3(32, 19, 22.6), on: ground).go(4).landing?.what == .ground)
     }
 
-    // MARK: - In a deer
+    // MARK: - In an animal
 
     /// It is in it as deep as the deer is thick, and goes along with it wherever that goes.
     @Test func itStaysInADeer() throws {
@@ -296,10 +296,25 @@ struct ThrownSpearTests {
         #expect(thrown.go(1).lies.count == 1 && thrown.landing != nil)
     }
 
+    /// Of a hare there is not much. It goes on through one, and into the ground right behind it.
+    @Test(arguments: [4.0, 8]) func itGoesThroughAHare(away: Double) throws {
+        let ground = try Self.ground()
+        var hare = Hare(id: 3, place: SIMD2(32, 14 + away), heading: .pi / 2, doing: .lies)
+        let thrown = Throw(at: SpearRules.middle(of: hare, on: ground.terrain), on: ground).go(4, among: [hare]) { $0.landing != nil }
+        #expect(thrown.landing?.what == .hare(3) && thrown.lies.isEmpty)
+        hare.doing = .falls(0)
+        thrown.go(2, among: [hare])
+        let hits = thrown.events.compactMap { event in if case .hits(let into) = event.what { into.what } else { nil } }
+        #expect(hits == [.hare(3), .ground])
+        let spot = try #require(thrown.lies.first).spot
+        #expect(thrown.lies.count == 1 && simd_distance(spot, hare.place) < 0.8 && spot.y > hare.place.y, "\(spot)")
+        #expect(thrown.point.y < 20 && thrown.end.y > 20.5, "\(thrown.point) and \(thrown.end)")
+    }
+
     /// Whatever it comes down in is heard as what that is, and so is all of it on the ground, where that is. That it is to be found there is not.
     @Test func whateverItHitsIsHeardAsThat() throws {
         let at = SIMD3(31.0, 20, 24)
-        for (hit, noise) in [(SpearRules.Hit.ground, Noise.stab), (.wood, .thunk), (.stone, .clatter), (.sea, .splash), (.deer(3), .struck)] {
+        for (hit, noise) in [(SpearRules.Hit.ground, Noise.stab), (.wood, .thunk), (.stone, .clatter), (.sea, .splash), (.deer(3), .struck), (.hare(3), .struck)] {
             let heard = try #require(Spearing.noise(of: .hits(SpearRules.Landing(what: hit, at: at, out: SIMD3(0, 1, 0)))))
             #expect(heard.what == noise && heard.at == SIMD2(31, 24), "\(hit): \(heard)")
         }

@@ -23,7 +23,7 @@ struct FigureTests {
     /// **Their eyes shut.** Looked at from the front there are eyeballs between their lids, and with every point of those as far on as the file
     /// says there is nothing but lids. And a lid goes over an eye, and not through it or away from it.
     @Test(arguments: Person.Who.allCases, [-1, 1] as [Float]) func theirEyesShut(who: Person.Who, side: Float) throws {
-        let figure = try figure(who), lids = figure.lids.filter { figure.points[$0.point].x * side > 0 }
+        let figure = try figure(who), lids = figure.other.filter { figure.points[$0.point].x * side > 0 }
         var middle = SIMD3<Float>.zero, isLid = Set<Int>()
         #expect(lids.count > 40)
         for lid in lids {

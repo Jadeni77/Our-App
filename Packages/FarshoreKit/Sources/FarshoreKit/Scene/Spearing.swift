@@ -11,7 +11,7 @@ final class Spearing {
     private var ground: SpearRules.Ground
     /// What there has been to hear of it since the last picture, and where. Not in their hands: that is `Cast`.
     private(set) var noises: [(what: Noise, at: SIMD2<Double>)] = []
-    /// Which of the animals it is in.
+    /// Which of the deer it is in.
     private(set) var prey: Int?
     /// What is in the middle of the picture, as long as they aim.
     private(set) var sight: SpearRules.Hit?
@@ -58,10 +58,10 @@ final class Spearing {
     /// One picture of it, once everybody is where they are in that.
     /// - Parameter shot: from where, and which way, that is seen.
     /// - Returns: what has become of it since the last one.
-    func step(_ seconds: Double, _ player: PlayerNode, seen shot: Shot, among deer: [Deer], _ obstacles: Obstacles) -> [ThrownSpear.Event] {
+    func step(_ seconds: Double, _ player: PlayerNode, seen shot: Shot, among quarry: [any Quarry], _ obstacles: Obstacles) -> [ThrownSpear.Event] {
         ground.obstacles = obstacles
         // In the one in which it leaves their hand it is still there.
-        let events = isNew ? [] : thrown.step(seconds, on: ground, among: deer)
+        let events = isNew ? [] : thrown.step(seconds, on: ground, among: quarry)
         isNew = false
         noises = events.compactMap(Self.noise)
         for case .hits(let into) in events { if case .deer(let id) = into.what { prey = id } }
@@ -73,7 +73,7 @@ final class Spearing {
             (sight, player.mark) = (nil, nil)
             return events
         }
-        let seen = SpearRules.sight(from: shot.eye, along: simd_normalize(shot.aim - shot.eye), past: SIMD2(player.worldX, player.worldZ), on: ground, among: deer)
+        let seen = SpearRules.sight(from: shot.eye, along: simd_normalize(shot.aim - shot.eye), past: SIMD2(player.worldX, player.worldZ), on: ground, among: quarry)
         (sight, player.mark) = (seen.on, seen.at)
         return events
     }
@@ -81,7 +81,7 @@ final class Spearing {
     static func noise(of event: ThrownSpear.Event) -> (what: Noise, at: SIMD2<Double>)? {
         switch event {
         case .hits(let into):
-            let what: Noise = switch into.what { case .ground: .stab; case .wood: .thunk; case .stone: .clatter; case .sea: .splash; case .deer: .struck }
+            let what: Noise = switch into.what { case .ground: .stab; case .wood: .thunk; case .stone: .clatter; case .sea: .splash; case .deer, .hare: .struck }
             return (what, SIMD2(into.at.x, into.at.z))
         case .drops(let at): return (.pole, SIMD2(at.x, at.z))
         case .comesOff, .lies: return nil
@@ -110,7 +110,7 @@ final class Spearing {
     /// It is in that one from now on, and goes wherever it goes. What counts as a hit is a little more than there is of a deer, and one that is only just in
     /// that is moved into its body.
     func stay(in body: DeerBody) {
-        let spine = Self.spine.compactMap(body.model.figure.bone).map { body.bones[$0] }
+        let spine = Self.spine.compactMap(body.model.figure.bone).map { body.pelt.bones[$0] }
         var best: (bone: SCNNode, off: SIMD3<Double>, most: Double)?
         for (n, (bone, next)) in zip(spine, spine.dropFirst()).enumerated() {
             let from = SIMD3<Double>(bone.simdWorldPosition), way = SIMD3<Double>(next.simdWorldPosition) - from

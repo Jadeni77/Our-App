@@ -35,7 +35,7 @@ struct IslandCrabTests: DrivesAnIsland {
             engine.write { ($0.input, $0.heading) = (SIMD2(0, thumb), atan2(way.x, way.y)) }
             return simd_length(way) < 2.2
         } != nil, "they never got near it")
-        engine.ask(.takeCrab(n))
+        engine.ask(.takeWhole(.crab(n)))
         isle.frame()
     }
 
@@ -62,7 +62,7 @@ struct IslandCrabTests: DrivesAnIsland {
     /// Each of them moves in its own time, and not all of them as one.
     @Test func eachOfThemHasItsOwnTime() throws {
         let wilds = try ashore(9), bodies = try #require(wilds.engine.fauna.shells).bodies
-        let still = zip(wilds.crabs, bodies).filter { $0.0.doing == .sits }.map { $0.1.bones.map(\.simdOrientation) }
+        let still = zip(wilds.crabs, bodies).filter { $0.0.doing == .sits }.map { $0.1.pelt.bones.map(\.simdOrientation) }
         var alike = 0
         for (n, one) in still.enumerated() {
             for other in still.dropFirst(n + 1) {
@@ -92,7 +92,7 @@ struct IslandCrabTests: DrivesAnIsland {
         for _ in 0..<(IslandEngine.framesUnseen - 1) {
             wilds.isle.frame()
             let eye = wilds.engine.camera.simdWorldPosition
-            let isThere = shells.bodies.allSatisfy { body in [body.node, body.near, body.far, body.shade].allSatisfy { !$0.isHidden } && simd_distance(body.node.simdWorldPosition, eye) < 5 }
+            let isThere = shells.bodies.allSatisfy { body in [body.node, body.pelt.near, body.pelt.far, body.shade].allSatisfy { !$0.isHidden } && simd_distance(body.node.simdWorldPosition, eye) < 5 }
             #expect(!shells.root.isHidden && isThere)
         }
         for _ in 0..<3 { wilds.isle.frame() }
@@ -140,7 +140,7 @@ struct IslandCrabTests: DrivesAnIsland {
         wilds.sound.rewind()
         try chase(wilds, n)
         let there = wilds.crabs[n].place
-        #expect(wilds.crabs[n].isCaught && engine.player.errands.map(\.crab) == [n])
+        #expect(wilds.crabs[n].isCaught && engine.player.errands.map(\.whole) == [.crab(n)])
         #expect(engine.driver.belongings.carried == .none, "it is theirs before they are there")
         #expect(isle.wait(5) { engine.player.held != nil } != nil, "they never got to it")
         #expect(simd_distance(wilds.crabs[n].place, there) < 0.12)
@@ -164,7 +164,7 @@ struct IslandCrabTests: DrivesAnIsland {
             return false
         }
         #expect(after != nil && jump < 0.2 && far < 0.13 && isSeen, "it jumps \(jump) m and is \(far) m from their hands")
-        #expect(wilds.crabs[n].sunk == 1 && body.node.isHidden && !engine.player.errands.contains { $0.crab != nil })
+        #expect(wilds.crabs[n].sunk == 1 && body.node.isHidden && !engine.player.errands.contains { $0.whole != nil })
         await landed()
         #expect(engine.driver.belongings.carried == Stock(meat: 1) && wilds.heard.last.carried == Stock(meat: 1))
         #expect(try wilds.camp.stock() == Stock(meat: 1))
@@ -187,7 +187,7 @@ struct IslandCrabTests: DrivesAnIsland {
         let out = try #require(ways.max { under(crab + SIMD2(sin($0), cos($0)) * 1.4) < under(crab + SIMD2(sin($1), cos($1)) * 1.4) }), at = crab + SIMD2(sin(out), cos(out)) * 1.4
         engine.player.place(x: at.x, z: at.y, facing: out + .pi, on: terrain)
         engine.write { ($0.input, $0.heading) = (.zero, out + .pi) }
-        engine.ask(.takeCrab(n))
+        engine.ask(.takeWhole(.crab(n)))
         let head = try #require(person.figure.bone("Head"))
         var lowest = Double.infinity
         #expect(isle.wait(6) {
@@ -261,7 +261,7 @@ struct IslandCrabTests: DrivesAnIsland {
         wilds.isle.wait(0.2) { false }
         await landed()
         #expect(wilds.heard.last.offer.tap == nil && wilds.heard.last.noRoomFor == .meat, "\(wilds.heard.last.offer)")
-        engine.ask(.takeCrab(0))
+        engine.ask(.takeWhole(.crab(0)))
         wilds.isle.frame()
         #expect(!wilds.crabs[0].isCaught && engine.player.errands.isEmpty)
     }
@@ -271,7 +271,7 @@ struct IslandCrabTests: DrivesAnIsland {
         let wilds = try ashore(2.2), engine = wilds.engine, light = engine.marks.glint
         var far = 0.0, seen = 0
         wilds.isle.wait(1.5) {
-            guard engine.fauna.crab(near: wilds.isle.place) != nil else { return false }
+            guard engine.fauna.whole(near: wilds.isle.place) != nil else { return false }
             let at = SIMD2(Double(light.simdPosition.x), Double(light.simdPosition.z))
             if light.opacity > 0.3 { (far, seen) = (max(far, simd_distance(at, wilds.crabs[0].place)), seen + 1) }
             return false
@@ -289,7 +289,7 @@ struct IslandCrabTests: DrivesAnIsland {
         let crab = engine.fauna.crabs.all[0].place
         engine.player.place(x: crab.x + 1.2, z: crab.y, facing: -.pi / 2, on: terrain)
         isle.frame()
-        engine.ask(.takeCrab(0))
+        engine.ask(.takeWhole(.crab(0)))
         isle.frame()
         try #require(engine.fauna.crabs.all[0].isCaught)
         #expect(isle.wait(6) { !engine.fauna.crabs.all[0].isCaught } != nil)

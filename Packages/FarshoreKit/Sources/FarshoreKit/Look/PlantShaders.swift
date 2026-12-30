@@ -368,7 +368,8 @@ extension Shaders {
     /// meadow: x metres between plants, y how far they reach, z how tall, w where
     /// they start. meadowIsle: x extent, y height scale, z sea level. meadowBare: up
     /// to four places nothing grows in, where (x, y) and how far round (z): water,
-    /// and fires. meadowFloors: what else nothing grows on, see `Floor`. plantReach says
+    /// and fires. meadowLawns: up to four places where hares live and keep what grows short,
+    /// as in meadowBare. meadowFloors: what else nothing grows on, see `Floor`. plantReach says
     /// something else here than it does for a tree: where the player is standing (x, y), and
     /// how far over the ground the camera is (z).
     private static let meadowArguments = """
@@ -376,6 +377,7 @@ extension Shaders {
     float4 meadow;
     float4 meadowIsle;
     float4x4 meadowBare;
+    float4x4 meadowLawns;
     float4x4 meadowFloors;
     texture2d<float> meadowGround;
     texture2d<float> meadowCover;
@@ -389,7 +391,7 @@ extension Shaders {
     \(Shaders.floors)
     constexpr sampler fsEdge(filter::linear, address::clamp_to_edge);
     constexpr sampler fsOver(filter::linear, address::repeat);
-    struct FsSpot { float y; float3 up; float sand; float wood; float thick; float broad; float lush; };
+    struct FsSpot { float y; float3 up; float sand; float wood; float thick; float broad; float lush; float fray; };
     static FsSpot fsGrows(float2 spot, float4 isle, texture2d<float> ground, texture2d<float> cover, texture2d<float> noise) {
         FsSpot s;
         s.y = fsHeight(ground, spot, isle.x, isle.y);
@@ -410,7 +412,15 @@ extension Shaders {
         s.thick = max(s.thick, s.sand * (1.0 - rock) * smoothstep(0.95, 1.7, above) * smoothstep(0.50, 0.78, mid.b) * 0.75);
         s.broad = broad.r;
         s.lush = broad.g;
+        s.fray = mid.b - 0.5;
         return s;
+    }
+    /// How much there is left of the height of what grows there. A lawn has no edge that
+    /// anybody has drawn: it goes out and in by a metre or two, and what grows gets higher bit by bit.
+    static float fsGrazed(float2 spot, float fray, float4x4 lawns) {
+        float full = 1.0;
+        for (int i = 0; i < 4; i++) { full = min(full, smoothstep(lawns[i].z, lawns[i].z + \(HareRules.edge), distance(spot, lawns[i].xy) + fray * 4.0)); }
+        return mix(0.2, 1.0, full);
     }
     /// 0 for whatever stands in one of the bare places, or on a floor, or within `clear` metres of it.
     static float fsRoom(float2 spot, float clear, float4x4 bare, float4x4 floors) {
@@ -460,7 +470,7 @@ extension Shaders {
         * fsRoom(fsSpot, 0.30 * fsB.x, meadowBare, meadowFloors);
     float fsRim = smoothstep(meadow.y, meadow.y * 0.62, fsAway);
     float fsMost = meadow.z * 1.64 * (1.0 + 0.85 * fsS.sand);
-    float fsTall = fsMost * (0.375 + 0.625 * fsB.z) * (0.45 + 0.55 * fsS.lush) * (0.35 + 0.65 * fsRim);
+    float fsTall = fsMost * (0.375 + 0.625 * fsB.z) * (0.45 + 0.55 * fsS.lush) * (0.35 + 0.65 * fsRim) * fsGrazed(fsSpot, fsS.fray, meadowLawns);
     fsTall = fsLow(fsTall, fsMost, float3(fsSpot.x, fsGround, fsSpot.y), plantEye.xyz, plantReach.z);
     float fsTurn = fsB.w * 6.2831853;
     float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));
@@ -520,7 +530,7 @@ extension Shaders {
     float fsWanted = max(smoothstep(0.58, 0.74, fsDrift), smoothstep(0.36, 0.24, fsDrift) * 0.6) * fsS.thick * (1.0 - fsS.sand);
     float fsAway = distance(fsSpot, plantEye.xz);
     float fsHere = float(fsH.z < fsWanted) * step(fsAway, meadow.y) * fsRoom(fsSpot, 0.44, meadowBare, meadowFloors);
-    float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0);
+    float fsTall = meadow.z * (0.66 + 0.62 * fsH.w) * smoothstep(meadow.y, meadow.y * 0.7, fsAway) * (fsPick == 5.0 ? 1.35 : 1.0) * fsGrazed(fsSpot, fsS.fray, meadowLawns);
     fsTall = fsLow(fsTall, meadow.z * 1.28 * 1.35, float3(fsSpot.x, fsS.y, fsSpot.y), plantEye.xyz, plantReach.z);
     float fsTurn = fsH.y * 6.2831853 + _geometry.position.z * 1.0471976;
     float2 fsAcross = float2(cos(fsTurn), sin(fsTurn));

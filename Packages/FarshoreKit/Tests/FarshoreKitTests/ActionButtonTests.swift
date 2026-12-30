@@ -180,7 +180,7 @@ struct ActionButtonTests {
 
     /// **A finger on their spear turns the view, and can leave the glass anywhere:** it is there to aim with, and not to be kept still.
     @Test func aFingerOnTheirSpearGoesWhereItLikes() async throws {
-        let glass = try Glass(.nothing, pace: 1), ready = IslandReport.Aim.aims(isReady: true, isOnADeer: false)
+        let glass = try Glass(.nothing, pace: 1), ready = IslandReport.Aim.aims(isReady: true, isOnQuarry: false)
         glass.show(.nothing, .atHand)
         let pad = try #require(glass.pads.first), finger = Finger()
         #expect(glass.pads.count == 1 && pad.bounds.width >= Theme.touch)
@@ -203,7 +203,7 @@ struct ActionButtonTests {
         let pad = try #require(glass.pads.first), finger = Finger()
         finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
         pad.touchesBegan([finger], with: nil)
-        glass.show(.nothing, .aims(isReady: true, isOnADeer: false))
+        glass.show(.nothing, .aims(isReady: true, isOnQuarry: false))
         pad.touchesCancelled([finger], with: nil)
         #expect(glass.asked == [.aim, .lower])
     }

@@ -17,14 +17,37 @@ enum Skin {
         }
     }
 
+    /// The other shape that a skin can have: see `Figure.other`.
+    struct Other {
+        private let sources: [SCNGeometrySource]
+
+        /// - Returns: `nil` if it has no other.
+        init?(_ figure: Figure) {
+            guard !figure.other.isEmpty else { return nil }
+            var off = [SIMD3<Float>](repeating: .zero, count: figure.points.count)
+            for point in figure.other { off[point.point] = point.off }
+            // Never without the normals: SceneKit makes some up then, and whoever blinks is black from head to foot.
+            sources = [.points(off), .normals(figure.turns(after: off))]
+        }
+
+        /// What gives a skin that shape. The weight of it is how much of that it has, 0 to 1.
+        func morpher(_ elements: [SCNGeometryElement]) -> SCNMorpher {
+            let morpher = SCNMorpher()
+            morpher.calculationMode = .additive
+            morpher.targets = [SCNGeometry(sources: sources, elements: elements)]
+            return morpher
+        }
+    }
+
     /// What a skin is made from. That is worked out once, however many there are who wear it.
     final class Pattern {
-        private let figure: Figure, sources: [SCNGeometrySource], hold: Hold
+        private let figure: Figure, sources: [SCNGeometrySource], hold: Hold, other: Other?
 
         init(_ figure: Figure) {
             self.figure = figure
             sources = [.points(figure.points), .normals(figure.normals), .uvs(figure.uvs)]
             hold = Hold(figure.weights, by: figure.holds)
+            other = Other(figure)
         }
 
         /// One of its skins, on those bones. Each of them has a shape of its own: see `SCNGeometry.toItself`.
@@ -36,6 +59,7 @@ enum Skin {
             let geometry = SCNGeometry(sources: sources, elements: elements)
             geometry.materials = [paint]
             let skin = Skin.node(geometry, hold, bones: bones, unposed: figure.unposed)
+            skin.morpher = other?.morpher(elements)
             skin.boundingBox = room
             return skin
         }

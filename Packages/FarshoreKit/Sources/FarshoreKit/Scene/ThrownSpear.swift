@@ -94,11 +94,11 @@ final class ThrownSpear: SCNNode {
 
     // MARK: - One picture
 
-    func step(_ seconds: Double, on ground: SpearRules.Ground, among deer: [Deer] = []) -> [Event] {
+    func step(_ seconds: Double, on ground: SpearRules.Ground, among quarry: [any Quarry] = []) -> [Event] {
         switch stage {
         case .none, .lies, .inside: return []
         case .flies(var flight, let from):
-            let into = flight.step(seconds, on: ground, among: deer)
+            let into = flight.step(seconds, on: ground, among: quarry)
             // Its blunt end comes after its point.
             simdTransform = Self.lie(point: flight.at, turned(toward: flight.velocity, 1 - exp(-seconds / 0.05)))
             stage = .flies(flight, from: from)
@@ -166,6 +166,8 @@ final class ThrownSpear: SCNNode {
             stage = .floats(Self.drift(from: into.at, along: way, to: place, on: ground))
             isHidden = true
             return []
+        // There is not much of one. It goes on into the ground behind it.
+        case .hare: return []
         case .deer:
             simdTransform = Self.lie(point: Self.point(of: lie) + way * Self.deep.deer, simd_quatd(simd_quatf(lie)))
             stage = .lies

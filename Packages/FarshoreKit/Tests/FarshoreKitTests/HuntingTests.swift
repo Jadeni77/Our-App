@@ -66,7 +66,7 @@ struct HuntingTests: DrivesAnIsland {
         #expect(hunt.heard.last.aim == .atHand && hunt.spear.isHidden)
         try hunt.aim { hunt.ground(0) }
         await landed()
-        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnADeer: false) && hunt.heard.last.offer == .nothing)
+        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnQuarry: false) && hunt.heard.last.offer == .nothing)
         engine.ask(.letGo)
         try #require(isle.wait(1) { hunt.thrown == .flies } != nil, "it never left their hand")
         // Where it was in their hand it is now, and there only. By where they have hold of it, and not by any place along it: it goes off along itself.
@@ -264,14 +264,14 @@ struct HuntingTests: DrivesAnIsland {
         hunt.engine.ask(.aim)
         isle.wait(0.2) { false }
         await landed()
-        #expect(hunt.heard.last.aim == .aims(isReady: false, isOnADeer: false))
+        #expect(hunt.heard.last.aim == .aims(isReady: false, isOnQuarry: false))
         try #require(isle.wait(3) { hunt.player.isReady } != nil)
         hunt.engine.ask(.letGo)
         isle.frame()
         isle.frame()
         await landed()
         #expect(hunt.player.isThrowing)
-        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnADeer: false))
+        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnQuarry: false))
     }
 
     /// A log on the shoulder takes both arms, and there is no button for the spear then.
@@ -339,7 +339,7 @@ struct HuntingTests: DrivesAnIsland {
         func middle() -> SIMD3<Double> { SpearRules.middle(of: hunt.deer[0], on: isle.terrain) }
         try hunt.aim(at: middle)
         await landed()
-        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnADeer: true))
+        #expect(hunt.heard.last.aim == .aims(isReady: true, isOnQuarry: true))
         engine.ask(.letGo)
         try #require(isle.wait(3) { hunt.lies != nil } != nil)
         guard case .falls = hunt.deer[0].doing else { Issue.record("it stands there: \(hunt.deer[0].doing)"); return }
@@ -362,7 +362,7 @@ struct HuntingTests: DrivesAnIsland {
     /// How far the point of their spear is from the middle of that deer, wherever along it that is.
     private func off(_ hunt: Hunt) throws -> Double {
         let body = try #require(hunt.engine.fauna.nodes?.body(of: hunt.deer[0].id))
-        let line = ["hips", "loin", "back", "chest", "neck1", "neck2", "neck3", "head"].compactMap(body.model.figure.bone).map { SIMD3<Double>(body.bones[$0].simdWorldPosition) }
+        let line = ["hips", "loin", "back", "chest", "neck1", "neck2", "neck3", "head"].compactMap(body.model.figure.bone).map { SIMD3<Double>(body.pelt.bones[$0].simdWorldPosition) }
         return zip(line, line.dropFirst()).map { from, to in
             let way = to - from, part = min(max(simd_dot(hunt.spear.point - from, way) / simd_dot(way, way), 0), 1)
             return simd_distance(from + way * part, hunt.spear.point)

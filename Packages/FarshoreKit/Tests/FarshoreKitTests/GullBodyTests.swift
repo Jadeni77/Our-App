@@ -280,7 +280,7 @@ import Testing
         let body = try body()
         for (doing, reach) in [(Gull.Doing.stands, GullBody.onFoot), (.flies(20), GullBody.onTheWing)] {
             let one = gull(doing, high: 30)
-            func half() -> GullBody.Half { body.stands.root.isHidden ? body.flies : body.stands }
+            func half() -> Pelt { body.stands.root.isHidden ? body.flies : body.stands }
             live(body, one, from: 5)
             #expect(!half().near.isHidden && half().far.isHidden)
             live(body, one, from: Double(reach.full) + 3)

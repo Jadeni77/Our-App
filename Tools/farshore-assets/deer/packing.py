@@ -23,14 +23,17 @@ class Blob(bytearray):
         return at
 
 
-def file(figure, near, far, movements, sliding=(), middle=(0, 0, 0)):
+def file(figure, near, far, movements, sliding=(), middle=(0, 0, 0), other=(None, None)):
     """The bytes of it. `figure` has the names of the bones, their parents and their joints. Both skins are points, faces,
     uv of every corner, and weights. `sliding` are the bones whose joints move, and `middle` is how far the figure is
-    moved, for its place in the game to be where it turns."""
+    moved, for its place in the game to be where it turns. `other` is how far every point of both skins goes for the other
+    shape that they have, if they have one."""
     blob = Blob()
-    vertices, indices, parts = [], [], []
-    for name, skin in (("near", near), ("far", far)):
-        own, index = packed(*skin)
+    vertices, indices, parts, shifts = [], [], [], []
+    for name, skin, off in zip(("near", "far"), (near, far), other):
+        own, index, point = packed(*skin)
+        if off is not None:
+            shifts.append(shifted(off[point], sum(map(len, vertices))))
         parts.append(dict(material=name, first=sum(map(len, indices)), count=len(index)))
         indices.append(index + sum(map(len, vertices)))
         vertices.append(own)
@@ -43,13 +46,15 @@ def file(figure, near, far, movements, sliding=(), middle=(0, 0, 0)):
     inverse[:, 3, :3] = -figure.joints                      # column by column
     inverse_at = blob.add(inverse.astype("<f4"))
     clips = [recorded(figure, blob, sliding, middle, *movement) for movement in movements]
+    shifts = np.concatenate(shifts) if shifts else []
+    shifts_at = blob.add(shifts) if len(shifts) else indices_at
     offsets = figure.joints - np.where(figure.parents[:, None] < 0, 0, figure.joints[figure.parents])
     head = dict(
         bones=[
             dict(name=name, parent=parent, offset=[round(x, 6) for x in offset])
             for name, parent, offset in zip(figure.names, figure.parents.tolist(), offsets.tolist())],
         vertices=len(vertices), indices=len(indices), indicesAt=indices_at, inverseAt=inverse_at,
-        lids=0, lidsAt=indices_at,                          # its eyes do not close
+        lids=len(shifts), lidsAt=shifts_at,                 # in people it is their eyes that shut
         parts=parts, clips=clips,
         slides=[figure.number[bone] for bone in sliding], height=float(figure.points[:, 1].max()))
     head = json.dumps(head, separators=(",", ":")).encode()
@@ -79,8 +84,8 @@ def joined(parts):
 
 
 def packed(points, faces, uv, weights):
-    """The points as the file has them, and the triangles counted in those. Along the seams of the picture one point is
-    there more than once, for every place in the picture that it has."""
+    """The points as the file has them, the triangles counted in those, and which of the points each of them was. Along the
+    seams of the picture one point is there more than once, for every place in the picture that it has."""
     normals = mesh.normals(points, faces)
     uv = uv.reshape(-1, 2)
     key = np.concatenate([faces.ravel()[:, None], np.round(uv * 8192)], 1).astype(int)
@@ -95,7 +100,15 @@ def packed(points, faces, uv, weights):
     out["n"][:, :3] = np.round(np.clip(normals[point], -1, 1) * 127)
     out["uv"] = np.round(uv[first] * 8192)
     out["w"], out["b"] = shares, bones
-    return out, index.ravel()
+    return out, index.ravel(), point
+
+
+def shifted(off, start):
+    """The points that go anywhere for the other shape, counted from `start`, and how far they go."""
+    goes = np.flatnonzero(np.linalg.norm(off, axis=1) > 1e-4)
+    out = np.zeros(len(goes), dtype=[("point", "<u4"), ("off", "<f4", 3)])
+    out["point"], out["off"] = goes + start, off[goes]
+    return out
 
 
 # ---- the movements ---------------------------------------------------------------------------------------------------

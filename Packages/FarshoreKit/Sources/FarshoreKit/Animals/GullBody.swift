@@ -7,7 +7,8 @@ final class GullBody {
     let node = SCNNode()
     let model: GullModel
     /// It is one of these two, and never both.
-    let stands: Half, flies: Half
+    let stands: Pelt, flies: Pelt
+    private let necks: (stands: [(bone: Int, share: Float)], flies: [(bone: Int, share: Float)])
 
     /// Seconds. Each of them has begun at another time, or they would all look round as one.
     private var clock: Double
@@ -34,34 +35,11 @@ final class GullBody {
     /// Seconds after it has left the ground until its wings are open.
     static let opening = 0.16
 
-    /// One of its two bodies.
-    final class Half {
-        let root = SCNNode(), bones: [SCNNode], near: SCNNode, far: SCNNode
-        fileprivate let neck: [(bone: Int, share: Float)]
-
-        fileprivate init(_ model: GullModel, _ paint: SCNMaterial, isFlying: Bool) {
-            let figure = isFlying ? model.flies : model.stands
-            bones = Skin.bones(of: figure)
-            neck = GullModel.neck(of: figure)
-            (near, far) = (model.skin("near", paint, isFlying: isFlying, on: bones), model.skin("far", paint, isFlying: isFlying, on: bones))
-            far.isHidden = true
-            for part in [bones[0], near, far] { root.addChildNode(part) }
-        }
-
-        fileprivate func wear(_ pose: Figure.Pose) {
-            bones[0].simdPosition = pose.hips
-            for (bone, turn) in zip(bones, pose.turns) { bone.simdOrientation = turn }
-        }
-
-        fileprivate func show(from away: Float, _ reach: Reach) {
-            (near.isHidden, far.isHidden) = away < (near.isHidden ? reach.again : reach.full) ? (false, true) : (true, false)
-        }
-    }
-
     init(_ model: GullModel, paint: (stands: SCNMaterial, flies: SCNMaterial), startingAt clock: Double) {
         (self.model, self.clock) = (model, clock)
-        (stands, flies) = (Half(model, paint.stands, isFlying: false), Half(model, paint.flies, isFlying: true))
-        for half in [stands, flies] { node.addChildNode(half.root) }
+        (stands, flies) = (model.pelt(paint.stands, isFlying: false), model.pelt(paint.flies, isFlying: true))
+        necks = (GullModel.neck(of: model.stands), GullModel.neck(of: model.flies))
+        for pelt in [stands, flies] { node.addChildNode(pelt.root) }
         flies.root.isHidden = true
         stands.wear(model.stand.pose(at: clock))
         flies.wear(model.glide.pose(at: clock))
@@ -70,7 +48,7 @@ final class GullBody {
     // MARK: - One picture
 
     func live(_ gull: Gull, seconds: Double, eye: SIMD3<Float>) {
-        let isFlying = Self.isOpen(gull), reach = isFlying ? Self.onTheWing : Self.onFoot, half = isFlying ? flies : stands
+        let isFlying = Self.isOpen(gull), reach = isFlying ? Self.onTheWing : Self.onFoot, pelt = isFlying ? flies : stands
         let at = SIMD3(Float(gull.place.x), Float(gull.height), Float(gull.place.y)), away = simd_distance(at, eye)
         let isNew = last.map { simd_distance($0.place, gull.place) > 3 } ?? true, before = isNew ? (gull.place, gull.heading) : last ?? (gull.place, gull.heading)
         last = (gull.place, gull.heading)
@@ -80,7 +58,7 @@ final class GullBody {
         node.simdTransform = simd_float4x4(translation: at) * simd_float4x4(isFlying ? way(gull) : simd_quatf(angle: Float(gull.heading), axis: SIMD3(0, 1, 0)))
         node.isHidden = away > Self.gone
         (stands.root.isHidden, flies.root.isHidden) = (isFlying, !isFlying)
-        half.show(from: away, reach)
+        pelt.show(from: away, full: reach.full, again: reach.again)
         guard !node.isHidden else { return }
         missed = (missed.seconds + seconds, missed.metres + simd_distance(gull.place, before.0), missed.turned + abs(gull.heading - before.1), missed.pictures + 1)
         // From far off nobody sees all of what it does.
@@ -90,7 +68,7 @@ final class GullBody {
             let pose = isFlying ? fly(gull, missed.seconds) : stand(gull, missed.seconds)
             missed = (0, 0, 0, 0)
             held = (pose, isFlying)
-            half.wear(pose)
+            pelt.wear(pose)
         }
         // It is down, and its wings are still open.
         if isFlying, !gull.isAloft, let held { node.simdPosition.y += model.reach(held.pose) }
@@ -176,7 +154,7 @@ final class GullBody {
         }
         gaze += (wanted - gaze) * Float(1 - exp(-seconds * 11))
         guard abs(gaze) > 0.005 else { return }
-        turn(&pose, stands.neck, in: model.stands) { simd_quatf(angle: self.gaze * $0, axis: SIMD3(0, 1, 0)) }
+        turn(&pose, necks.stands, in: model.stands) { simd_quatf(angle: self.gaze * $0, axis: SIMD3(0, 1, 0)) }
     }
 
     /// Every bone of its neck does its share of a turn.
@@ -232,7 +210,7 @@ final class GullBody {
         default: break
         }
         // In a turn its head stays level, or nearly.
-        turn(&pose, flies.neck, in: model.flies) { simd_quatf(angle: Float(gull.bank) * 0.7 * $0, axis: SIMD3(0, 0, 1)) }
+        turn(&pose, necks.flies, in: model.flies) { simd_quatf(angle: Float(gull.bank) * 0.7 * $0, axis: SIMD3(0, 0, 1)) }
         return pose
     }
 }

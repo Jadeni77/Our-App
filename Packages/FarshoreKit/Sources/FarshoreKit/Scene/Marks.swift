@@ -31,7 +31,7 @@ final class Marks: SCNNode {
     }
     /// Over a fire that is out, and over what lies where they fell. The sign hangs higher: it
     /// is to be seen over grass and from far off. And on a trunk, above where they strike it.
-    private static let overAshes = 0.62, overTheBundle = 0.50, overADeer = 0.62, overACrab = 0.32, overALog = 0.16, signed = 1.0, onATrunk = 1.25
+    private static let overAshes = 0.62, overTheBundle = 0.50, overADeer = 0.62, overACrab = 0.32, overAHare = 0.42, overALog = 0.16, signed = 1.0, onATrunk = 1.25
     /// Over the upper end of a spear, and how far off they are at most for whom there is a sign there. Nobody throws it as far as that.
     private static let overASpear = (glint: 0.20, sign: 0.42), farthest = 60.0
 
@@ -66,11 +66,11 @@ final class Marks: SCNNode {
     ///   - log: where the one is that they are at, and how thick.
     ///   - dropped: where what they left behind is lying.
     ///   - prey: the deer that lies there.
-    ///   - crab: where the one is that they could get hold of.
+    ///   - whole: where the animal is that they could carry off.
     ///   - spear: where theirs is, if that is not on them: the middle of it, and how high its upper end is.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
     func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, log: (at: SIMD2<Double>, thick: Double)? = nil, dropped: SIMD2<Double>? = nil,
-              prey: Prey? = nil, crab: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool,
+              prey: Prey? = nil, whole: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
         var around: SIMD2<Double>?
@@ -82,7 +82,8 @@ final class Marks: SCNNode {
         case .take(let point): about = (SIMD2(point.x, point.z), Self.height(over: point.kind))
         case .takeBack: about = dropped.map { ($0, Self.overTheBundle) }
         case .takeMeat: about = prey.map { ($0.spot, Self.overADeer) }
-        case .takeCrab: about = crab.map { ($0, Self.overACrab) }
+        case .takeWhole(.crab): about = whole.map { ($0, Self.overACrab) }
+        case .takeWhole(.hare): about = whole.map { ($0, Self.overAHare) }
         // A fire that burns can be seen to be what is meant.
         case .feed(let id, isOut: true), .burn(let id, isOut: true): about = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.overAshes) }
         case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
