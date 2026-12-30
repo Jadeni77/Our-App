@@ -111,7 +111,7 @@ struct HaresTests {
     /// **Two that live side by side do not sit in one another**, neither in the morning nor later.
     @Test func twoThatLiveSideBySideKeepApart() {
         let homes = [Self.middle, Self.middle + SIMD2(3, 1)], far = { (hares: Hares) in simd_distance(hares.all[0].place, hares.all[1].place) }
-        #expect((0..<200).map { far(some(homes, day: $0)) }.min()! > HareRules.between)
+        #expect((0..<200).map { far(some(homes, day: $0)) }.min()! > 0.55)
         var times = 0
         for day in 0..<6 {
             var hares = some(homes, day: day), wasNear = false
