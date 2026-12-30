@@ -10,8 +10,9 @@ import UIKit
 /// a little way off, and past that a picture of itself. The pictures are one
 /// mesh for the whole island and cost one draw; the models are borrowed from a
 /// pool as you walk and given back behind you.
-final class Greenery {
+final class Greenery: Grounded {
     let root = SCNNode()
+    var terrain: Terrain { didSet { meadow.terrain = terrain } }
 
     /// Metres. Full model to here, plain model to `far`, picture beyond.
     static let near: Float = 17
@@ -72,6 +73,9 @@ final class Greenery {
     private let outlines: [String: MeshPack.Entry]
     private var fires: [FirePosition] = []
     private var shelters: [Shelter] = []
+    /// Where everything stands that can be walked through, by the square metre, and which of it has been dug up.
+    private let rooted: [CellIndex: [SIMD2<Double>]]
+    private var uprooted: Set<SIMD2<Double>> = []
     private var lastEye = SIMD3<Float>(repeating: .infinity)
 
     /// Everything here that fades with distance.
@@ -79,6 +83,8 @@ final class Greenery {
 
     /// - Parameter lawns: the middle of every place where hares keep the grass short.
     init(things: [IslandThing], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
+        self.terrain = terrain
+        rooted = Dictionary(grouping: things.filter { $0.girth == 0 }.map { SIMD2($0.x, $0.z) }) { terrain.cell(atX: $0.x, z: $0.y) }
         outlines = props.pack.entries
         leaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.far - 4, Self.far, 0, 0))
         undergrowthLeaves = props.leafy(props.leaves, shape: Shaders.plantShape, reach: SIMD4(Self.undergrowth - 7, Self.undergrowth, 1, 0))
@@ -131,9 +137,10 @@ final class Greenery {
                 litter.append((thing, node))
             }
         }
-        distance.geometry = asSeenFromFarOff()
         distance.castsShadow = false
         root.addChildNode(distance)
+        uproot(at: Set(terrain.earth.plots.keys))
+        clear()
     }
 
     /// `player` parts the grass; `eye` decides what is worth drawing; and nothing
@@ -143,8 +150,7 @@ final class Greenery {
         meadow.apply(eye: eye, player: player, bare: bare, floors: floors)
         if fires != self.fires || shelters.map(\.place) != self.shelters.map(\.place) {
             (self.fires, self.shelters) = (fires, shelters)
-            for (thing, node) in litter { node.isHidden = isCleared(thing) }
-            distance.geometry = asSeenFromFarOff()
+            clear()
         } else if simd_distance(eye, lastEye) < 0.8 {
             return
         }
@@ -153,10 +159,33 @@ final class Greenery {
         settleFerns(eye: eye)
     }
 
-    /// Whether that was in the way of a fire or of a shelter. What cannot be walked through never is,
+    /// Something is in the way now that was not, or the other way round.
+    private func clear() {
+        for (thing, node) in litter { node.isHidden = isCleared(thing) }
+        distance.geometry = asSeenFromFarOff()
+        lastEye = SIMD3(repeating: .infinity)
+    }
+
+    /// Whether that was in the way of a fire or of a shelter, or is dug up. What cannot be walked through never is,
     /// however near it stands: neither is there on it. Nor on a bush with berries on it.
     private func isCleared(_ thing: IslandThing) -> Bool {
-        thing.girth == 0 && (fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) } || shelters.contains { $0.covers(thing) })
+        thing.girth == 0 && (uprooted.contains(SIMD2(thing.x, thing.z)) || fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) } || shelters.contains { $0.covers(thing) })
+    }
+
+    func hasChanged(at cells: Set<CellIndex>) {
+        let before = uprooted.count
+        uproot(at: cells)
+        if uprooted.count > before { clear() }
+    }
+    /// Nothing is left of what grew where somebody has been at the ground there.
+    private func uproot(at cells: Set<CellIndex>) {
+        meadow.hasChanged(at: cells)
+        // What stands in a square metre goes by the points of the next one as well.
+        for cell in cells {
+            for near in [cell, CellIndex(x: cell.x - 1, z: cell.z), CellIndex(x: cell.x, z: cell.z - 1), CellIndex(x: cell.x - 1, z: cell.z - 1)] {
+                for foot in rooted[near] ?? [] where terrain.earth.isTorn(atX: foot.x, z: foot.y) { uprooted.insert(foot) }
+            }
+        }
     }
 
     // MARK: - Lending out models
@@ -311,10 +340,11 @@ final class Greenery {
 ///
 /// Two rings of blades: thick and fine near you, sparser and broader beyond, so
 /// the edge of one is hidden in the start of the next.
-final class Meadow {
+final class Meadow: Grounded {
     let root = SCNNode()
+    var terrain: Terrain
     private var rings: [(node: SCNNode, material: SCNMaterial, step: Float)] = []
-    private let springs: [SIMD2<Float>], lawns: [SIMD3<Float>], terrain: Terrain
+    private let springs: [SIMD2<Float>], lawns: [SIMD3<Float>], bare: BareGround
     var materials: [SCNMaterial] { rings.map(\.material) }
 
     /// Metres: between tufts, how far they reach, how tall, and where they start.
@@ -326,12 +356,14 @@ final class Meadow {
         self.springs = springs
         self.lawns = lawns.map { SIMD3($0.x, $0.y, Float(HareRules.wide)) }
         self.terrain = terrain
+        bare = BareGround(for: terrain)
         let heights = SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any)
         let cover = Textures.property(Textures.data(GroundCover.assetName(for: terrain.definition), "png", in: bundle))
         func plant(_ ring: SIMD4<Float>, _ material: SCNMaterial, _ geometry: SCNGeometry) {
             material.setValue(heights, forKey: "meadowGround")
             material.setValue(cover, forKey: "meadowCover")
             material.setValue(props.noise, forKey: "meadowNoise")
+            material.setValue(bare.picture, forKey: "meadowDug")
             material.setValue(NSValue(scnVector4: SCNVector4(ring.x, ring.y, ring.z, ring.w)), forKey: "meadow")
             material.setValue(NSValue(scnVector4: SCNVector4(Float(terrain.extent), Float(terrain.definition.heightScale),
                                                              Float(terrain.definition.seaLevel), 0)), forKey: "meadowIsle")
@@ -349,6 +381,8 @@ final class Meadow {
               Self.crowd(Self.flowers, of: Self.crossedCards()))
     }
 
+    func hasChanged(at cells: Set<CellIndex>) { bare.mark(cells, as: terrain.earth) }
+
     func apply(eye: SIMD3<Float>, player: SIMD3<Float>, bare: [SIMD3<Float>], floors: [Floor]) {
         func nearest(_ spots: [SIMD3<Float>], _ most: Int) -> [SIMD3<Float>] {
             func away(_ spot: SIMD3<Float>) -> Float { hypot(spot.x - eye.x, spot.y - eye.z) }
@@ -363,7 +397,8 @@ final class Meadow {
             return NSValue(scnMatrix4: SCNMatrix4(places))
         }
         let places = given(nearest(pools, 1) + nearest(bare, Firelight.most)), short = given(nearest(lawns, 4))
-        let over = max(eye.y - Float(terrain.height(atX: Double(eye.x), z: Double(eye.z))), 0), under = Floor.columns(floors, seenFrom: eye)
+        // Over the ground that it all stands on. A hole is lower than that.
+        let over = max(eye.y - Float(terrain.original(atX: Double(eye.x), z: Double(eye.z))), 0), under = Floor.columns(floors, seenFrom: eye)
         for ring in rings {
             ring.node.simdPosition = SIMD3((eye.x / ring.step).rounded() * ring.step, eye.y, (eye.z / ring.step).rounded() * ring.step)
             ring.material.setValue(NSValue(scnVector4: SCNVector4(player.x, player.z, over, 0)), forKey: "plantReach")

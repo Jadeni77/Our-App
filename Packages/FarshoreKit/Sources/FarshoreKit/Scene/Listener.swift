@@ -8,8 +8,8 @@ import simd
 /// is three metres nearer the sea than the player is or three metres further from
 /// it, depending on which way they look; their own fire must not get quieter for
 /// that. But what is on the right of the picture has to be in the right ear.
-struct Listener {
-    private let terrain: Terrain
+final class Listener: Grounded {
+    var terrain: Terrain
     private let shore: Shoreline
     private let springs: [SIMD2<Double>]
     private let cover: GroundCover
@@ -41,10 +41,10 @@ struct Listener {
     private static func right(of heading: Double) -> SIMD2<Double> { SIMD2(-cos(heading), sin(heading)) }
 
     /// What a foot comes down on there. The picture of the ground was drawn before
-    /// there was a spring in it.
+    /// there was a spring in it. And earth that somebody has turned over gives way under a foot as sand does.
     func underfoot(at place: SIMD2<Double>) -> GroundCover.Kind {
         let isInASpring = springs.contains { simd_distance($0, place) < ForageField.pool }
-        return isInASpring ? .water : cover.kind(atX: place.x, z: place.y, on: terrain)
+        return isInASpring ? .water : terrain.earth.isTorn(atX: place.x, z: place.y) ? .sand : cover.kind(atX: place.x, z: place.y, on: terrain)
     }
 
     /// Metres above the ground.

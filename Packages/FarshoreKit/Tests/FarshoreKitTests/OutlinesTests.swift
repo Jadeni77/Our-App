@@ -80,6 +80,19 @@ struct OutlinesTests {
         #expect(try plot.shelters.all.map(\.logs.count) == [4] && isItsOwn(logs[1]), "it is where the last one is")
     }
 
+    /// **And on the ground as it is by then**, in one that there is and in one that they could begin there.
+    @Test func aPlaceIsOnTheGroundAsItIs() throws {
+        let plot = try Plot(built: 1), log = try #require(plot.logs[plot.names[1]]), shelter = try #require(plot.shelters.all.first)
+        func next() throws -> SIMD3<Float> { try #require(plot.shelters.next(for: log, isThinRight: true, in: shelter)).on }
+        func begun() throws -> SIMD4<Float> { try #require(plot.shelters.plan(at: plot.place, with: log, isThinRight: true).first).columns.3 }
+        let post = try next(), first = try begun()
+        var terrain = plot.terrain
+        for foot in [SIMD2(post.x, post.z), SIMD2(first.x, first.z)] { terrain.dig(SIMD2<Double>(foot), deep: 0.4, flat: 0.5) }
+        plot.woodcutting.terrain = terrain
+        let down = try [next().y - post.y, begun().y - first.y]
+        #expect(down.allSatisfy { abs($0 + 0.4) < 0.01 }, "\(down)")
+    }
+
     @Test func farAwayThereIsLessAndLessOfIt() throws {
         let plot = try Plot(built: 3, from: SIMD2(0, 2.2))
         try plot.lift()

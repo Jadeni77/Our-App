@@ -6,7 +6,7 @@ import simd
 ///
 /// As long as it stands it is one of those in `Greenery`, with a notch in it. From when it breaks it is
 /// here: its stump, and the rest of it on its way down. The logs that are left of that are in `Logs`.
-final class TimberNodes: SCNNode {
+final class TimberNodes: SCNNode, Grounded {
     /// What is left of a tree: its stump and its logs. To work that out takes longer than there is for a
     /// picture, so it can be done on any thread.
     struct Remains {
@@ -35,7 +35,8 @@ final class TimberNodes: SCNNode {
 
     /// What everything that lies there is made of, and what a tree is that does not stand where it grew.
     private let lying: SCNMaterial, falling: (wood: SCNMaterial, leaves: SCNMaterial)
-    private let timber: Timber, greenery: Greenery, terrain: Terrain
+    var terrain: Terrain { didSet { (bits.terrain, logs.terrain, shelters.terrain) = (terrain, terrain, terrain) } }
+    private let timber: Timber, greenery: Greenery
     /// Where on a tree there are leaves, in its own space.
     private let leaves: [SIMD3<Float>]
     /// The one on its way down, with its branches, and its leaves. There is never more than one.
@@ -145,10 +146,11 @@ final class TimberNodes: SCNNode {
 
     // MARK: - Down
 
-    /// What becomes of a tree that is through. May be asked on any thread.
+    /// What becomes of a tree that is through. May be asked on any thread, and so it is told how the ground is and does not look it up: somebody could be
+    /// digging just then.
     /// - Parameter heading: which way it falls.
-    func cut(_ felling: Felling, toward heading: Double) -> Fallen? { felling.felled.map { cut(felling.tree, $0, toward: heading) } }
-    private func cut(_ tree: Tree, _ felled: Timber.Felled, toward heading: Double) -> Fallen {
+    func cut(_ felling: Felling, toward heading: Double, on terrain: Terrain) -> Fallen? { felling.felled.map { cut(felling.tree, $0, toward: heading, on: terrain) } }
+    private func cut(_ tree: Tree, _ felled: Timber.Felled, toward heading: Double, on terrain: Terrain) -> Fallen {
         func withTwigs(_ mesh: MeshPack.Mesh) -> SCNGeometry {
             var mesh = mesh
             mesh.add(timber.twigs, matrix_identity_float4x4)
@@ -156,25 +158,25 @@ final class TimberNodes: SCNNode {
         }
         let fall = Fall(felled, of: timber, tree.thing, toward: heading, on: terrain)
         let logs = felled.logs.indices.map { n in (n: n, place: fall.places[n].written, lie: fall.resting[n]) }
-        return Fallen(remains: remains(of: tree, felled, logs), fall: fall, way: heading, stem: withTwigs(felled.stem), rest: withTwigs(felled.rest))
+        return Fallen(remains: remains(of: tree, felled, logs, on: terrain), fall: fall, way: heading, stem: withTwigs(felled.stem), rest: withTwigs(felled.rest))
     }
 
     /// What is left of one that was cut down on another day, by what was written down of it. May be asked
-    /// on any thread.
+    /// on any thread, like `cut`.
     /// - Parameter built: which logs are part of a shelter.
-    func remains(of tree: Tree, _ known: FelledTree, besides built: Set<LogName> = []) -> Remains {
+    func remains(of tree: Tree, _ known: FelledTree, besides built: Set<LogName> = [], on terrain: Terrain) -> Remains {
         let size = Float(tree.thing.scale), felled = timber.fell([timber.wood], behind: Felling.notch(at: known.mark, in: tree.thing, timber), size: size)
         let logs = zip(felled.logs, known.logs).enumerated().compactMap { n, log -> (n: Int, place: FelledTree.Log, lie: simd_float4x4)? in
             // Which side of it was up is not written down.
             log.1.map { (n, $0, log.0.rest(Fall.Place(x: $0.x, z: $0.z, yaw: $0.yaw, roll: 0), size: size, on: terrain)) }
         }
         let part = felled.logs.indices.filter { built.contains(LogName(tree: tree.name, n: $0)) }.map { (n: $0, place: FelledTree.Log(x: 0, z: 0, yaw: 0), lie: matrix_identity_float4x4) }
-        var remains = remains(of: tree, felled, logs + part)
+        var remains = remains(of: tree, felled, logs + part, on: terrain)
         (remains.logs, remains.built) = (Array(remains.logs.prefix(logs.count)), Array(remains.logs.dropFirst(logs.count)))
         return remains
     }
 
-    private func remains(of tree: Tree, _ felled: Timber.Felled, _ logs: [(n: Int, place: FelledTree.Log, lie: simd_float4x4)]) -> Remains {
+    private func remains(of tree: Tree, _ felled: Timber.Felled, _ logs: [(n: Int, place: FelledTree.Log, lie: simd_float4x4)], on terrain: Terrain) -> Remains {
         // By where a thing is it has a shade of its own, and these are all of one tree.
         let stance = tree.thing.stance(on: terrain), tint = Shaders.tint(ofRoot: simd_make_float3(stance.columns.3))
         func tinted(_ mesh: MeshPack.Mesh) -> SCNGeometry {

@@ -30,4 +30,11 @@ extension Terrain {
             }
         }
     }
+
+    /// And has made all of it as high again as it was.
+    mutating func fill() {
+        for (cell, plot) in earth.plots {
+            for n in 0..<16 where plot[n] != Earthwork.untouched { earth[cell.x * 4 + n % 4, cell.z * 4 + n / 4] = 0 }
+        }
+    }
 }

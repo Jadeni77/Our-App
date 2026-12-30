@@ -17,7 +17,7 @@ final class Atmosphere {
     private let seaMaterial: SCNMaterial
     private let seabedMaterial = IslandLook.seabedMaterial()
     private let ground: SCNMaterial
-    private let terrain: Terrain
+    private let definition: IslandDefinition, extent: Double
     private weak var scene: SCNScene?
     /// Everything that fades into the distance and is lit by the fires, how much
     /// light comes through it from behind, and whether it is what an animal wears.
@@ -35,7 +35,7 @@ final class Atmosphere {
 
     init(scene: SCNScene, terrain: Terrain, ground: SCNMaterial, in bundle: Bundle) {
         self.scene = scene
-        self.terrain = terrain
+        (definition, extent) = (terrain.definition, terrain.extent)
         self.ground = ground
 
         let noise = Textures.property(Textures.data("noise", "png", in: bundle))
@@ -144,7 +144,7 @@ final class Atmosphere {
         dome.simdPosition = eye
         // Moved in whole steps, so the mesh never slides under its own waves.
         let step: Float = 4
-        sea.simdPosition = SIMD3((eye.x / step).rounded() * step, Float(terrain.definition.seaLevel), (eye.z / step).rounded() * step)
+        sea.simdPosition = SIMD3((eye.x / step).rounded() * step, Float(definition.seaLevel), (eye.z / step).rounded() * step)
 
         keyLight.simdLook(at: -state.key, up: SIMD3(0, 1, 0), localFront: SIMD3(0, 0, -1))
         keyLight.light?.intensity = CGFloat(state.keyIntensity)
@@ -158,8 +158,8 @@ final class Atmosphere {
         outdoors.values.forEach(fill)
         for material in [domeMaterial, seaMaterial] { fillClouds(material) }
 
-        let size = SIMD2(Float(terrain.extent), Float(terrain.definition.heightScale))
-        let seaLevel = Float(terrain.definition.seaLevel)
+        let size = SIMD2(Float(extent), Float(definition.heightScale))
+        let seaLevel = Float(definition.seaLevel)
         set(seaMaterial, "seaShape", SIMD4(size.x, size.y, seaLevel, clock))
         set(seaMaterial, "swellShape", SIMD4(size.x, size.y, seaLevel, clock))
         let key = state.keyColor * (state.keyIntensity / 1000)
@@ -215,7 +215,7 @@ final class Atmosphere {
         set(material, "skySun", SIMD4(state.sun, state.sunDisc))
         set(material, "skyZenith", SIMD4(state.zenith, state.stars))
         set(material, "skyHorizon", SIMD4(state.horizon, cloudClock))
-        set(material, "skyGlow", SIMD4(state.glow, Float(terrain.definition.seaLevel)))
+        set(material, "skyGlow", SIMD4(state.glow, Float(definition.seaLevel)))
     }
 
     private func fillClouds(_ material: SCNMaterial) {

@@ -9,7 +9,8 @@ import UIKit
 /// are `ForageField.dressing`, and stand in the woods with everything else that
 /// grows. So picking a bush takes the berries off it and leaves the bush, which
 /// is also how you know tomorrow where to look.
-public final class ForageNodes: SCNNode {
+public final class ForageNodes: SCNNode, Grounded {
+    var terrain: Terrain
     /// Keyed by `ForagePoint.id`, so taking one is a look-up and not a search.
     private var nodesByID: [Int: SCNNode] = [:]
     /// How a hand takes each of those that can be taken away.
@@ -28,6 +29,7 @@ public final class ForageNodes: SCNNode {
         outdoors = [fruit, wood, stone].compactMap { $0 }
         water = props.map(Self.wet)
         self.points = points + loose.map(\.point)
+        self.terrain = terrain
         super.init()
         let berries = props.flatMap { Self.berries($0.pack) }?.geometry(), pool = Self.disc()
         berries?.materials = [fruit].compactMap { $0 }
@@ -56,7 +58,7 @@ public final class ForageNodes: SCNNode {
             child.geometry?.levelsOfDetail = [SCNLevelOfDetail(geometry: nil, worldSpaceDistance: CGFloat(Greenery.far))]
             child.simdTransform = thing.stance(on: terrain)
             add(child, for: point)
-            lying.append((child, SIMD2(point.x, point.z)))
+            lying.append((child, thing))
             grasps[point.id] = hold.map { Grasp(node: child, at: $0.at, along: thing.supply == .wood ? SIMD3(0, 0, 1) : nil, half: $0.half) }
         }
     }
@@ -78,13 +80,21 @@ public final class ForageNodes: SCNNode {
 
     /// What lies about, and where. Only what lies near somebody throws a shadow: it is a small
     /// one, and from across the clearing there is none to be seen.
-    private var lying: [(node: SCNNode, at: SIMD2<Double>)] = []
+    private var lying: [(node: SCNNode, thing: IslandThing)] = []
     private static let shaded = 16.0
 
     func shade(around place: SIMD2<Double>) {
-        for (node, at) in lying {
-            let isNear = simd_distance(at, place) < Self.shaded
+        for (node, thing) in lying {
+            let isNear = simd_distance(SIMD2(thing.x, thing.z), place) < Self.shaded
             if node.castsShadow != isNear { node.castsShadow = isNear }
+        }
+    }
+
+    /// What lies there goes down with the ground, or up. It leans as the ground does within a step.
+    func hasChanged(at cells: Set<CellIndex>) {
+        for (node, thing) in lying {
+            let home = terrain.cell(atX: thing.x, z: thing.z), near = (-1...1).contains { x in (-1...1).contains { z in cells.contains(CellIndex(x: home.x + x, z: home.z + z)) } }
+            if near { node.simdTransform = thing.stance(on: terrain) }
         }
     }
 

@@ -23,7 +23,7 @@ enum SpearRules {
 
     /// All that it can come down in, but the animals.
     struct Ground {
-        let terrain: Terrain
+        var terrain: Terrain
         /// What there is to walk into. Of the trees and the rocks among them `skins` knows better, and the others are as round as they are there.
         var obstacles: Obstacles
         var skins = Skins.none

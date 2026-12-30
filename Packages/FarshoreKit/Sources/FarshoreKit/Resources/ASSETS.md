@@ -22,6 +22,7 @@ draw; the licence is that of what they were made from.
 | `ground-grass.jpg`, `ground-grass-n.jpg` | Poly Haven — `forrest_ground_01` | CC0 |
 | `ground-soil.jpg`, `ground-soil-n.jpg` | Poly Haven — `brown_mud_leaves_01` | CC0 |
 | `ground-rock.jpg`, `ground-rock-n.jpg` | Poly Haven — `rock_boulder_dry` | CC0 |
+| `ground-earth.jpg`, `ground-earth-n.jpg` | Poly Haven — `farm_soil` | CC0 |
 | `plants.mesh` | Poly Haven — every model in the two rows below | CC0 |
 | `plants-leaves.png`, `plants-far.png`, `wood.jpg`, `wood-n.jpg` | Poly Haven — `island_tree_02`, `tree_small_02`, `searsia_lucida`, `fern_02`, `grass_medium_02`, `shrub_sorrel_01`, `shrub_03`, `dry_branches_medium_01`, `lambis_shell`, and for the inside of a tree `oak_veneer_02` and `rough_wood` | CC0 |
 | `stone.jpg`, `stone-n.jpg` | Poly Haven — `rock_moss_set_01`, `stone_fire_pit`, `dead_tree_trunk_02` | CC0 |

@@ -31,6 +31,15 @@ struct GroundCoverTests {
         #expect(kind(cover(), height: 6, slope: 0.4) == .grass)
     }
 
+    /// A hole in a meadow is no beach, however deep it is, and has no rock for its sides. What it is dug in is what grew there.
+    @Test func aHoleChangesNothingOfThat() {
+        for (height, kind) in [(1.9, GroundCover.Kind.sand), (3.0, .grass)] {
+            var terrain = Ground.drawn(seaLevel: 20) { _, _ in 20 + height }
+            terrain.dig(SIMD2(32, 32), deep: 1.1)
+            for away in stride(from: 0.0, through: 1.5, by: 0.1) { #expect(cover().kind(atX: 32 + away, z: 32, on: terrain) == kind, "\(away) m from the middle of it") }
+        }
+    }
+
     /// **The ground is painted by these numbers and heard by them.** Written into
     /// the shader a second time, they would drift apart, and somebody would walk
     /// on sand that sounds of leaves.

@@ -134,6 +134,14 @@ struct HaresTests {
         #expect(long < 3, "\(long) s")
     }
 
+    /// There is nothing to eat where somebody has dug, for a deer no more than for them.
+    @Test func bareEarthIsNoGrass() {
+        for var ground in [Self.meadow, WildlifeTests.meadow] {
+            ground.terrain.dig(Self.middle, deep: 0.3)
+            #expect(!ground.isGrass(Self.middle) && ground.isGrass(Self.middle + SIMD2(1, 0)))
+        }
+    }
+
     /// Where the grass ends and the wood begins they stay on the grass.
     @Test func theyStayOnTheGrass() {
         let wood = DeerGround(terrain: Self.meadow.terrain, cover: GroundCover(width: 2, reach: 300, wood: [0, 255, 0, 255], rock: [0, 0, 0, 0]), obstacles: .none).forAHare

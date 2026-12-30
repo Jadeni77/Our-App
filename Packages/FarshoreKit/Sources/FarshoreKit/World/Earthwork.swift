@@ -15,6 +15,8 @@ public struct Earthwork: Sendable, Equatable {
     /// What is there for a point that nobody has touched. One that has been filled up again to where it was is something else: nothing
     /// grows on it.
     static let untouched = Int16.min
+    /// Where more than so much of the ground is `bare`, nothing is left of what grew there.
+    static let torn = 0.3
 
     /// Every square metre that somebody has been at.
     private(set) var plots: [CellIndex: Plot] = [:]
@@ -46,6 +48,9 @@ public struct Earthwork: Sendable, Equatable {
 
     /// How much of the ground there somebody has been at, 0 to 1.
     public func bare(atX x: Double, z: Double) -> Double { between(x, z) { _ in 1 } }
+
+    /// Whether nothing is left there of what grew.
+    func isTorn(atX x: Double, z: Double) -> Bool { bare(atX: x, z: z) > Self.torn }
 
     /// What the four points round a place have in common, each as much as it is near. One that nobody has touched counts for nothing.
     private func between(_ x: Double, _ z: Double, _ worth: (Int16) -> Double) -> Double {

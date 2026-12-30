@@ -15,7 +15,7 @@ from scipy.spatial import cKDTree
 
 SRC, OUT = sys.argv[1], sys.argv[2]
 LAYERS = {"sand": "dense_sand", "grass": "forrest_ground_01",
-          "soil": "brown_mud_leaves_01", "rock": "rock_boulder_dry"}
+          "soil": "brown_mud_leaves_01", "rock": "rock_boulder_dry", "earth": "farm_soil"}
 for name, source in LAYERS.items():
     Image.open(f"{SRC}/{source}_diff.jpg").convert("RGB").save(f"{OUT}/ground-{name}.jpg", quality=88)
     normal = np.asarray(Image.open(f"{SRC}/{source}_nor_gl.jpg").convert("RGB")).copy()

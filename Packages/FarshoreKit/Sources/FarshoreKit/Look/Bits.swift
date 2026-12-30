@@ -6,7 +6,7 @@ import simd
 ///
 /// **Where each of them comes down is worked out when it comes off.** So none is ever in the ground. And
 /// none is made while anybody plays: what has lain there longest flies again.
-final class Bits: SCNNode {
+final class Bits: SCNNode, Grounded {
     /// One of them on its way, from when it comes off.
     private struct Flight {
         let from: SIMD3<Float>, speed: SIMD3<Float>
@@ -49,7 +49,7 @@ final class Bits: SCNNode {
     private var next = (chip: 0, leaf: 0)
     /// Chips of bare wood, and those that have bark on one side. Leaves, and twigs with a few of them.
     private let shapes: (bare: [SCNGeometry], barked: [SCNGeometry], leaves: [SCNGeometry], twigs: [SCNGeometry])
-    private let terrain: Terrain
+    var terrain: Terrain
     private var random = SeededRandom(seed: 0xC41B5)
     /// Everything here that fades with distance.
     let outdoors: [SCNMaterial]

@@ -38,6 +38,16 @@ struct ForageNodesTests {
         }
     }
 
+    /// **It goes down with the ground**, and lies as that lies, in a hole and on the edge of one. What lies over there stays as it is.
+    @Test(arguments: [0.0, 0.9]) func whatLiesThereGoesDownWithTheGround(aside: Double) throws {
+        var terrain = Ground.flat()
+        let nodes = try nodes(on: terrain), before = nodes.childNodes.map(\.simdTransform)
+        terrain.dig(SIMD2(Self.stone.point.x - aside, Self.stone.point.z), deep: 0.3)
+        nodes.terrain = terrain
+        nodes.hasChanged(at: Set(terrain.earth.plots.keys))
+        #expect(nodes.childNodes.map(\.simdTransform) == [before[0], Self.stone.thing.stance(on: terrain)] && nodes.childNodes[1].simdTransform != before[1])
+    }
+
     /// Two hundred of them are lying about, and nobody can tell one from the sand from across
     /// the island. Those are not drawn at all.
     @Test func nothingThatSmallIsDrawnFromFarOff() throws {

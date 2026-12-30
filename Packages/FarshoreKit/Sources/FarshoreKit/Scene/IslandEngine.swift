@@ -184,7 +184,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// A `var`, because **replacing it is what dying costs you** — see
     /// `wake(now:)`.
     private(set) var clock = SessionClock()
-    private let terrain: Terrain
+    private var terrain: Terrain
+    /// The ground, as it is drawn. `nil` in an engine that nobody looks at.
+    private let ground: TerrainNode?
     /// Everything there is to be had: to eat and drink, and then to carry off.
     let forage: [ForagePoint]
     /// Where all of that is. A tree rather does not come down on it.
@@ -241,6 +243,20 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Whoever makes the sound, and what they are to be told. Both or neither:
     /// nobody works out what could be heard where nothing is listening.
     private let heard: (by: Loudspeaker, from: Listener)?
+
+    /// **Everybody who keeps the ground.** They go by the one that they have been given, and see nothing of what somebody does to it until they are given another.
+    private var grounded: [any Grounded] {
+        let all: [(any Grounded)?] = [ground, greenery, woodcutting, fauna, spearing, placementNodes, forageNodes, heard?.from]
+        return all.compactMap { $0 }
+    }
+    /// The ground is like that from now on, for all of them.
+    func reshape(to earth: Earthwork) {
+        let cells = earth.changed(from: terrain.earth)
+        guard !cells.isEmpty else { return }
+        terrain.earth = earth
+        for one in grounded { one.terrain = terrain }
+        for one in grounded { one.hasChanged(at: cells) }
+    }
 
     /// Where fires are kept — the store and the world they are kept under,
     /// **both or neither**. `nil` is "playable, not placeable" (spec §8). Used
@@ -342,8 +358,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // cold beside one it does.
         let fires = Self.openingFires(terrain: terrain, kept: kept)
         self.fires = fires
-        let ground = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
-        atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module)
+        let paint = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
+        atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: paint, in: .module)
+        ground = isDressed ? TerrainNode(terrain: terrain, material: paint) : nil
         props = isDressed ? Props(terrain: terrain, in: .module) : nil
         let springs = forage.filter { $0.kind == .spring }.map { SIMD2(Float($0.x), Float($0.z)) }
         // Food and water are placed clear of everything that was drawn; from
@@ -388,7 +405,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #if DEBUG
         if let stage = Stage.current, let logs = stage["shelter"] { raise(Int(logs), stage) }
         #endif
-        if isDressed { scene.rootNode.addChildNode(TerrainNode(terrain: terrain, material: ground)) }
+        ground.map(scene.rootNode.addChildNode)
         if let greenery {
             greenery.materials.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(greenery.root)
