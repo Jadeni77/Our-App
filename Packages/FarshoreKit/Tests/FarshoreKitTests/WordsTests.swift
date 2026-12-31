@@ -24,8 +24,7 @@ struct WordsTests {
         let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue } + SleepRules.Awake.allCases.map { "farshore.awake." + $0.rawValue }
             + DiggingRules.NotLevelled.allCases.map { "farshore.level." + $0.rawValue }
         // What holding does is only said where a tap does something else.
-        // A sweet potato that is not ripe is only there by itself.
-        let holds = Self.actions.filter { $0.isHeld && $0.name != "pullUp" }.map { "farshore.action.\($0.name).hold" }
+        let holds = Self.actions.filter(\.isHeld).map { "farshore.action.\($0.name).hold" }
         let pack = Supply.allCases.flatMap { ["farshore.pack." + $0.rawValue, "farshore.pack.\($0.rawValue).of"] }
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }

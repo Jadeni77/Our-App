@@ -51,6 +51,8 @@ struct ActionButtonTests {
         // One that is not ripe can only be pulled up by somebody who means it. That says why, and who has a finger on it knows what to do.
         let young = Offer(hold: .uproot(ForagePoint(id: -1, x: 0, z: 0, kind: .crop(isRipe: false))))
         #expect(note(young) == "farshore.unripe" && note(young, isDown: true) == "!farshore.action.hold" && note(young, .hold) == "!farshore.action.hold")
+        // With room for another one beside it the button is about that one, and the line about the one that is there.
+        #expect(note(Offer(tap: .plant, hold: young.hold)) == "farshore.action.pullUp.hold")
         // Except when they have too little for that.
         let both = Offer(tap: .make(.axe), hold: .buildFire)
         #expect(note(both, carried: FireRules.price) == "farshore.action.buildFire.hold" && note(both, isDown: true, carried: FireRules.price) == "!farshore.action.buildFire.hold")

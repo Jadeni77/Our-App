@@ -365,7 +365,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         crops = Self.crops(kept, on: island)
         // All of that is worked out from the island as it always was. From here on it is as somebody has left it.
         var changed = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
-        changed.earth = Self.earth(kept, on: island)
+        // The earth over what they have planted is not in that: see `bare`.
+        changed.earth = crops.reduce(Self.earth(kept, on: island)) { CropRules.heaped($0, over: $1.cell) }
         let terrain = changed
         self.terrain = terrain
         let cover = isDressed || sound != nil ? GroundCover.load(for: terrain, from: .module) : nil
@@ -1005,7 +1006,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func dig(_ dt: Double, _ now: Date) {
         // Out of the way before anybody is shown one: see `framesUnseen`.
         if framesDrawn == Self.framesUnseen { spadework.spadefuls.forEach { $0.hide() } }
-        let events = spadework.step(dt, player, on: terrain) { earth, cells in written("the ground") { try $0.dig(earth, at: cells, worldID: $1, now: now) } }
+        let events = spadework.step(dt, player, on: terrain) { earth, cells in written("the ground") { try $0.dig(bare(earth), at: cells, worldID: $1, now: now) } }
         for event in events {
             switch event {
             case .strikes(let at, let isSand):
@@ -1040,7 +1041,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let cell = bed else { return }
         let crop = Crop(cell, plantedAt: now)
         guard driver.plant(keep: { written("what was planted") { try $0.plant(crop, worldID: $1, now: now) } }) else { return }
-        mound(over: cell, now) { crops.append(crop) }
+        mounds[cell] = mounds[cell] ?? 0
+        crops.append(crop)
         player.see(to: .planting(crop, isSand: kind(crop.spot.x, crop.spot.y) == .sand))
     }
 
@@ -1056,7 +1058,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             }
         }
         guard isTheirs else { return }
-        if let crop { mound(over: crop.cell, now) { crops.removeAll { $0.cell == crop.cell } } }
+        if let crop {
+            mounds[crop.cell] = mounds[crop.cell] ?? 1
+            crops.removeAll { $0.cell == crop.cell }
+        }
         player.see(to: Errand(act: Self.act(for: point.action), spot: SIMD2(point.x, point.z), edge: point.edge, reach: point.reach,
                               noises: Self.noises(of: point.action), thing: point.id, grasp: forageNodes.grasp(of: point.id), brings: brings))
     }
@@ -1066,23 +1071,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// How much of it has to have moved for the ground to be drawn again.
     private static let handful = 0.1
 
-    /// The ground as it is once their hands are done with all of that, and all that they have dug is down.
-    private var settled: Earthwork {
-        let there = Set(crops.map(\.cell))
-        return mounds.reduce(spadework.whole ?? terrain.earth) { CropRules.heaped($0, over: $1.key, from: $1.value, to: there.contains($1.key) ? 1 : 0) }
+    /// The same ground without what is heaped up on it, and that is how it is written down. **Whether there is a heap follows from whether there is a plant.** Written
+    /// down as well it could be there without one, or one without it, and then there would be a hole where that is pulled up.
+    private func bare(_ earth: Earthwork) -> Earthwork {
+        let heaps = crops.reduce(into: mounds) { $0[$1.cell] = $0[$1.cell] ?? 1 }
+        return heaps.reduce(earth) { CropRules.heaped($0, over: $1.key, from: $1.value, to: 0) }
     }
 
-    /// There is one more of them there now, or one less, and the earth goes with it. **As with the spade that is written down at once**, and what is left is what there is
-    /// to see of it.
-    private func mound(over cell: CellIndex, _ now: Date, _ change: () -> Void) {
-        let before = settled, isThere = crops.contains { $0.cell == cell }
-        mounds[cell] = mounds[cell] ?? (isThere ? 1 : 0)
-        change()
-        let after = settled
-        written("the earth over what was planted") { try $0.dig(after, at: after.changed(from: before), worldID: $1, now: now) }
-    }
-
-    /// And that is as much of it as they have got done by now.
+    /// As much of it as they have got done by now.
     private func mound() {
         // What they have dug before that comes down first: see `Spadework.ground`.
         guard !mounds.isEmpty, !spadework.isAtWork else { return }
@@ -1481,7 +1477,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard !player.isHauling else {
             return player.shouldered == nil ? .nothing : PlacementRules.offer(withLogAtX: player.worldX, z: player.worldZ, hearths: hearths, shelters: shelters, hasRoom: room != nil, hasRoomForAShelter: site != nil)
         }
-        let point = driver.offer.flatMap { point in seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
+        let point = driver.offer.flatMap { point in point.makesWay && seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
         var offer = PlacementRules.offer(point, bed: bed.map(CropRules.spot), young: driver.young, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, whole: whole, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
                                          seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling || player.isDigging,

@@ -44,6 +44,12 @@ struct MarksTests {
         show(Offer(hold: .uproot(ForagePoint(id: -5, x: 24, z: 30, kind: .crop(isRipe: false)))))
         #expect(isOver(marks.glint, 24, 30))
         let young = marks.glint.simdPosition.y - 2.4
+        // With both of them there it is over what a tap is about, and over the other one for whoever leans on the button.
+        let both = Offer(tap: .plant, hold: .uproot(ForagePoint(id: -5, x: 24, z: 30, kind: .crop(isRipe: false))))
+        show(both, bed: SIMD2(20, 30))
+        #expect(isOver(marks.glint, 20, 30))
+        show(both, bed: SIMD2(20, 30), isHolding: true)
+        #expect(isOver(marks.glint, 24, 30))
         show(Offer(tap: .take(ForagePoint(id: -5, x: 24, z: 30, kind: .crop(isRipe: true)))))
         #expect(isOver(marks.glint, 24, 30) && marks.glint.simdPosition.y - 2.4 > young + 0.1)
     }

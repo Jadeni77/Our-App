@@ -99,8 +99,8 @@ final class Marks: SCNNode {
         // And of a shelter there is more to be seen than a light: see `Outlines`.
         case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, .uproot, nil: break
         }
-        // One that is not ripe comes out for whoever means it, and it is good to know which one that is.
-        if case .uproot(let point)? = offer.hold { about = (SIMD2(point.x, point.z), Self.height(over: point.kind)) }
+        // One that is not ripe comes out for whoever means it, and it is good to know which one that is. As long as a tap is about something else, that is what is shown.
+        if case .uproot(let point)? = offer.hold, isHolding || offer.tap == nil { about = (SIMD2(point.x, point.z), Self.height(over: point.kind)) }
         if let about {
             wanted.glint = 1
             hang(glint, about.height, over: about.at)

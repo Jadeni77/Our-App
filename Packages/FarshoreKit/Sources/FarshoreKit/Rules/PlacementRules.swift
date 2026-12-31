@@ -253,8 +253,9 @@ public enum PlacementRules {
     ///
     /// **A shelter is slept in, or taken apart, by whoever looks at it.** Whoever has it at their back wants a fire in front of it.
     ///
-    /// **Whoever has something ripe in front of them pulls that up,** and plants in what is free then. One that is not ripe is only spoken of where
-    /// there is nothing else to be done.
+    /// **Whoever has something ripe in front of them pulls that up,** and plants in what is free then. Open earth is right at their feet: whoever looks at a
+    /// fire that wants something, or that they can roast at, is there for that, since they get no nearer to it than to its stones. One that is not ripe comes
+    /// after everything else that they could hold the button for.
     ///
     /// - Parameters:
     ///   - point: the nearest thing in reach that there is something to be had from, and
@@ -281,7 +282,6 @@ public enum PlacementRules {
 
         var near: [(offer: Offer, away: Double)] = []
         if let point { near.append((Offer(tap: .take(point)), away(point.x, point.z))) }
-        if let bed, point?.kind != .crop(isRipe: true) { near.append((Offer(tap: .plant), away(bed.x, bed.y))) }
         if let dropped, away(dropped.x, dropped.y) <= ProximityRules.reachDistance {
             near.append((Offer(tap: .takeBack), away(dropped.x, dropped.y)))
         }
@@ -295,13 +295,19 @@ public enum PlacementRules {
             if away(spot.x, spot.y) <= ProximityRules.reachDistance, meat?.hasSpear != true { near.append((Offer(tap: .takeSpear), away(spot.x, spot.y))) }
             isLeftBehind = away(spot.x, spot.y) > SpearRules.reach
         }
+        let here = SIMD2(playerX, playerZ), ahead = SIMD2(spot.x, spot.z)
+        var isAtAFire = false
+        func tend(_ fire: FirePosition, _ action: ContextualAction) {
+            let at = SIMD2(fire.x, fire.z)
+            isAtAFire = simd_distance(at, ahead) < simd_distance(at, here)
+            near.append((Offer(tap: action, hold: out), simd_distance(at, here)))
+        }
         if let (fire, food) = roast(atX: playerX, z: playerZ, hearths: hearths, carried: carried, isHungry: isHungry) {
-            near.append((Offer(tap: .roast(fire.id, food), hold: out), away(fire.x, fire.z)))
+            tend(fire, .roast(fire.id, food))
         } else if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
-            near.append((Offer(tap: .feed(hearth.fire.id, isOut: hearth.isOut), hold: out), away(hearth.fire.x, hearth.fire.z)))
+            tend(hearth.fire, .feed(hearth.fire.id, isOut: hearth.isOut))
         }
         var held = out ?? (canBuild(at: spot, seaLevel: seaLevel, fires: fires, shelters: shelters) ? .buildFire : nil)
-        let here = SIMD2(playerX, playerZ), ahead = SIMD2(spot.x, spot.z)
         func off(_ shelter: Shelter, _ spot: SIMD2<Double>) -> Double { simd_distance(shelter.nearest(to: spot), spot) }
         // One without a log is still being worked out: see `Shelters`.
         if let shelter = shelter(atX: playerX, z: playerZ, among: shelters, where: { !$0.logs.isEmpty && off($0, ahead) < off($0, here) }) {
@@ -309,6 +315,8 @@ public enum PlacementRules {
             if out == nil || off(shelter, here) < fire { held = .takeLog(shelter.id) }
             if shelter.isDone { near.append((Offer(tap: .sleep(shelter.id), hold: held), off(shelter, here))) }
         }
+        if isStanding, held == nil { held = young.map { .uproot($0) } }
+        if let bed, point?.kind != .crop(isRipe: true), !isAtAFire { near.append((Offer(tap: .plant, hold: held), away(bed.x, bed.y))) }
         if let tree, tools.contains(.axe), isStanding { near.append((Offer(tap: .cutDown(tree.name), hold: held), away(tree.thing.x, tree.thing.z))) }
         if let log, isStanding {
             let end = log.nearest(to: SIMD2(playerX, playerZ))
@@ -316,7 +324,6 @@ public enum PlacementRules {
         }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
         guard isStanding, !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else { return Offer(hold: held) }
-        if let young { return Offer(hold: .uproot(young)) }
         let made = isLeftBehind ? tools.subtracting([.spear]) : tools
         return Offer(tap: Tool.allCases.first { !made.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)
     }

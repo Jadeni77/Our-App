@@ -190,6 +190,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拔番薯" } }
       }
     },
+    "farshore.action.pullUp.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to pull one up" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拔红薯" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拔番薯" } }
+      }
+    },
     "farshore.action.plant" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Plant sweet potato" } },
