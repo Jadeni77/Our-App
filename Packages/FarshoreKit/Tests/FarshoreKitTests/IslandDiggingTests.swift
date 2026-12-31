@@ -462,11 +462,13 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(asked == 6 && worst.off > 0.1, "\(asked) times, \(worst.what)")
     }
 
-    /// And nobody digs up the floor that they sleep on.
+    /// And nobody digs up the floor that they sleep on, not even from a hollow in front of it, to have all of it as low as that.
     @Test func whatIsUnderTheRoofIsNotDugUp() throws {
         let site = try done(tools: Set(Tool.allCases)), engine = site.engine
-        var asked = 0, worst = (under: 0, what: "")
-        for (x, z) in [(0, 1.0), (0.5, 0.9), (-0.5, 0.9), (0, 1.4), (1.9, -0.4), (-1.9, -0.4), (1.7, 0.6), (-1.7, 0.6)] {
+        var asked = 0, worst = (under: 0, what: ""), ground = engine.heap.terrain
+        ground.dig(site.bare.spot(0, 1.3), deep: 0.35, flat: 0.5)
+        engine.reshape(to: ground.earth)
+        for (x, z) in [(0, 1.0), (0, 1.3), (0.5, 0.9), (-0.5, 0.9), (0, 1.6), (1.9, -0.4), (-1.9, -0.4), (1.7, 0.6), (-1.7, 0.6)] {
             for what in [IslandEngine.Request.dig, .level] {
                 try site.stand(at: x, z)
                 engine.ask(what)
