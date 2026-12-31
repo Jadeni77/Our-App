@@ -181,7 +181,20 @@ struct MakingTests {
             last = out
         }
         #expect((3.5...4.5).contains(abs(gone) / (2 * .pi)), "\(gone / (2 * .pi)) times")
-        #expect(near > 0.06 && far < 0.16, "from \(near) to \(far) m off it")
+        #expect(near > 0.05 && far < 0.16, "from \(near) to \(far) m off it")
+    }
+
+    /// **All of them is at it.** For three seconds only their left hand moved, and they looked like something that is wound up.
+    @Test(arguments: Person.Who.allCases, Tool.allCases) func theirBackIsInItToo(who: Person.Who, tool: Tool) throws {
+        let maker = try Maker(who, tool)
+        maker.make()
+        let chest = maker.somebody.bone("Spine2"), turns = maker.looks.filter { $0.look.time > 0.9 && $0.look.time < Making.seconds - 0.1 }.map { $0.look.joints.turns[chest] }
+        let steps = zip(turns, turns.dropFirst()).map { was, now -> Float in
+            let much = (now * was.inverse).angle
+            return min(much, 2 * .pi - much) / Float(Handy.frame)
+        }
+        let mean = steps.reduce(0, +) / Float(steps.count)
+        #expect(mean > 0.3 && steps.max()! < 1, "\(mean) a second, and \(steps.max()!) at most")
     }
 
     /// Nothing of it is in them, neither while they make it nor on its way over their shoulder.

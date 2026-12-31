@@ -54,6 +54,15 @@ enum Making {
     /// How far it has gone from the stone down to where it goes round, 0 to 1. The edge would be in its way.
     static func low(at now: Double) -> Float { Float(simd_smoothstep(stone, cord.lowerBound, now)) }
 
+    /// How far their back turns with it, about their left, up and ahead. **Nobody only does that with their hands**: they press the stone in,
+    /// bend over it as the cord goes round, a little to and fro with every time, and pull it tight with their shoulders.
+    static func sway(at now: Double) -> SIMD3<Float> {
+        func near(_ at: Double, _ before: Double, _ after: Double) -> Double { simd_smoothstep(at - before, at, now) * (1 - simd_smoothstep(at, at + after, now)) }
+        let turn = 2 * .pi * round(at: now), winds = simd_smoothstep(cord.lowerBound - 0.1, cord.lowerBound + 0.4, now) * (1 - simd_smoothstep(cord.upperBound - 0.5, cord.upperBound - 0.05, now))
+        let bent = 0.08 * near(stone + 0.05, 0.35, 0.3) + 0.05 * simd_smoothstep(cord.lowerBound, 1.8, now) * (1 - simd_smoothstep(cord.upperBound - 0.35, cord.upperBound, now)) - 0.09 * near(cord.upperBound + 0.08, 0.3, 0.3)
+        return SIMD3(Float(bent + 0.02 * winds * sin(turn)), Float(-0.035 * winds * sin(turn) - 0.05 * near(stone + 0.05, 0.35, 0.3)), Float(-0.015 * winds * cos(turn)))
+    }
+
     /// How much of them looks at it, 0 to 1.
     static func look(at now: Double) -> Float { Float(simd_smoothstep(-0.3, 0.3, now) * (1 - simd_smoothstep(seconds - 0.4, seconds, now))) }
 }

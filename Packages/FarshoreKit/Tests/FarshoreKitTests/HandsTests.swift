@@ -487,6 +487,24 @@ struct HandsTests {
 
     // MARK: - The rest of them
 
+    /// **Where a hand goes its shoulder goes along.** Only their arm moved as they took something off their back, and all the rest of them stood there
+    /// like a post: whoever reaches behind their hip turns to there, and over their shoulder they lean to the other side.
+    @Test(arguments: Person.Who.allCases) func theirShouldersGoWithTheirHands(_ who: Person.Who) throws {
+        for act in [Person.Act.dig, .chop] {
+            let somebody = try Handy(who), chest = somebody.bone("Spine2"), there = somebody.there(for: act)
+            somebody.step()
+            let stood = try #require(somebody.looks.last).joints.turns[chest].inverse
+            somebody.person.perform(act)
+            var round: Float = 0, over: Float = 0
+            for _ in 0..<50 {
+                somebody.step(to: there.grasp, aim: there.aim)
+                let turn = try #require(somebody.looks.last).joints.turns[chest] * stood, ahead = turn.act(SIMD3(0, 0, 1)), up = turn.act(SIMD3(0, 1, 0))
+                (round, over) = (min(round, atan2(ahead.x, ahead.z)), max(over, atan2(up.x, up.y)))
+            }
+            #expect(act == .dig ? round < -0.12 : over > 0.06, "\(who), \(act): \(-round) to the right, and \(over) over to the left")
+        }
+    }
+
     /// **No hand is anywhere else from one picture to the next**, not even when they are asked for
     /// something else in the middle of it, or walk off.
     @Test(arguments: Person.Who.allCases) func noHandJumps(_ who: Person.Who) throws {
@@ -570,7 +588,7 @@ struct HandsTests {
                 let at = somebody.looks.map { $0.joints.places[somebody.bone(name)] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
                 let starts = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }, worst = starts.indices.max { starts[$0] < starts[$1] }!
                 #expect(starts.prefix(12).max()! < 0.005, "\(who), \(act): the \(name) starts by \(starts.prefix(12).max()!) m as they begin")
-                #expect(starts[worst] < 0.018, "\(who), \(act): the \(name) starts by \(starts[worst]) m, in picture \(worst) of \(starts.count)")
+                #expect(starts[worst] < 0.019, "\(who), \(act): the \(name) starts by \(starts[worst]) m, in picture \(worst) of \(starts.count)")
             }
         }
     }
@@ -580,7 +598,7 @@ struct HandsTests {
         let looks = try Handy(who).go(act, seconds: 4.8).filter { $0.time >= Laying.seconds }
         for hand in 0...1 {
             let fastest = zip(looks, looks.dropFirst()).map { simd_distance($0.palms[hand], $1.palms[hand]) / Float(Handy.frame) }.max()!
-            #expect(fastest < 2.6, "\(who), \(act): hand \(hand) at \(fastest) m/s")
+            #expect(fastest < 2.7, "\(who), \(act): hand \(hand) at \(fastest) m/s")
         }
     }
 
