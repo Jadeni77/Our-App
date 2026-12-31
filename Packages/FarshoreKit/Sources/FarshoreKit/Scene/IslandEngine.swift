@@ -933,7 +933,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     // MARK: - Digging
 
-    /// What nobody digs up although anybody can walk there: a berry bush, a spring, and what lies under the roof of a shelter.
+    /// What nobody digs up although anybody can walk there: a berry bush, a spring, and the floor of a shelter, also of one that is only begun.
     private var rooted: [Obstacle] {
         forage.filter { !$0.makesWay }.map { Obstacle(x: $0.x, z: $0.z, radius: $0.kind == .spring ? ForageField.bank : $0.edge) } + shelters.flatMap { shelter in
             [0.6, -0.6].map { shelter.spot($0, -0.6) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.9) }

@@ -462,9 +462,10 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(asked == 6 && worst.off > 0.1, "\(asked) times, \(worst.what)")
     }
 
-    /// And nobody digs up the floor that they sleep on, not even from a hollow in front of it, to have all of it as low as that.
-    @Test func whatIsUnderTheRoofIsNotDugUp() throws {
-        let site = try done(tools: Set(Tool.allCases)), engine = site.engine
+    /// And nobody digs up the floor that they sleep on, not even from a hollow in front of it, to have all of it as low as that. As long as there are only
+    /// the first logs of a shelter, there is nothing else to keep them from it.
+    @Test(arguments: [1, 8]) func whatIsUnderTheRoofIsNotDugUp(logs: Int) throws {
+        let site = try site(built: logs, tools: Set(Tool.allCases)), engine = site.engine
         var asked = 0, worst = (under: 0, what: ""), ground = engine.heap.terrain
         ground.dig(site.bare.spot(0, 1.3), deep: 0.35, flat: 0.5)
         engine.reshape(to: ground.earth)

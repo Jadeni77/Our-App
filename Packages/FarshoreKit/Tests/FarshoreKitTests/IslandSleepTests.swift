@@ -68,8 +68,21 @@ struct IslandSleepTests: DrivesAnIsland {
         var ground = engine.heap.terrain
         ground.dig(site.bare.spot(0, 1.7), deep: 0.35, flat: 0.4)
         engine.reshape(to: ground.earth)
-        try fallAsleep(site)
-        #expect(engine.spade.offer == .nothing)
+        try #require(site.isle.wait(1) { engine.spade.offer != .nothing } != nil, "there is nothing to be levelled")
+        var offered = 0
+        func watch(_ seconds: Double, until isSo: () -> Bool) throws {
+            let after = site.isle.wait(seconds) {
+                if isSo() { return true }
+                if engine.spade.offer != .nothing { offered += 1 }
+                return false
+            }
+            try #require(after != nil)
+        }
+        engine.ask(.sleep(try id(site)))
+        try watch(12) { engine.player.isAsleep }
+        try watch(25) { !engine.player.isAsleep }
+        try watch(6) { engine.night == nil }
+        #expect(offered == 0, "in \(offered) pictures")
     }
 
     /// The next night is as long as the first one was.
