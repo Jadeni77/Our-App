@@ -125,6 +125,23 @@ struct BootsTests {
         #expect(boots.all.allSatisfy { $0.lift == 0 })
     }
 
+    /// Whoever creeps lifts a boot less often than the walk puts one down. **What has stood there all along is not heard**, and what comes down is heard once.
+    @Test func onlyWhatComesDownIsHeard() {
+        var boots = Boots()
+        for _ in 0..<3 { _ = boots.go(.init(), to: Self.stood, on: 1.0 / 30) }
+        let before = boots.hear(0)
+        for n in 0..<6 { _ = boots.go(.init(by: SIMD2(0, 0.03)), to: [.init(at: Self.stood[0].at + SIMD2(0, 0.04 * Double(n)), up: 1), .init(at: Self.stood[1].at - SIMD2(0, 0.03 * Double(n)))], on: 1.0 / 30) }
+        let once = boots.hear(0), again = boots.hear(0), other = boots.hear(1)
+        #expect(!before && once && !again && !other)
+    }
+
+    /// The quicker a step is over, the lower it is.
+    @Test func aQuickStepIsALowOne() {
+        func high(_ haste: FacingRules.Haste) -> Double { turn(by: 1.9, haste).flatMap { $0.boots.map(\.lift) }.max()! }
+        let slowly = high(.unhurried), quickly = high(.steered)
+        #expect(quickly < 0.8 && quickly > 0.3 && slowly > quickly * 1.2, "\(quickly) \(slowly)")
+    }
+
     /// A step in what they do moves the boot with it. One pose that only turns into another moves none. Where they were when they began with it is put right by a step.
     @Test func whatTheyDoMovesTheirFeet() throws {
         var boots = Boots(), all: [Picture] = []

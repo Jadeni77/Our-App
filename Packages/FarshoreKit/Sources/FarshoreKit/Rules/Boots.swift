@@ -49,8 +49,6 @@ struct Boots: Sendable {
     /// Whether what they do has that one in the air.
     private var isUp = [false, false]
     private var step: Step?
-    /// The one that took a step last. It is not its turn.
-    private var latest: Int?
 
     /// One that the walk has in the air.
     private struct Swing {
@@ -72,8 +70,8 @@ struct Boots: Sendable {
 
     /// So far out from the body a boot turns, and only that far in, before it comes down.
     private static let out = 0.6, into = 0.3
-    /// No leg is wrung round, or stretched, farther than that. In a hurry they turn on the balls of their feet.
-    private static let most = (way: 0.9, far: 0.6)
+    /// No leg is wrung round farther than that. In a hurry they turn on the balls of their feet.
+    private static let most = 0.9
     /// Metres per second. What goes over the ground faster than that does not come down on it.
     private static let slow = 0.5
     /// How soon a boot in the air is where it is going, and how hard anybody pulls it there at most, in metres per second, every second.
@@ -100,13 +98,13 @@ struct Boots: Sendable {
                 if isUp[i], place.up < 0.1 { down += 1 }
                 isUp[i] = place.isHeard && (place.up > 0.5 || isUp[i] && place.up >= 0.1)
                 // On the ground it stays where it is.
-                var off = move.still(all[i].at) - place.at + (place.at - last[i]) * place.goes, far = simd_length(off)
+                var off = move.still(all[i].at) - place.at + (place.at - last[i]) * place.goes
+                let far = simd_length(off)
                 // The last little bit nobody sees.
                 if isResting, far < 0.04 { off *= max(far - 0.015 * seconds, 0) / max(far, 1e-9) }
-                far = simd_length(off)
                 // The last two millimetres of coming down take a moment too: at the knee that is nearly two centimetres.
                 let lift = all[i].lift * exp(-14 * seconds)
-                all[i] = Boot(at: place.at + off * min(Self.most.far / max(far, 1e-9), 1), way: min(max(all[i].way - move.turned, -Self.most.way), Self.most.way),
+                all[i] = Boot(at: place.at + off, way: min(max(all[i].way - move.turned, -Self.most), Self.most),
                               lift: lift > 1e-4 ? lift : 0)
             }
         }
@@ -158,16 +156,14 @@ struct Boots: Sendable {
     private static func way(_ foot: Int, _ left: Double) -> Double { foot == 0 ? min(max(left, -into), out) : min(max(left, -out), into) }
 
     /// The boot that is farthest from where it ought to be, if that is far enough.
-    private mutating func needed(_ move: Move, _ places: [Place], _ isBusy: Bool, _ isResting: Bool, _ seconds: Double) -> Step? {
+    private func needed(_ move: Move, _ places: [Place], _ isBusy: Bool, _ isResting: Bool, _ seconds: Double) -> Step? {
         let loose = 1 + 3 * simd_smoothstep(0.2, 0.9, simd_length(move.by) / seconds)
         let needs = places.indices.map { i -> Double in
             let to = Self.way(i, move.left), far = simd_distance(all[i].at, isBusy ? places[i].at : Self.turned(places[i].at, by: to)), round = abs(to - all[i].way)
             // Once they stand it is worth it for a little. As long as they turn it is not, and a walk is going to lift it anyhow.
-            let need = max(far / (isResting || isBusy ? 0.04 : 0.12 * loose), isBusy ? 0 : round / (isResting ? 0.06 : 0.2 * loose))
-            return i == latest && !isResting ? need * 0.6 : need
+            return max(far / (isResting || isBusy ? 0.04 : 0.12 * loose), isBusy ? 0 : round / (isResting ? 0.06 : 0.2 * loose))
         }
         guard let most = needs.max(), most > 1, let foot = needs.firstIndex(of: most) else { return nil }
-        latest = foot
         return Step(foot: foot, from: all[foot], goal: all[foot])
     }
 
@@ -190,8 +186,10 @@ struct Boots: Sendable {
         now.wide = max(now.wide, min(max(simd_distance(now.from.at, now.goal.at) / 0.3, abs(now.goal.way - now.from.way) / 0.6), 1))
         // Off the ground first, and then over there. A leg that is all but straight makes centimetres at the knee of millimetres at the foot, so that begins very gently.
         let part = simd_smoothstep(0.1, 0.92, now.gone), round = sin(.pi * now.gone), high = round * round * round * round
+        // Nobody lifts a boot as high for a step that is over in a moment: it went up and down like a hammer, and the knee with it.
+        let quick = min(long / 0.4, 1)
         all[foot] = Boot(at: simd_mix(now.from.at, now.goal.at, SIMD2(repeating: part)), way: now.from.way + (now.goal.way - now.from.way) * part,
-                         lift: high * (0.3 + 0.7 * now.wide) + now.from.lift)
+                         lift: high * (0.3 + 0.7 * now.wide) * quick + now.from.lift)
         step = now.gone < 1 ? now : nil
         // For the last tenth of it, it is on the ground already.
         return was < 0.88 && now.gone >= 0.88 && now.wide > 0.3

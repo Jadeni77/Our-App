@@ -73,10 +73,27 @@ struct TurningTests {
         let all = someone.go(2), last = try #require(all.last)
         #expect(all.map(\.steps).reduce(0, +) >= 2)
         for foot in 0...1 {
-            #expect((0.03...0.12).contains(all.map { $0.toes[foot].y - stood.toes[foot].y }.max()!))
+            #expect((0.02...0.12).contains(all.map { $0.toes[foot].y - stood.toes[foot].y }.max()!))
             #expect(abs(last.feet[foot] - stood.feet[foot] - last.facing + stood.facing) < 0.08, "and stand as they did")
         }
         #expect(abs(last.facing - .pi / 2) < 0.01, "over there: \(last.facing)")
+    }
+
+    /// **Nor do they drop.** For a wide step their hips go down as far as the leg behind them needs, and that begins and ends gently: they set off, turn back and stop, and in no
+    /// picture do their hips go down that much sooner than in the one before.
+    @Test(arguments: Person.Who.allCases) func theirHipsDoNotDrop(who: Person.Who) throws {
+        let someone = try Someone(who), hips = someone.person.bones[try #require(someone.person.figure.bone("Pelvis"))]
+        var high: [Float] = []
+        for _ in 0..<3 {
+            for (pictures, input) in [(50, SIMD2<Double>(0, 0.6)), (50, SIMD2(0, -0.6)), (20, .zero)] {
+                for _ in 0..<pictures {
+                    someone.go(Someone.frame, input: input)
+                    high.append(hips.simdWorldPosition.y)
+                }
+            }
+        }
+        let speeds = zip(high, high.dropFirst()).map { $1 - $0 }, starts = zip(speeds, speeds.dropFirst()).map { abs($1 - $0) }
+        #expect(starts.max()! < 0.012, "\(starts.max()! * 1000) mm")
     }
 
     /// Nor do they fly: from one picture to the next no boot goes farther than somebody can swing it.

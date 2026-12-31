@@ -505,6 +505,22 @@ struct HandsTests {
         }
     }
 
+    /// **Nobody leans over twice for the same thing.** Whoever fells a tree is bent over for it with all of them already, and what their shoulders do for their
+    /// hands comes to nothing then. On top of that it was half as much again.
+    @Test(arguments: Person.Who.allCases) func nobodyLeansOverTwice(_ who: Person.Who) throws {
+        let somebody = try Handy(who), chest = somebody.bone("Spine2"), there = somebody.there(for: .chop)
+        somebody.step()
+        let stood = try #require(somebody.looks.last).joints.turns[chest].inverse
+        somebody.person.perform(.chop)
+        var ahead: Float = 0
+        for _ in 0..<200 {
+            somebody.step(to: there.grasp, aim: there.aim)
+            let up = (try #require(somebody.looks.last).joints.turns[chest] * stood).act(SIMD3(0, 1, 0))
+            ahead = max(ahead, atan2(up.z, up.y))
+        }
+        #expect((0.2...0.42).contains(ahead), "\(who): \(ahead)")
+    }
+
     /// **No hand is anywhere else from one picture to the next**, not even when they are asked for
     /// something else in the middle of it, or walk off.
     @Test(arguments: Person.Who.allCases) func noHandJumps(_ who: Person.Who) throws {

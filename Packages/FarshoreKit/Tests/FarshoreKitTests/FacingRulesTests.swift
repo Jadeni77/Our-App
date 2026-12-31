@@ -72,6 +72,8 @@ struct FacingRulesTests {
         #expect(try time(for: .pi / 2, .steered) < 0.4 && time(for: 3, .steered) < 0.55)
         #expect(try (0.55..<1.0).contains(time(for: 2.1, .unhurried)))
         #expect(try time(for: 2.1, .laden) > time(for: 2.1, .unhurried) * 1.2)
+        // Nor does anybody swing a spear round with its point first.
+        #expect(try time(for: 2.1, .aiming) > time(for: 2.1, .steered) * 1.5)
         #expect(try time(for: 2.1, .laden) < 1.5)
     }
 
