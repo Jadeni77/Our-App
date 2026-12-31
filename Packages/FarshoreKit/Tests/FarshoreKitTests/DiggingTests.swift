@@ -29,7 +29,8 @@ import Testing
     /// - Returns: whether the blade has gone into the ground in it.
     @discardableResult func step(at speed: Double = 0) -> Bool {
         somebody.step(aim: Hands.Aim(at: spot, onto: heap), at: speed)
-        return looks.last!.heard.hasStruck
+        if looks.last!.heard.hasStruck { hits.append(looks.count - 1) }
+        return hits.last == looks.count - 1
     }
 
     /// From when they are asked to until so many times later, and until the spade is on their back again and for as long after that.
@@ -45,7 +46,8 @@ import Testing
         return looks
     }
 
-    var hits: [Int] { looks.indices.filter { looks[$0].heard.hasStruck } }
+    /// In which pictures the blade has gone in.
+    private(set) var hits: [Int] = []
     /// Every picture from one time that it goes in to the next, with how much of that is over.
     var strokes: [(look: Handy.Look, n: Int, over: Double)] {
         zip(hits, hits.dropFirst()).flatMap { from, to in (from..<to).map { (looks[$0], $0, Double($0 - from) / Double(to - from)) } }
@@ -84,8 +86,9 @@ struct DiggingTests {
             digger.dig(3, after: 0)
             #expect(digger.hits.count == 3)
             for hit in digger.hits {
-                let look = digger.looks[hit], deep = digger.spot.y - look.edge.y, off = look.edge - digger.spot
-                #expect(deep > 0.05 && deep < 0.18, "\(what): \(deep) m deep")
+                // How high the ground is where the blade is, and not where the middle of the hole will be.
+                let look = digger.looks[hit], deep = look.edge.z * slope - low - look.edge.y, off = look.edge - digger.spot
+                #expect(deep > 0.06 && deep < (low > 0.3 ? 0.18 : 0.13), "\(what): \(deep) m deep")
                 #expect(simd_length(SIMD2(off.x, off.z)) < 0.24, "\(what): \(off) from the middle of it")
                 // From above, and with the side that earth lies on turned up.
                 #expect(look.along.y < -0.45 && look.face.y > 0.5, "\(what): it goes in \(look.along), and faces \(look.face)")
@@ -157,19 +160,19 @@ struct DiggingTests {
         let digger = try Digger(who, low: low)
         digger.dig(3)
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.085), ("L Thigh", "L Calf", 0.085), ("R Calf", "R Foot", 0.055), ("L Calf", "L Foot", 0.055), ("Pelvis", "Neck", 0.12), ("Head", "Head", 0.10)]
-        let first = digger.hits[0], last = digger.hits.last!
+        let first = digger.hits[0], last = digger.hits.last!, ends = limbs.map { limb in (from: digger.somebody.bone(limb.from), to: digger.somebody.bone(limb.to)) }
         var closest = (off: Float.infinity, what: ""), lowest = closest
         for (i, look) in digger.looks.enumerated() where i > first - 40 && i < last + 45 {
             // Along the stick and along either side of the stone.
             let spots = stride(from: Float(0), through: Spade.head, by: 0.06).map { ("\($0) m from the end", look.spade(0, $0)) }
                 + [-1, 0, 1].map { ("the edge", look.spade(0, Spade.long - 0.03, $0 * Spade.wide / 2)) }
+            let isIn = digger.hits.contains { i > $0 - 12 && i < $0 + 20 }
             for (what, spot) in spots {
-                for limb in limbs {
-                    let a = look.joints.places[digger.somebody.bone(limb.from)], b = limb.from == "Head" ? a + SIMD3(0, 0.10, 0) : look.joints.places[digger.somebody.bone(limb.to)]
+                for (limb, end) in zip(limbs, ends) {
+                    let a = look.joints.places[end.from], b = limb.from == "Head" ? a + SIMD3(0, 0.10, 0) : look.joints.places[end.to]
                     let off = distance(spot, a, b) - limb.thick
                     if off < closest.off { closest = (off, "\(what) is \(-off) m into the \(limb.from) in picture \(i), hits \(digger.hits)") }
                 }
-                let isIn = digger.hits.contains { i > $0 - 12 && i < $0 + 20 }
                 if !isIn, spot.y - max(digger.spot.y, -1) < lowest.off { lowest = (spot.y - digger.spot.y, "\(what) is \(spot.y - digger.spot.y) m above the ground in picture \(i), hits \(digger.hits)") }
             }
         }
@@ -210,6 +213,20 @@ struct DiggingTests {
         #expect(digger.looks[first].heard.isAtIt || digger.looks[first - 1].heard.isAtIt, "they say so when they have it")
         #expect(digger.looks.filter(\.heard.isAtIt).count == 1)
         for look in digger.looks[first...last] { #expect(look.grips[0].off < 0.015, "it is in no hand, \(look.grips[0].off) m off") }
+    }
+
+    /// Until it has come round, their left arm hangs beside them. A hand that waits for it in the air looks as if it held something.
+    @Test(arguments: Person.Who.allCases) func theirLeftArmHangsUntilThen(_ who: Person.Who) throws {
+        let digger = try Digger(who)
+        digger.step()
+        digger.person.perform(.dig)
+        var off: Float = 0, pictures = 0
+        while digger.person.hands?.strokes?.left == 0, pictures < 200 {
+            digger.step()
+            off = max(off, simd_distance(digger.looks.last!.palms[1], digger.looks[0].palms[1]))
+            pictures += 1
+        }
+        #expect(off < 0.03 && pictures > 35 && pictures < 200, "\(who): \(off) m in \(pictures) pictures")
     }
 
     /// On its way from their back to the front it goes round them, on their right side, and not through them.
@@ -271,7 +288,8 @@ struct DiggingTests {
         func flat(_ at: SIMD3<Float>) -> SIMD2<Float> { SIMD2(at.x, at.z) }
         for (name, way) in zip(["right", "left"], ways) {
             let off = way[first...last].map { simd_distance(flat($0), flat(way[first])) }.max()!
-            #expect(off < 0.015, "\(who), rising \(slope): the \(name) one goes \(off) m while they dig")
+            // On a slope the right one goes with its heel, a little.
+            #expect(off < (name == "left" ? 0.004 : 0.015), "\(who), rising \(slope): the \(name) one goes \(off) m while they dig")
         }
         #expect(simd_distance(flat(ways[1][0]), flat(ways[1][first])) < 0.02, "the left one stays")
         let apart = flat(ways[0][first]) - flat(ways[0][0])
@@ -316,8 +334,8 @@ struct DiggingTests {
             #expect(now.up < -0.25 && now.aside < 0.35, "\(who): up by \(now.up), and \(now.aside) to the side of it")
         }
         for (look, _, over) in digger.strokes where over > 0.52 && over < 0.62 {
-            let now = aside(look, digger.heap)
-            #expect(now.up < 0.05 && now.aside < 0.6, "\(who), \(over): up by \(now.up), and \(now.aside) to the side of where it goes")
+            let now = aside(look, digger.heap), before = aside(digger.looks[digger.hits[0]], digger.spot)
+            #expect(now.up > before.up + 0.25 && now.up < 0.05 && now.aside < 0.6, "\(who), \(over): up by \(now.up), and \(now.aside) to the side of where it goes")
         }
     }
 

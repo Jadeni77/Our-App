@@ -51,7 +51,14 @@ import Testing
         looks = []
     }
 
-    func bone(_ name: String) -> Int { figure.bone(name)! }
+    /// Asked for in every picture, and there are hundreds of them: each is looked for once.
+    func bone(_ name: String) -> Int {
+        if let i = found[name] { return i }
+        let i = figure.bone(name)!
+        found[name] = i
+        return i
+    }
+    private var found: [String: Int] = [:]
 
     func step(to grasp: Grasp? = nil, aim: Hands.Aim? = nil, at speed: Double = 0) {
         let heard = person.live(travelled: speed * Self.frame, seconds: Self.frame, gaze: 0, aim: aim ?? grasp?.aim(for: person.node)) { [slope] in $0.y * slope }

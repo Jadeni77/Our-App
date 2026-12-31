@@ -191,6 +191,65 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(hits.count > 3)
     }
 
+    /// **It leaves the blade as fast as that goes up**, and what has come down goes on into the heap: it is not gone in the picture in which it gets there.
+    @Test func itFliesOnFromTheBladeAndIntoTheHeap() throws {
+        let one = try worker()
+        one.engine.ask(.dig)
+        var highs: [Double] = [], wasInTheAir = false, jumps: [Double] = [], sinking: [Int] = []
+        try one.work { _ in
+            guard let load = one.spadework.loads.last else { return highs = [] }
+            highs.append(load.spot.y)
+            if load.isInTheAir, !wasInTheAir, highs.count > 2 {
+                let last = highs.suffix(3).map { $0 / one.isle.pace }
+                jumps.append((last[2] - last[1]) - (last[1] - last[0]))
+                sinking.append(0)
+            }
+            if !load.isInTheAir, load.down > 0, load.look?.node.isHidden == false { sinking[sinking.count - 1] += 1 }
+            wasInTheAir = load.isInTheAir
+        }
+        #expect(jumps.count > 3 && jumps.allSatisfy { abs($0) < 0.6 }, "it is so much faster all at once, in metres a second: \(jumps)")
+        #expect(sinking.allSatisfy { (0.1...0.2).contains(Double($0) * one.isle.pace) }, "pictures until it is gone: \(sinking)")
+    }
+
+    /// From every place they stand at for it they face the middle of what they dig there, and reach all of it with the blade.
+    @Test func theyFaceWhatTheyDig() throws {
+        let one = try worker(slope: 0.18...0.3)
+        one.engine.ask(.level)
+        var worst = (turn: 0.0, off: 0.0), next: Dig.Stroke?
+        try one.work { _ in
+            if one.player.heard.hasStruck, let into = next?.into {
+                worst.turn = max(worst.turn, abs(remainder(one.off(into).turn - DiggingRules.aside, 2 * .pi)))
+                worst.off = max(worst.off, simd_distance(SIMD2(one.blade.x, one.blade.z), into))
+            }
+            next = one.player.errands.first?.digs?.next
+        }
+        #expect(worst.turn < 0.4 && worst.off < 0.3, "\(worst)")
+    }
+
+    /// Down a slope it falls farther, and the last of it is still on its way into the heap as the blade goes in again. Then there are two of them to be seen.
+    @Test func thereCanBeTwoOfThemAtOnce() throws {
+        let one = try worker(slope: 0.34...0.5)
+        one.engine.ask(.level)
+        var both = 0, most = 0
+        try one.work { _ in
+            let loads = one.spadework.loads
+            most = max(most, loads.count)
+            if loads.count == 2, let first = loads[0].look, let next = loads[1].look, first !== next, !first.node.isHidden { both += 1 }
+        }
+        #expect(both > 0 && most == 2, "\(both) pictures, \(most) at once")
+    }
+
+    /// The first of it has on it what grew there, and the farther down it comes from the lighter it is. On a beach it is sand.
+    @Test(arguments: [true, false]) func whatIsOnTheBladeIsWhatWasThere(isSand: Bool) throws {
+        let one = try isSand ? worker() : worker(slope: 0.18...0.3)
+        one.engine.ask(.dig)
+        var kinds: [Spadeful.Kind] = []
+        try one.work { _ in if one.player.heard.hasStruck, let look = one.spadework.loads.last?.look { kinds.append(look.kind) } }
+        let first = try #require(kinds.first), last = try #require(kinds.last), lows = kinds.map(\.low)
+        #expect(first.turf > 0.9 && first.low < 0.05 && last.turf < 0.1 && last.low > 0.6, "\(first), and at last \(last)")
+        #expect(lows == lows.sorted() && kinds.allSatisfy { $0.sand == (isSand ? 1 : 0) && ($0.ground == .sand) == isSand }, "\(kinds)")
+    }
+
     /// The ground gives way as the blade goes in, and not before. It is down before they throw what they have on it.
     @Test func itGoesDownAsTheBladeComesOut() throws {
         let one = try worker(), before = one.ground
@@ -209,6 +268,48 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(outs.filter { $0.since > 0 && $0.since < 0.3 && $0.out > 0.001 && $0.out < load * 0.98 }.count > 2, "it goes down all at once")
         #expect(outs.filter { $0.down > 0 }.allSatisfy { $0.since > 1.0 }, "it is on the heap after \(outs.first { $0.down > 0 }?.since ?? 0) s")
         #expect(abs((outs.last?.down ?? 0) - load) < 0.02 * load, "\(outs.last?.down ?? 0) m³ are on the heap by the next stroke")
+    }
+
+    /// **What was dug on another day stays there** when they dig again somewhere else.
+    @Test func whatWasDugBeforeStaysThere() throws {
+        let terrain = try island(), camp = try camp(with: .none), points = forage(on: terrain), place = try clearing(on: terrain, IslandThings.load(terrain.definition, from: .module), points)
+        var old = Earthwork()
+        for i in 0..<12 { for j in 0..<12 { old[Int(place.x * 4) + 32 + i, Int(place.y * 4) + j] = -0.2 } }
+        try camp.store.dig(old, at: old.changed(from: Earthwork()), worldID: camp.worldID, now: Date())
+        let engine = makeEngine(terrain, camp: camp, isDressed: true), one = Worker(try Isle(engine, terrain, points), Heard(), Recorder(), camp, at: place, facing: 0.7)
+        #expect(one.ground.earth == old)
+        engine.ask(.dig)
+        try one.work(until: 1)
+        let all = try #require(one.player.errands.first?.digs?.all)
+        try one.work()
+        #expect(one.ground.earth == all.earth(old, after: all.strokes.count))
+        #expect(try one.written() == one.ground.earth)
+    }
+
+    /// And if a load is still in the air as they begin somewhere else, that is not lost either.
+    @Test func whatIsInTheAirByThenIsNotLost() throws {
+        let one = try worker(), before = one.ground.earth
+        one.engine.ask(.dig)
+        try one.work(until: 2)
+        try #require(one.isle.wait(2) { one.spadework.loads.last?.isInTheAir == true } != nil)
+        let all = try #require(one.player.errands.first?.digs?.all), next = Dig(strokes: [all.strokes[0]], points: [Dig.Point(i: 40, j: 40, isCut: true, heights: [nil, -0.1])])
+        var kept: Earthwork?
+        one.spadework.strike(1, of: next, on: one.ground.earth) { earth, _ in kept = earth; return true }
+        let both = next.earth(all.earth(before, after: 2), after: 1)
+        #expect(kept == both && one.ground.earth != all.earth(before, after: 2))
+    }
+
+    /// On another day all of it is down, and nothing hangs in the air.
+    @Test func onAnotherDayAllOfItIsDown() throws {
+        let one = try worker(), before = one.ground.earth
+        one.engine.ask(.dig)
+        try one.work(until: 2)
+        try #require(one.isle.wait(2) { one.spadework.loads.last?.isInTheAir == true } != nil)
+        let all = try #require(one.player.errands.first?.digs?.all)
+        one.engine.wake(now: one.engine.wallClock().addingTimeInterval(-0.3 * SessionClock.dayLength))
+        one.isle.frame()
+        #expect(!one.spadework.isAtWork && one.seen.isEmpty, "\(one.spadework.loads.count) loads, \(one.seen.count) of them to be seen")
+        #expect(one.ground.earth == all.earth(before, after: 2))
     }
 
     // MARK: - Enough
@@ -470,25 +571,28 @@ struct IslandDiggingTests: DrivesAnIsland {
 
     // MARK: - Kept
 
-    /// **What could not be written down is written with the next stroke.** The hole is there all the same.
+    /// **What could not be written down is written with the next stroke**, and if that was the last one there, with the first one somewhere else. What they
+    /// dig is there all the same.
     @Test func whatCouldNotBeWrittenIsKept() throws {
         let one = try worker()
         one.engine.ask(.dig)
         try one.work(until: 1)
         #expect(try one.written() != Earthwork())
-        var missing: Set<CellIndex> = [], tries = 0
-        let all = try #require(one.player.errands.first?.digs?.all), before = Earthwork()
+        let all = try #require(one.player.errands.first?.digs?.all), count = all.strokes.count, none = Earthwork(), done = all.earth(none, after: count)
+        /// One stroke, a long way from there.
+        func elsewhere(_ i: Int) -> Dig { Dig(strokes: [all.strokes[0]], points: [Dig.Point(i: i, j: 40, isCut: true, heights: [nil, -0.1])]) }
+        let spadework = Spadework(nil)
+        var asked: [Set<CellIndex>] = [], now = none
+        func strike(_ n: Int, of dig: Dig, isSafe: Bool) { spadework.strike(n, of: dig, on: now) { earth, cells in asked.append(cells); now = earth; return isSafe } }
         // Whoever keeps it says no for a while.
-        let spadework = Spadework(nil), dig = Dig(strokes: all.strokes, points: all.points)
-        for n in 1...3 {
-            spadework.strike(n, of: dig, on: before) { earth, cells in
-                tries += 1
-                missing = cells
-                return n == 3
-            }
-        }
-        #expect(tries == 3 && missing == all.earth(before, after: 3).changed(from: before), "\(missing.count) square metres")
-        spadework.strike(4, of: dig, on: before) { _, cells in missing = cells; return true }
-        #expect(missing == all.earth(before, after: 4).changed(from: all.earth(before, after: 3)))
+        for n in 1...count { strike(n, of: all, isSafe: n < 3) }
+        #expect(asked[2] == all.earth(none, after: 3).changed(from: all.earth(none, after: 2)) && asked[count - 1] == done.changed(from: all.earth(none, after: 2)))
+        strike(1, of: elsewhere(40), isSafe: true)
+        let first = elsewhere(40).earth(none, after: 1).changed(from: none), second = elsewhere(80).earth(none, after: 1).changed(from: none)
+        #expect(asked.last == asked[count - 1].union(first) && first.isDisjoint(with: asked[count - 1]), "\(asked.last?.count ?? 0) square metres")
+        // Once is enough.
+        strike(1, of: elsewhere(80), isSafe: true)
+        #expect(asked.last == second)
+        #expect(now == elsewhere(80).earth(elsewhere(40).earth(done, after: 1), after: 1))
     }
 }
