@@ -173,7 +173,7 @@ struct ForageFieldTests {
             case .spring:
                 #expect(near.filter { $0.kind == .rock }.count >= 6)
                 #expect(near.filter { $0.kind == .fern }.count >= 5)
-            case .loose, .vine: Issue.record("nothing is put round what only lies there or grows by itself")
+            case .loose, .vine, .crop: Issue.record("nothing is put round what only lies there or grows by itself")
             }
         }
         // And none of it bars the way: you can still walk up to any of them.

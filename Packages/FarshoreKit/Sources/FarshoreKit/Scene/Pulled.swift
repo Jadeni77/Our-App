@@ -15,27 +15,44 @@ final class Pulled {
     /// Whether one has come down in the last picture.
     private(set) var hasLanded = false
 
-    private let tuber: SCNGeometry, half: SIMD3<Float>
+    /// What hangs from the stalks, by how many that are, and how far out it goes from its middle.
+    private let tubers: [Int: (shape: SCNGeometry, half: SIMD3<Float>)]
+    /// How far from the middle of a root its upper end is.
+    private let long: Float
     private var all: [One] = []
-    /// The one that they have in their hands, and those that they are on their way to (`ForagePoint.id`).
-    private var held: One?, waiting: [Int] = []
+    /// The one that they have in their hands, and those that they are on their way to.
+    private var held: One?, waiting: [Plant] = []
 
     init?(_ props: Props, in bundle: Bundle) {
-        guard let pack = MeshPack(named: "root", in: bundle), let shape = pack.mesh("root"), let entry = pack.entries["root"] else { return nil }
-        materials = [props.vines(reach: SIMD4(Greenery.far - 4, Greenery.far, 0, 0)), props.root()]
-        tuber = shape.geometry()
-        tuber.materials = [materials[1]]
-        half = SIMD3(entry.high[0] - entry.low[0], entry.high[1] - entry.low[1], entry.high[2] - entry.low[2]) / 2
+        guard let shape = MeshPack(named: "root", in: bundle)?.mesh("root") else { return nil }
+        let leaves = props.vines(reach: SIMD4(Greenery.far - 4, Greenery.far, 0, 0)), skin = props.root(), long = shape.points.map(\.z).max() ?? 0
+        (materials, self.long) = ([leaves, skin], long)
+        tubers = Dictionary(uniqueKeysWithValues: [1, CropRules.yield].map { count in
+            let all = Self.bunch(count, of: shape, long), made = all.geometry(), out = all.points.reduce(.zero) { simd_max($0, simd_abs($1)) }
+            made.materials = [skin]
+            return (count, (made, out))
+        })
+    }
+
+    /// So many of them, as they hang there by their upper ends, away from each other. No two of them are the same size.
+    private static func bunch(_ count: Int, of root: MeshPack.Mesh, _ long: Float) -> MeshPack.Mesh {
+        guard count > 1 else { return root }
+        return (0..<count).reduce(into: MeshPack.Mesh()) { all, n in
+            let round = simd_quatf(angle: Float(n) / Float(count) * 2 * .pi, axis: SIMD3(0, 0, 1)), turn = round * simd_quatf(angle: 0.5, axis: SIMD3(1, 0, 0)) * simd_quatf(angle: Float(n) * 1.9, axis: SIMD3(0, 0, 1))
+            let size = 1 - 0.14 * Float(n % 3) / 2
+            all.add(root, simd_float4x4(translation: SIMD3(0, 0, long)) * simd_float4x4(turn) * simd_float4x4(diagonal: SIMD4(size, size, size, 1)) * simd_float4x4(translation: SIMD3(0, 0, -long)))
+        }
     }
 
     /// One picture of whoever goes up to one of them and pulls at it, or has it, or has thrown it away.
     ///
+    /// - Parameter plant: the one that is called that, as long as it is in the ground.
     /// - Returns: whether what is left of one has come down just now.
-    func step(_ dt: Double, _ player: PlayerNode, among growing: [ForagePoint], on terrain: Terrain) -> Bool {
+    func step(_ dt: Double, _ player: PlayerNode, on terrain: Terrain, _ plant: (Int) -> Plant?) -> Bool {
         let now = player.errands.compactMap { $0.act == .pull && !$0.isReached ? $0.thing : nil }
         // Once they are at it it is not in the ground any more. Nor is it once they have gone past.
-        for id in waiting where !now.contains(id) { growing.first { $0.id == id }.map { take($0, on: terrain) } }
-        waiting = now
+        for plant in waiting where !now.contains(plant.id) { take(plant, on: terrain) }
+        waiting = now.compactMap { id in plant(id) ?? waiting.first { $0.id == id } }
         let hands = player.person?.hands, stalks = hands?.stalks
         go(stalks.map { ($0.at, $0.turn) }, on: terrain, seconds: dt)
         if let stalks, stalks.now >= Pulling.off, let root = root() { hands?.take(root) }
@@ -44,7 +61,7 @@ final class Pulled {
 
     /// To be seen there, for as long as nobody looks: see `IslandEngine.framesUnseen`.
     func rehearse(at place: SIMD3<Float>, on terrain: Terrain) {
-        if all.isEmpty { take(ForagePoint(id: 0, x: Double(place.x), z: Double(place.z), kind: .vine), on: terrain) }
+        if all.isEmpty { take(Plant(ForagePoint(id: 0, x: Double(place.x), z: Double(place.z), kind: .vine)), on: terrain) }
         for node in nodes.childNodes { node.simdPosition = place }
     }
 
@@ -55,8 +72,8 @@ final class Pulled {
     }
 
     /// Somebody has their hands round the stalks of that one, or takes it in passing.
-    func take(_ point: ForagePoint, on terrain: Terrain) {
-        let one = One(point, materials[0], tuber.toItself(), half.z, on: terrain)
+    func take(_ plant: Plant, on terrain: Terrain) {
+        let one = One(plant, materials[0], tubers[plant.roots, default: tubers[1]!].shape.toItself(), long, on: terrain)
         nodes.addChildNode(one.plant)
         nodes.addChildNode(one.tuber)
         all.append(one)
@@ -67,11 +84,12 @@ final class Pulled {
         }
     }
 
-    /// The root of the one that they have, for the other hand. `nil` once that has it.
+    /// What hangs from the one that they have, for the other hand: a single one is taken round the middle, and several where they come together. `nil` once
+    /// that has it.
     func root() -> Grasp? {
-        guard let one = held, !one.tuber.isHidden else { return nil }
+        guard let one = held, !one.tuber.isHidden, let tuber = tubers[one.roots] ?? tubers[1] else { return nil }
         one.tuber.isHidden = true
-        return Grasp(node: one.tuber, at: .zero, along: SIMD3(0, 0, 1), half: half)
+        return Grasp(node: one.tuber, at: SIMD3(0, 0, one.roots > 1 ? long * 0.7 : 0), along: SIMD3(0, 0, 1), half: tuber.half)
     }
 
     /// One picture.
@@ -87,12 +105,12 @@ final class Pulled {
     // MARK: - One of them
 
     private final class One {
-        let plant = SCNNode(), tuber: SCNNode
+        let plant = SCNNode(), tuber: SCNNode, roots: Int
         /// Where it grew, and what there is of it.
         private let foot: SIMD3<Float>, loose: Vines.Loose
         private let place: SIMD2<Double>, low: Double
         /// What about it stays the same: how it is painted.
-        private let paint: [SCNGeometrySource], roots: SCNGeometrySource, elements: [SCNGeometryElement], leaves: SCNMaterial
+        private let paint: [SCNGeometrySource], feet: SCNGeometrySource, elements: [SCNGeometryElement], leaves: SCNMaterial
         private var trail: Trailing
         /// How far its stalks are turned, and how far from their hand they were when it closed round them.
         private var turn = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), off: SIMD3<Float>?
@@ -105,18 +123,18 @@ final class Pulled {
         /// How long the wind still has it. And how long it takes until its leaves lie there as well: they do not hold each other up any more, and it is less than half as high then.
         private static let sways = 0.3, limps = 0.45, low: Float = 0.42
 
-        init(_ point: ForagePoint, _ leaves: SCNMaterial, _ shape: SCNGeometry, _ long: Float, on terrain: Terrain) {
-            (place, low, self.leaves, self.long) = (SIMD2(point.x, point.z), terrain.height(atX: point.x, z: point.z), leaves, long)
-            foot = SIMD3(Float(point.x), Float(low), Float(point.z))
+        init(_ plant: Plant, _ leaves: SCNMaterial, _ shape: SCNGeometry, _ long: Float, on terrain: Terrain) {
+            (place, low, self.leaves, self.long, roots) = (plant.spot, terrain.height(atX: plant.spot.x, z: plant.spot.y), leaves, long, plant.roots)
+            foot = SIMD3(Float(place.x), Float(low), Float(place.y))
             let height = Self.height(place, low, terrain)
-            loose = Vines(seed: UInt64(point.id)).loose(1, over: height)
+            loose = Vines(seed: plant.seed).loose(plant.grown, over: height)
             trail = Trailing(loose.strings, over: height)
             paint = [.uvs(loose.mesh.uvs)]
-            roots = .uvs(Array(repeating: .zero, count: loose.mesh.points.count))
+            feet = .uvs(Array(repeating: .zero, count: loose.mesh.points.count))
             elements = [SCNGeometryElement(indices: loose.mesh.indices, primitiveType: .triangles)]
             tuber = SCNNode(geometry: shape)
-            plant.simdPosition = foot
-            plant.castsShadow = true
+            self.plant.simdPosition = foot
+            self.plant.castsShadow = true
             hang()
             draw(height)
         }
@@ -175,7 +193,7 @@ final class Pulled {
                 if limp > 0 { normals[i] = simd_normalize(normals[i] / SIMD3(1, left, 1)) }
             }
             let sways = Float(1 - simd_smoothstep(0, Self.sways, since))
-            let shape = SCNGeometry(sources: [.points(points), .normals(normals)] + paint + [.uvs(loose.mesh.extras.map { SIMD2($0.x, $0.y * sways) }), roots], elements: elements)
+            let shape = SCNGeometry(sources: [.points(points), .normals(normals)] + paint + [.uvs(loose.mesh.extras.map { SIMD2($0.x, $0.y * sways) }), feet], elements: elements)
             shape.materials = [leaves]
             plant.geometry = shape
         }

@@ -47,6 +47,7 @@ struct FarshoreContainerTests {
         #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV1.self })
         #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV2.self })
         #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV3.self })
+        #expect(FarshoreMigrationPlan.schemas.contains { $0 == FarshoreSchemaV4.self })
         #expect(FarshoreMigrationPlan.stages.count == FarshoreMigrationPlan.schemas.count - 1)
     }
 
@@ -62,6 +63,7 @@ struct FarshoreContainerTests {
         #expect(names(FarshoreSchemaV1.models) == ["FarshorePlacement", "FarshoreWorld"])
         #expect(names(FarshoreSchemaV2.models) == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreWorld"])
         #expect(names(FarshoreSchemaV3.models) == ["FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreTerrainEdit", "FarshoreWorld"])
+        #expect(names(FarshoreSchemaV4.models) == ["FarshoreCrop", "FarshoreGather", "FarshorePlacement", "FarshoreSpend", "FarshoreTerrainEdit", "FarshoreWorld"])
     }
 
     /// And the newest one is what is kept today. With one record more, it is time for another.
@@ -139,5 +141,38 @@ struct FarshoreContainerTests {
         let again = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
         #expect(try again.store.earth(worldID: again.worldID, within: 512) == hole)
         #expect(try again.store.livePlacements(worldID: again.worldID).count == (hasWood ? 1 : 2))
+    }
+
+    /// Or plant something on it, and it is there the next time.
+    @Test(arguments: [true, false]) func anIslandFromBeforeCanBePlantedOn(hasWood: Bool) throws {
+        let url = try hasWood ? IslandWithWood.copy() : OldIsland.copy(), asset = IslandDefinition.farshore02.assetName, crop = Crop(CellIndex(x: 250, z: 250), plantedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        do {
+            let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
+            #expect(try opened.store.crops(worldID: opened.worldID, within: 512).isEmpty)
+            try opened.store.plant(crop, worldID: opened.worldID, now: crop.plantedAt)
+        }
+        let again = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset))
+        #expect(try again.store.crops(worldID: again.worldID, within: 512) == [crop])
+        #expect(try again.store.livePlacements(worldID: again.worldID).count == (hasWood ? 1 : 2))
+    }
+
+    /// **And an island that somebody has dug on still has every hole in it.** It was saved by the version before this one, that had never heard of anything planted.
+    @Test func anIslandWithAHoleInItOpensWithThatHole() throws {
+        let url = try TemporaryStores.newStoreURL(), asset = IslandDefinition.farshore02.assetName, now = Date(timeIntervalSince1970: 1_790_000_000), world = FarshoreWorld.derivedID(islandAsset: asset)
+        var hole = Earthwork()
+        for n in 0..<9 { hole[1_000 + n, 1_003] = -0.05 * Double(n) }
+        do {
+            let schema = Schema(versionedSchema: FarshoreSchemaV3.self)
+            let before = try oneAtATime { try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)]) }
+            let store = WorldStore(context: ModelContext(before)), id = try store.world(islandAsset: asset).id
+            #expect(id == world)
+            try store.dig(hole, at: Set(hole.plots.keys), worldID: world, now: now)
+            try store.gather(Stock(stone: 3), worldID: world, now: now)
+        }
+        let opened = try #require(WorldStore.resolve(in: try oneAtATime { try FarshoreStore.makeContainer(at: url) }, islandAsset: asset)), crop = Crop(CellIndex(x: 250, z: 250), plantedAt: now)
+        #expect(try opened.store.earth(worldID: world, within: 512) == hole)
+        #expect(try opened.store.stock(worldID: world) == Stock(stone: 3))
+        try opened.store.plant(crop, worldID: world, now: now)
+        #expect(try opened.store.crops(worldID: world, within: 512) == [crop])
     }
 }

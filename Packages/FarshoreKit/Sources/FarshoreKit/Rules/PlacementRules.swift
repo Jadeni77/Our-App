@@ -60,6 +60,9 @@ public enum ContextualAction: Hashable, Sendable {
     case roast(UUID, Supply)
     case buildFire
     case putOut(UUID, isOut: Bool)
+    /// A sweet potato into the open earth in front of them. And one out of it again that is not ripe.
+    case plant
+    case uproot(ForagePoint)
     case make(Tool)
     /// The tree that is called that (`Tree.name`). They go on until it falls, or until they are told to stop.
     case cutDown(Int)
@@ -86,8 +89,8 @@ public enum ContextualAction: Hashable, Sendable {
     /// stroke at a time, and they can stop after each.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp, .dig: return false
-        case .buildFire, .putOut, .buildShelter, .takeLog, .level: return true
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp, .dig, .plant: return false
+        case .buildFire, .putOut, .buildShelter, .takeLog, .level, .uproot: return true
         }
     }
 
@@ -97,7 +100,7 @@ public enum ContextualAction: Hashable, Sendable {
     public var waits: Bool {
         switch self {
         case .putDown, .burn, .dig: return true
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp, .level: return false
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp, .level, .plant, .uproot: return false
         }
     }
 
@@ -107,8 +110,9 @@ public enum ContextualAction: Hashable, Sendable {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
         case .roast(_, let food): return .one(food)
+        case .plant: return CropRules.price
         case .make(let tool): return tool.price
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level: return .none
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, .uproot: return .none
         }
     }
 }
@@ -249,9 +253,14 @@ public enum PlacementRules {
     ///
     /// **A shelter is slept in, or taken apart, by whoever looks at it.** Whoever has it at their back wants a fire in front of it.
     ///
+    /// **Whoever has something ripe in front of them pulls that up,** and plants in what is free then. One that is not ripe is only spoken of where
+    /// there is nothing else to be done.
+    ///
     /// - Parameters:
     ///   - point: the nearest thing in reach that there is something to be had from, and
     ///     room for.
+    ///   - bed: where they would plant something, if they have anything for that.
+    ///   - young: the nearest in reach that somebody has planted, and that is not ripe.
     ///   - dropped: where what they left behind is lying.
     ///   - prey: the nearest deer that they have hit.
     ///   - whole: the nearest that they could carry off whole, and where it is.
@@ -261,7 +270,7 @@ public enum PlacementRules {
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are cutting down a tree already.
     ///   - isHungry: hungry enough for something roasted.
-    public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, prey: Prey?, whole: (what: Catch, spot: SIMD2<Double>)?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
+    public static func offer(_ point: ForagePoint?, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>?, prey: Prey?, whole: (what: Catch, spot: SIMD2<Double>)?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
                              seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
                              isHungry: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
@@ -272,6 +281,7 @@ public enum PlacementRules {
 
         var near: [(offer: Offer, away: Double)] = []
         if let point { near.append((Offer(tap: .take(point)), away(point.x, point.z))) }
+        if let bed, point?.kind != .crop(isRipe: true) { near.append((Offer(tap: .plant), away(bed.x, bed.y))) }
         if let dropped, away(dropped.x, dropped.y) <= ProximityRules.reachDistance {
             near.append((Offer(tap: .takeBack), away(dropped.x, dropped.y)))
         }
@@ -306,6 +316,7 @@ public enum PlacementRules {
         }
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
         guard isStanding, !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else { return Offer(hold: held) }
+        if let young { return Offer(hold: .uproot(young)) }
         let made = isLeftBehind ? tools.subtracting([.spear]) : tools
         return Offer(tap: Tool.allCases.first { !made.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)
     }

@@ -8,10 +8,14 @@ import Testing
 @MainActor
 struct PulledTests {
     /// One that is pulled up, picture by picture, on ground that is not quite flat.
-    @MainActor private final class Plant {
+    @MainActor private final class Held {
         static let frame = 1.0 / 30
-        let point = ForagePoint(id: 7, x: 32, z: 30, kind: .vine), terrain = Ground.drawn { x, z in 50 + (x - 32) * 0.15 + 0.03 * sin(z * 5) }, pulled: Pulled, foot: SIMD3<Float>
-        init() throws {
+        let point = ForagePoint(id: 7, x: 32, z: 30, kind: .vine), grown: Plant, terrain = Ground.drawn { x, z in 50 + (x - 32) * 0.15 + 0.03 * sin(z * 5) }, pulled: Pulled, foot: SIMD3<Float>
+        /// - Parameter roots: how many of them there are under it.
+        init(roots: Int = 1) throws {
+            var plant = Plant(point)
+            plant.roots = roots
+            grown = plant
             let props = try #require(Props(terrain: terrain, in: .module))
             pulled = try #require(Pulled(props, in: .module))
             foot = SIMD3(Float(point.x), Float(terrain.height(atX: point.x, z: point.z)), Float(point.z))
@@ -25,7 +29,7 @@ struct PulledTests {
         func wait(_ seconds: Double) { for _ in 0..<Int((seconds / Self.frame).rounded()) { go(nil) } }
         /// Up in front of them, as far as they get with it.
         func pullUp() {
-            pulled.take(point, on: terrain)
+            pulled.take(grown, on: terrain)
             go(.zero)
             go(0.35, from: .zero, to: SIMD3(0, 0.75, -0.1))
         }
@@ -38,9 +42,9 @@ struct PulledTests {
 
     /// **It is the one that grew there**: in the picture in which their hands are at it nobody sees that it is another one from now on.
     @Test func itLooksAsItDid() throws {
-        let plant = try Plant(), props = try #require(Props(terrain: plant.terrain, in: .module)), grown = ForageNodes(points: [], wild: [plant.point], on: plant.terrain, props: props)
+        let plant = try Held(), props = try #require(Props(terrain: plant.terrain, in: .module)), grown = ForageNodes(points: [], wild: [plant.point], on: plant.terrain, props: props)
         let node = try #require(grown.childNodes.first), before = try #require(node.geometry?.sources(for: .vertex).first).places.map { $0 + node.simdPosition }
-        plant.pulled.take(plant.point, on: plant.terrain)
+        plant.pulled.take(plant.grown, on: plant.terrain)
         // Their hand is never quite where the stalks are.
         plant.go(SIMD3(0.02, 0.015, -0.03))
         let now = try plant.points
@@ -50,7 +54,7 @@ struct PulledTests {
 
     /// **All of it comes along**: its leaves are round their hand, its vines hang down from there to the ground, and under it hangs the root.
     @Test func itComesUpWithTheirHand() throws {
-        let plant = try Plant()
+        let plant = try Held()
         plant.pullUp()
         let hand = plant.foot + SIMD3(0, 0.75, -0.1), points = try plant.points, near = points.filter { simd_distance($0, hand) < 0.4 }, high = points.filter { plant.over($0) > 0.3 }
         #expect(near.count > points.count / 5 && high.count > points.count / 2, "\(near.count) and \(high.count) of \(points.count)")
@@ -62,7 +66,7 @@ struct PulledTests {
 
     /// The left hand has the root from then on. There is only one on it.
     @Test func theRootIsTakenOffItOnce() throws {
-        let plant = try Plant()
+        let plant = try Held()
         #expect(plant.pulled.root() == nil)
         plant.pullUp()
         let root = try #require(plant.pulled.root()), hanging = try plant.tuber
@@ -71,9 +75,24 @@ struct PulledTests {
         #expect(try plant.tuber.isHidden && plant.pulled.root() == nil)
     }
 
+    /// Under one that somebody has planted there are three. **Each of them is to be seen**, and where they come together the other hand takes all of them.
+    @Test func threeOfThemHangFromARipeOne() throws {
+        let one = try Held(), three = try Held(roots: CropRules.yield)
+        one.pullUp()
+        three.pullUp()
+        let single = try #require(one.tuber.geometry), all = try #require(three.tuber.geometry), points = try #require(all.sources(for: .vertex).first).places
+        #expect(points.count == 3 * (try #require(single.sources(for: .vertex).first).places.count))
+        // Their middles are far enough from each other.
+        let count = points.count / 3, middles = (0..<3).map { n in points[n * count..<(n + 1) * count].reduce(SIMD3<Float>.zero, +) / Float(count) }
+        for n in 0..<3 { #expect(simd_distance(middles[n], middles[(n + 1) % 3]) > 0.055, "\(middles)") }
+        let root = try #require(three.pulled.root()), hold = root.node.simdWorldPosition + root.node.simdWorldOrientation.act(root.at), top = three.foot + SIMD3(0, 0.75, -0.1)
+        #expect(simd_distance(hold, top) < 0.08, "\(hold - top)")
+        #expect(try three.tuber.isHidden && three.pulled.root() == nil)
+    }
+
     /// **What is left of it falls down and lies there**, on the ground and not in it, and nothing about it moves any more.
     @Test func whatIsLeftFallsAndLiesThere() throws {
-        let plant = try Plant()
+        let plant = try Held()
         plant.pullUp()
         plant.go(0.3, from: SIMD3(0, 0.75, -0.1), to: SIMD3(-0.45, 0.6, 0))
         var fell = 0
@@ -93,11 +112,11 @@ struct PulledTests {
 
     /// Whoever only passes takes it as they go. It is out of the ground all the same, and lies on its side.
     @Test func whoPassesHasPulledItUpAsWell() throws {
-        let plant = try Plant()
-        plant.pulled.take(plant.point, on: plant.terrain)
+        let plant = try Held()
+        plant.pulled.take(plant.grown, on: plant.terrain)
         let before = try { plant.go(.zero); return try plant.points.map(plant.over).max()! }()
-        let other = try Plant()
-        other.pulled.take(other.point, on: other.terrain)
+        let other = try Held()
+        other.pulled.take(other.grown, on: other.terrain)
         other.wait(3)
         let over = try other.points.map(other.over)
         #expect(over.max()! < before / 2 + 0.03 && over.allSatisfy { $0 > -0.001 }, "\(before) to \(over.max()!)")
@@ -106,7 +125,7 @@ struct PulledTests {
 
     /// A few of them lie about, and then the first one is not there any more.
     @Test func notAllOfThemStayForEver() throws {
-        let plant = try Plant()
+        let plant = try Held()
         for _ in 0..<5 { plant.pullUp(); plant.wait(1) }
         #expect(plant.pulled.nodes.childNodes.filter { $0.geometry?.firstMaterial === plant.pulled.materials[0] && !$0.isHidden }.count == Pulled.most)
     }

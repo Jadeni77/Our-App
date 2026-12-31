@@ -230,6 +230,13 @@ public final class FarshoreGather {
         return uuidV5(namespace: namespace, name: worldID.uuidString)
     }
 
+    /// The id of what somebody has from a plant: of that plant, and of nothing that grows there after it. Two phones can each pull up the same one, and
+    /// there was only one there.
+    static func harvestID(from cropID: UUID, plantedAt: Date) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-00000000000B")!
+        return uuidV5(namespace: namespace, name: cropID.uuidString + "/" + String(Int(plantedAt.timeIntervalSince1970.rounded())))
+    }
+
     /// The id of what comes back of something that is taken down.
     ///
     /// **Derived from it, for the same reason as the spawn fire's** (F14): two phones can
@@ -310,13 +317,52 @@ public final class FarshoreTerrainEdit {
     }
 }
 
+/// What somebody has planted in one square metre of the ground: see `Crop`.
+///
+/// **There is one for every square metre that anybody has planted anything in, and it is never taken away**, as with what has been dug there. When the plant
+/// has been pulled up it says so, and when there is another one it says when that was planted. How far it has grown it does not say.
+///
+/// The same CloudKit rules as the rest: defaults everywhere and nothing unique.
+@Model
+public final class FarshoreCrop {
+    /// Names the square metre and not the row: two phones can each plant something there before either has heard of the other. The later one counts then.
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// Which one it is, as in `CellIndex`.
+    public var cellX: Int = 0
+    public var cellZ: Int = 0
+    /// What was put into the ground: `Supply.rawValue`. One that this build has never heard of stays in the store and is not seen.
+    public var kind: String = ""
+    public var plantedAt: Date = Date.now
+    /// Nil for as long as it stands there.
+    public var pulledAt: Date?
+    public var updatedAt: Date = Date.now
+    /// Nil until slice 6, as on a placement.
+    public var authorID: String?
+
+    init(worldID: UUID, crop: Crop, updatedAt: Date) {
+        self.id = Self.derivedID(of: crop.cell, worldID: worldID)
+        self.worldID = worldID
+        (cellX, cellZ) = (crop.cell.x, crop.cell.z)
+        self.kind = Supply.root.rawValue
+        self.plantedAt = crop.plantedAt
+        self.updatedAt = updatedAt
+    }
+
+    /// **Derived from where it is, because there is one of every square metre** (F14).
+    static func derivedID(of cell: CellIndex, worldID: UUID) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-00000000000A")!
+        return uuidV5(namespace: namespace, name: worldID.uuidString + "/" + String(cell.x) + "/" + String(cell.z))
+    }
+}
+
 /// What this package persists — **all of it**.
 ///
 /// The newest version of the store has to be made of these, and says so itself: see
 /// `FarshoreSchemaV1`. The F3 tripwire test asserts against them.
 public enum FarshoreStore {
     public static let models: [any PersistentModel.Type] = [
-        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self, FarshoreTerrainEdit.self
+        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self, FarshoreTerrainEdit.self, FarshoreCrop.self
     ]
 }
 

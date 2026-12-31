@@ -535,7 +535,7 @@ public final class PlayerNode: SCNNode {
         // A tree has to be where the axe comes down once they have come to a stand, whichever way they are still going.
         let rest = isTree ? simd_length(next.spot - halt) : away
         // Whoever takes a step back takes all of it.
-        let isTooNear = isTree ? rest < stand - (simd_dot(velocity, way) < 0 ? 0 : 0.06) : (isStone || next.act == .pull) && away < stand - (isSlow ? 0.1 : on)
+        let isTooNear = isTree ? rest < stand - (simd_dot(velocity, way) < 0 ? 0 : 0.06) : (isStone || next.act == .pull || next.act == .plant) && away < stand - (isSlow ? 0.1 : on)
         let isTooFar = isTree ? rest > stand + (isSlow ? 0.06 : 0) : away > stand + (isSlow ? 0.1 : on)
         guard isTooNear || isTooFar, errands[0].stuck < 0.5 else {
             if isTree {

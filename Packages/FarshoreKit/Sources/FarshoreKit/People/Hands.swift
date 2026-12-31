@@ -116,6 +116,8 @@ final class Hands {
         /// From when to when they have something in their hand. After that it is where it
         /// belongs, and they can go on to the next.
         var from = 0.0, to: Double
+        /// When it is not in there any more, if they go on without it.
+        var sets: Double?
         /// How far the hand closes.
         var fist: Float = 1
         /// Seconds until their back is straight again, once they have it.
@@ -182,6 +184,12 @@ final class Hands {
             return Plan(right: both + [(Pulling.off, .front), (Pulling.flung + 0.16, .aside), (Pulling.flung + 0.20, .aside), (Pulling.flung + 0.7, nil)],
                         left: both + [(Pulling.up + 0.06, .front), (Pulling.root, .below), (Pulling.off, .below), (Pulling.seconds - 0.02, .pack), (Pulling.seconds + 0.04, .pack), (Pulling.seconds + 0.42, nil)],
                         to: Pulling.seconds, rises: 0.5)
+        case .plant:
+            func way(_ begins: Way) -> Way { begins + Planting.both.map { ($0.at, .laying($0.stage.rawValue)) } + [(Planting.seconds + 0.86, nil)] }
+            func place(_ stage: Planting.Stage) -> Place { .laying(stage.rawValue) }
+            return Plan(right: way([(-0.89, nil), (0, place(.beside)), (Planting.set + 0.06, place(.beside))]),
+                        left: way([(-0.89, nil), (-0.51, .pack), (-0.45, .pack), (0, place(.over)), (Planting.set, place(.within)), (Planting.set + 0.04, place(.within))]),
+                        from: -0.47, to: Planting.seconds, sets: Planting.set, isCarried: false)
         case .chop, .dig, .aim, .fetch, .pick, .fall, .bed, .wake:
             return nil
         }
@@ -427,11 +435,11 @@ final class Hands {
             work = isOver ? nil : (what, now)
             news = (was < 0 && now >= 0, plan.from < 0 && was < plan.from && now >= plan.from, false, false, nil)
             if news.hasDrawn, what != .roast { isDrawing = true }
-            if now >= plan.to { drop() }
+            if now >= plan.sets ?? plan.to { drop() }
             if case .make(let tool) = what { make(tool, now) }
             fist = now >= plan.from && now < plan.opens ? plan.fist : 0
         }
-        close(log.map { SIMD2($0.right, $0.left) } ?? pulls.map(Pulling.grips) ?? SIMD2(fist, roasts.map(Roasting.grip) ?? (work.map { Self.isWithBoth($0.what) } == true ? fist : 0)), seconds)
+        close(log.map { SIMD2($0.right, $0.left) } ?? pulls.map(Pulling.grips) ?? plants.map(Planting.grips) ?? SIMD2(fist, roasts.map(Roasting.grip) ?? (work.map { Self.isWithBoth($0.what) } == true ? fist : 0)), seconds)
         return news
     }
 
@@ -440,8 +448,9 @@ final class Hands {
         fists += simd_clamp(wanted - fists, SIMD2(repeating: -most), SIMD2(repeating: most))
     }
 
-    /// How far they are with a plant, if they have hold of one.
+    /// How far they are with a plant, if they have hold of one, and with a root that they set into the ground.
     private var pulls: Double? { work.flatMap { $0.what == .pull ? $0.now : nil } }
+    private var plants: Double? { work.flatMap { $0.what == .plant ? $0.now : nil } }
     /// Where the stalks of it are for as long as they have hold of them, in the world, and how far round they have turned since they took them. `nil` once they have let go.
     var stalks: (now: Double, at: SIMD3<Float>, turn: simd_quatf)? {
         guard let now = pulls, now >= 0, now < Pulling.flung, let aim, joints.places.count > arms[0].hand else { return nil }
@@ -1014,8 +1023,14 @@ final class Hands {
     /// What there is on that way that it goes toward, without quite getting there.
     private func by(_ arm: Arm, _ a: Spot, _ b: Spot, _ joints: Figure.Joints) -> Hold? {
         guard case .laying? = a.place, case .laying? = b.place, a.place != b.place else { return Self.detour(a.place, b.place).flatMap { hold(arm, $0, joints) } }
-        // Up and a little toward them, for the next stone.
         var by = a.hold.toward(b.hold, 0.5)
+        if plants != nil {
+            guard case .laying(let from)? = a.place, case .laying(let to)? = b.place, let from = Planting.Stage(rawValue: from), let to = Planting.Stage(rawValue: to) else { return nil }
+            // It gets half as high as what it goes toward.
+            by.wrist.y += 2 * Planting.lifted(from: from, to: to)
+            return by
+        }
+        // Up and a little toward them, for the next stone.
         by.wrist += SIMD3(0, 0.32, -0.10)
         return by
     }
@@ -1182,7 +1197,8 @@ final class Hands {
     private func there(_ arm: Arm, _ place: Place, _ aim: (Aim, for: Person.Act)) -> Hold {
         let side = arm.side, elbow = SIMD3(side * 0.6, 0.3, -0.75), what = aim.for
         var aim = aim.0
-        if case .laying(let time) = place { aim.at += Laying.reach(time) * SIMD3(side, 1, 1) }
+        let stage: Planting.Stage? = if what == .plant, case .laying(let n) = place { Planting.Stage(rawValue: n) } else { nil }
+        if case .laying(let time) = place { aim.at += (stage?.reach ?? Laying.reach(time)) * SIMD3(side, 1, 1) }
         switch what {
         case .stone:
             return Hold(at: aim.at + SIMD3(side * aim.wide, 0, 0), turn: Self.turned(fingers: SIMD3(0, -0.6, 0.8), palm: SIMD3(-side, 0, 0)), elbow: elbow, deep: 0.012)
@@ -1193,6 +1209,10 @@ final class Hands {
             // The thumbs up, one hand over the other, and up with it as far as it gives.
             let up = (side < 0 ? Pulling.right : Pulling.left) + (work.map { Pulling.lifted(at: $0.now) } ?? 0)
             return Hold(at: aim.at + SIMD3(0, up, 0), turn: Self.turned(round: SIMD3(0, -side, 0), fingers: SIMD3(-side * 0.4, -0.25, 0.9)), elbow: elbow)
+        case .plant:
+            // Round the root, or with the earth before the palm, or on it.
+            let (fingers, palm) = (stage ?? .beside).turned(side)
+            return Hold(at: aim.at, turn: Self.turned(fingers: fingers, palm: palm), elbow: elbow, deep: stage == .over || stage == .within ? 0.035 : 0.015)
         case .lay, .clear, .gather:
             // On it from above, and turned in a little.
             return Hold(at: aim.at + SIMD3(side * aim.wide, 0, 0), turn: Self.turned(fingers: SIMD3(-side * 0.25, -0.55, 0.8), palm: SIMD3(-side * 0.6, -0.8, 0)), elbow: elbow, deep: 0.02)
@@ -1255,7 +1275,11 @@ final class Hands {
         hang()
         bring()
         roast()
-        if isDrawing, let harness, let load = harness.loads[.bundle], let stick = harness.stick {
+        if isDrawing, plants != nil {
+            isDrawing = false
+            let hand = arms[1].hand, lying = simd_float4x4(translation: joints.places[hand] + joints.turns[hand].act(Self.within)) * simd_float4x4(joints.turns[hand])
+            harness?.tuber.map { hold($0.shape, Grasp(node: root, at: .zero, along: SIMD3(0, 0, 1), half: $0.half), lying: lying, in: arms[1]) }
+        } else if isDrawing, let harness, let load = harness.loads[.bundle], let stick = harness.stick {
             isDrawing = false
             let bone = simd_float4x4(translation: joints.places[chest]) * simd_float4x4(joints.turns[chest])
             hold(stick, Grasp(node: load, at: Harness.top, along: SIMD3(0, -1, 0), half: .zero), lying: bone * load.simdTransform, in: arms[0])

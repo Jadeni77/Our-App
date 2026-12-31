@@ -646,6 +646,12 @@ final class Game {
         case .level:
             haptics.play(.heavy)
             ask(.level)
+        case .plant:
+            haptics.play(.done)
+            ask(.plant)
+        case .uproot(let point):
+            haptics.play(.heavy)
+            ask(.take(point))
         }
     }
 

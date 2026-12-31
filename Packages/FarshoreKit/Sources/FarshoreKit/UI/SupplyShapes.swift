@@ -481,7 +481,7 @@ struct RootWithLeaves: Shape {
     }
 
     /// A leaf like a heart, one long, with its stalk at nought and its tip straight up.
-    private static let leaf: Path = {
+    fileprivate static let leaf: Path = {
         var leaf = Path()
         leaf.move(to: .zero)
         leaf.addCurve(to: CGPoint(x: 0.40, y: -0.22), control1: CGPoint(x: 0.10, y: 0.12), control2: CGPoint(x: 0.38, y: 0.06))
@@ -491,6 +491,36 @@ struct RootWithLeaves: Shape {
         leaf.closeSubpath()
         return leaf
     }()
+}
+
+/// One that has gone into the ground, and what comes up from it.
+struct RootInTheEarth: View {
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height), high = side * 0.70
+            ZStack {
+                // It lies there, a little aslant.
+                Root(hasCreases: true).frame(width: high * Root.shape, height: high).rotationEffect(.degrees(-76)).offset(y: side * 0.30)
+                Capsule().frame(width: side * 1.02, height: side * 0.075).offset(y: side * 0.03)
+                Sprout().frame(width: side, height: side * 0.62).offset(y: -side * 0.29)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+
+    /// Two leaves on one stalk, from the bottom of the box up.
+    private struct Sprout: Shape {
+        func path(in box: CGRect) -> Path {
+            let foot = CGAffineTransform(translationX: box.midX, y: box.maxY)
+            var stalk = Path(), leaves = Path()
+            stalk.move(to: CGPoint.zero.applying(foot))
+            stalk.addLine(to: CGPoint(x: 0, y: -box.height * 0.42).applying(foot))
+            for (turn, long) in [(-1.02, 0.62), (0.80, 0.72)] as [(CGFloat, CGFloat)] {
+                leaves.addPath(RootWithLeaves.leaf.applying(foot.translatedBy(x: 0, y: -box.height * 0.36).rotated(by: turn).scaledBy(x: box.height * long, y: box.height * long)))
+            }
+            return stalk.strokedPath(StrokeStyle(lineWidth: box.width * 0.055, lineCap: .round)).union(leaves)
+        }
+    }
 }
 
 /// What is done with either of them.
@@ -529,7 +559,7 @@ struct StockRow: View {
 
     /// What the button has to show for what it uses up. For something that is built from so
     /// many of each, that many places. For a stick on a fire, all the sticks there are to put
-    /// on it, or the one that is missing. For something to eat over it, all that there is of that.
+    /// on it, or the one that is missing. For something to eat over it, or to go into the ground, all that there is of that.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
         case .buildFire, .make: (have, places) = (carried, action.price)
@@ -537,7 +567,8 @@ struct StockRow: View {
         case .roast(_, let food):
             have = carried
             places = Supply.allCases.reduce(into: .none) { $0[$1] = $1 == food ? min(carried[$1], PackRules.most) : 0 }
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level: return nil
+        case .plant: (have, places) = (carried, Stock(root: min(carried.root, PackRules.most)))
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, .uproot: return nil
         }
     }
 

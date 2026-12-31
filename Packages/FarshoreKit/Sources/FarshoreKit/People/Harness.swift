@@ -58,6 +58,8 @@ final class Harness {
     static let top = SIMD3<Float>(-0.01, 0.22, -0.03)
     /// One of the sticks by itself, as it is in a hand.
     var stick: SCNGeometry? { kit.stick }
+    /// And a root.
+    var tuber: (shape: SCNGeometry, half: SIMD3<Float>)? { kit.tuber }
 
     /// What they roast, if they do.
     var food = Supply.meat

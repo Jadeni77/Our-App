@@ -6,6 +6,8 @@ public struct ForagePoint: Hashable, Sendable {
         case berries, spring
         /// A sweet potato that has come up by itself, with one root on it.
         case vine
+        /// One that somebody has planted: see `Crop`.
+        case crop(isRipe: Bool)
         /// Lying about, to be picked up and carried off.
         case loose(Supply)
     }
@@ -37,9 +39,15 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return .relief(.food, 0.18)
         case .spring: return .relief(.water, 0.6)
-        case .vine: return .supply(.root)
+        case .vine, .crop: return .supply(.root)
         case .loose(let supply): return .supply(supply)
         }
+    }
+
+    /// All that they carry away from there.
+    public var stock: Stock {
+        if case .crop(isRipe: true) = kind { return Stock(root: CropRules.yield) }
+        return supply.map(Stock.one) ?? .none
     }
 
     /// What it is one of, if it is something to carry.
@@ -54,7 +62,7 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return .eat
         case .spring: return .drink
-        case .vine: return .pullUp
+        case .vine, .crop: return .pullUp
         case .loose(let supply): return .pickUp(supply)
         }
     }
@@ -65,7 +73,7 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return FireKit.covers(ForageField.bush(for: self), x: x, z: z)
         case .spring: return hypot(x - self.x, z - self.z) < FireKit.radius + ForageField.bank
-        case .vine: return hypot(x - self.x, z - self.z) < FireKit.radius + 0.5
+        case .vine, .crop: return hypot(x - self.x, z - self.z) < FireKit.radius + 0.5
         case .loose(let supply): return hypot(x - self.x, z - self.z) < FireKit.radius + (supply == .wood ? 1.0 : 0.25)
         }
     }
@@ -76,7 +84,7 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return ForageField.bush(for: self).spread
         case .spring: return ForageField.pool
-        case .vine: return 0.05
+        case .vine, .crop: return 0.05
         case .loose: return 0.15
         }
     }
@@ -86,6 +94,8 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries, .spring, .loose: return edge
         case .vine: return 0.35
+        // And the earth that is heaped up round it.
+        case .crop: return 0.45
         }
     }
 
@@ -95,7 +105,7 @@ public struct ForagePoint: Hashable, Sendable {
         case .berries: return Errand.Reach(into: 0.12, above: 0.6)
         case .spring: return Errand.Reach(into: 0.22, above: 0.05)
         // Where its stalks come out of the ground. How high up those their hands are is up to `Pulling`.
-        case .vine: return Errand.Reach(into: edge, above: 0)
+        case .vine, .crop: return Errand.Reach(into: edge, above: 0)
         case .loose: return nil
         }
     }
@@ -104,7 +114,7 @@ public struct ForagePoint: Hashable, Sendable {
     /// grows, and is there again when the fire is gone. What somebody lives on does not.
     var makesWay: Bool {
         switch kind {
-        case .berries, .spring, .vine: return false
+        case .berries, .spring, .vine, .crop: return false
         case .loose: return true
         }
     }

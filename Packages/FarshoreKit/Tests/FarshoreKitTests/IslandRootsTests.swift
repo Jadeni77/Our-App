@@ -113,6 +113,7 @@ import Testing
         #expect(food < 0.8 && abs(engine.driver.state.food - min(food + RoastRules.fills(.root), 1)) < 0.001)
         #expect(try engine.driver.belongings.carried.root == 1 && camp.stock().root == 1)
         #expect(isle.wait(6) { !isle.harness.meat.isHidden } != nil && isle.harness.meat.geometry !== meat && isle.harness.shown.root == 1)
+        #expect(isle.harness.meat.geometry?.firstMaterial?.value(forKey: "fires") != nil, "it is black")
         #expect(isle.wait(14) { engine.player.errands.isEmpty } != nil)
     }
 

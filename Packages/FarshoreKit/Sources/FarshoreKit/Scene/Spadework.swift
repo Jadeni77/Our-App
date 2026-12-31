@@ -48,7 +48,9 @@ final class Spadework {
     /// What they are at, how the ground was before that, and how many strokes of it they have done.
     private var work: (dig: Dig, before: Earthwork, done: Int)?
     /// How the ground is with all of those done, and which square metres of that could not be written down so far.
-    private var whole = Earthwork(), unwritten: Set<CellIndex> = []
+    private var after = Earthwork(), unwritten: Set<CellIndex> = []
+    /// The first of that, for as long as there is something of it under way.
+    var whole: Earthwork? { isAtWork ? after : nil }
 
     /// One is on the blade while the one before it still comes down.
     let spadefuls: [Spadeful]
@@ -75,14 +77,14 @@ final class Spadework {
     ///   - keep: writes down how those square metres are now, and says whether that is safe. What is not is written with the next stroke.
     func strike(_ n: Int, of dig: Dig, on earth: Earthwork, keep: (Earthwork, Set<CellIndex>) -> Bool) {
         if n == 1 {
-            if settle() == nil { whole = earth }
-            work = (dig, whole, 0)
+            if settle() == nil { after = earth }
+            work = (dig, after, 0)
         }
         guard let before = work?.before else { return }
         work?.done = n
         let now = dig.earth(before, after: n)
-        unwritten.formUnion(now.changed(from: whole))
-        whole = now
+        unwritten.formUnion(now.changed(from: after))
+        after = now
         if keep(now, unwritten) { unwritten = [] }
     }
 
@@ -142,6 +144,6 @@ final class Spadework {
         guard isAtWork else { return nil }
         for load in loads { load.look?.hide() }
         loads = []
-        return whole
+        return after
     }
 }

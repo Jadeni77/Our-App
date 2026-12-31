@@ -116,6 +116,9 @@ struct Errand {
     /// How many of those spots they have passed.
     var passed = 0
 
+    /// Where they set a root into the ground. It is not to be seen there before they have.
+    var plants: CellIndex?
+
     /// How near they have got to where they get down for it, and for how many seconds they have got
     /// no nearer.
     var nearest = Double.infinity, stuck = 0.0
@@ -231,6 +234,12 @@ struct Errand {
         // A bit of it is off when they have pulled at it for a tenth of a second.
         let bites = Roasting.bites.map { (what: Noise.bite, at: ($0 - 0.1) / Roasting.seconds) }
         return Errand(act: .roast, spot: SIMD2(fire.x, fire.z), edge: FireKit.radius, reach: FireKit.flames, noises: [(.wood, 0)] + drips + bites + [(.wood, 1)], uses: .one(food))
+    }
+
+    /// Setting one of those into the ground there, and heaping the earth up over it.
+    static func planting(_ crop: Crop, isSand: Bool) -> Errand {
+        let point = crop.point(at: crop.plantedAt), noises = Planting.noises.map { (what: Noise.earth(isSand: isSand), at: $0 / Planting.seconds) }
+        return Errand(act: .plant, spot: crop.spot, edge: point.edge, reach: point.reach, noises: noises, uses: CropRules.price, plants: crop.cell)
     }
 
     /// Laying a fire there, for so much.

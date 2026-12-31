@@ -129,6 +129,7 @@ import Testing
         case .eat: SIMD3(0, 0.05 + ground, away)
         case .lay, .clear, .gather: SIMD3(0, 0.15 + ground, away)
         case .pull: SIMD3(0, 0.02 + ground, away)
+        case .plant: SIMD3(0, ground, away)
         default: SIMD3(0, 0.34 + ground, away)
         }
     }
@@ -176,7 +177,7 @@ private extension simd_float4x4 {
 /// What their hands do with what is there: down to it, and with it to where it belongs.
 @MainActor
 struct HandsTests {
-    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .lay, .clear, .gather, .pull]
+    private static let everything: [Person.Act] = [.stick, .stone, .eat, .stoke, .lay, .clear, .gather, .pull, .plant]
     /// And an axe, a spear and a spade, for which there is nothing there but what they have on their back: see `MakingTests`.
     private static let making: [Person.Act] = Tool.allCases.map { .make($0) }
     private static let all = everything + making
@@ -192,7 +193,8 @@ struct HandsTests {
     /// and a fire is laid with both hands.
     @Test(arguments: Person.Who.allCases) func theirHandsAreAtItWhenItIsTaken(_ who: Person.Who) throws {
         let somebody = try Handy(who)
-        for act in Self.everything {
+        // A root that they plant is in the left one: see `PlantingTests`.
+        for act in Self.everything where act != .plant {
             for (away, slope) in [(0.45, 0), (Handy.usual, 0), (0.9, 0), (Handy.usual, 0.35), (Handy.usual, -0.35)] as [(Float, Float)] {
                 somebody.slope = slope
                 let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope) + SIMD3(0, act == .pull ? Pulling.right : 0, 0)
@@ -382,7 +384,7 @@ struct HandsTests {
         let limbs: [(from: String, to: String, thick: Float)] = [("R Thigh", "R Calf", 0.07), ("L Thigh", "L Calf", 0.07), ("R Calf", "R Foot", 0.05), ("L Calf", "L Foot", 0.05), ("Pelvis", "Neck", 0.10)]
         for act in Self.all {
             var closest = (off: Float.infinity, what: "")
-            let last = act == .stoke ? 0.4 : ([.lay, .clear, .pull] + Self.making).contains(act) ? Person.busy(act) + 0.8 : 0.9
+            let last = act == .stoke ? 0.4 : ([.lay, .clear, .pull, .plant] + Self.making).contains(act) ? Person.busy(act) + 0.8 : 0.9
             for look in try somebody.go(act, Handy.usual + (act == .eat ? 0.07 : 0), seconds: Self.whole(act)) where look.time > -0.4 && look.time < last {
                 for limb in limbs {
                     let a = look.joints.places[somebody.bone(limb.from)], b = look.joints.places[somebody.bone(limb.to)]
@@ -390,7 +392,7 @@ struct HandsTests {
                         let off = distance(spot, a, b) - thick
                         if off < closest.off { closest = (off, "\(act): the \(what) is \(-off) m into the \(limb.from) after \(look.time) s") }
                     }
-                    for hand in ([.stone, .pull] + Self.making + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
+                    for hand in ([.stone, .pull, .plant] + Self.making + Self.slow).contains(act) ? ["R Hand", "L Hand"] : ["R Hand"] {
                         see(look.joints.places[somebody.bone(hand)] + look.joints.turns[somebody.bone(hand)].act(SIMD3(0.07, 0, 0)), limb.thick, hand)
                     }
                     // The middle of a stone, and that is a hand's breadth inside it.

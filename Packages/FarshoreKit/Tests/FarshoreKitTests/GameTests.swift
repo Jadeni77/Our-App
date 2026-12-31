@@ -585,7 +585,7 @@ struct GameTests {
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
                                                                      (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
                                                                      (.takeMeat(4), .takeMeat(4)), (.takeWhole(.crab(1)), .takeWhole(.crab(1))), (.takeWhole(.hare(1)), .takeWhole(.hare(1))),
-                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root))]
+                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root)), (.plant, .plant)]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
@@ -595,7 +595,9 @@ struct GameTests {
                 #expect(asked.all == [asks] && game.reply == nil, "\(tap)")
             }
         }
-        for (hold, asks) in [(ContextualAction.buildShelter, IslandEngine.Request.buildShelter), (.takeLog(id), .takeLog(id))] {
+        // One that is not ripe comes out of the ground as every other one does, only not with a tap.
+        let young = ForagePoint(id: -7, x: 0, z: 0, kind: .crop(isRipe: false))
+        for (hold, asks) in [(ContextualAction.buildShelter, IslandEngine.Request.buildShelter), (.takeLog(id), .takeLog(id)), (.uproot(young), .take(young))] {
             for tap in [nil, ContextualAction.putDown] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer)
                 game.lean(on: offer)

@@ -107,7 +107,10 @@ struct ActionButton: View {
         // Nobody who is about to make an axe has to be told of a fire that they have too little for.
         if offer.tap != nil, !carried.covers(held.price) { return nil }
         if offer.tap != nil { return ("farshore.action.\(held.name).hold", isDown || reply == .hold) }
-        return isDown ? ("farshore.action.hold", true) : nil
+        if isDown { return ("farshore.action.hold", true) }
+        // Why it takes more than a tap.
+        if case .uproot = held { return ("farshore.unripe", false) }
+        return nil
     }
 }
 
@@ -170,6 +173,8 @@ extension ContextualAction {
         case .getUp: return "getUp"
         case .dig: return "dig"
         case .level: return "level"
+        case .plant: return "plant"
+        case .uproot: return "pullUp"
         }
     }
 }
@@ -362,6 +367,8 @@ struct ActionGlyph: View {
         case .make(.spear): SpearAcross()
         case .make(.spade), .dig: SpadeAcross()
         case .level: SpadeOnALine()
+        case .plant: RootInTheEarth()
+        case .uproot: RootWithLeaves()
         case .cutDown: FallingTree()
         case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
         case .lift: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).rotationEffect(.degrees(-22))

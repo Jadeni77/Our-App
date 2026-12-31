@@ -135,6 +135,90 @@ struct ForageNodesTests {
         for (over, _) in try vine(nodes, on: terrain) { #expect(over.min()! > -0.06 && over.max()! < 0.42, "\(over.min()!) to \(over.max()!)") }
     }
 
+    // MARK: - What they have planted
+
+    private static let morning = Date(timeIntervalSinceReferenceDate: 800_000_000)
+    private static func crop(_ x: Int, hours: Double = 0) -> Crop { Crop(CellIndex(x: x, z: 30), plantedAt: morning.addingTimeInterval(-hours * 3600)) }
+    /// Nothing but what they have planted.
+    private func bed(on terrain: Terrain = Ground.flat()) throws -> ForageNodes { ForageNodes(points: [], on: terrain, props: try #require(Props(terrain: terrain, in: .module))) }
+    /// How high that one is over the ground, and how far it gets from where its root is. Nothing at all if it is not there or not to be seen.
+    private func size(_ crop: Crop, _ nodes: ForageNodes, on terrain: Terrain = Ground.flat()) -> (high: Float, wide: Float)? {
+        let foot = SIMD2<Float>(crop.spot)
+        guard let node = nodes.childNodes.first(where: { !$0.isHidden && simd_distance(SIMD2($0.simdPosition.x, $0.simdPosition.z), foot) < 0.01 }), let points = node.geometry?.sources(for: .vertex).first?.places, !points.isEmpty else { return nil }
+        let over = points.map { $0 + node.simdPosition }.map { $0.y - Float(terrain.height(atX: Double($0.x), z: Double($0.z))) }
+        return (over.max()!, points.map { hypot($0.x, $0.z) }.max()!)
+    }
+
+    /// **What they plant is there at once, small, and larger every time that they come by.** When it is ripe it is as large as those that grow wild.
+    @Test func whatTheyPlantGrows() throws {
+        let nodes = try bed(), crop = Self.crop(20)
+        var sizes: [(high: Float, wide: Float)] = []
+        for hours in [0.0, 12, 24, 36] {
+            nodes.tend([crop], now: Self.morning.addingTimeInterval(hours * 3600))
+            sizes.append(try #require(size(crop, nodes), "after \(hours) h"))
+        }
+        #expect(nodes.childNodes.count == 1)
+        #expect(sizes[0].high > 0.06 && (0.08...0.4).contains(sizes[0].wide), "\(sizes)")
+        #expect(zip(sizes, sizes.dropFirst()).allSatisfy { $0.wide + 0.05 < $1.wide }, "\(sizes)")
+        #expect((0.6...1.2).contains(sizes[3].wide) && sizes[3].high < 0.42, "\(sizes)")
+        let id = CropRules.name(of: crop.cell)
+        #expect(nodes.plant(id)?.roots == 3)
+        // From one minute to the next nobody makes it anew.
+        let was = nodes.childNodes[0].geometry
+        nodes.tend([crop], now: Self.morning.addingTimeInterval(37 * 3600))
+        #expect(nodes.childNodes[0].geometry === was)
+    }
+
+    /// In the morning all of them have grown. **It is one of them in each picture**, for to make one takes a moment. What is new is there at once.
+    @Test func theyGrowOneAfterTheOther() throws {
+        let nodes = try bed(), crops = (20..<26).map { Self.crop($0) }, later = Self.morning.addingTimeInterval(20 * 3600)
+        nodes.tend(crops, now: Self.morning)
+        #expect(crops.allSatisfy { size($0, nodes) != nil })
+        var grown: [Int] = []
+        for _ in 0..<8 {
+            let was = nodes.childNodes.map { $0.geometry.map(ObjectIdentifier.init) }
+            nodes.tend(crops, now: later)
+            grown.append(zip(was, nodes.childNodes.map { $0.geometry.map(ObjectIdentifier.init) }).filter { $0 != $1 }.count)
+        }
+        #expect(grown == [1, 1, 1, 1, 1, 1, 0, 0])
+    }
+
+    /// One that nobody's hands have put into the ground yet is not to be seen, and one that somebody has pulled up is there until they have. After that it is gone.
+    @Test func itComesAndGoesWithTheirHands() throws {
+        let nodes = try bed(), crop = Self.crop(20), other = Self.crop(22, hours: 20), id = CropRules.name(of: crop.cell)
+        nodes.tend([crop, other], now: Self.morning, unset: [id])
+        #expect(size(crop, nodes) == nil && size(other, nodes) != nil)
+        nodes.tend([crop, other], now: Self.morning)
+        #expect(size(crop, nodes) != nil)
+        nodes.tend([other], now: Self.morning, unreached: [id])
+        #expect(size(crop, nodes) != nil && nodes.plant(id) != nil)
+        nodes.tend([other], now: Self.morning)
+        #expect(size(crop, nodes) == nil && nodes.plant(id) == nil && nodes.childNodes.count == 1)
+        // The next one in that place is another one, and as small as they are when they are new.
+        let next = Crop(crop.cell, plantedAt: Self.morning.addingTimeInterval(60))
+        nodes.tend([other, next], now: next.plantedAt)
+        let new = try #require(size(next, nodes)), seed = Plant(crop, at: Self.morning).seed
+        #expect(new.wide < 0.4 && nodes.plant(id)?.seed != seed)
+    }
+
+    /// **It is on the ground, whatever they do to that**: in the same picture if it is the ground that it stands on, and otherwise soon. Its leaves lie over what is dug beside it.
+    @Test(arguments: [0.1, 0.8]) func whatTheyPlantGoesDownWithTheGround(aside: Double) throws {
+        var terrain = Ground.flat()
+        let nodes = try bed(on: terrain), crop = Self.crop(20, hours: 40)
+        nodes.tend([crop], now: Self.morning)
+        terrain.dig(crop.spot + SIMD2(aside, 0), deep: 0.35)
+        nodes.terrain = terrain
+        nodes.hasChanged(at: Set(terrain.earth.plots.keys))
+        func low() throws -> Float {
+            let node = try #require(nodes.childNodes.first), points = try #require(node.geometry?.sources(for: .vertex).first).places.map { $0 + node.simdPosition }
+            return points.map { $0.y - Float(terrain.height(atX: Double($0.x), z: Double($0.z))) }.max()!
+        }
+        let atOnce = try low()
+        for _ in 0..<2 { nodes.tend([crop], now: Self.morning) }
+        let soon = try low()
+        #expect((atOnce < 0.42 || aside > 0.2) && soon < 0.42, "\(atOnce) and then \(soon) m over the ground")
+    }
+
     /// Two hundred of them are lying about, and nobody can tell one from the sand from across
     /// the island. Those are not drawn at all.
     @Test func nothingThatSmallIsDrawnFromFarOff() throws {

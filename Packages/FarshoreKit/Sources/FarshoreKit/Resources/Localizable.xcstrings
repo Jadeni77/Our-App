@@ -190,6 +190,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拔番薯" } }
       }
     },
+    "farshore.action.plant" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Plant sweet potato" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "种红薯" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "種番薯" } }
+      }
+    },
     "farshore.action.roast" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Roast and eat" } },
@@ -437,9 +444,9 @@
     },
     "farshore.need.root.first" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "When you're hungry, you can roast a sweet potato at a burning fire." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "饿了的时候，可以在燃烧的火堆旁烤红薯吃。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "餓了的時候，可以在燃燒的火堆旁烤番薯吃。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When you're hungry, you can roast a sweet potato at a burning fire. Plant one in dug earth, and after a day and a half in real time you can pull up three." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "饿了的时候，可以在燃烧的火堆旁烤红薯吃。也可以种在挖开的土里，现实时间过一天半，就能收三个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "餓了的時候，可以在燃燒的火堆旁烤番薯吃。也可以種在挖開的土裡，現實時間過一天半，就能收三個。" } }
       }
     },
     "farshore.need.shelter.first" : {
@@ -1088,9 +1095,9 @@
     },
     "farshore.guide.root" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sweet potatoes grow wild on open ground. Look for heart-shaped leaves low on the ground and tap the button to pull one up. When you're hungry, roast it at a burning fire." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开阔的地方长着野生的红薯，藤蔓贴着地面，叶子是心形的。走到旁边点一下按钮就能拔起来。饿了的时候，可以在燃烧的火堆旁烤着吃。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開闊的地方長著野生的番薯，藤蔓貼著地面，葉子是心形的。走到旁邊點一下按鈕就能拔起來。餓了的時候，可以在燃燒的火堆旁烤著吃。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sweet potatoes grow wild on open ground. Look for heart-shaped leaves low on the ground and tap the button to pull one up. When you're hungry, roast it at a burning fire. To grow your own, level some ground with a spade and plant one there. It takes a day and a half in real time, also while you're not playing, and then you can pull up three." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开阔的地方长着野生的红薯，藤蔓贴着地面，叶子是心形的。走到旁边点一下按钮就能拔起来。饿了的时候，可以在燃烧的火堆旁烤着吃。想自己种，就用铲子平整一块地，把红薯种下去。现实时间过一天半，不玩的时候也在长，到时候能收三个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開闊的地方長著野生的番薯，藤蔓貼著地面，葉子是心形的。走到旁邊點一下按鈕就能拔起來。餓了的時候，可以在燃燒的火堆旁烤著吃。想自己種，就用鏟子平整一塊地，把番薯種下去。現實時間過一天半，不玩的時候也在長，到時候能收三個。" } }
       }
     },
     "farshore.guide.logs" : {
@@ -1161,6 +1168,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按" } }
+      }
+    },
+    "farshore.unripe" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not ready yet" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "还没长好" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "還沒長好" } }
       }
     },
     "farshore.moment.first" : {

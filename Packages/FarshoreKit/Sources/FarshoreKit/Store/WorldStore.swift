@@ -420,6 +420,43 @@ public final class WorldStore {
         return Earthwork(latest.mapValues(\.plot))
     }
 
+    // MARK: - What is planted
+
+    /// One of those is in the ground there, and what they put in is gone. One save: there is no plant for nothing, and nobody loses anything for no plant.
+    public func plant(_ crop: Crop, worldID: UUID, now: Date) throws {
+        let rows = try self.rows(of: crop.cell, worldID: worldID)
+        if rows.isEmpty { context.insert(FarshoreCrop(worldID: worldID, crop: crop, updatedAt: now)) }
+        // Whatever was there before is over with that.
+        for row in rows { (row.kind, row.plantedAt, row.pulledAt, row.updatedAt) = (Supply.root.rawValue, crop.plantedAt, nil, now) }
+        write(spent: CropRules.price, worldID: worldID, now: now)
+        try commit()
+    }
+
+    /// And that one is out of it again, for so much. The same if two phones both do it: what comes of it is counted once.
+    public func pullUp(_ crop: Crop, for stock: Stock, worldID: UUID, now: Date) throws {
+        for row in try rows(of: crop.cell, worldID: worldID) { (row.pulledAt, row.updatedAt) = (now, now) }
+        let id = FarshoreGather.harvestID(from: FarshoreCrop.derivedID(of: crop.cell, worldID: worldID), plantedAt: crop.plantedAt)
+        context.insert(FarshoreGather(id: id, worldID: worldID, supply: .root, amount: stock.root, createdAt: now))
+        try commit()
+    }
+
+    /// All that stands in the ground, one in a square metre. A record that makes no sense counts for nothing.
+    /// - Parameter far: how many square metres the island is long each way.
+    public func crops(worldID: UUID, within far: Int) throws -> [Crop] {
+        var latest: [CellIndex: FarshoreCrop] = [:]
+        for row in try context.fetch(FetchDescriptor<FarshoreCrop>(predicate: #Predicate { $0.worldID == worldID })) {
+            let cell = CellIndex(x: row.cellX, z: row.cellZ)
+            guard row.kind == Supply.root.rawValue, min(cell.x, cell.z) >= 0, max(cell.x, cell.z) < far, latest[cell].map({ row.isLater(than: $0) }) != false else { continue }
+            latest[cell] = row
+        }
+        return latest.filter { $0.value.pulledAt == nil }.map { Crop($0.key, plantedAt: $0.value.plantedAt) }.sorted { ($0.cell.x, $0.cell.z) < ($1.cell.x, $1.cell.z) }
+    }
+
+    private func rows(of cell: CellIndex, worldID: UUID) throws -> [FarshoreCrop] {
+        let id = FarshoreCrop.derivedID(of: cell, worldID: worldID)
+        return try context.fetch(FetchDescriptor<FarshoreCrop>(predicate: #Predicate { $0.id == id }))
+    }
+
     // MARK: - Taking down
 
     /// Tombstones, never deletes.
@@ -497,6 +534,15 @@ private extension FarshoreTerrainEdit {
     /// every phone.
     func isLater(than other: FarshoreTerrainEdit) -> Bool {
         updatedAt != other.updatedAt ? updatedAt > other.updatedAt : other.points.lexicographicallyPrecedes(points)
+    }
+}
+
+private extension FarshoreCrop {
+    /// Of two at the same moment the one that stands there counts, and of two that do the older one: what somebody has can be seen, and not what somebody else took.
+    func isLater(than other: FarshoreCrop) -> Bool {
+        if updatedAt != other.updatedAt { return updatedAt > other.updatedAt }
+        if (pulledAt == nil) != (other.pulledAt == nil) { return pulledAt == nil }
+        return plantedAt < other.plantedAt
     }
 }
 

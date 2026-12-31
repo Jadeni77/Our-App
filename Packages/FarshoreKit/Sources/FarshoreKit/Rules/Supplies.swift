@@ -70,7 +70,10 @@ public enum PackRules {
     /// Of each. Enough wood for a night by the fire and half of another.
     public static let most = 8
 
-    public static func hasRoom(for supply: Supply, beside carried: Stock) -> Bool { carried[supply] < most }
+    public static func hasRoom(for supply: Supply, beside carried: Stock) -> Bool { hasRoom(for: .one(supply), beside: carried) }
+
+    /// Whether there is room for all of that. Nobody pulls something up to leave half of it there.
+    static func hasRoom(for stock: Stock, beside carried: Stock) -> Bool { Supply.allCases.allSatisfy { stock[$0] == 0 || carried[$0] + stock[$0] <= most } }
 }
 
 /// What there is to be had from a deer.

@@ -11,8 +11,8 @@ import simd
 /// Both are made to lie against something, a back or the ground: that is at z = 0, and they
 /// rise from it toward −z. The bundle lies along y, and the sack hangs from its neck, down y.
 final class PackKit {
-    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial, meat: SCNMaterial, root: SCNMaterial
-    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth, meat, root] }
+    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial, meat: SCNMaterial, root: SCNMaterial, raw: SCNMaterial
+    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth, meat, root, raw] }
 
     /// What it is carried in.
     enum Load: CaseIterable {
@@ -45,8 +45,8 @@ final class PackKit {
         handle = props.carried(.handle)
         stone = props.carried(.stone)
         cloth = Self.sacking(in: bundle)
-        (meat, root) = (props.roast(), props.root())
-        roots = MeshPack(named: "root", in: bundle)?.mesh("root").map(Spit.roots) ?? []
+        (meat, root, raw) = (props.roast(), props.root(), props.root())
+        whole = MeshPack(named: "root", in: bundle)?.mesh("root")
     }
 
     /// What sacks and straps are made of. One for everything that is lit in the same way.
@@ -100,14 +100,21 @@ final class PackKit {
         stick.materials = [handle]
         return stick
     }()
-    private(set) lazy var pieces: [Supply: [SCNGeometry]] = [.meat: (Spit.pieces, meat), .root: (roots, root)].mapValues { (all: [MeshPack.Mesh], paint: SCNMaterial) in
+    private(set) lazy var pieces: [Supply: [SCNGeometry]] = [.meat: (Spit.pieces, meat), .root: (whole.map(Spit.roots) ?? [], root)].mapValues { (all: [MeshPack.Mesh], paint: SCNMaterial) in
         all.map {
             let piece = $0.geometry()
             piece.materials = [paint]
             return piece
         }
     }
-    private let roots: [MeshPack.Mesh]
+    /// A root as it comes out of the sack for somebody who plants it, and how far it goes each way from its middle. What the fire has done to the last one is
+    /// not to be seen on it.
+    private(set) lazy var tuber: (shape: SCNGeometry, half: SIMD3<Float>)? = whole.map { whole in
+        let shape = whole.geometry()
+        shape.materials = [raw]
+        return (shape, whole.points.reduce(.zero) { simd_max($0, simd_abs($1)) })
+    }
+    private let whole: MeshPack.Mesh?
 
     /// Where every point is of a bundle of so many, for what lies on it.
     static func points(_ count: Int) -> [SIMD3<Float>] { count > 0 ? bundles[min(count, Load.bundle.most) - 1].flatMap(\.points) : [] }

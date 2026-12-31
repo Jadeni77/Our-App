@@ -9,9 +9,9 @@ struct MarksTests {
     private let fire = FirePosition(id: UUID(), x: 30, z: 40), bundle = SIMD2(100.0, 200)
 
     /// Long enough for what comes to have come and what goes to have gone.
-    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, level: SIMD2<Double>? = nil, from eye: SIMD3<Float> = .zero) {
+    private func show(_ offer: Offer, tree: IslandThing? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: SIMD2<Double>? = nil, bed: SIMD2<Double>? = nil, spear: SIMD3<Double>? = nil, isHolding: Bool = false, level: SIMD2<Double>? = nil, from eye: SIMD3<Float> = .zero) {
         for frame in 0..<90 {
-            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, whole: whole, spear: spear, isHolding: isHolding, level: level, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
+            marks.show(offer, at: nowhere, fires: [fire], tree: tree, dropped: dropped, prey: prey, whole: whole, bed: bed, spear: spear, isHolding: isHolding, level: level, eye: eye, seconds: Double(frame) / 30, dt: 1.0 / 30) { x, _ in x / 10 }
         }
     }
 
@@ -34,6 +34,18 @@ struct MarksTests {
         // They are at it. There is no need to say which.
         show(Offer(tap: .stop), tree: tree)
         #expect(marks.glint.opacity < 0.01)
+    }
+
+    /// Where a sweet potato would go into the ground, close over that: one place in dug earth looks like the next. And over one that is not ripe, though it takes
+    /// more than a tap.
+    @Test func theGlintIsWhereSomethingWouldGrow() {
+        show(Offer(tap: .plant), bed: SIMD2(20, 30))
+        #expect(isOver(marks.glint, 20, 30) && marks.glint.simdPosition.y - 2 < 0.4)
+        show(Offer(hold: .uproot(ForagePoint(id: -5, x: 24, z: 30, kind: .crop(isRipe: false)))))
+        #expect(isOver(marks.glint, 24, 30))
+        let young = marks.glint.simdPosition.y - 2.4
+        show(Offer(tap: .take(ForagePoint(id: -5, x: 24, z: 30, kind: .crop(isRipe: true)))))
+        #expect(isOver(marks.glint, 24, 30) && marks.glint.simdPosition.y - 2.4 > young + 0.1)
     }
 
     /// Nobody needs telling where a fire is that burns.

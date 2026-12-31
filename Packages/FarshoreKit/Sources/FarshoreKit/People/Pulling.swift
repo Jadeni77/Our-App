@@ -46,6 +46,9 @@ enum Pulling {
         SIMD2(now >= 0 && now < flung ? 1 : 0, now >= 0 && now < up || now >= root && now < seconds ? 1 : 0)
     }
 
+    /// How much of the earth that was heaped up over it has gone down when so much of it is done, both from 0 to 1.
+    static func broken(by share: Double) -> Double { simd_smoothstep(gives, up, share * seconds) }
+
     /// How much of them looks at it, 0 to 1.
     static func look(at now: Double) -> Float { Float(simd_smoothstep(-0.3, 0.2, now) * (1 - simd_smoothstep(off, flung, now))) }
 }
