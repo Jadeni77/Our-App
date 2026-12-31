@@ -116,19 +116,42 @@ final class Logs: SCNNode, Grounded {
 
     /// Somebody has it now.
     private func take(_ name: LogName, _ obstacles: inout Obstacles) {
-        guard let i = there.firstIndex(where: { $0.log.name == name }) else { return }
-        (theirs, source, goal, speed) = (there.remove(at: i), nil, nil, .zero)
+        guard let it = clear(name, among: &obstacles) else { return }
+        (theirs, source, goal, speed) = (it, nil, nil, .zero)
+    }
+
+    /// That one does not lie there any more.
+    func clear(_ name: LogName, among obstacles: inout Obstacles) -> (log: Log, node: SCNNode)? {
+        guard let i = there.firstIndex(where: { $0.log.name == name }) else { return nil }
+        let it = there.remove(at: i)
         lying.removeAll { $0.name == name }
-        for piece in theirs!.log.pieces {
+        for piece in it.log.pieces {
             // It is one or the other.
             if let i = coming.firstIndex(where: { $0.of == name && $0.piece == piece }) { coming.remove(at: i) } else { obstacles.remove(piece) }
         }
+        return it
     }
 
     /// And that one out of a shelter.
     func take(_ log: Log, _ node: SCNNode, from built: Built) {
         addChildNode(node)
         (theirs, source, goal, speed) = ((log, node), built, nil, .zero)
+    }
+
+    /// None is on its way from somebody's shoulder to anywhere.
+    var isAtRest: Bool { goal == nil && falling == nil }
+
+    /// Somebody else has put the one that they have there, or into that shelter: that is where it is if they do not get anywhere with it.
+    func belongs(at place: FelledTree.Log) {
+        guard let log = theirs?.log else { return }
+        theirs!.log = log.moved(to: place, on: terrain)
+        source = nil
+    }
+    func belongs(in shelter: Built) { source = shelter }
+    /// Or it is not to be had any more.
+    func lose() -> (log: Log, node: SCNNode)? {
+        defer { (theirs, source) = (nil, nil) }
+        return theirs
     }
 
     /// That is where it goes. On the ground it is as good as there: whatever happens now, it lies there in the end.

@@ -226,7 +226,7 @@ public struct Shelter: Equatable, Sendable {
 public struct BuiltShelter: Equatable, Sendable {
     public let id: UUID, place: Shelter.Place
     /// In the order in which they were put there.
-    public let logs: [Log]
+    public internal(set) var logs: [Log]
     /// When somebody was at it last.
     public let used: Date
 

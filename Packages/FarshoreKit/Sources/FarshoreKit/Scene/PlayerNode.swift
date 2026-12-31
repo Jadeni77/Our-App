@@ -249,6 +249,8 @@ public final class PlayerNode: SCNNode {
         log!.carrying.aim(seat.kind, own * seat.lie, on: simd_make_float3(own * SIMD4(seat.on, 1)))
     }
     func keepLog() { errands.removeAll { $0.haul != nil } }
+    /// There is nothing on it any more: see `Woodcutting.catchUp`.
+    func loseLog() { (log, seat) = (nil, nil) }
 
     /// Where they would come to a stop if they were to now.
     var halt: SIMD2<Double> { SIMD2(worldX, worldZ) + velocity * (LocomotionRules.answering / nimble) }

@@ -269,12 +269,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         return all.compactMap { $0 }
     }
     /// The ground is like that from now on, for all of them. Only in the loop: they are all drawn from there.
-    func reshape(to earth: Earthwork) {
+    /// - Returns: where it was not before.
+    @discardableResult func reshape(to earth: Earthwork) -> Set<CellIndex> {
         let cells = earth.changed(from: terrain.earth)
-        guard !cells.isEmpty else { return }
+        guard !cells.isEmpty else { return [] }
         terrain.earth = earth
         for one in grounded { one.terrain = terrain }
         for one in grounded { one.hasChanged(at: cells) }
+        return cells
     }
 
     /// Where fires are kept — the store and the world they are kept under,
@@ -288,7 +290,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// `PlacementRules.homeFire` is `fires.first`, and "you wake at your camp"
     /// holds only because `WorldStore.livePlacements` guarantees oldest-first —
     /// so nothing between the store and `driver` may sort, reverse, or pass them
-    /// through a `Set`. (`read` does drop the extra copies of a fire two devices
+    /// through a `Set`. (`Survey.fires` does drop the extra copies of a fire two devices
     /// both wrote, and only drops: what is left keeps the order it came in.)
     ///
     /// A copy of what the store last said, so the rules and the button can be
@@ -362,11 +364,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let forage = food + loose.map(\.point) + wild, trees = FellingRules.trees(among: grown, besides: food)
         self.forage = forage
         yields = forage.map { SIMD2($0.x, $0.z) }
-        crops = Self.crops(kept, on: island)
+        let survey = Self.survey(kept, among: trees, on: island)
+        crops = survey?.crops ?? []
         // All of that is worked out from the island as it always was. From here on it is as somebody has left it.
         var changed = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
         // The earth over what they have planted is not in that: see `bare`.
-        changed.earth = crops.reduce(Self.earth(kept, on: island)) { CropRules.heaped($0, over: $1.cell) }
+        changed.earth = survey?.ground ?? Earthwork()
         let terrain = changed
         self.terrain = terrain
         let cover = isDressed || sound != nil ? GroundCover.load(for: terrain, from: .module) : nil
@@ -380,7 +383,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // would run against a fire that may have been put out in an earlier
         // session — the player warm beside a fire the picture does not show, or
         // cold beside one it does.
-        let fires = Self.openingFires(terrain: terrain, kept: kept)
+        let fires = Self.openingFires(survey, terrain: terrain, kept: kept)
         self.fires = fires
         let paint = isDressed ? IslandLook.groundMaterial(for: terrain, in: .module) : SCNMaterial()
         atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: paint, in: .module)
@@ -407,9 +410,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let props, let greenery { woodcutting = Woodcutting(trees, props, among: greenery, on: terrain) } else { woodcutting = nil }
         // What was cut down before. What there is to be had on the island was worked out as if every tree still
         // stood: a berry bush does not go somewhere else because of one.
-        let built = Self.built(kept, among: trees), used = Dictionary(built.map { ($0.id, $0.used) }, uniquingKeysWith: max), sleepsIn = Self.bed(kept)
+        let used = survey?.used ?? [:], sleepsIn = survey?.bed
         var home = Home.among([], bed: sleepsIn, used: used, fires: fires, on: terrain)
-        woodcutting?.lay(Self.felled(kept, among: trees), built, near: { shelters in
+        woodcutting?.lay(survey?.felled ?? [], survey?.built ?? [], near: { shelters in
             home = Home.among(shelters, bed: sleepsIn, used: used, fires: fires, on: terrain)
             return home.spot
         }, among: &obstacles)
@@ -490,6 +493,82 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // Before there is a frame, because the shaders are made ready before
         // there is one, and a shader with a gap in it is an error in the log.
         light(cinema.hour ?? 0, seen, seconds: 0, dt: 0, spent: 0)
+    }
+
+    // MARK: - What somebody else has done
+
+    /// News from the other phone. **They are written down at once, and to be seen as soon as nobody has their hands at anything**: see `catchUp`. If they cannot be written down it is as if they had not come.
+    ///
+    /// May be called on any thread. Behind a page of the menu there are no pictures, so whoever brings them does not wait for one: only for the one that is being made just then.
+    func hear(_ news: [SharedRecord]) throws {
+        picture.lock()
+        defer { picture.unlock() }
+        guard let kept, try kept.store.take(in: news) else { return }
+        edition += 1
+        isBehind = true
+    }
+    /// Held for as long as a picture takes: the store is for one at a time.
+    private let picture = OSAllocatedUnfairLock()
+    /// Whether something is written down that is not to be seen yet.
+    private(set) var isBehind = false
+    /// How often something was written down since the island was opened, and how often it was when it was looked through last.
+    private var edition = 0, looked = -1
+    /// What was found then, and what is left of the trees that nobody here has cut down.
+    private let found = OSAllocatedUnfairLock<(edition: Int, survey: Survey, fresh: [TimberNodes.Remains])?>(uncheckedState: nil)
+    private let desk = DispatchQueue(label: "farshore.news", qos: .utility)
+
+    /// Whether nobody has their hands at anything, and nothing is on its way that they have had them at. They may be walking, and with a log on their shoulder.
+    private var isAtRest: Bool {
+        framesDrawn > Self.framesUnseen && cinema.isThere && night == nil && blink == nil && player.errands.isEmpty && (!player.isHauling || player.shouldered != nil)
+            && mounds.isEmpty && !spadework.isAtWork && woodcutting?.isAtRest != false
+    }
+
+    /// The island as it is written down, if somebody else has changed anything about that. **Nothing changes under anybody's hands,** and all of it does from one picture to the next.
+    ///
+    /// To look all of that through takes longer than there is for a picture, so it is done beside the loop. If something has been written down in the meantime it is looked through once more.
+    private func catchUp(_ now: Date) {
+        guard isBehind, isAtRest, let kept else { return }
+        guard looked == edition else { return look(through: kept, now) }
+        guard let (_, survey, fresh) = found.withLockUnchecked({ $0?.edition == edition ? $0 : nil }) else { return }
+        // Nobody begins on an island without a fire: see `openingFires`.
+        if survey.fires.isEmpty, !cinema.isPlaying, written("the spawn fire", { try $0.lightTheFirstFire(at: SIMD2(terrain.landing.x, terrain.landing.z), worldID: $1, now: now) }) { return }
+        // Whoever stands where there is a fire now has to go on first. They would be thrown out of it.
+        guard !cinema.isPlaying || !survey.fires.contains(where: { fire in !fires.contains(fire) && hypot(fire.x - player.worldX, fire.z - player.worldZ) < FireKit.radius + Obstacles.body }) else { return }
+        found.withLockUnchecked { $0 = nil }
+        isBehind = false
+        crops = survey.crops
+        let dug = reshape(to: survey.ground)
+        woodcutting?.catchUp(survey.felled, survey.built, with: fresh, dug: dug, for: player, among: &obstacles)
+        burn(survey.fires)
+        (used, sleepsIn, sited, spaded) = (survey.used, survey.bed, nil, nil)
+        // They have been told where they will wake up, or it is what the title shows.
+        guard isDown || !cinema.isPlaying else { return }
+        let was = home
+        findHome()
+        guard !cinema.isPlaying else { return }
+        woodcutting?.settle(among: &obstacles)
+        guard home != was || !obstacles.isClear(x: player.worldX, z: player.worldZ, radius: Obstacles.body - 0.02) else { return }
+        outlook = lookOut()
+        settleIn(heading: outlook)
+    }
+
+    private func look(through kept: (store: WorldStore, worldID: UUID), _ now: Date) {
+        // What lies somewhere and could not be written down is written down now or not at all: from here on it is where the store says.
+        unwritten.removeAll { log in written("where a log is") { try $0.move(log.name, to: log.place, worldID: $1, now: now) } }
+        unwritten = []
+        looked = edition
+        let known = woodcutting?.known
+        desk.async { [self, terrain, edition] in
+            do {
+                let survey = try Survey(kept.store.beside(), kept.worldID, among: woodcutting.map { Array($0.grown.keys) } ?? [], within: Int(terrain.extent))
+                var ground = terrain
+                ground.earth = survey.ground
+                let fresh = known.flatMap { woodcutting?.remains(of: survey.felled, survey.built, besides: $0, on: ground) } ?? []
+                found.withLockUnchecked { $0 = (edition, survey, fresh) }
+            } catch {
+                Self.log.error("could not look through what somebody else has done: \(error.localizedDescription)")
+            }
+        }
     }
 
     // MARK: - Who you are
@@ -614,31 +693,6 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         Outlook.best(from: home, on: terrain, among: obstacles, plants: plants + bent + (woodcutting?.trees.map(\.thing) ?? []))
     }
 
-    /// The fires that the store says are live, oldest first — or `nil` when
-    /// there is no store or it cannot be read, which callers must not mistake
-    /// for "there is none". Position zero is home.
-    ///
-    /// As plain values: a fetched model is only good while its context is, and
-    /// the context behind this store is the render loop's alone.
-    ///
-    /// **One placement per id, because the store may hold two rows for
-    /// one.** Two devices that each wrote the spawn fire before syncing
-    /// leave both rows behind, and CloudKit cannot be told they are the
-    /// same. This is the one read the cap, the button, the warmth, the
-    /// nodes and the "is a fire burning?" question all go through, so
-    /// collapsing here is what makes them agree on how many fires there
-    /// are — see `WorldStore.collapsingDuplicates` for which copy is kept.
-    private static func read(_ kept: (store: WorldStore, worldID: UUID)?) -> [FirePosition]? {
-        guard let kept else { return nil }
-        do {
-            let rows = try kept.store.livePlacements(worldID: kept.worldID, of: [.campfire])
-            return WorldStore.collapsingDuplicates(rows).map { FirePosition(id: $0.id, x: $0.x, z: $0.z) }
-        } catch {
-            log.error("could not read the world's placements: \(error.localizedDescription)")
-            return nil
-        }
-    }
-
     /// Everything they have gathered and not used. Read once: from then on the driver counts
     /// along with what is written down. If it cannot be read they have nothing **for now**, and
     /// nothing is lost by that: it is still in the store, and nothing is ever written there but
@@ -669,47 +723,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
     }
 
-    /// What somebody has done to the ground. If that cannot be read it is as if nobody ever had, for now.
-    private static func earth(_ kept: (store: WorldStore, worldID: UUID)?, on island: Terrain) -> Earthwork {
-        guard let kept else { return Earthwork() }
-        do { return try kept.store.earth(worldID: kept.worldID, within: Int(island.extent)) } catch {
-            log.error("could not read where somebody has dug: \(error.localizedDescription)")
-            return Earthwork()
-        }
-    }
-
-    /// What somebody has planted. If that cannot be read there is nothing for now.
-    private static func crops(_ kept: (store: WorldStore, worldID: UUID)?, on island: Terrain) -> [Crop] {
-        guard let kept else { return [] }
-        do { return try kept.store.crops(worldID: kept.worldID, within: Int(island.extent)) } catch {
-            log.error("could not read what somebody has planted: \(error.localizedDescription)")
-            return []
-        }
-    }
-
-    /// Which of the trees are gone. If that cannot be read all of them stand.
-    private static func felled(_ kept: (store: WorldStore, worldID: UUID)?, among trees: [Tree]) -> [FelledTree] {
-        guard let kept else { return [] }
-        do { return try kept.store.felled(among: trees.lazy.map(\.name), worldID: kept.worldID) } catch {
-            log.error("could not read which trees were cut down: \(error.localizedDescription)")
-            return []
-        }
-    }
-
-    /// What was built of them. If that cannot be read there is none for now.
-    private static func built(_ kept: (store: WorldStore, worldID: UUID)?, among trees: [Tree]) -> [BuiltShelter] {
-        guard let kept else { return [] }
-        do { return try kept.store.shelters(among: trees.lazy.map(\.name), worldID: kept.worldID) } catch {
-            log.error("could not read which shelters there are: \(error.localizedDescription)")
-            return []
-        }
-    }
-
-    /// Which of those they sleep in. If that cannot be read they have no bed of their own for now.
-    private static func bed(_ kept: (store: WorldStore, worldID: UUID)?) -> UUID? {
+    /// All that somebody has changed, as it is written down. If it cannot be read it is as if nobody ever had, **for now**: nothing is lost by that.
+    private static func survey(_ kept: (store: WorldStore, worldID: UUID)?, among trees: [Tree], on island: Terrain) -> Survey? {
         guard let kept else { return nil }
-        do { return try kept.store.bed(worldID: kept.worldID) } catch {
-            log.error("could not read where they sleep: \(error.localizedDescription)")
+        do { return try Survey(kept.store, kept.worldID, among: trees.map(\.name), within: Int(island.extent)) } catch {
+            log.error("could not read what there is on the island: \(error.localizedDescription)")
             return nil
         }
     }
@@ -725,6 +743,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             Self.log.error("could not save \(what): \(error.localizedDescription)")
             return false
         }
+        edition += 1
         return true
     }
 
@@ -755,19 +774,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// - **The store will not save the spawn fire.** No fire, and so no
     ///   node for one — a picture of a fire that is not in the store is
     ///   worse than a visible gap. The next launch tries again.
-    private static func openingFires(terrain: Terrain,
+    private static func openingFires(_ survey: Survey?, terrain: Terrain,
                                      kept: (store: WorldStore, worldID: UUID)?) -> [FirePosition] {
         let landing = terrain.landing
         guard let kept else {
             return [FirePosition(id: UUID(), x: landing.x, z: landing.z)]
         }
-        guard let live = read(kept) else { return [] }
-        guard live.isEmpty else { return live }
-        do { try kept.store.lightTheFirstFire(at: SIMD2(landing.x, landing.z), worldID: kept.worldID, now: Date()) } catch {
+        guard let survey else { return [] }
+        guard survey.fires.isEmpty else { return survey.fires }
+        do {
+            try kept.store.lightTheFirstFire(at: SIMD2(landing.x, landing.z), worldID: kept.worldID, now: Date())
+            return try Survey.fires(kept.store, kept.worldID)
+        } catch {
             log.error("could not save the spawn fire: \(error.localizedDescription)")
-            return live
+            return []
         }
-        return read(kept) ?? live
     }
 
     /// Brings everything that follows the store back in line with it —
@@ -780,7 +801,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// array assignment and is not thread-safe, and this is where `step`
     /// already runs.
     private func refresh() {
-        guard let live = Self.read(kept) else { return }
+        guard let kept else { return }
+        do { burn(try Survey.fires(kept.store, kept.worldID)) } catch {
+            Self.log.error("could not read which fires there are: \(error.localizedDescription)")
+        }
+    }
+    private func burn(_ live: [FirePosition]) {
         fires = live
         obstacles.fires = Self.stones(of: fires)
         driver.setFires(fires)
@@ -1803,6 +1829,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     #endif
 
     func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        picture.lock()
+        defer { picture.unlock() }
         var inbox = self.inbox.withLock { waiting -> Inbox in
             let taken = waiting
             waiting.asked.removeAll()
@@ -1832,6 +1860,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let now = wallClock(), passed = lastSeen.map { now.timeIntervalSince($0) } ?? 0
         if passed > Self.maxFrameSeconds || passed < 0 { clock = clock.advancingStart(by: passed - dt) }
         lastSeen = now
+        catchUp(now)
 
         // Before anything else this frame. Both move the player and replace the
         // clock, and every line below wants to run against where they actually

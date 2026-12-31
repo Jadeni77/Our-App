@@ -14,6 +14,10 @@ final class Woodcutting: Grounded {
 
     /// The ones that still stand.
     private(set) var trees: [Tree]
+    /// All of them, as if nobody had ever cut one down. By their names.
+    let grown: [Int: Tree]
+    /// Where the notch was of each of the others, and what there is of its stump to walk into.
+    private var stumps: [Int: (mark: SIMD2<Double>, piece: Obstacle)] = [:]
     /// Everything there is to see of the others.
     let nodes: TimberNodes
     private let timber: Timber
@@ -30,6 +34,7 @@ final class Woodcutting: Grounded {
     init?(_ trees: [Tree], _ props: Props, among greenery: Greenery, on terrain: Terrain) {
         guard let timber = Timber(props.pack) else { return nil }
         (self.trees, self.timber, self.terrain) = (trees, timber, terrain)
+        grown = Dictionary(uniqueKeysWithValues: trees.map { ($0.name, $0) })
         nodes = TimberNodes(timber, props, among: greenery, on: terrain)
     }
 
@@ -37,22 +42,23 @@ final class Woodcutting: Grounded {
     /// seen from their home. The others are there as soon as they have been worked out.
     /// - Parameter home: where that is. It can be one of the shelters, and nobody knows whether one is done before it stands there.
     func lay(_ felled: [FelledTree], _ built: [BuiltShelter] = [], near home: ([Shelter]) -> SIMD2<Double>, among obstacles: inout Obstacles) {
-        let known = Dictionary(uniqueKeysWithValues: trees.map { ($0.name, $0) })
-        let all = felled.compactMap { felled in known[felled.tree].map { (tree: $0, felled: felled) } }, gone = Set(all.map { $0.tree.name })
+        let all = felled.compactMap { felled in grown[felled.tree].map { (tree: $0, felled: felled) } }, gone = Set(all.map { $0.tree.name })
         trees.removeAll { gone.contains($0.name) }
         nodes.clear(all.map { $0.tree })
         let parts = Set(built.flatMap(\.logs).map(\.name)), used = Set(parts.map(\.tree))
-        shelters.expect(built)
-        lay(all.filter { used.contains($0.tree.name) }, besides: parts, &obstacles)
+        let logs = Dictionary(uniqueKeysWithValues: lay(all.filter { used.contains($0.tree.name) }, besides: parts, &obstacles).map { ($0.name, $0) })
+        shelters.raise(built) { logs[$0].map { ($0, SCNNode(geometry: $0.shape)) } }
+        shelters.settle(among: &obstacles)
         let camp = home(shelters.all), others = all.filter { !used.contains($0.tree.name) }
         func isNear(_ x: Double, _ z: Double) -> Bool { hypot(x - camp.x, z - camp.y) < Self.near }
         // Its stump may be far away, and one of its logs beside their fire: they have carried it there.
         func isSeen(_ one: (tree: Tree, felled: FelledTree)) -> Bool {
             isNear(one.tree.thing.x, one.tree.thing.z) || one.felled.logs.contains { $0.map { isNear($0.x, $0.z) } == true }
         }
-        lay(others.filter(isSeen), besides: parts, &obstacles)
+        _ = lay(others.filter(isSeen), besides: parts, &obstacles)
         let far = others.filter { !isSeen($0) }
         guard !far.isEmpty else { return }
+        toCome = far.count
         yard.async { [self, terrain] in
             for each in far {
                 let remains = SCNTransaction.workedOff { nodes.remains(of: each.tree, each.felled, besides: parts, on: terrain) }
@@ -66,7 +72,8 @@ final class Woodcutting: Grounded {
     }
 
     /// All of those now, worked out side by side.
-    private func lay(_ felled: [(tree: Tree, felled: FelledTree)], besides parts: Set<LogName>, _ obstacles: inout Obstacles) {
+    /// - Returns: the logs of them that are part of a shelter.
+    private func lay(_ felled: [(tree: Tree, felled: FelledTree)], besides parts: Set<LogName>, _ obstacles: inout Obstacles) -> [Logs.Log] {
         var ready = [TimberNodes.Remains?](repeating: nil, count: felled.count)
         ready.withUnsafeMutableBufferPointer { ready in
             nonisolated(unsafe) let ready = ready
@@ -77,17 +84,100 @@ final class Woodcutting: Grounded {
             lay(remains, &obstacles)
             for piece in remains.logs.flatMap(\.pieces) { obstacles.add(piece) }
         }
+        return ready.compactMap { $0 }.flatMap(\.built)
     }
     /// Metres. From farther off there is nothing to be seen of a stump or a log, and the camera is not far from them.
     private static let near = Double(Greenery.far) + 12
     let yard = DispatchQueue(label: "farshore.yard", qos: .utility)
     private let found = OSAllocatedUnfairLock<[TimberNodes.Remains]>(uncheckedState: [])
+    /// How many of those are not there yet.
+    private var toCome = 0
 
     private func lay(_ remains: TimberNodes.Remains, _ obstacles: inout Obstacles) {
         nodes.lay(remains)
-        obstacles.remove(remains.tree.thing.obstacle)
+        isDown(remains, &obstacles)
+    }
+
+    /// It is a stump from now on. If it was one before, it is this one instead.
+    private func isDown(_ remains: TimberNodes.Remains, _ obstacles: inout Obstacles) {
+        let name = remains.tree.name
+        trees.removeAll { $0.name == name }
+        fellings[name] = nil
+        obstacles.remove(stumps[name]?.piece ?? remains.tree.thing.obstacle)
         obstacles.add(remains.stumpInTheWay)
-        shelters.handIn(remains.built).forEach { obstacles.add($0) }
+        stumps[name] = (remains.mark, remains.stumpInTheWay)
+    }
+
+    // MARK: - What somebody else has done
+
+    /// Whether none of it is on its way anywhere.
+    var isAtRest: Bool { down == nil && toCome == 0 && logs.isAtRest }
+
+    /// What there is here of the trees that are down.
+    struct Known { let marks: [Int: SIMD2<Double>], logs: Set<LogName> }
+    var known: Known { Known(marks: stumps.mapValues(\.mark), logs: Set(logs.lying.map(\.name) + shelters.logs.map(\.name) + [logs.carried?.name].compactMap { $0 })) }
+
+    /// What is left of those of them that are not down here yet, or were cut down otherwise. May be asked on any thread: it takes longer than there is for a picture.
+    func remains(of felled: [FelledTree], _ built: [BuiltShelter], besides known: Known, on terrain: Terrain) -> [TimberNodes.Remains] {
+        let parts = Set(built.flatMap(\.logs).map(\.name))
+        return felled.compactMap { one in
+            let logs = one.logs.indices.map { LogName(tree: one.tree, n: $0) }.filter { one.logs[$0.n] != nil } + parts.filter { $0.tree == one.tree }
+            guard let tree = grown[one.tree], known.marks[one.tree] != one.mark || !known.logs.isSuperset(of: logs) else { return nil }
+            return SCNTransaction.workedOff { nodes.remains(of: tree, one, besides: parts, on: terrain) }
+        }
+    }
+
+    /// Everything that there is of trees is like that from now on. Only what is not like that already is touched, and only once it is all at rest.
+    ///
+    /// **What they have on their shoulder stays theirs as long as somebody could pick it up where it is written down.** Nobody else can know that they have it. They go on with it as if they had taken it
+    /// from there. If it has burnt, or others lie on it, it is gone.
+    /// - Parameters:
+    ///   - fresh: see `remains`.
+    ///   - dug: where the ground is another one now. What lies on it is put there once more.
+    func catchUp(_ felled: [FelledTree], _ built: [BuiltShelter], with fresh: [TimberNodes.Remains], dug: Set<CellIndex>, for player: PlayerNode, among obstacles: inout Obstacles) {
+        var built = built, places: [(name: LogName, place: FelledTree.Log)] = felled.flatMap { tree in tree.logs.enumerated().compactMap { n, log in log.map { (LogName(tree: tree.tree, n: n), $0) } } }
+        let others = Set(fresh.filter { stumps[$0.tree.name]?.mark != $0.mark }.map(\.tree.name))
+        nodes.clear(fresh.map(\.tree))
+        for remains in fresh {
+            nodes.put(remains)
+            isDown(remains, &obstacles)
+        }
+        // All that is not anywhere yet, or was somewhere else.
+        var spare: [LogName: (log: Logs.Log, node: SCNNode)] = [:]
+        for log in fresh.flatMap({ $0.logs + $0.built }) { spare[log.name] = (log, SCNNode(geometry: log.shape)) }
+        func setAside(_ it: (log: Logs.Log, node: SCNNode)) {
+            // Of a tree that was cut down otherwise the logs are not the same, either.
+            if spare[it.log.name] == nil { spare[it.log.name] = it } else { it.node.removeFromParentNode() }
+        }
+
+        if let name = logs.carried?.name {
+            if !others.contains(name.tree), let i = places.firstIndex(where: { $0.name == name }) {
+                logs.belongs(at: places.remove(at: i).place)
+            } else if !others.contains(name.tree), let i = built.firstIndex(where: { $0.logs.last?.name == name }) {
+                logs.belongs(in: Logs.Built(shelter: built[i].id, place: built[i].place, isThinUp: built[i].logs.removeLast().isThinUp))
+            } else {
+                logs.lose().map(setAside)
+                player.loseLog()
+            }
+        }
+        func isDug(_ far: Double, from spot: (SIMD2<Double>) -> SIMD2<Double>) -> Bool {
+            dug.contains { cell in
+                let middle = SIMD2(Double(cell.x) + 0.5, Double(cell.z) + 0.5)
+                return simd_distance(spot(middle), middle) < far
+            }
+        }
+        shelters.takeApart(to: built, isOther: { shelter, log in others.contains(log.tree) || isDug(1, from: shelter.nearest) }, among: &obstacles).forEach(setAside)
+        let there = Dictionary(uniqueKeysWithValues: places.map { ($0.name, $0.place) })
+        for log in logs.lying where there[log.name] != log.place || others.contains(log.name.tree) || isDug(log.thick + 1, from: log.nearest) { logs.clear(log.name, among: &obstacles).map(setAside) }
+
+        shelters.raise(built) { spare.removeValue(forKey: $0) }
+        for (name, place) in places where logs[name] == nil {
+            guard let (log, node) = spare.removeValue(forKey: name) else { continue }
+            let it = log.moved(to: place, on: terrain)
+            logs.lay(it, node)
+            logs.block(it)
+        }
+        for (_, node) in spare.values { node.removeFromParentNode() }
     }
 
     /// They are to cut that one down, or to go on with it.
@@ -269,6 +359,7 @@ final class Woodcutting: Grounded {
         }
         // One of those from another day. For more there may not be time in one picture.
         if let remains = found.withLockUnchecked({ $0.popLast() }) {
+            toCome -= 1
             lay(remains, &obstacles)
             for log in remains.logs { logs.block(log) }
         }
@@ -292,13 +383,10 @@ final class Woodcutting: Grounded {
 
     private func goesDown(_ end: TimberNodes.Fallen, _ player: PlayerNode, _ obstacles: inout Obstacles) {
         nodes.fell(end)
-        trees.removeAll { $0.name == end.tree.name }
-        fellings[end.tree.name] = nil
+        isDown(end.remains, &obstacles)
         // One that was still on its way lies there now.
         comesApart()
         down = end
-        obstacles.remove(end.tree.thing.obstacle)
-        obstacles.add(end.remains.stumpInTheWay)
         player.watch(end.tree.name)
     }
 

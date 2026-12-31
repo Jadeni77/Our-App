@@ -12,7 +12,7 @@ import SwiftData
 /// **It does not collapse duplicates, and a reader that counts must.** Two
 /// devices can each write a row for the same placement, and `livePlacements`
 /// returns both. `collapsingDuplicates` is the second half of "what is really
-/// there"; today its one caller is the engine's `read`.
+/// there".
 ///
 /// **Not thread-safe, because the `ModelContext` under it is not.** Give it a
 /// context nobody else touches and use it from one thread at a time:
@@ -31,6 +31,9 @@ public final class WorldStore {
         self.container = context.container
         self.context = context
     }
+
+    /// The same one, for somebody on another thread. It has a context of its own, and finds what has been saved by now.
+    func beside() -> WorldStore { WorldStore(context: ModelContext(container)) }
 
     /// The store this island is kept in and the world it is kept under — or
     /// `nil`, which is the answer for every way this can go wrong, and which

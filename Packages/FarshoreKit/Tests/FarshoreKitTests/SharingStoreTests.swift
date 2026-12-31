@@ -288,18 +288,27 @@ final class Phone {
         return earth
     }
 
+    /// What they get at there: those trees, whatever is so far from that place, and those square metres of the ground.
+    struct Reach {
+        var trees = [7, 40, 41, 90].map { (name: $0, at: SIMD2(Double($0), 30)) }, middle = SIMD2(250.0, 250), far = 150.0, cells = [CellIndex(x: 250, z: 260), CellIndex(x: 251, z: 260)]
+    }
+
     /// Whatever can be done there now, and what that was.
-    func doSomething(at now: Date, _ chance: inout Chance) throws -> String {
-        let seen = try sees(), standing = [7, 40, 41, 90].filter { tree in !seen.felled.contains { $0.tree == tree } }
+    func doSomething(at now: Date, within reach: Reach = Reach(), _ chance: inout Chance) throws -> String {
+        let seen = try sees(), standing = reach.trees.filter { tree in !seen.felled.contains { $0.tree == tree.name } }
         let lying = seen.felled.flatMap { tree in tree.logs.enumerated().compactMap { n, log in log.map { _ in LogName(tree: tree.tree, n: n) } } }
-        func anywhere() -> FelledTree.Log { .init(x: Double(Int.random(in: 100...400, using: &chance)), z: Double.random(in: 100...400, using: &chance), yaw: Double.random(in: -3...3, using: &chance)) }
-        let cell = CellIndex(x: Int.random(in: 250...251, using: &chance), z: 260), isThinUp = Bool.random(using: &chance)
+        func anywhere() -> FelledTree.Log {
+            func off() -> Double { Double.random(in: -reach.far...reach.far, using: &chance) }
+            return .init(x: reach.middle.x + off(), z: reach.middle.y + off(), yaw: Double.random(in: -3...3, using: &chance))
+        }
+        let cell = reach.cells.randomElement(using: &chance)!, isThinUp = Bool.random(using: &chance)
         switch Int.random(in: 0..<11, using: &chance) {
-        case 0: try store.place(kind: .campfire, x: anywhere().x, z: 9, worldID: world, now: now); return "fire"
+        case 0: let place = anywhere(); try store.place(kind: .campfire, x: place.x, z: place.z, worldID: world, now: now); return "fire"
         case 1: guard let fire = try store.livePlacements(worldID: world, of: [.campfire]).randomElement(using: &chance) else { try store.lightTheFirstFire(at: SIMD2(240, 262), worldID: world, now: now); return "first fire" }
             try store.remove(fire, now: now); return "out"
         case 2: guard let tree = standing.randomElement(using: &chance) else { return "nothing" }
-            try store.fell(FelledTree(tree: tree, mark: SIMD2(Double(tree), 30), way: anywhere().yaw, logs: (0..<Int.random(in: 1...FelledTree.mostLogs, using: &chance)).map { _ in anywhere() }), worldID: world, now: now); return "fell"
+            let from = anywhere().yaw
+            try store.fell(FelledTree(tree: tree.name, mark: tree.at + SIMD2(sin(from), cos(from)), way: anywhere().yaw, logs: (0..<Int.random(in: 1...FelledTree.mostLogs, using: &chance)).map { _ in anywhere() }), worldID: world, now: now); return "fell"
         case 3, 4: guard let log = lying.randomElement(using: &chance) else { return "nothing" }
             try store.move(log, to: anywhere(), worldID: world, now: now); return "move"
         case 5: guard let log = lying.randomElement(using: &chance) else { return "nothing" }
