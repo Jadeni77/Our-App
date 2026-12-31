@@ -57,6 +57,13 @@ struct VinesTests {
         }
     }
 
+    /// **Next to a bed that somebody has dug into a slope the ground goes up like a wall.** Its leaves lie over that. Hardly a corner of one is in it.
+    @Test(arguments: seeds) func itsLeavesAreNotInAWall(_ seed: UInt64) {
+        func height(_ at: SIMD2<Float>) -> Float { 0.35 * simd_smoothstep(0.30, 0.55, at.x) }
+        let under = mesh(seed, 1, over: height).points.map { height(SIMD2($0.x, $0.z)) - $0.y }.filter { $0 > 0.012 }
+        #expect(under.count <= 6 && under.allSatisfy { $0 < 0.06 }, "\(under)")
+    }
+
     /// **It is a heap of leaves and not a star.** Somebody who looks down on it sees leaves, and hardly any of the ground between them. That goes for every side of it.
     @Test(arguments: seeds) func itCoversTheGround(_ seed: UInt64) {
         for isNear in [true, false] {
@@ -152,6 +159,12 @@ struct VinesTests {
         #expect(off < 0.36, "\(off)")
         #expect(now.normals.allSatisfy { abs(simd_length($0) - 1) < 0.001 })
         #expect(now.points.filter { $0.y > 0.5 }.count > now.points.count / 4)
+        // Those that came out of the ground themselves are where its stalks are.
+        let crown = zip(loose.mesh.points, now.points).filter { simd_length($0.0) < 0.06 }
+        #expect(crown.count > 100 && crown.allSatisfy { simd_distance($1, up) < 0.1 })
+        // And where a vine hangs down its leaves do not face the sky any more.
+        let hanging = now.points.indices.filter { (0.2...0.65).contains(now.points[$0].y) }, level = hanging.reduce(Float(0)) { $0 + abs(now.normals[$1].y) } / Float(hanging.count)
+        #expect(level < 0.5, "\(level)")
     }
 
     /// The first ones turn yellow when it is about to be ripe: that is how somebody can tell.

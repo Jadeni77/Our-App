@@ -76,7 +76,7 @@ struct CropRulesTests {
         while let next = Self.next(bed, beside: Set(taken)), taken.count < 40 { taken.append(next) }
         let away = taken.map { simd_distance(CropRules.spot(in: $0), Self.here) }
         #expect(Set(taken).count == taken.count && taken.count >= 9, "\(taken.count) of them")
-        #expect(away.allSatisfy { $0 <= CropRules.within }, "\(away.max() ?? 0) m off")
+        #expect(away.allSatisfy { $0 <= 2 }, "\(away.max() ?? 0) m off")
         // All of them that are near enough, and not only what they look at.
         #expect(taken.contains(CellIndex(x: 20, z: 17)))
     }
@@ -110,7 +110,15 @@ struct CropRulesTests {
         #expect((0.04...0.10).contains(high), "it is \(high) m high")
         let changed = heaped.changed(from: bed.earth)
         #expect(changed.isSubset(of: [cell, CellIndex(x: 19, z: 19), CellIndex(x: 21, z: 19), CellIndex(x: 20, z: 18), CellIndex(x: 20, z: 20)]))
-        #expect((0..<40).allSatisfy { heaped[80 + $0 % 5, 81 + $0 / 5] == nil || bed.earth[80 + $0 % 5, 81 + $0 / 5] != nil }, "grass was dug up by it")
         #expect(CropRules.heaped(heaped, over: cell, from: 1, to: 0) == bed.earth)
+        // Right at the edge of a bed as well: there is grass where the heap would go on.
+        var grass = 0, dug = 0
+        for cell in (18...22).flatMap({ x in (17...19).map { CellIndex(x: x, z: $0) } }) {
+            let spot = CropRules.spot(in: cell), narrow = Self.field(16...25, 15...spot.y + 0.2).earth, edge = CropRules.heaped(narrow, over: cell)
+            for x in 64...100 {
+                for z in 60...88 where narrow[x, z] == nil && simd_distance(SIMD2(Double(x), Double(z)) / Double(Earthwork.fine), spot) < 0.4 { (grass, dug) = (grass + 1, dug + (edge[x, z] == nil ? 0 : 1)) }
+            }
+        }
+        #expect(grass > 15 && dug == 0, "\(dug) of \(grass)")
     }
 }

@@ -57,6 +57,11 @@ struct ForageNodesTests {
             return (points.map { $0.y - Float(terrain.height(atX: Double($0.x), z: Double($0.z))) }, points.map { hypot($0.x - Float(Self.vine.x), $0.z - Float(Self.vine.z)) })
         }
     }
+    /// The same, for what of it is over a hole.
+    private func overTheHole(_ nodes: ForageNodes, on terrain: Terrain) throws -> [Float] {
+        let node = try #require(nodes.childNodes.first), points = try #require(node.geometry?.sources(for: .vertex).first).places.map { $0 + node.simdPosition }
+        return points.map { ($0.y, Float(terrain.height(atX: Double($0.x), z: Double($0.z)))) }.filter { $0.1 < node.simdPosition.y - 0.15 }.map { $0.0 - $0.1 }
+    }
 
     /// A sweet potato that grows wild is as large as they get. **Its leaves lie over the ground round about**, on a slope as on the flat.
     @Test(arguments: [0.0, 0.3]) func aSweetPotatoIsDrawnWhereItGrows(rising: Double) throws {
@@ -99,7 +104,7 @@ struct ForageNodesTests {
         var mesh = MeshPack.Mesh()
         mesh.points = [SIMD3(-0.5, 0, -0.5), SIMD3(0.5, 0, -0.5), SIMD3(-0.5, 0, 0.5), SIMD3(0.5, 0, 0.5)]
         (mesh.normals, mesh.uvs) = (Array(repeating: SIMD3(0, 1, 0), count: 4), Array(repeating: SIMD2(0.5, 0.975), count: 4))
-        (mesh.extras, mesh.roots, mesh.indices) = (Array(repeating: SIMD2(0.9, 0), count: 4), Array(repeating: .zero, count: 4), [0, 2, 1, 1, 2, 3])
+        (mesh.extras, mesh.indices) = (Array(repeating: SIMD2(0.9, 0), count: 4), [0, 2, 1, 1, 2, 3])
         let sheet = SCNNode(geometry: mesh.geometry()), at = SIMD3<Float>(30, 52, 30)
         sheet.geometry?.materials = [leaves]
         sheet.simdPosition = at
@@ -144,6 +149,8 @@ struct ForageNodesTests {
         #expect(nodes.childNodes.first?.geometry === before)
         dig(at: Self.vine.x - 0.8)
         for (over, _) in try vine(nodes, on: terrain) { #expect(over.min()! > -0.06 && over.max()! < 0.42, "\(over.min()!) to \(over.max()!)") }
+        let inside = try overTheHole(nodes, on: terrain)
+        #expect(inside.count > 60 && inside.min()! < 0.04 && inside.reduce(0, +) / Float(inside.count) < 0.2, "\(inside.min() ?? 0)")
     }
 
     // MARK: - What they have planted
@@ -217,7 +224,11 @@ struct ForageNodesTests {
         var terrain = Ground.flat()
         let nodes = try bed(on: terrain), crop = Self.crop(20, hours: 40)
         nodes.tend([crop], now: Self.morning)
-        terrain.dig(crop.spot + SIMD2(aside, 0), deep: 0.35)
+        // On the side where most of its leaves are.
+        let leaves = try #require(nodes.childNodes.first?.geometry?.sources(for: .vertex).first).places.map { SIMD2(Double($0.x), Double($0.z)) }
+        func side(_ way: Double) -> SIMD2<Double> { SIMD2(sin(way), cos(way)) * aside }
+        let most = stride(from: 0.0, to: 6.2, by: 0.4).map { way in (way: way, count: leaves.filter { simd_distance($0, side(way)) < 0.3 }.count) }.max { $0.count < $1.count }!
+        terrain.dig(crop.spot + side(most.way), deep: 0.35)
         nodes.terrain = terrain
         nodes.hasChanged(at: Set(terrain.earth.plots.keys))
         func low() throws -> Float {
@@ -226,8 +237,10 @@ struct ForageNodesTests {
         }
         let atOnce = try low()
         for _ in 0..<2 { nodes.tend([crop], now: Self.morning) }
-        let soon = try low()
+        let soon = try low(), inside = try overTheHole(nodes, on: terrain)
         #expect((atOnce < 0.42 || aside > 0.2) && soon < 0.42, "\(atOnce) and then \(soon) m over the ground")
+        // What hangs over the edge of it lies in it by then.
+        #expect(aside < 0.2 || inside.count > 60 && inside.reduce(0, +) / Float(inside.count) < 0.2, "\(inside.count) points, \(inside.reduce(0, +) / Float(max(inside.count, 1))) m over the ground")
     }
 
     /// Two hundred of them are lying about, and nobody can tell one from the sand from across

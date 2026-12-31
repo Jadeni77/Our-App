@@ -29,12 +29,10 @@ final class MeshPack {
         var uvs: [SIMD2<Float>] = []
         /// x: shade 0…1 plus twice the sheet. y: how far it sways.
         var extras: [SIMD2<Float>] = []
-        /// x and z of where it grows, if there are several plants in it and they want to know: see `Shaders.vineShape`.
-        var roots: [SIMD2<Float>] = []
         var indices: [UInt32] = []
 
         func geometry() -> SCNGeometry {
-            SCNGeometry(sources: [.points(points), .normals(normals), .uvs(uvs), .uvs(extras)] + (roots.isEmpty ? [] : [.uvs(roots)]),
+            SCNGeometry(sources: [.points(points), .normals(normals), .uvs(uvs), .uvs(extras)],
                         elements: [SCNGeometryElement(indices: indices, primitiveType: .triangles)])
         }
 
@@ -44,7 +42,6 @@ final class MeshPack {
             normals += other.normals.map { let n = move * SIMD4($0, 0); return simd_normalize(SIMD3(n.x, n.y, n.z)) }
             uvs += other.uvs
             extras += other.extras
-            roots += other.roots.map { let r = move * SIMD4($0.x, 0, $0.y, 1); return SIMD2(r.x, r.z) }
             indices += other.indices.map { $0 + base }
         }
     }

@@ -63,12 +63,28 @@ import Testing
         try camp.store.dig(earth, at: Set(earth.plots.keys), worldID: camp.worldID, now: Date())
         return try enter(camp, at: place, facing: 0.7)
     }
+    /// Somebody at the edge of a bed, with something right in front of them that is there already.
+    private func garden(round thing: SIMD2<Double>) throws -> Garden {
+        let camp = try camp(with: Stock(root: 3)), earth = Self.dug(round: thing), facing = 0.7
+        try camp.store.dig(earth, at: Set(earth.plots.keys), worldID: camp.worldID, now: Date())
+        return try enter(camp, at: thing - SIMD2(sin(facing), cos(facing)) * 0.9, facing: facing)
+    }
+    /// One of those that has nothing near it, and is where the next root would go if it was not there.
+    private func alone(_ isIt: (ForagePoint) -> Bool, within off: Double) throws -> ForagePoint {
+        let terrain = try island(), points = forage(on: terrain), solid = Obstacles(IslandThings.load(terrain.definition, from: .module).map(\.obstacle))
+        return try #require(points.first { point in
+            let at = SIMD2(point.x, point.z)
+            return isIt(point) && simd_distance(CropRules.spot(in: terrain.cell(atX: at.x, z: at.y)), at) < off && solid.isClear(x: at.x, z: at.y, radius: 2.6)
+                && terrain.height(atX: at.x, z: at.y) > terrain.definition.seaLevel + 0.6 && terrain.steepness(atX: at.x, z: at.y, within: 1) < 0.25
+                && !points.contains { $0 != point && simd_distance(SIMD2($0.x, $0.z), at) < 4 }
+        })
+    }
     /// As large as what they make level at once, and a little lower than it was.
-    private static func dug(round place: SIMD2<Double>) -> Earthwork {
+    private static func dug(round place: SIMD2<Double>, far wide: Double = DiggingRules.round) -> Earthwork {
         var earth = Earthwork()
-        let fine = Double(Earthwork.fine), middle = place * fine, far = Int(DiggingRules.round * fine)
+        let fine = Double(Earthwork.fine), middle = place * fine, far = Int(wide * fine)
         for i in -far...far {
-            for j in -far...far where hypot(Double(i), Double(j)) <= DiggingRules.round * fine { earth[Int(middle.x.rounded()) + i, Int(middle.y.rounded()) + j] = -0.02 }
+            for j in -far...far where hypot(Double(i), Double(j)) <= wide * fine { earth[Int(middle.x.rounded()) + i, Int(middle.y.rounded()) + j] = -0.02 }
         }
         return earth
     }
@@ -87,15 +103,19 @@ import Testing
         let garden = try garden(), engine = garden.engine
         await landed()
         #expect(garden.heard.last.offer.tap == .plant)
+        for _ in 0..<20 { garden.isle.frame() }
+        let mark = engine.marks.glint, marked = SIMD2(Double(mark.simdPosition.x), Double(mark.simdPosition.z)), isMarked = mark.opacity > 0.5
         let noises = garden.sound.own.count, ground = garden.ground
         engine.ask(.plant)
         garden.isle.frame()
         let crop = try #require(engine.crops.first)
+        #expect(isMarked && simd_distance(marked, crop.spot) < 0.01, "they were shown another place for it")
         #expect(try engine.driver.belongings.carried == Stock(root: 2) && garden.camp.stock() == Stock(root: 2) && garden.written().crops.map(\.cell) == [crop.cell])
         #expect(garden.isle.harness.shown.root == 3, "it is on their back until they take it out")
-        var isLit = true
+        var isLit = true, isOffered = false
         var changes: [[Bool]] = [], hands: [(away: Double, above: Double)] = [], heights: [Double] = []
         try garden.work {
+            isOffered = isOffered || !engine.player.errands.isEmpty && engine.driver.young != nil
             let look = [garden.isle.isHolding, garden.isSeen(crop)]
             if look != changes.last { changes.append(look) }
             if look[0] { isLit = isLit && engine.player.person?.hands?.thing?.geometry?.firstMaterial?.value(forKey: "fires") != nil }
@@ -106,6 +126,8 @@ import Testing
         #expect(changes == [[false, false], [true, false], [false, true]], "\(changes)")
         #expect(hands.count == 2 && hands[1].away < 0.12 && hands[1].above < 0.12, "\(hands)")
         #expect(isLit, "it is black")
+        garden.isle.frame()
+        #expect(!isOffered && engine.driver.young?.id == garden.name(crop), "they are asked to pull it up again while they plant it")
         #expect(garden.isle.harness.shown.root == 2)
         #expect(heights.first == 0 && zip(heights, heights.dropFirst()).allSatisfy { $0 <= $1 + 1e-9 } && Self.heaped.contains(heights.last!), "\(heights.last!)")
         #expect(try garden.written().earth == ground.earth, "the heap is written down")
@@ -130,9 +152,11 @@ import Testing
         await landed()
         let ripe = crop.point(at: engine.wallClock())
         #expect(try garden.heard.last.offer.tap == .take(ripe) && ripe.kind == .crop(isRipe: true) && garden.wide(crop) > half)
+        let heaped = garden.height(crop)
         engine.ask(.take(ripe))
-        garden.isle.frame()
+        for _ in 0..<2 { garden.isle.frame() }
         #expect(try engine.driver.belongings.carried == Stock(root: 3) && garden.camp.stock() == Stock(root: 3) && garden.written().crops.isEmpty && engine.crops.isEmpty)
+        #expect(garden.height(crop) == heaped, "nobody has their hands on it yet")
         var isRight = true
         try garden.work { isRight = isRight && garden.isSeen(crop) != (engine.pulled?.nodes.childNodes.contains { !$0.isHidden } == true) }
         #expect(isRight && garden.isle.harness.shown.root == 3)
@@ -162,6 +186,18 @@ import Testing
         #expect(Set(crops.map(\.cell)).count == 7 && garden.engine.driver.belongings.carried == .one(.root))
         for (n, one) in crops.enumerated() { for other in crops[..<n] { #expect(simd_distance(one.spot, other.spot) > 0.7) } }
         #expect(crops.allSatisfy { garden.isSeen($0) && abs(garden.height($0) - garden.height(crops[0])) < 0.25 })
+    }
+
+    /// Where there is only room for one right under their boots they get off that first.
+    @Test func nobodyStandsOnWhatTheyPlant() throws {
+        let terrain = try island(), place = try clearing(on: terrain, IslandThings.load(terrain.definition, from: .module), forage(on: terrain)), cell = terrain.cell(atX: place.x, z: place.y), spot = CropRules.spot(in: cell)
+        let camp = try camp(with: .one(.root)), earth = Self.dug(round: spot, far: 0.5), facing = 0.7
+        try camp.store.dig(earth, at: Set(earth.plots.keys), worldID: camp.worldID, now: Date())
+        let garden = try enter(camp, at: spot - SIMD2(sin(facing), cos(facing)) * 0.12, facing: facing), engine = garden.engine
+        engine.ask(.plant)
+        #expect(garden.isle.wait(6) { garden.isle.isHolding } != nil && engine.crops.map(\.cell) == [cell])
+        let away = simd_distance(garden.isle.place, spot)
+        #expect(away > 0.42, "\(away) m")
     }
 
     /// Tomorrow all of it is there again: what was planted, how far it has grown by then, and the earth round it.
@@ -200,33 +236,38 @@ import Testing
         #expect(Self.heaped.contains(garden.height(crop) - before.height(atX: crop.spot.x, z: crop.spot.y)))
     }
 
-    /// **The heap is there for as long as the plant is, whatever they dig.** They stop digging and plant something while the last of the earth is still in the air. That stroke
-    /// was planned, and is written down, for ground without a heap in it. Tomorrow it is all as they have left it.
-    @Test func whatTheyWereDiggingDoesNotTakeItAway() throws {
+    /// **The heap is there for as long as the plant is, whatever they dig.** They stop digging and plant something while the last of the earth is still in the air, or while the
+    /// blade is on its way down once more. That stroke was planned, and is written down, for ground without a heap in it. Tomorrow it is all as they have left it.
+    @Test(arguments: [0.1, 0.85]) func whatTheyWereDiggingDoesNotTakeItAway(_ part: Double) throws {
         let garden = try garden(), engine = garden.engine
-        engine.ask(.dig)
-        try #require(garden.isle.wait(20) { (engine.player.errands.first?.digs?.done ?? 0) >= 2 } != nil, "they never dug")
-        engine.ask(.stop)
-        garden.isle.frame()
+        /// They dig, and have enough of it when so much of a stroke is over.
+        func dig() throws {
+            engine.ask(.dig)
+            try #require(garden.isle.wait(20) {
+                guard (engine.player.errands.first?.digs?.done ?? 0) >= 2, let beat = engine.player.person?.hands?.strokes?.beat else { return false }
+                return beat - beat.rounded(.down) >= part
+            } != nil, "they never dug")
+            engine.ask(.stop)
+            garden.isle.frame()
+        }
+        try dig()
         engine.ask(.plant)
         garden.isle.frame()
-        let crop = try #require(engine.crops.first)
-        #expect(engine.spadework.isAtWork, "or nothing is in the air any more")
+        let crop = try #require(engine.crops.first), before = try garden.written().earth
+        #expect(engine.spadework.isAtWork || part > 0.5, "or nothing is in the air any more")
         try #require(garden.isle.wait(20) { engine.player.errands.isEmpty && !engine.spadework.isAtWork } != nil)
         for _ in 0..<2 { garden.isle.frame() }
+        #expect(try (garden.written().earth != before) == (part > 0.5), "or it was no stroke more, or one")
         #expect(CropRules.heaped(try garden.written().earth, over: crop.cell) == garden.ground.earth)
         let next = try enter(garden.camp, at: garden.place, facing: garden.facing)
         #expect(next.engine.crops.map(\.cell) == [crop.cell] && next.ground.earth == garden.ground.earth)
 
         // And the other way round: they go on digging, stop again, and pull it up.
-        let deep = engine.driver.belongings.carried
-        engine.ask(.dig)
-        try #require(garden.isle.wait(20) { (engine.player.errands.first?.digs?.done ?? 0) >= 2 } != nil, "they never went on")
-        engine.ask(.stop)
-        garden.isle.frame()
+        let had = engine.driver.belongings.carried
+        try dig()
         engine.ask(.take(crop.point(at: engine.wallClock())))
         garden.isle.frame()
-        #expect(engine.crops.isEmpty && engine.driver.belongings.carried.root == deep.root + 1 && engine.spadework.isAtWork)
+        #expect(engine.crops.isEmpty && engine.driver.belongings.carried.root == had.root + 1 && (engine.spadework.isAtWork || part > 0.5))
         try #require(garden.isle.wait(20) { engine.player.errands.isEmpty && !engine.spadework.isAtWork } != nil)
         for _ in 0..<2 { garden.isle.frame() }
         #expect(try garden.written().earth == garden.ground.earth)
@@ -304,7 +345,134 @@ import Testing
         #expect(try garden.wide(next) < 0.35)
     }
 
-    /// **It keeps its ground**: nobody digs there, lays a fire on it or puts anything over it, and no stick comes to lie in it.
+    /// Whoever walks across a bed is not asked to plant anything. It would be somewhere else by the time that they had pushed the button.
+    @Test func whoWalksPlantsNothing() async throws {
+        let garden = try garden(), engine = garden.engine
+        engine.write { $0.input = SIMD2(0, 0.3) }
+        for _ in 0..<12 { garden.isle.frame() }
+        await landed()
+        #expect(garden.heard.last.offer.tap == nil)
+        engine.ask(.plant)
+        garden.isle.frame()
+        #expect(engine.crops.isEmpty)
+        engine.write { $0.input = .zero }
+        for _ in 0..<45 { garden.isle.frame() }
+        await landed()
+        #expect(garden.heard.last.offer.tap == .plant, "or this proves nothing")
+    }
+
+    // MARK: - What else there is
+
+    /// **A stick or a stone that lies there is picked up first.** Then there is room for one, and for as long as that is there no other stick comes to lie in it.
+    @Test func whatLiesThereIsPickedUpFirst() throws {
+        let stick = try alone({ $0.makesWay }, within: 0.25), at = SIMD2(stick.x, stick.z), garden = try garden(round: at), engine = garden.engine
+        func isThere() -> Bool { engine.forageNodes.isHidden(id: stick.id) == false }
+        let beside = try garden.plant()
+        #expect(isThere() && simd_distance(beside.spot, at) > 0.39, "it is planted on top of it")
+        garden.stand(at: garden.place)
+        engine.ask(.take(stick))
+        garden.isle.frame()
+        try garden.work()
+        garden.stand(at: garden.place)
+        let there = try garden.plant()
+        #expect(!isThere() && simd_distance(there.spot, at) < 0.25, "or this proves nothing")
+        // By then there would be another one.
+        garden.later = ForageField.regrowthSeconds + 60
+        garden.stand(at: there.spot - SIMD2(sin(garden.facing), cos(garden.facing)) * 0.35)
+        #expect(!isThere(), "it lies in the bed")
+        engine.ask(.take(try #require(engine.driver.young)))
+        garden.isle.frame()
+        try garden.work()
+        garden.isle.frame()
+        #expect(engine.crops == [beside] && isThere())
+    }
+
+    /// **Nor does one go on top of what grows there by itself.**
+    @Test(arguments: [ForagePoint.Kind.berries, .vine]) func itKeepsClearOfWhatGrowsThere(_ kind: ForagePoint.Kind) throws {
+        let plant = try alone({ $0.kind == kind }, within: 0.6), at = SIMD2(plant.x, plant.z), garden = try garden(round: at)
+        let bare = CropRules.place(from: garden.place, facing: garden.facing, on: garden.ground, beside: [], among: garden.engine.obstacles)
+        #expect(bare.map { simd_distance(CropRules.spot(in: $0), at) < plant.ground } == true, "or this proves nothing")
+        let crop = try garden.plant(), off = simd_distance(crop.spot, at)
+        #expect(off > plant.ground + 0.29, "\(off) m from it")
+    }
+
+    /// **And nothing made of wood goes on top of it**: not the log that they put down, and no shelter either.
+    @Test func noWoodIsPutOnTopOfIt() throws {
+        let terrain = try island(), points = forage(on: terrain), things = IslandThings.load(terrain.definition, from: .module), home = terrain.landing, place = try clearing(on: terrain, things, points)
+        let camp = try camp(with: Stock(root: 3)), earth = Self.dug(round: place), facing = 0.7, ahead = SIMD2(sin(facing), cos(facing))
+        try camp.store.dig(earth, at: Set(earth.plots.keys), worldID: camp.worldID, now: Date())
+        // A log of a tree that was cut down on another day lies beside the bed.
+        let trees = FellingRules.trees(among: things, besides: points).filter { hypot($0.thing.x - home.x, $0.thing.z - home.z) < 50 && hypot($0.thing.x - place.x, $0.thing.z - place.y) > 8 }
+        let tree = try #require(trees.min { $0.thing.scale < $1.thing.scale }), name = LogName(tree: tree.name, n: 0), foot = SIMD2(tree.thing.x, tree.thing.z), wood = place + SIMD2(ahead.y, -ahead.x) * 3.2
+        try camp.store.place(kind: .campfire, x: home.x, z: home.z, worldID: camp.worldID, now: Date(timeIntervalSinceNow: -100))
+        try camp.store.fell(FelledTree(tree: tree.name, mark: foot + SIMD2(0, 1), way: 0, logs: [.init(x: wood.x, z: wood.y, yaw: facing), .init(x: foot.x, z: foot.y + 2.4, yaw: 0)]), worldID: camp.worldID, now: Date(timeIntervalSinceNow: -60))
+        let garden = try enter(camp, at: place, facing: facing), engine = garden.engine, crop = try garden.plant(), woodcutting = try #require(engine.woodcutting)
+        func lying() throws -> LyingLog { try #require(woodcutting.nodes.logs.lying.first { $0.name == name }) }
+        /// They have it on their shoulder, and go up to the plant until it would come down right on that.
+        func bring(_ away: () -> Double?) throws {
+            let log = try lying()
+            try garden.isle.stand(1.1, from: log.middle, close: log.thick + Obstacles.body + 0.1)
+            for _ in 0..<10 { garden.isle.frame() }
+            engine.ask(.lift(name))
+            try #require(garden.isle.wait(8) { engine.player.shouldered != nil } != nil, "it is not on their shoulder")
+            func go(_ way: Double, _ fast: Double) { let finger = way - engine.vantage.turned; engine.write { ($0.heading, $0.input) = (finger, SIMD2(0, fast)) } }
+            let start = crop.spot - ahead * 3.4
+            try #require(garden.isle.wait(20) { let way = start - garden.isle.place; go(atan2(way.x, way.y), 1); return simd_length(way) < 0.3 } != nil, "they never get there")
+            var all: [Double] = []
+            while all.count < 30, all.last ?? 99 > 0.25 {
+                go(facing, 0.3)
+                for _ in 0..<12 { garden.isle.frame() }
+                go(facing, 0)
+                for _ in 0..<15 { garden.isle.frame() }
+                all.append(away() ?? 99)
+            }
+            try #require(all.last! <= 0.25, "this proves nothing: \(all)")
+        }
+        let whole = try lying()
+        try bring { woodcutting.room(for: engine.player, among: engine.obstacles, clearOf: points).map { simd_distance(LyingLog(name: name, place: $0, long: whole.long, thick: whole.thick).nearest(to: crop.spot), crop.spot) } }
+        engine.ask(.putDown)
+        try #require(garden.isle.wait(8) { !engine.player.isHauling } != nil)
+        let off = simd_distance(try lying().nearest(to: crop.spot), crop.spot)
+        #expect(off > 0.4, "a log lies \(off) m from it")
+
+        try bring {
+            ShelterRules.place(from: garden.isle.place, facing: engine.player.facing, on: garden.ground, among: engine.obstacles, fires: engine.fires, shelters: [], clearOf: points) { _ in true }
+                .map { simd_distance(Shelter(id: UUID(), place: $0, logs: []).nearest(to: crop.spot), crop.spot) }
+        }
+        engine.ask(.buildShelter)
+        try #require(garden.isle.wait(12) { !engine.player.isHauling } != nil)
+        let shelter = try #require(woodcutting.nodes.shelters.all.first), away = simd_distance(shelter.nearest(to: crop.spot), crop.spot)
+        #expect(away > 0.45, "a shelter is \(away) m from it")
+    }
+
+    /// **A tree that they cut down rather comes down beside it.**
+    @Test func noTreeComesDownOnIt() throws {
+        let terrain = try island(), points = forage(on: terrain), home = terrain.landing, trees = FellingRules.trees(among: IslandThings.load(terrain.definition, from: .module), besides: points)
+        let tree = try #require(trees.filter { tree in
+            let foot = SIMD2(tree.thing.x, tree.thing.z)
+            return simd_distance(foot, SIMD2(home.x, home.z)) < 90 && !points.contains { simd_distance(SIMD2($0.x, $0.z), foot) < 6 } && !trees.contains { $0 != tree && simd_distance(SIMD2($0.thing.x, $0.thing.z), foot) < 7 }
+        }.min { $0.thing.scale < $1.thing.scale })
+        let foot = SIMD2(tree.thing.x, tree.thing.z), camp = try camp(with: Stock(root: 3), tools: [.axe]), earth = Self.dug(round: foot, far: 4)
+        try camp.store.dig(earth, at: Set(earth.plots.keys), worldID: camp.worldID, now: Date())
+        let garden = try enter(camp, at: foot - SIMD2(0, 1.5), facing: 0), engine = garden.engine
+        try garden.isle.stand(1.5, from: foot, close: tree.thing.girth + Obstacles.body + 0.05)
+        let from = garden.isle.place, looking = engine.player.facing
+        func way(_ crops: [SIMD2<Double>]) -> Double { FellingRules.way(of: tree.thing, from: from, looking: looking, on: garden.ground, among: engine.obstacles, rather: points.map { SIMD2($0.x, $0.z) } + crops) }
+        func turned(_ a: Double, _ b: Double) -> Double { abs(atan2(sin(a - b), cos(a - b))) }
+        // Right where it would come down.
+        let first = way([])
+        garden.stand(at: foot + SIMD2(sin(first), cos(first)) * 2.1, facing: first)
+        let crop = try garden.plant(), second = way([crop.spot])
+        #expect(turned(first, second) > 0.15, "or this proves nothing")
+        garden.stand(at: from, facing: looking)
+        engine.write { $0.isStill = true }
+        engine.ask(.cutDown(tree.name))
+        try #require(garden.isle.wait(60) { engine.falls == 1 } != nil, "it has not come down")
+        let fell = try #require(try camp.store.felled(among: [tree.name], worldID: camp.worldID).first)
+        #expect(turned(fell.way, second) < 0.1, "\(fell.way): \(first), \(second)")
+    }
+
+    /// **It keeps its ground**: nobody digs there, and nobody lays a fire on it.
     @Test func nothingElseGoesWhereItGrows() throws {
         let garden = try garden(), engine = garden.engine, crop = try garden.plant(), way = crop.spot - garden.place, ahead = simd_normalize(way)
         // From every side of it, and always toward it.

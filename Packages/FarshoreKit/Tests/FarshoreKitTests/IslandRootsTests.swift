@@ -47,16 +47,17 @@ import Testing
         isle.frame()
         #expect(try engine.driver.belongings.carried == Stock(root: 1) && camp.stock() == Stock(root: 1))
         #expect(isle.harness.shown.root == 0, "it is in the ground until they have it")
-        var changes: [[Bool]] = [], hands: [(away: Double, above: Double)] = [], most = 0.0, isRight = true
+        var changes: [[Bool]] = [], hands: [(away: Double, above: Double)] = [], most = 0.0, isRight = true, isLeft = true
         let took = isle.wait(9) {
             let shown = shown(vine, isle), look = shown + [isle.isHolding]
             if look != changes.last { changes.append(look) }
             if shown[1], hands.isEmpty { hands = isle.hands(from: spot) }
             if let stalks = engine.player.person?.hands?.stalks { most = max(most, Double(stalks.at.y) - isle.terrain.height(atX: Double(stalks.at.x), z: Double(stalks.at.z))) }
             isRight = isRight && shown[0] != shown[1]
+            if isle.isHolding, let root = engine.player.person?.hands?.thing?.simdWorldPosition { isLeft = isLeft && simd_distance(isle.palms[1], root) < simd_distance(isle.palms[0], root) }
             return engine.player.errands.isEmpty
         }
-        #expect(took != nil && isRight)
+        #expect(took != nil && isRight && isLeft)
         // It grows, it is out, its root is in their hand, and that is in the sack.
         #expect(changes == [[true, false, false], [false, true, false], [false, true, true], [false, true, false]], "\(changes)")
         #expect(hands.count == 2 && hands.allSatisfy { $0.away < 0.12 && abs($0.above - Double(Pulling.high)) < 0.06 }, "\(hands)")

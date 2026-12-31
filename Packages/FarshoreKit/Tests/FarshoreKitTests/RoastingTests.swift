@@ -98,6 +98,13 @@ struct RoastingTests {
             #expect(eaten.count > 30 * n && eaten.allSatisfy { simd_distance(piece.points[$0], whole.points[$0]) > 0.0005 })
             #expect(piece.points.indices.allSatisfy { hypot(piece.points[$0].x, piece.points[$0].z) <= hypot(whole.points[$0].x, whole.points[$0].z) + 1e-5 })
             #expect(piece.normals.allSatisfy { abs(simd_length($0) - 1) < 0.01 })
+            // The light falls into a bite as it is now, and not as if its skin was still there.
+            let bitten = Set(eaten), sides = stride(from: 0, to: piece.indices.count - 2, by: 3).map { side in (0..<3).map { Int(piece.indices[side + $0]) } }.filter { $0.allSatisfy(bitten.contains) }
+            let faces = sides.map { side -> Float in
+                let out = simd_normalize(simd_cross(piece.points[side[1]] - piece.points[side[0]], piece.points[side[2]] - piece.points[side[0]]))
+                return side.reduce(0) { $0 + simd_dot(piece.normals[$1], out) / 3 }
+            }
+            #expect(faces.reduce(0, +) / Float(faces.count) > 0.55, "\(faces.reduce(0, +) / Float(faces.count))")
         }
     }
 

@@ -110,7 +110,7 @@ final class Pulled {
         private let foot: SIMD3<Float>, loose: Vines.Loose
         private let place: SIMD2<Double>, low: Double
         /// What about it stays the same: how it is painted.
-        private let paint: [SCNGeometrySource], feet: SCNGeometrySource, elements: [SCNGeometryElement], leaves: SCNMaterial
+        private let paint: SCNGeometrySource, elements: [SCNGeometryElement], leaves: SCNMaterial
         private var trail: Trailing
         /// How far its stalks are turned, and how far from their hand they were when it closed round them.
         private var turn = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1), off: SIMD3<Float>?
@@ -129,8 +129,7 @@ final class Pulled {
             let height = Self.height(place, low, terrain)
             loose = Vines(seed: plant.seed).loose(plant.grown, over: height)
             trail = Trailing(loose.strings, over: height)
-            paint = [.uvs(loose.mesh.uvs)]
-            feet = .uvs(Array(repeating: .zero, count: loose.mesh.points.count))
+            paint = .uvs(loose.mesh.uvs)
             elements = [SCNGeometryElement(indices: loose.mesh.indices, primitiveType: .triangles)]
             tuber = SCNNode(geometry: shape)
             self.plant.simdPosition = foot
@@ -193,7 +192,7 @@ final class Pulled {
                 if limp > 0 { normals[i] = simd_normalize(normals[i] / SIMD3(1, left, 1)) }
             }
             let sways = Float(1 - simd_smoothstep(0, Self.sways, since))
-            let shape = SCNGeometry(sources: [.points(points), .normals(normals)] + paint + [.uvs(loose.mesh.extras.map { SIMD2($0.x, $0.y * sways) }), feet], elements: elements)
+            let shape = SCNGeometry(sources: [.points(points), .normals(normals), paint, .uvs(loose.mesh.extras.map { SIMD2($0.x, $0.y * sways) })], elements: elements)
             shape.materials = [leaves]
             plant.geometry = shape
         }

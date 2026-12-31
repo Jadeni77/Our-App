@@ -45,7 +45,7 @@ struct TrailingTests {
         let before = hand.vines.strings
         hand.go(1) { _ in .zero }
         let moved = zip(before, hand.vines.strings).flatMap { zip($0, $1).map { simd_distance($0, $1) } }.max()!
-        #expect(moved < 0.02, "\(moved)")
+        #expect(moved == 0, "\(moved)")
     }
 
     /// **They come along, and none of them gets longer**: close to the hand they hang, and the end of a long one still lies on the ground. Nothing is under it.
@@ -82,12 +82,35 @@ struct TrailingTests {
         hand.go(0.4, Self.up)
         hand.go(0.3) { Self.up(1) + SIMD3(-0.4 * $0, 0, 0) }
         #expect(!hand.vines.isAtRest)
-        hand.go(2.5) { _ in nil }
+        var landed: SIMD3<Float>?
+        for _ in 0..<75 {
+            hand.go(1.0 / 30) { _ in nil }
+            let stalks = hand.vines.stalks
+            if landed == nil, stalks.y - Self.rolling(SIMD2(stalks.x, stalks.z)) < 0.02 { landed = stalks }
+        }
+        // It does not slide on from where it came down.
+        #expect(landed.map { simd_distance($0, hand.vines.stalks) < 0.01 } == true, "\(String(describing: landed)) \(hand.vines.stalks)")
         #expect(hand.vines.isAtRest && hand.over.max()! < 0.06 && hand.over.min()! > -0.001, "\(hand.over.max()!)")
         #expect(hand.stretched < 0.03)
         let before = hand.vines.strings
         hand.go(1) { _ in nil }
         #expect(hand.vines.strings == before)
+    }
+
+    /// All those leaves do not go through the air like a stone. **In their hand they do not swing for long, and where they fall they lie spread out.** And then it is
+    /// over: what has come down stays where it is, or what is still falling drags it about for seconds.
+    @Test(arguments: seeds) func theAirHoldsThem(_ seed: UInt64) {
+        var hand = Hand(seed)
+        hand.go(0.4, Self.up)
+        hand.go(0.9) { _ in Self.up(1) }
+        hand.fastest = 0
+        hand.go(0.1) { _ in Self.up(1) }
+        #expect(hand.fastest < 1.2, "\(hand.fastest) m/s")
+        hand.go(0.3) { Self.up(1) + SIMD3(-0.4 * $0, 0, 0) }
+        hand.go(1.3) { _ in nil }
+        #expect(hand.vines.isAtRest)
+        let spread = zip(hand.vines.strings, hand.long).map { simd_distance($0.last!, $0[0]) / $1 }.reduce(0, +) / Float(hand.long.count)
+        #expect(spread > 0.5, "\(spread)")
     }
 
     /// However many pictures a second there are.

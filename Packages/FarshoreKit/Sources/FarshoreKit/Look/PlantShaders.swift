@@ -77,10 +77,10 @@ extension Shaders {
     }
     """
 
-    static let plantShape = plant(root: "scn_node.modelTransform[3].xyz")
+    static let plantShape = plant()
 
-    /// What runs along the ground. Each corner knows which plant it is of, and whoever walks through it has the leaves give way before their legs.
-    static let vineShape = plant(root: "(scn_node.modelTransform * float4(_geometry.texcoords[2].x, 0.0, _geometry.texcoords[2].y, 1.0)).xyz", loose: """
+    /// What runs along the ground. Whoever walks through it has the leaves give way before their legs.
+    static let vineShape = plant(loose: """
     float2 fsOff = fsAt.xz - plantFocus.xz;
     float fsPush = smoothstep(0.42, 0.10, length(fsOff)) * smoothstep(0.02, 0.10, fsPack.y);
     fsAt.xz += fsOff / max(length(fsOff), 0.05) * (fsPush * 0.14);
@@ -124,10 +124,10 @@ extension Shaders {
     """
 
     /// - Parameters:
-    ///   - root: where it grows. Its shade goes by that, and how the wind takes it, and how far off it is.
+    ///   - root: where it grows, and that is where its node is as long as it stands. Its shade goes by that, and how the wind takes it, and how far off it is.
     ///   - loose: what happens to it before there is any wind. `fsAt` is where it is.
     ///   - left: how much of it there is.
-    private static func plant(arguments: String = "", workings: String = "", root: String, loose: String = "", left: String = "1.0") -> String { """
+    private static func plant(arguments: String = "", workings: String = "", root: String = "scn_node.modelTransform[3].xyz", loose: String = "", left: String = "1.0") -> String { """
     #pragma arguments
     \(plantArguments)
     \(arguments)

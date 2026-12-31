@@ -252,9 +252,7 @@ public final class ForageNodes: SCNNode, Grounded {
     private static func shape(of plant: Plant, _ leaves: SCNMaterial, on terrain: Terrain) -> SCNGeometry {
         let vines = Vines(seed: plant.seed), foot = terrain.height(atX: plant.spot.x, z: plant.spot.y)
         let shapes = [true, false].map { isNear in
-            var mesh = vines.mesh(grown: plant.grown, isNear: isNear) { Float(terrain.height(atX: plant.spot.x + Double($0.x), z: plant.spot.y + Double($0.y)) - foot) }
-            mesh.roots = Array(repeating: .zero, count: mesh.points.count)
-            let shape = mesh.geometry()
+            let shape = vines.mesh(grown: plant.grown, isNear: isNear) { Float(terrain.height(atX: plant.spot.x + Double($0.x), z: plant.spot.y + Double($0.y)) - foot) }.geometry()
             shape.materials = [leaves]
             return shape
         }

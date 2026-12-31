@@ -52,6 +52,11 @@ struct MarksTests {
         #expect(isOver(marks.glint, 24, 30))
         show(Offer(tap: .take(ForagePoint(id: -5, x: 24, z: 30, kind: .crop(isRipe: true)))))
         #expect(isOver(marks.glint, 24, 30) && marks.glint.simdPosition.y - 2.4 > young + 0.1)
+        // Close over its leaves: those are up to 44 cm high.
+        for kind in [ForagePoint.Kind.vine, .crop(isRipe: true)] {
+            show(Offer(tap: .take(ForagePoint(id: 3, x: 24, z: 30, kind: kind))))
+            #expect((0.5...0.7).contains(marks.glint.simdPosition.y - 2.4), "\(kind)")
+        }
     }
 
     /// Nobody needs telling where a fire is that burns.

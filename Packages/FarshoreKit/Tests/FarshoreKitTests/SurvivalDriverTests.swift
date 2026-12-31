@@ -502,6 +502,34 @@ struct SurvivalDriverTests {
         #expect(!full.takeMeat { _ in true } && full.belongings.carried.meat == 8)
     }
 
+    /// **One root at a time goes into the ground.** Whoever has none plants nothing, and nothing is written down.
+    @Test func whatTheyPlantTheyHadBefore() {
+        let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 1, root: 1))
+        var written = 0
+        #expect(!driver.plant { false } && driver.belongings.carried.root == 1, "that could not be written down")
+        #expect(driver.plant { written += 1; return true } && driver.belongings.carried == Stock(wood: 1) && written == 1)
+        #expect(!driver.plant { written += 1; return true } && driver.belongings.carried == Stock(wood: 1) && written == 1)
+    }
+
+    /// Somebody stands in front of what they have planted. **That there is no room for it they are only told of a ripe one**: the other one stays where it is anyway.
+    @Test func aRipeOneIsMoreThanTheyPutIn() throws {
+        func before(isRipe: Bool, _ roots: Int) -> SurvivalDriver {
+            let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(root: roots))
+            driver.planted = [ForagePoint(id: -5, x: 0, z: 1, kind: .crop(isRipe: isRipe))]
+            driver.step(playerX: 0, playerZ: 0, playerHeight: 10, dt: 0, isNight: false, now: Date())
+            return driver
+        }
+        let ripe = before(isRipe: true, 5), full = before(isRipe: true, 6), young = before(isRipe: false, 7), crammed = before(isRipe: false, 8)
+        #expect(ripe.offer?.id == -5 && ripe.young == nil && ripe.noRoomFor == nil)
+        #expect(full.offer == nil && full.young == nil && full.noRoomFor == .root)
+        #expect(young.offer == nil && young.young?.id == -5 && young.noRoomFor == nil)
+        #expect(crammed.offer == nil && crammed.young == nil && crammed.noRoomFor == nil)
+        for (driver, all) in [(ripe, 8), (young, 8)] {
+            let point = try #require(driver.offer ?? driver.young)
+            #expect(driver.take(point, now: Date()) && driver.belongings.carried.root == all && driver.planted.isEmpty)
+        }
+    }
+
     /// **A piece of it at a time, and at a fire that burns.** It is a good deal more than a handful of berries.
     @Test func aPieceIsRoastedAndEaten() throws {
         let fire = FirePosition(id: UUID(), x: 0, z: 0)
@@ -533,6 +561,8 @@ struct SurvivalDriverTests {
         guard case .relief(.food, let berries) = ForagePoint(id: 0, x: 0, z: 0, kind: .berries).gain else { Issue.record("berries fill nobody"); return }
         #expect(RoastRules.fills(.meat) > 2 * berries && RoastRules.fills(.meat) < 0.6)
         #expect(!RoastRules.isHungry(.rested) && !RoastRules.isHungry(SurvivalState(warmth: 1, water: 1, food: 1 - RoastRules.fills(.meat) / 3)))
+        // Nor for a root, though that is less.
+        #expect(!RoastRules.isHungry(SurvivalState(warmth: 1, water: 1, food: 0.82)))
         #expect(RoastRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1 - RoastRules.fills(.meat))))
         #expect(!RoastRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1)), "that is something else")
         #expect(PackRules.most % MeatRules.pieces == 0, "nobody leaves half a deer there")

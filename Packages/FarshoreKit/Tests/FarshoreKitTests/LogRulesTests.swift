@@ -178,9 +178,9 @@ struct LogRulesTests {
 
     /// Not on what somebody lives on, either.
     @Test func itIsPutDownOnNothingToEatOrDrink() throws {
-        for kind in [ForagePoint.Kind.berries, .spring] {
-            let point = ForagePoint(id: 3, x: 32, z: 33.2, kind: kind), place = try #require(put(clearOf: [point]))
-            #expect(away(SIMD2(32, 33.2), from: lying(place)) > point.edge, "\(kind)")
+        for (kind, far) in [(.berries, 33.2), (.spring, 33.2), (.vine, 32.7), (.crop(isRipe: false), 32.7)] as [(ForagePoint.Kind, Double)] {
+            let point = ForagePoint(id: 3, x: 32, z: far, kind: kind), place = try #require(put(clearOf: [point]))
+            #expect(away(SIMD2(32, far), from: lying(place)) > max(point.edge, 0.4), "\(kind)")
         }
         // What only lies about makes way, as it does for a fire.
         let stick = ForagePoint(id: 3, x: 32, z: 32.7, kind: .loose(.wood))

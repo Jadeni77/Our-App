@@ -311,9 +311,14 @@ struct ShelterRulesTests {
     @Test func itDoesNotStandOnWhatGrows() throws {
         let here = try #require(place()), under = here.spot(0.3, -0.6)
         #expect(place(food: [ForagePoint(id: 1, x: under.x, z: under.y, kind: .loose(.wood))])?.place == here.place)
-        for kind in [ForagePoint.Kind.berries, .spring] {
+        for kind in [ForagePoint.Kind.berries, .spring, .vine, .crop(isRipe: false)] {
             let point = ForagePoint(id: 1, x: under.x, z: under.y, kind: kind), other = try #require(place(food: [point]))
             #expect(simd_distance(other.nearest(to: under), under) > point.edge && other.place != here.place, "\(kind)")
+        }
+        // Nor so close beside a sweet potato that its logs lie on the earth that that is in.
+        let beside = try #require(stride(from: 0.0, to: 4, by: 0.05).map { here.spot($0, -0.6) }.first { simd_distance(here.nearest(to: $0), $0) > 0.45 })
+        for kind in [ForagePoint.Kind.vine, .crop(isRipe: false)] {
+            #expect(place(food: [ForagePoint(id: 1, x: beside.x, z: beside.y, kind: kind)])?.place != here.place, "\(kind)")
         }
     }
 

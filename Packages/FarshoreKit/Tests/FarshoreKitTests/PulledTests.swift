@@ -64,6 +64,43 @@ struct PulledTests {
         #expect(!tuber.isHidden && simd_distance(up, hand) < 0.05 && way.y > 0.85, "\(up - hand), \(way)")
     }
 
+    /// As long as it grows the wind has it. **In their hands it has not**: all of it is moved by those then, and the wind would tear it off them.
+    @Test func theWindLetsGoOfIt() throws {
+        let plant = try Held()
+        func sways() throws -> Float { let node = try plant.plant; return try #require(node.geometry?.sources(for: .texcoord).dropFirst().first).pairs.map(\.y).max() ?? 0 }
+        plant.pulled.take(plant.grown, on: plant.terrain)
+        #expect(try sways() > 0.02)
+        plant.go(0.35, from: .zero, to: SIMD3(0, 0.75, -0.1))
+        #expect(try sways() == 0)
+    }
+
+    /// What hangs from it lags behind their hand.
+    @Test func theRootSwingsAsTheyGo() throws {
+        let plant = try Held(), high = SIMD3<Float>(0, 0.75, -0.1)
+        plant.pullUp()
+        for _ in 0..<20 { plant.go(high) }
+        func aside() throws -> Float { try plant.tuber.simdWorldPosition.x - plant.foot.x }
+        let still = try aside()
+        #expect(abs(still) < 0.01)
+        plant.go(0.2, from: high, to: high - SIMD3(0.4, 0, 0))
+        let behind = try aside() + 0.4
+        #expect(behind > 0.008, "\(behind) m")
+    }
+
+    /// **Whoever takes another one in passing still has the first one.** That one goes where their hand goes, and the other one falls.
+    @Test func theOneInTheirHandsStaysTheSame() throws {
+        let plant = try Held(), high = SIMD3<Float>(0, 0.75, -0.1)
+        plant.pullUp()
+        let had = try plant.plant
+        plant.pulled.take(Plant(ForagePoint(id: 8, x: 33, z: 30, kind: .vine)), on: plant.terrain)
+        for _ in 0..<30 { plant.go(high) }
+        func top(_ node: SCNNode) throws -> Float { try #require(node.geometry?.sources(for: .vertex).first).places.map { plant.over(simd_make_float3(node.simdTransform * SIMD4($0, 1))) }.max()! }
+        let other = try plant.plant
+        #expect(other !== had)
+        let (one, two) = (try top(had), try top(other))
+        #expect(one > 0.7 && two < 0.3, "\(one) and \(two)")
+    }
+
     /// The left hand has the root from then on. There is only one on it.
     @Test func theRootIsTakenOffItOnce() throws {
         let plant = try Held()
@@ -117,8 +154,14 @@ struct PulledTests {
         let before = try { plant.go(.zero); return try plant.points.map(plant.over).max()! }()
         let other = try Held()
         other.pulled.take(other.grown, on: other.terrain)
-        other.wait(3)
-        let over = try other.points.map(other.over)
+        var fell = 0
+        for _ in 0..<90 {
+            other.go(nil)
+            fell += other.pulled.hasLanded ? 1 : 0
+        }
+        let over = try other.points.map(other.over), still = try other.plant.geometry
+        other.go(nil)
+        #expect(try fell == 1 && other.plant.geometry === still, "it came down \(fell) times")
         #expect(over.max()! < before / 2 + 0.03 && over.allSatisfy { $0 > -0.001 }, "\(before) to \(over.max()!)")
         #expect(try other.tuber.isHidden)
     }

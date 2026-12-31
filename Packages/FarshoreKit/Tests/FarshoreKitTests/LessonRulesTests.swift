@@ -32,7 +32,7 @@ struct LessonRulesTests {
     /// amount of walking about may use one up before it has been seen.
     @Test func walkingAboutTeachesNobodyAboutThirst() {
         let hours = Practice(walked: 9_999, ran: 9_999, turned: 9_999)
-        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .meat, .shelter] {
+        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .spade, .meat, .root, .shelter] {
             #expect(!LessonRules.isLearned(card, by: hours))
             #expect(!LessonRules.newlyLearned(hours, learned: []).contains(card))
         }
@@ -61,6 +61,13 @@ struct LessonRulesTests {
         #expect(card(1) == .meat && card(1, offer: Offer(tap: .takeWhole(.crab(2)))) == .meat)
         #expect(card(1, learned: [.meat]) == nil)
         #expect(card(1, needs: SurvivalState(warmth: 1, water: 0.1, food: 1)) == .water)
+    }
+
+    /// And what to do with a root, as soon as they have the first one. Whoever comes by both on the same day is told about one after the other.
+    @Test func whatToDoWithARootIsSaidWhenThereIsOne() {
+        func card(_ stock: Stock, learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: .rested, isFireLow: false, carried: stock, learned: learned) }
+        #expect(card(Stock(root: 1)) == .root && card(Stock(root: 1), learned: [.root]) == nil)
+        #expect(card(Stock(meat: 1, root: 1)) == .meat && card(Stock(meat: 1, root: 1), learned: [.meat]) == .root)
     }
 
     /// With a log on their shoulder and no room for a shelter there is nothing to say about one.

@@ -12,8 +12,8 @@ struct Trailing: Sendable {
     /// Whether they have been let go, and have come to lie.
     private(set) var isAtRest = false
 
-    /// How far each has moved in the last step, and which of them have come down since all of it was let go. Those stay down: in the air a vine is
-    /// stiff and on the ground it is not, and between the two it would tremble for ever.
+    /// How far each has moved in the last step, and which of them have come down since all of it was let go. Those stay where they are: what is still
+    /// falling would drag them about, and some plants never came to rest.
     private var moved: [[SIMD3<Float>]], isDown: [[Bool]]
     /// From each point to the one before it, and how high over the ground it lay: its leaves hold it up.
     private let gaps: [[Float]], high: [[Float]]
@@ -28,12 +28,9 @@ struct Trailing: Sendable {
 
     /// Seconds. However long a picture is, all of this goes by in steps that are as long as that.
     private static let step = 1.0 / 120
-    /// The most that one bends from one leaf to the next, in radians, and how much of what is over that it makes good in one step while it is
-    /// in the air. Without that they fell in a heap, like string.
-    private static let bends: Float = 0.8, eager: Float = 0.06
     /// How much of its speed something keeps in the air from one step to the next, and how much of it once nobody pulls any more: all of those leaves
-    /// do not fall like a stone. And how stiff a vine is there, 0 to 1.
-    private static let keeps: Float = 0.985, falls: Float = 0.965, stiff: Float = 0.02
+    /// do not fall like a stone.
+    private static let keeps: Float = 0.985, falls: Float = 0.965
 
     /// - Parameters:
     ///   - strings: as they lie there.
@@ -88,17 +85,11 @@ struct Trailing: Sendable {
         moved[i][0] = stalks - strings[i][0]
         strings[i][0] = stalks
         for k in strings[i].indices.dropFirst() {
-            let was = strings[i][k], lead = strings[i][k - 1], gap = gaps[i][k], isLying = isDown[i][k] || was.y < height(SIMD2(was.x, was.z)) + high[i][k] + 0.001
+            let was = strings[i][k], lead = strings[i][k - 1], gap = gaps[i][k]
             var next = was + moved[i][k] * (isDown[i][k] ? 0 : isFree ? Self.falls : Self.keeps) - SIMD3(0, Self.drop, 0)
             let free = next
-            // As far from the one before it as ever, and in the air rather straight on than round a corner.
-            let away = next - lead, far = simd_length(away)
-            var way = simd_normalize((far > 1e-6 ? away / far : along) + along * (isLying ? 0 : Self.stiff))
-            let ahead = simd_dot(way, along), side = way - along * ahead, wide = simd_length(side)
-            if !isLying, ahead < cos(Self.bends), wide > 1e-6 {
-                let round = acos(max(ahead, -1)), now = round - (round - Self.bends) * Self.eager
-                way = along * cos(now) + side / wide * sin(now)
-            }
+            // As far from the one before it as ever.
+            let away = next - lead, far = simd_length(away), way = far > 1e-6 ? away / far : along
             next = lead + way * gap
             let low = height(SIMD2(next.x, next.z)) + high[i][k]
             if next.y < low { isDown[i][k] = isFree }

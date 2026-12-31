@@ -72,12 +72,21 @@ struct PullingTests {
         #expect(abs(under.y - Pulling.under) < 0.03 && hypot(under.x, under.z) < 0.05, "\(under)")
         let last = try at(Pulling.seconds, looks), hip = last.joints.places[somebody.bone("Pelvis")]
         #expect(last.palms[1].z < hip.z + 0.05 && last.palms[1].x > hip.x, "\(last.palms[1] - hip) from their hip")
+        // It is open on its way down to the root, and closed from there to the sack.
+        func open(_ time: Double) throws -> Float { let look = try at(time, looks); return simd_distance(look.tips[1], look.palms[1]) }
+        let wide = try open((Pulling.up + Pulling.root) / 2), closed = try [Pulling.off, Pulling.flung, Pulling.seconds - 0.1].map(open)
+        #expect(closed.allSatisfy { $0 < wide * 0.6 }, "\(closed) of \(wide)")
     }
 
     /// The rest of it goes: to their right, and not straight up or into their face.
     @Test(arguments: Person.Who.allCases) func theRestGoesAside(_ who: Person.Who) throws {
-        let looks = try Handy(who).go(.pull, seconds: 4), one = try at(Pulling.flung - Handy.frame, looks), next = try at(Pulling.flung, looks), way = (next.palms[0] - one.palms[0]) / Float(Handy.frame)
+        let somebody = try Handy(who), looks = try somebody.go(.pull, seconds: 4), one = try at(Pulling.flung - Handy.frame, looks), next = try at(Pulling.flung, looks), way = (next.palms[0] - one.palms[0]) / Float(Handy.frame)
         #expect(way.x < -0.9 && abs(way.y) < 1.2 && simd_length(way) < 4, "\(way) m/s")
+        // Nobody throws with nothing but their arm: their chest goes round after it.
+        let chest = somebody.bone("Spine2")
+        func round(_ time: Double) throws -> Float { let ahead = try (at(time, looks).joints.turns[chest] * looks[0].joints.turns[chest].inverse).act(SIMD3(0, 0, 1)); return atan2(ahead.x, ahead.z) }
+        let (before, then) = (try round(Pulling.off), try round(Pulling.flung - 0.12))
+        #expect(then < before - 0.05, "\(before) to \(then)")
     }
 
     /// Where the stalks are, for whoever draws the plant: where they came out of the ground as long as nobody has pulled, then wherever that hand is, and nowhere once it has
@@ -99,9 +108,10 @@ struct PullingTests {
         // About as far from the palm as they took it.
         let off = zip(held, palms).map { simd_distance($0.at, $1) }
         #expect(off.max()! - off.min()! < 0.015 && abs(off[0] - Pulling.high) < 0.04, "\(off.min()!) to \(off.max()!)")
-        // It stays more or less upright until it goes aside.
-        let tilted = held.filter { $0.time < Pulling.off }.map { acos(min($0.turn.act(SIMD3(0, 1, 0)).y, 1)) }.max()!
-        #expect(tilted < 0.6, "\(tilted)")
+        // It stays more or less upright until it goes aside. Then it goes over with their hand.
+        func tilted(_ turn: simd_quatf) -> Float { acos(min(turn.act(SIMD3(0, 1, 0)).y, 1)) }
+        let upright = held.filter { $0.time < Pulling.off }.map { tilted($0.turn) }.max()!
+        #expect(upright < 0.6 && tilted(last.turn) > upright + 0.2, "\(upright) and \(tilted(last.turn))")
     }
 
     /// Whoever walks off before it has come leaves it be. Afterwards they have it, and take the root along.

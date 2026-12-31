@@ -220,7 +220,6 @@ public enum ForageField {
         append(.vines, vinesPerIsland, in: terrain, clearOf: obstacles, using: &random, into: &result) { spot, all in
             all[others.count...].allSatisfy { hypot($0.x - spot.x, $0.z - spot.y) > apart }
                 && things.allSatisfy { hypot($0.x - spot.x, $0.z - spot.y) > 1.2 }
-                && LocomotionRules.leadsAnywhere(fromX: spot.x, z: spot.y, on: terrain, trying: 1)
         }
         return Array(result[others.count...])
     }

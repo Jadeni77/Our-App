@@ -437,13 +437,13 @@ struct ErrandTests {
     // MARK: - A piece of meat
 
     /// **Roasting is heard as it is seen**: a stick out of the bundle, fat in the flames for as long as the meat is over them, every
-    /// bite, and the stick going back to the others.
+    /// bite, and the stick going back to the others. There is no fat in a root, and hardly anything drips out of it.
     @Test(arguments: Person.Who.allCases, [Supply.meat, .root]) func roastingIsHeardAsItIsSeen(who: Person.Who, food: Supply) throws {
         let someone = try Someone(who)
         someone.player.see(to: .roasting(food, on: Self.place))
         let start = try #require(someone.go(14).first).after
         var wanted: [(what: Noise, at: ClosedRange<Double>)] = [(.wood, -0.04...0.04)]
-        for _ in Roasting.drips(of: food) { wanted.append((.sizzle, Roasting.over)) }
+        for _ in 0..<(food == .root ? 2 : 5) { wanted.append((.sizzle, Roasting.over)) }
         for bite in Roasting.bites { wanted.append((.bite, (bite - 0.14)...bite)) }
         wanted.append((.wood, (Roasting.seconds - 0.04)...(Roasting.seconds + 0.04)))
         #expect(someone.heard.map(\.what) == wanted.map(\.what))
