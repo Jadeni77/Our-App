@@ -336,6 +336,9 @@ final class Hands {
         return chopping.map { pose.toward($0.body(at: strokes.beat, over: pose), strokes.body) }
     }
 
+    /// How they stand while they dig: that has steps in it.
+    var stance: Figure.Pose? { strokes.flatMap { $0.tool == .spade && $0.body > 0.5 ? digging?.stance(at: $0.beat) : nil } }
+
     /// Done with the tree or the hole, so many seconds from now.
     func finish(after seconds: Double) { strokes?.finish(after: seconds) }
     /// Off to another place with it.

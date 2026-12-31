@@ -310,11 +310,12 @@ final class Person {
             var places = footing.places(in: pose)
             // Of a step back they only have the heels in the air.
             if back != nil { for i in places.indices { places[i].up = isUp[i] ? 1 : 0 } }
-            // Going down on a knee has a step in it. Whoever is still stepping back takes that one first.
+            // Going down on a knee has a step in it, and so has digging. Whoever is still stepping back takes that one first.
             let own = back == nil ? recorded.map { footing.places(in: $0) } : nil
             if let own, let recordedFeet { for i in places.indices { places[i].goes = simd_smoothstep(0.1, 0.5, simd_distance(own[i].at, recordedFeet[i]) / seconds) } }
             recordedFeet = own?.map(\.at)
-            let isBusy = act.map { !$0.isUpright && back == nil && gait.moving < 0.5 && $0.elapsed > 0.15 } ?? false
+            if act?.isUpright == true { for i in places.indices { places[i].isHeard = own != nil } }
+            let isBusy = act.map { ($0.isUpright ? own != nil : $0.elapsed > 0.15) && back == nil && gait.moving < 0.5 } ?? false
             // A step back is heard already, both feet of it.
             if back != nil { landed = [0, 1] }
             let down = boots.go(move ?? Boots.Move(by: SIMD2(0, travelled)), to: places, isBusy: isBusy, on: seconds), heels = landed.filter { boots.hear($0) }.count
@@ -391,7 +392,7 @@ final class Person {
             // For as long as the axe or the spade is anywhere but on their back.
             if let own = hands?.body(over: pose) {
                 wanted = 1
-                actPose = goingOn(to: own, seconds)
+                (recorded, actPose) = (hands?.stance, goingOn(to: own, seconds))
             } else {
                 act = nil
             }

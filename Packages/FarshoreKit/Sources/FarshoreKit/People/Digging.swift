@@ -67,7 +67,7 @@ struct Digging {
     /// How far the stick goes on from there to the edge of the stone, and from how far back they push it in.
     private static let bite: Float = 0.20, off: Float = 0.20
 
-    /// The recording, with both feet where they stay.
+    /// The recording, with both feet on the ground.
     private let clip: Figure.Clip
     /// Every joint of their arms.
     private let arms: [Int]
@@ -78,29 +78,46 @@ struct Digging {
         var arms = Set(["R UpperArm", "L UpperArm"].compactMap(figure.bone))
         for (i, bone) in figure.bones.enumerated() where arms.contains(bone.parent) { arms.insert(i) }
         self.arms = arms.sorted()
-        // The left foot stays where it is when they stand at ease, and all the rest of them goes along with it. The right one is nearly
-        // as far from there as it was on the whole, and both of them stay down: in the studio they stepped from the one to the other.
+        // The left foot stays where it is when they stand at ease, and all the rest of them goes along with it.
+        //
+        // **With the right one they step up to throw, and back again to dig.** In the studio they bent over with that leg in the air behind
+        // them. Nobody does with a spade in the ground, so it is down there. With both feet nailed down they went to and fro like a hinge.
         let toes = ["L Toe0", "R Toe0"].compactMap(figure.bone), count = clip.frames, stand = figure.joints(of: idle.frame(0)).places
         guard toes.count == 2 else { return nil }
         let were = (0..<count).map { n -> [SIMD3<Float>] in
             let places = figure.joints(of: clip.frame(n)).places
             return toes.map { places[$0] }
         }
-        let apart = were.map { $0[1] - $0[0] }.reduce(SIMD3<Float>.zero, +), wide = apart / Float(count) * 0.9, left = stand[toes[0]]
-        let goals = [left, SIMD3(left.x + wide.x, stand[toes[1]].y, left.z + wide.z)]
+        let left = stand[toes[0]], beats = (0..<count).map { Self.beat(of: $0) }
+        /// How far the right one is from there on the whole in that part of a stroke.
+        func apart(_ part: ClosedRange<Float>) -> SIMD3<Float> {
+            let all = (0..<count).filter { part.contains(Self.part(beats[$0])) }.map { were[$0][1] - were[$0][0] }
+            return all.reduce(.zero, +) / Float(max(all.count, 1)) * SIMD3(0.95, 0, 0.95) + SIMD3(left.x, stand[toes[1]].y, left.z)
+        }
+        let behind = apart(0.05...0.30), beside = apart(0.60...0.80)
+        let steps = beats.map { beat -> SIMD3<Float> in
+            let step = Self.stepped(Self.part(beat))
+            return simd_mix(behind, beside, SIMD3(repeating: step.far)) + SIMD3(0, 0.06 * step.up, 0)
+        }
         let along = (0..<count).map { n -> SIMD3<Float> in
             let near = (-4...4).map { left - were[(n + $0 + count) % count][0] }
             return near.reduce(.zero, +) / Float(near.count) * SIMD3(1, 0, 1)
         }
         for n in 0..<count { clip.hips[n] += along[n] }
-        clip.shifts = (0..<count).map { n in zip(goals, were[n]).map { $0 - $1 - along[n] } }
-        self.clip = Self.onTheirToes(clip, figure, goals[1]) ?? clip
+        clip.shifts = (0..<count).map { n in zip([left, steps[n]], were[n]).map { $0 - $1 - along[n] } }
+        self.clip = Self.onTheirToes(clip, figure, steps) ?? clip
     }
 
-    /// In the studio they took a step with every throw. Whoever stays where they are comes up on the toes of the foot behind them for that, and is a
-    /// little lower at the hips: otherwise that leg is too short.
-    /// - Parameter toe: where those are.
-    private static func onTheirToes(_ clip: Figure.Clip, _ figure: Figure, _ toe: SIMD3<Float>) -> Figure.Clip? {
+    /// How far they have stepped up with the right foot by then, 0 to 1, and how much of its way up that is in the air: off the ground first and then
+    /// over there. It is down behind them again before the blade goes in.
+    private static func stepped(_ u: Float) -> (far: Float, up: Float) {
+        func arch(_ from: Float, _ to: Float) -> Float { pow(sin(.pi * min(max((u - from) / (to - from), 0), 1)), 2) }
+        return (simd_smoothstep(0.41, 0.56, u) * (1 - simd_smoothstep(0.80, 0.94, u)), arch(0.37, 0.60) + arch(0.76, 0.98))
+    }
+
+    /// The foot behind them is on its toes, and they are a little lower at the hips: otherwise that leg is too short.
+    /// - Parameter toes: where those are, in every picture.
+    private static func onTheirToes(_ clip: Figure.Clip, _ figure: Figure, _ toes: [SIMD3<Float>]) -> Figure.Clip? {
         let legs = ["L", "R"].map { side in ["Thigh", "Calf", "Foot", "Toe0"].compactMap { figure.bone("\(side) \($0)") } }, count = clip.frames
         guard legs.allSatisfy({ $0.count == 4 }) else { return nil }
         // Not quite straight.
@@ -117,7 +134,7 @@ struct Digging {
         /// Where the ankle is then.
         func ankle(_ n: Int, _ up: Float) -> SIMD3<Float> {
             let places = stands[n].joints.places
-            return toe + turn(n, up).act(places[legs[1][2]] - places[legs[1][3]])
+            return toes[n] + turn(n, up).act(places[legs[1][2]] - places[legs[1][3]])
         }
         /// How much lower the hips have to be for a leg to get there.
         func low(_ n: Int, _ i: Int, _ ankle: SIMD3<Float>) -> Float {
@@ -176,6 +193,9 @@ struct Digging {
         let i = Int(beat) % 2, u = beat - beat.rounded(.down), up = sin(.pi * u)
         return (Self.hits[i] + (u + Self.bend[i] * up * up) * (Self.hits[i + 1] - Self.hits[i])) / clip.fps
     }
+
+    /// How they stand then.
+    func stance(at beat: Double) -> Figure.Pose { clip.pose(at: time(beat)) }
 
     /// How they are held then, if so much of them is in it. Their arms stay as they are: a hand comes along once it is on the stick.
     func body(at beat: Double, over pose: Figure.Pose, _ part: Float) -> Figure.Pose {

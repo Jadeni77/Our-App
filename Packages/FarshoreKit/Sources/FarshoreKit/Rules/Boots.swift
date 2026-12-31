@@ -30,6 +30,8 @@ struct Boots: Sendable {
         /// How much of the way there since the last picture is a step of what they do, 0 to 1. The boot goes along with that. The rest is
         /// only one pose turning into another, and no reason for a boot to move.
         var goes = 0.0
+        /// Whether that step is one to be heard. Whoever goes down on a knee puts that foot down gently.
+        var isHeard = false
     }
 
     /// The left one and the right one. There are none as long as nobody has said where they are.
@@ -44,6 +46,8 @@ struct Boots: Sendable {
     }
     private var last: [SIMD2<Double>] = []
     private var swings: [Swing?] = [nil, nil]
+    /// Whether what they do has that one in the air.
+    private var isUp = [false, false]
     private var step: Step?
     /// The one that took a step last. It is not its turn.
     private var latest: Int?
@@ -93,6 +97,8 @@ struct Boots: Sendable {
                 swing(i, to: place, move, seconds)
                 if swings[i] == nil, !was.isHeard { down += 1 }
             } else {
+                if isUp[i], place.up < 0.1 { down += 1 }
+                isUp[i] = place.isHeard && (place.up > 0.5 || isUp[i] && place.up >= 0.1)
                 // On the ground it stays where it is.
                 var off = move.still(all[i].at) - place.at + (place.at - last[i]) * place.goes, far = simd_length(off)
                 // The last little bit nobody sees.
