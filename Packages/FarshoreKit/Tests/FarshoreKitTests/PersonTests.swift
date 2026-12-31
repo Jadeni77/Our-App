@@ -240,25 +240,28 @@ struct PersonTests {
         #expect(feet == 2 || much < 0.7 && feet == 3, "\(feet) feet were heard after \(much) of it")
     }
 
-    /// **And one that they never begin is forgotten**, or given up as they walk off: it held both of their feet on the ground, and they dragged them along.
-    @Test(arguments: Person.Who.allCases, [0.0, 0.1]) func whoWalksOnFromAStepBackLiftsTheirFeet(who: Person.Who, gone: Double) throws {
-        /// How far from them their toes get, and how many feet are heard.
-        func walk(after back: Double?) throws -> (far: Float, feet: Int) {
+    /// **And one that they never begin is forgotten**, or given up as they walk off: it held both of their feet on the ground. They dragged them along, and
+    /// stood there astride once they had stopped.
+    @Test(arguments: Person.Who.allCases, [0.0, 0.1, 0.2, 0.3]) func whoWalksOnFromAStepBackLiftsTheirFeet(who: Person.Who, gone: Double) throws {
+        /// How far from them their toes get, how far they are once they have stopped, and how many feet are heard.
+        func walk(after back: Double?) throws -> (far: Float, stood: Float, feet: Int) {
             let person = try #require(Person(who, in: .module)), toes = try ["L Toe0", "R Toe0"].map { person.bones[try #require(person.figure.bone($0))] }
             _ = try looks(person, [0])
             if let back {
                 person.stepBack(by: 0.4)
                 for _ in 0..<Int((back / 0.8 / Self.frame).rounded()) { person.live(travelled: -0.8 * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 } }
             }
+            func apart() -> Float { toes.map { abs($0.simdWorldPosition.z) }.max()! }
             var far: Float = 0, feet = 0
             for _ in 0..<120 {
                 feet += person.live(travelled: 1.4 * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 }.feet
-                far = max(far, toes.map { abs($0.simdWorldPosition.z) }.max()!)
+                far = max(far, apart())
             }
-            return (far, feet)
+            for _ in 0..<40 { person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 } }
+            return (far, apart(), feet)
         }
         let usual = try walk(after: nil), now = try walk(after: gone)
-        #expect(now.far < usual.far + 0.04 && abs(now.feet - usual.feet) <= 1, "\(now), and \(usual) without one")
+        #expect(now.far < usual.far + 0.02 && abs(now.stood - usual.stood) < 0.05 && abs(now.feet - usual.feet) <= 1, "\(now), and \(usual) without one")
     }
 
     /// Kept from it in the middle of one, they soon have both feet under them again. Put somewhere
