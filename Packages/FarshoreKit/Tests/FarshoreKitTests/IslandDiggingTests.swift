@@ -347,6 +347,28 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(try one.written() == one.ground.earth)
     }
 
+    /// **One stroke can be on its way in still when they are told to stop**, and after that the ground is not what it was. So there is nothing to be had
+    /// before the spade is on their back again, and whoever asks for a hole meanwhile does not get one that was worked out for the ground before it.
+    @Test(arguments: [20, 35, 45, 50]) func untilTheSpadeIsOnTheirBackThereIsNothingToBeHad(after pictures: Int) throws {
+        let worker = try worker(), engine = worker.engine
+        engine.ask(.dig)
+        for _ in 0..<pictures { worker.isle.frame() }
+        #expect(worker.player.isDigging && worker.player.errands.first?.digs?.done == 0)
+        engine.ask(.stop)
+        var n = 0, hits = 0, offered = 0
+        try #require(worker.isle.wait(20) {
+            n += 1
+            if worker.player.heard.hasStruck { hits += 1 }
+            if !worker.player.errands.isEmpty, engine.spade.offer != .nothing { offered += 1 }
+            if n < 6 { engine.ask(.dig) }
+            return n > 15 && worker.isDone
+        } != nil)
+        #expect(hits <= 1, "\(hits) strokes")
+        #expect(offered == 0, "in \(offered) pictures")
+        // And then there is.
+        #expect(worker.isle.wait(2) { engine.spade.offer.tap == .dig } != nil)
+    }
+
     /// Whoever walks off does not take the earth along: it goes where it was to go.
     @Test func whoWalksOffLeavesTheEarthThere() throws {
         let one = try worker(), before = one.ground

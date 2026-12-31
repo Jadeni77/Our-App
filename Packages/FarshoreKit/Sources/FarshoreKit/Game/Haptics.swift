@@ -12,7 +12,7 @@ final class Haptics {
         case heavy
         /// One half of a heartbeat.
         case beat
-        /// An axe going into a tree, and a tree hitting the ground.
+        /// An axe going into a tree or a spade into the ground, and a tree hitting the ground.
         case strike, crash
     }
 

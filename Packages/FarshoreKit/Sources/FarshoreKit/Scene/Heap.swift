@@ -7,7 +7,7 @@ final class Heap: SCNNode, Grounded {
     /// `nil` in an engine that nobody looks at.
     private let kit: PackKit?
     let loads: [PackKit.Load: SCNNode]
-    /// Their axe and their spear, if those are not on their back either. Nobody lays them on the ground: they are where somebody else says.
+    /// Their axe, their spear and their spade, if those are not on their back either. Nobody lays them on the ground: they are where somebody else says.
     let tools: [Tool: SCNNode]
     private(set) var lying: Dropped?
     var terrain: Terrain

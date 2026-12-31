@@ -949,10 +949,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         DiggingRules.level(round: SIMD2(player.worldX, player.worldZ), facing: look.heading, on: terrain, among: solid, besides: rooted, kind: kind)
     }
 
-    /// Whether they have the spade and their hands for it, and stand still.
+    /// Whether they have the spade and their hands for it, and stand still. As long as they have it in their hands from the last time, one more stroke can
+    /// be on its way in, also when they have been told to stop. The ground is another one after that.
     private var isFreeToDig: Bool {
-        atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isDigging && !player.isToThrow && night == nil
-            && player.errands.allSatisfy { $0.bed == nil } && !spadework.isAtWork
+        atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isToThrow && night == nil
+            && player.errands.allSatisfy { $0.digs == nil && $0.bed == nil } && !spadework.isAtWork
     }
 
     /// What there is to be done with it where they stand, for whoever has a thumb to do it with, and what keeps them from making it level there.
