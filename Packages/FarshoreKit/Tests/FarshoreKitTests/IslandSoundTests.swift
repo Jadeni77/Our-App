@@ -58,6 +58,9 @@ struct IslandSoundTests {
         heard.joined().compactMap { if case .step(let kind, let hurry) = $0 { (kind, hurry) } else { nil } }
     }
 
+    /// What their hands did. Whoever has it at their side turns to it first, and that is heard as well.
+    private func work(_ heard: [[Noise]]) -> [Noise] { heard.joined().filter { if case .step = $0 { false } else { true } } }
+
     // MARK: - Feet
 
     /// Down the beach and into the sea: sand, and then water.
@@ -194,7 +197,7 @@ struct IslandSoundTests {
             isle.engine.ask(.feed(home.id))
             let heard = isle.go(4)
             #expect(heard[0].isEmpty, "not before they have bent down")
-            return Array(heard.joined())
+            return work(heard)
         }
         #expect(feed(after: 300) == [.feed])
         #expect(feed(after: FireRules.full) == [.light])
@@ -214,7 +217,7 @@ struct IslandSoundTests {
         isle.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: seconds, isNight: false, now: Date())
         isle.go(0.1)
         isle.engine.ask(.putOut(try #require(isle.engine.fires.last).id))
-        let heard = isle.go(6), all = heard.joined().filter { if case .step = $0 { false } else { true } }
+        let heard = isle.go(6), all = work(heard)
         #expect(isle.engine.fires.count == 1)
         #expect(heard[0].isEmpty, "not before they are there")
         let first: [Noise] = isBurning ? [.hiss, .wood] : [.wood], stones = [Noise](repeating: .clack, count: Laying.stones.count)

@@ -220,9 +220,10 @@ struct HuntingTests: DrivesAnIsland {
         isle.wait(0.2) { false }
         #expect(hunt.player.isReady)
         engine.write { $0.input = SIMD2(0, -1) }
-        isle.wait(0.4) { false }
+        // They turn round for it first.
+        isle.wait(0.6) { false }
         await landed()
-        #expect(!hunt.player.isAiming && simd_distance(isle.place, place) > 0.4 && hunt.heard.last.aim == .atHand)
+        #expect(!hunt.player.isAiming && simd_distance(isle.place, place) > 0.5 && hunt.heard.last.aim == .atHand)
         // What comes too late for that does nothing.
         engine.ask(.letGo)
         isle.wait(1.5) { false }
@@ -558,7 +559,7 @@ struct HuntingTests: DrivesAnIsland {
         hunt.spear.simdTransform = simd_float4x4(translation: blunt) * simd_float4x4(turn)
         hunt.engine.ask(.takeSpear)
         var lowest = Double.infinity
-        isle.wait(3) {
+        isle.wait(5) {
             guard let person = hunt.player.person, let head = person.figure.bone("Head") else { return false }
             lowest = min(lowest, Double(person.bones[head].simdWorldPosition.y) - terrain.height(atX: hunt.player.worldX, z: hunt.player.worldZ))
             return hunt.player.errands.first?.isReached == true
