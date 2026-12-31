@@ -62,7 +62,7 @@ struct SpadeTests {
         let nearest = stone.points.map { simd_distance($0, Spade.load) }.min() ?? 1
         #expect(nearest < 0.09 && Spade.load.y > box(handle).high.y - 0.01 && Spade.load.y < Spade.long - 0.05, "\(Spade.load), \(nearest)")
         let under = stone.points.map { simd_dot($0 - Spade.load, Spade.face) }.max() ?? 1
-        #expect(under < 0.004, "the load is \(under) m inside of it")
+        #expect(under < 0.004 && under > -0.012, "the load is \(under) m inside of it")
     }
 
     /// Nothing can be looked into, and nothing is inside out.

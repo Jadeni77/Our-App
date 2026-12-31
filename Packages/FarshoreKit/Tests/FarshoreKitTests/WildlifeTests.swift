@@ -233,6 +233,17 @@ struct WildlifeTests {
         #expect(wildlife.deer.allSatisfy(flees))
     }
 
+    /// Somebody digs: they listen to that as well, only not from as far off.
+    @Test(arguments: [(18.0, true), (32, false)]) func theyHearASpade(_ away: Double, _ isHeard: Bool) {
+        var wildlife = some([.doe, .doe])
+        wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
+        wildlife.hear(.digging, at: Self.middle + SIMD2(0, away))
+        wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow)
+        #expect(wildlife.deer.allSatisfy { looks($0) == isHeard })
+        for _ in 0..<30 { wildlife.step(Self.picture, hour: 0, near: nil, on: Self.meadow) }
+        #expect(!wildlife.deer.contains(where: flees))
+    }
+
     // MARK: - On the island
 
     /// **Wherever they are, a deer can be there**: never in a tree or a rock, in the sea or on a cliff. And their feet go where they look.

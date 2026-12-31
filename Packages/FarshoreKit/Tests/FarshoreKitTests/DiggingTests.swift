@@ -225,6 +225,18 @@ struct DiggingTests {
         #expect(worst.off > -0.012, "\(who): \(worst.what)")
     }
 
+    /// **And their hand goes round their hip** on its way to the end of it and back, not through that.
+    @Test(arguments: Person.Who.allCases) func theirHandGoesRoundTheirHip(_ who: Person.Who) throws {
+        let digger = try Digger(who), flesh = Flesh(digger.somebody), wrist = digger.somebody.bone("R Hand")
+        digger.dig(1)
+        var worst = (off: Float.infinity, what: "")
+        for (i, look) in digger.looks.enumerated() where look.grips[0].off > 0.015 {
+            let near = flesh.apart(look, look.joints.places[wrist], look.palms[0])
+            if near.off < worst.off { worst = (near.off, "\(near.off) m from their \(near.name) in picture \(i), hits \(digger.hits)") }
+        }
+        #expect(worst.off > 0.035, "\(who): \(worst.what)")
+    }
+
     /// **Nothing is anywhere else from one picture to the next.**
     @Test(arguments: Person.Who.allCases, [0, 0.4] as [Float]) func nothingJumps(_ who: Person.Who, low: Float) throws {
         let digger = try Digger(who, low: low)
@@ -232,7 +244,8 @@ struct DiggingTests {
         checkThatNothingJumps(digger, who)
     }
 
-    private func checkThatNothingJumps(_ digger: Digger, _ who: Person.Who, _ note: String = "") {
+    /// - Parameter fast: how far their head and their hips may go in a sixtieth of a second.
+    private func checkThatNothingJumps(_ digger: Digger, _ who: Person.Who, _ note: String = "", fast: Float = 0.038) {
         let names = ["R Hand", "L Hand", "R Forearm", "L Forearm", "Head", "Pelvis", "R Foot", "L Foot"]
         let ways = names.map { name in (name, digger.looks.map { $0.joints.places[digger.somebody.bone(name)] }) } + [("stone", digger.looks.map(\.edge)), ("end of the handle", digger.looks.map { $0.spade(0, 0) })]
         for (name, at) in ways {
@@ -241,7 +254,7 @@ struct DiggingTests {
                 // Pushed into the ground it stops there.
                 let when = steps.indices.filter { i in digger.hits.contains { i > $0 - 4 && i < $0 + 3 } == isIn }
                 guard let far = when.max(by: { simd_length(steps[$0]) < simd_length(steps[$1]) }), let start = when.max(by: { starts[$0] < starts[$1] }) else { continue }
-                #expect(simd_length(steps[far]) < (isBody ? 0.038 : name == "stone" ? 0.17 : 0.10), "\(who)\(note): the \(name) goes \(simd_length(steps[far])) m in picture \(far), hits \(digger.hits)")
+                #expect(simd_length(steps[far]) < (isBody ? fast : name == "stone" ? 0.17 : 0.10), "\(who)\(note): the \(name) goes \(simd_length(steps[far])) m in picture \(far), hits \(digger.hits)")
                 #expect(starts[start] < (isBody ? 0.012 : isIn ? 0.07 : 0.03), "\(who)\(note): the \(name) gives a start of \(starts[start]) m in picture \(start), hits \(digger.hits)")
             }
         }
@@ -396,6 +409,38 @@ struct DiggingTests {
         let took = Double(digger.looks.count - from) * Handy.frame
         #expect(took < 3.6, "\(who), after \(pause) s: \(took) s until the next one")
         checkThatNothingJumps(digger, who, ", asked again after \(pause) s")
+    }
+
+    /// **Asked for the axe they do not go on digging.** The spade goes back where it was, and then they take the other one.
+    @Test func askedForTheAxeTheyPutThisOneAway() throws {
+        let digger = try Digger(.woman)
+        digger.person.perform(.dig)
+        while !digger.step(), digger.looks.count < 300 {}
+        for _ in 0..<20 { digger.step() }
+        digger.person.perform(.chop)
+        var pictures = 0
+        while digger.person.hands?.strokes?.tool == .spade, pictures < 400 { digger.step(); pictures += 1 }
+        #expect(digger.person.hands?.strokes?.tool == .axe && digger.hits.count == 1 && pictures < 130, "after \(pictures) pictures and \(digger.hits.count) strokes")
+        // They straighten up at once for that. With earth on it they take longer.
+        checkThatNothingJumps(digger, .woman, ", asked for the axe", fast: 0.05)
+    }
+
+    /// At the next place it is as it was at the first one. Once they are done there they have it down in front of them, and not across as on their way.
+    @Test func atTheNextPlaceTheyAreDoneAsEver() {
+        var strokes = Strokes(.spade), pictures = 0
+        func go(until isSo: (Strokes) -> Bool) {
+            pictures = 0
+            while !isSo(strokes), pictures < 400 { _ = strokes.go(on: Handy.frame, rate: 0.65); pictures += 1 }
+            #expect(pictures < 400)
+        }
+        go { $0.beat >= 1 }
+        strokes.carry()
+        go { $0.isCarried }
+        strokes.again(.spade)
+        go { $0.beat >= 2 }
+        strokes.finish(after: 1)
+        go { _ in pictures == 100 }
+        #expect(strokes.carried == 0 && strokes.body == 1 && !strokes.isLeaving, "\(strokes.carried) across, \(strokes.body) of them in it")
     }
 
     /// **They go on to the next place with it in their hands.** What they are at they finish first. Then they have it across in front of them,

@@ -67,9 +67,9 @@ extension DrivesAnIsland {
     }
 
     /// With enough to build whatever a test wants built. Only the tests that are about what
-    /// a fire costs ask for less. And with an axe and a spear: whoever has not both is asked to make
-    /// them wherever they stand.
-    func camp(with stock: Stock = Stock(wood: 40, stone: 40), tools: Set<Tool> = [.axe, .spear]) throws -> Camp {
+    /// a fire costs ask for less. And with every tool there is: whoever has not got one of them is asked
+    /// to make it wherever they stand.
+    func camp(with stock: Stock = Stock(wood: 40, stone: 40), tools: Set<Tool> = Set(Tool.allCases)) throws -> Camp {
         let container = try oneAtATime { try ModelContainer(
             for: Schema(FarshoreStore.models),
             configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }

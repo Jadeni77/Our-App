@@ -576,8 +576,8 @@ struct GullsTests {
 
     // MARK: - Something is heard
 
-    /// An axe, a tree and a spear, from as far off as the rules have it and no farther.
-    @Test(arguments: [DeerRules.Racket.chopping, .tree, .spear]) func whatTheyHearFrightensThem(racket: DeerRules.Racket) {
+    /// An axe, a tree, a spear and a spade, from as far off as the rules have it and no farther.
+    @Test(arguments: [DeerRules.Racket.chopping, .tree, .spear, .digging]) func whatTheyHearFrightensThem(racket: DeerRules.Racket) {
         for (share, flies) in [(0.8, true), (1.25, false)] {
             var gulls = some(day: 4)
             let standing = gulls.all.filter { !$0.isAloft }, spot = home(of: gulls) + SIMD2(GullRules.reach(of: racket) * share + (flies ? -3 : 3), 0)

@@ -342,7 +342,7 @@ struct CrabsTests {
         }
         #expect(hears(.spear, 0.3) && hears(.spear, 2.8) && !hears(.spear, 3.2))
         #expect(hears(.tree, 11) && !hears(.tree, 13))
-        #expect(!hears(.chopping, 0.5))
+        #expect(!hears(.chopping, 0.5) && !hears(.digging, 0.5))
         // And so does one that is on its way somewhere.
         var walks = some(day: 5), isOnItsWay = false
         for _ in 0..<Int(300 / Self.picture) where !isOnItsWay {

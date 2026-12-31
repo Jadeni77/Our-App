@@ -99,6 +99,54 @@ struct SpadefulTests {
         #expect(spread[0] < 0.09 && spread[1] > spread[0] * 1.3 && spread[2] > spread[1] && spread[3] > 0.15 && spread[3] < 0.40, "\(spread)")
     }
 
+    /// From straight above, a load of that kind on ground that somebody has dug and made level: what colour each of the two is, 1 being as bright as
+    /// the screen goes, and how much of the load is green.
+    private func colors(_ kind: Spadeful.Kind, isBeach: Bool = false) throws -> (load: SIMD3<Double>, ground: SIMD3<Double>, green: Double) {
+        var terrain = Ground.drawn(seaLevel: isBeach ? 49 : 10) { x, _ in x < 4 ? 40 : 50 }
+        terrain.dig(SIMD2(32, 32), deep: 0.3, flat: 4)
+        let scene = SCNScene(), renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil), eye = SCNNode(), across = 200, wide = 1.0
+        let ground = IslandLook.groundMaterial(for: terrain, in: .module), atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: ground, in: .module), spadeful = Spadeful(like: ground)
+        atmosphere.dress(spadeful.paint)
+        spadeful.kind = kind
+        spadeful.lie(on: simd_float4x4(translation: SIMD3(32, 49.7, 32)) * Spade.holds.inverse, 1)
+        eye.camera = SCNCamera()
+        IslandLook.configure(camera: eye.camera!)
+        (eye.camera!.bloomIntensity, eye.camera!.vignettingIntensity) = (0, 0)
+        (eye.camera!.usesOrthographicProjection, eye.camera!.orthographicScale) = (true, wide / 2)
+        (eye.simdPosition, eye.simdEulerAngles.x) = (SIMD3(32, 60, 32), -.pi / 2)
+        for node in [eye, spadeful.node, TerrainNode(terrain: terrain, material: ground)] { scene.rootNode.addChildNode(node) }
+        (renderer.scene, renderer.pointOfView) = (scene, eye)
+        atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
+        atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
+        let image = try #require(renderer.snapshot(atTime: 0, with: CGSize(width: across, height: across), antialiasingMode: .multisampling4X).cgImage)
+        var bytes = [UInt8](repeating: 0, count: across * across * 4)
+        CGContext(data: &bytes, width: across, height: across, bitsPerComponent: 8, bytesPerRow: across * 4, space: try #require(CGColorSpace(name: CGColorSpace.sRGB)),
+                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?.draw(image, in: CGRect(x: 0, y: 0, width: across, height: across))
+        var all = [(sum: SIMD3<Double>.zero, count: 0.0), (.zero, 0)], green = 0.0
+        for i in 0..<across * across {
+            let away = simd_length(SIMD2(Double(i % across), Double(i / across)) + 0.5 - Double(across) / 2) * wide / Double(across)
+            // It is about two hands wide, and right beside it the ground is in its shade.
+            guard away < 0.06 || away > 0.35 else { continue }
+            let dot = SIMD3((0..<3).map { pow(Double(bytes[i * 4 + $0]) / 255, 2.2) }), part = away < 0.06 ? 0 : 1
+            all[part] = (all[part].sum + dot, all[part].count + 1)
+            if part == 0, dot.y > dot.x { green += 1 }
+        }
+        return (all[0].sum / all[0].count, all[1].sum / all[1].count, green / all[0].count)
+    }
+
+    /// **It is the earth that it comes from**: as brown as it is in the ground, and as bright. On a beach it is sand, and with the first load there is
+    /// some of what grew there on it.
+    @Test func itIsTheEarthThatItComesFrom() throws {
+        let earth = try colors(Spadeful.Kind(low: 0.75)), sand = try colors(Spadeful.Kind(sand: 1, low: 0.75), isBeach: true), turf = try colors(Spadeful.Kind(turf: 1))
+        // The tops of its lumps are in the sun.
+        for (load, ground, _) in [earth, sand] {
+            #expect((0.9...1.9).contains(load.sum() / ground.sum()), "\(load), and the ground is \(ground)")
+            #expect((0.85...1.25).contains(load.x / load.z / (ground.x / ground.z)), "\(load), and the ground is \(ground)")
+        }
+        #expect(sand.load.sum() > earth.load.sum() * 1.5, "\(sand.load) and \(earth.load)")
+        #expect(turf.green > 0.25 && turf.green < 0.8 && earth.green < 0.02, "\(turf.green) of it, and \(earth.green) of what is from farther down")
+    }
+
     /// As it comes out of the ground there is more and more of it. Without any there is nothing to be seen.
     @Test func thereIsMoreAndMoreOfIt() throws {
         let terrain = Ground.drawn(seaLevel: 10) { x, _ in x < 4 ? 40 : 50 }, ground = IslandLook.groundMaterial(for: terrain, in: .module), spadeful = Spadeful(like: ground)

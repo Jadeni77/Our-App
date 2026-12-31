@@ -149,11 +149,11 @@ struct DiggingRulesTests {
 
     // MARK: - How far it goes
 
-    /// From one place they get so deep and no deeper: the spade is not longer than it is.
-    @Test func fromTheSamePlaceThereIsNothingLeftToDig() throws {
+    /// From one place they get so deep and no deeper: the spade is not longer than it is. In sand a hole is as wide by then as it gets.
+    @Test(arguments: [GroundCover.Kind.grass, .sand]) func fromTheSamePlaceThereIsNothingLeftToDig(_ kind: GroundCover.Kind) throws {
         var terrain = Self.hill(0)
-        terrain = try Self.aHole(terrain).done(on: terrain)
-        let there = Self.hole(terrain) != nil, behind = Self.hole(terrain, facing: .pi) != nil
+        terrain = try Self.aHole(terrain, kind: { _, _ in kind }).done(on: terrain)
+        let there = Self.hole(terrain, kind: { _, _ in kind }) != nil, behind = Self.hole(terrain, facing: .pi, kind: { _, _ in kind }) != nil
         #expect(!there)
         #expect(behind, "behind them there is")
     }
@@ -202,6 +202,10 @@ struct DiggingRulesTests {
         let lower = Self.hole(Self.hill(0, over: 0.5)) != nil, under = Self.hole(Self.hill(0, over: -0.3)) != nil
         #expect(!lower, "that would be no hole")
         #expect(!under)
+        // And whoever stands at the edge of the water does not get a place that is level with it.
+        let beach = Self.hill(0.3, over: 0.2), flat = try Self.aLevel(beach).done(on: beach)
+        let cut = Self.change(from: beach, to: flat).filter { $0.much < 0 }.map { flat.height(atX: $0.at.x, z: $0.at.y) }.min() ?? 0
+        #expect((2.38...2.45).contains(cut), "\(cut)")
     }
 
     @Test func inRockNobodyDigs() throws {
@@ -221,6 +225,16 @@ struct DiggingRulesTests {
     }
 
     // MARK: - What it leaves alone
+
+    /// What they stand on stays. Down a hill the side of a hole goes back up to them.
+    @Test(arguments: [0.3, 0.45, 0.6]) func theyDoNotDigUnderTheirOwnFeet(_ slope: Double) {
+        let before = Self.hill(slope), plans = Self.headings.compactMap { Self.hole(before, facing: $0) }
+        let most = plans.map { dig -> Double in
+            let after = dig.done(on: before)
+            return Self.change(from: before, to: after, within: 0.5).filter { simd_distance($0.at, Self.here) < 0.3 }.map { abs($0.much) }.max()!
+        }
+        #expect(!plans.isEmpty && most.allSatisfy { $0 == 0 }, "\(most)")
+    }
 
     /// A tree keeps the ground it stands in, a fire what it burns on.
     @Test(arguments: [SIMD2(0.0, 1.9), SIMD2(0.7, 1.3), SIMD2(-0.6, 0.9), SIMD2(0.3, 2.9), SIMD2(1.2, 2.4)]) func theGroundRoundATrunkStaysAsItIs(_ off: SIMD2<Double>) throws {
@@ -452,6 +466,19 @@ struct DiggingRulesTests {
             let sum = Self.moved(from: before, to: before.with(dig.earth(before.earth, after: n)))
             #expect(sum.out - last > 0.03, "\(n): \(sum.out - last)")
             last = sum.out
+        }
+    }
+
+    /// **It comes about bit by bit.** What is round the first spot that they dig at goes first, and where the first load lands. Farther off there is grass yet.
+    @Test func whereTheyHaveNotBeenThereIsGrassYet() throws {
+        let dig = try Self.aLevel(Self.hill(0.4)), first = dig.strokes[0]
+        func isDone(_ point: Dig.Point) -> Bool { point.heights[1] != point.heights[0] }
+        for isCut in [true, false] {
+            let all = dig.points.filter { $0.isCut == isCut }, middle = isCut ? first.into : first.onto
+            func away(_ some: [Dig.Point]) -> Double { some.reduce(0) { $0 + simd_distance($1.at, middle) } / Double(max(some.count, 1)) }
+            let done = all.filter(isDone), left = all.filter { !isDone($0) }
+            #expect((0.1...0.6).contains(Double(done.count) / Double(all.count)), "\(done.count) of \(all.count) with the first stroke")
+            #expect(away(done) < away(left) - 0.8, "\(away(done)) m from there, and the others \(away(left))")
         }
     }
 
