@@ -122,7 +122,7 @@ struct PlacementRulesTests {
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe and a spear, and are not looking for either.
     private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], carried: Stock = Stock(wood: 8, stone: 8),
-                       tools: Set<Tool> = [.axe, .spear], thrown: Belongings.Thrown? = nil, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false, isHungry: Bool = false) -> Offer {
+                       tools: Set<Tool> = Set(Tool.allCases), thrown: Belongings.Thrown? = nil, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false, isHungry: Bool = false) -> Offer {
         PlacementRules.offer(point, dropped: dropped, prey: prey, whole: whole, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
                              seaLevel: 0, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
     }
@@ -227,6 +227,17 @@ struct PlacementRulesTests {
         for supply in [Supply.wood, .stone] { #expect(offer(carried: enough - .one(supply), tools: [.axe]) == Offer(hold: .buildFire), "without a \(supply)") }
         #expect(offer(carried: enough, tools: [.axe], standing: -1) == Offer(hold: .buildFire), "nobody gets down on one knee in the sea")
         #expect(offer(carried: enough, tools: [.axe], isStanding: false) == Offer(hold: .buildFire), "whoever walks past is not asked")
+    }
+
+    /// **A spade is the last of them**, for two sticks and two stones: with an axe there is a roof over them, and with a spear there is something to eat.
+    @Test func whoeverHasBothCanMakeASpade() {
+        let enough = Stock(wood: 2, stone: 2)
+        #expect(offer(carried: enough, tools: [.axe, .spear]) == Offer(tap: .make(.spade), hold: .buildFire))
+        #expect(offer(carried: Stock(wood: 3, stone: 2), tools: [.axe]) == Offer(tap: .make(.spear), hold: .buildFire))
+        #expect(offer(carried: enough, tools: [.axe]) == Offer(tap: .make(.spade), hold: .buildFire), "for a spear there is a stick missing")
+        #expect(offer(carried: enough) == Offer(hold: .buildFire), "one is enough")
+        for supply in [Supply.wood, .stone] { #expect(offer(carried: enough - .one(supply), tools: [.axe, .spear]) == Offer(hold: .buildFire), "without a \(supply)") }
+        #expect(offer(carried: enough, tools: [.axe, .spear], isStanding: false) == Offer(hold: .buildFire), "whoever walks past is not asked")
     }
 
     /// It can be had in passing, like a berry, and is one of the things that the nearest of is meant.
@@ -475,9 +486,11 @@ struct PlacementRulesTests {
     @Test func onlyWhatChangesTheIslandHasToBeHeld() {
         let id = UUID()
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
-        #expect([ContextualAction.buildShelter, .takeLog(id)].allSatisfy { $0.isHeld })
+        #expect([ContextualAction.buildShelter, .takeLog(id), .level].allSatisfy { $0.isHeld })
         #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .make(.axe), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id), .sleep(id), .getUp].contains { $0.isHeld })
-        #expect(![ContextualAction.make(.spear), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id)].contains { $0.isHeld || $0.waits })
+        #expect(![ContextualAction.make(.spear), .make(.spade), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id)].contains { $0.isHeld || $0.waits })
+        // Whoever leans on that button has something else in mind than a hole.
+        #expect(!ContextualAction.dig.isHeld && ContextualAction.dig.waits)
     }
 
     /// Asked by the button, which shows it, and by the engine, which takes it.
@@ -487,6 +500,7 @@ struct PlacementRulesTests {
         #expect(ContextualAction.feed(id, isOut: true).price == Stock(wood: 1))
         #expect(ContextualAction.make(.axe).price == Stock(wood: 2, stone: 1))
         #expect(ContextualAction.make(.spear).price == Stock(wood: 3, stone: 1) && ContextualAction.takeSpear.price == .none)
+        #expect(ContextualAction.make(.spade).price == Stock(wood: 2, stone: 2))
         #expect(ContextualAction.roast(id).price == Stock(meat: 1) && ContextualAction.takeMeat(4).price == .none && ContextualAction.takeWhole(.crab(2)).price == .none)
         #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeLog(id), .sleep(id), .getUp].allSatisfy { $0.price == .none })
     }

@@ -29,8 +29,8 @@ struct Chopping {
 
     /// How high up a tree they strike it, from their feet, and how deep the edge is in the wood then.
     static let high: Float = 0.84, deep: Float = 0.03
-    /// Where in a stroke they begin: with the axe up in front of them.
-    static let start = 0.42
+    /// They begin with the axe up in front of them.
+    static let times = Strokes.Times(start: 0.42, committed: 0.55, late: 0.92, out: 0.20, onward: (0.30, 0.72), draw: 0.70)
 
     /// In which pictures of the recording something was hit. It is two strokes, and goes round.
     private static let hits = [0.0, 53, 108]
@@ -53,14 +53,6 @@ struct Chopping {
         return -way.y / simd_length(SIMD2(way.x, way.z))
     }()
 
-    private struct Way {
-        let at: Float, middle: SIMD3<Float>, along: SIMD3<Float>, edge: SIMD3<Float>
-        init(_ at: Float, _ middle: SIMD3<Float>, _ along: SIMD3<Float>, _ edge: SIMD3<Float>) { (self.at, self.middle, self.along, self.edge) = (at, middle, along, edge) }
-    }
-    private struct Elbows {
-        let at: Float, right: SIMD3<Float>, left: SIMD3<Float>
-        init(_ at: Float, _ right: SIMD3<Float>, _ left: SIMD3<Float>) { (self.at, self.right, self.left) = (at, right, left) }
-    }
     /// Where the axe is now and then in a stroke for as long as it is in the air, out of the wood and up
     /// over the right shoulder: how far the middle of it is from the middle between their shoulders,
     /// which way the handle goes, and where the edge looks. All of it as their chest has it, for arms
@@ -70,22 +62,22 @@ struct Chopping {
     /// who has an axe in them. So these, and `elbows`, were looked for: a way that is smooth, that goes
     /// past the head and the body, and on which no wrist, elbow or forearm of either of them has to do
     /// what it cannot.
-    private static let ways: [Way] = [
-        Way(0.10, [0.093, -0.339, 0.558], [0.80, 0.16, -0.58], [0.57, -0.26, 0.78]),
-        Way(0.22, [-0.104, -0.206, 0.369], [-0.17, 0.97, -0.18], [0.27, 0.15, 0.95]),
-        Way(0.34, [-0.133, -0.137, 0.358], [-0.17, 0.93, -0.33], [0.02, 0.26, 0.97]),
-        Way(0.46, [-0.163, -0.036, 0.352], [-0.10, 0.79, -0.61], [-0.38, 0.53, 0.76]),
-        Way(0.60, [-0.193, 0.090, 0.308], [-0.08, 0.56, -0.82], [-0.61, 0.63, 0.48]),
-        Way(0.78, [-0.200, 0.198, 0.252], [-0.22, 0.58, -0.79], [-0.85, 0.28, 0.45])]
+    private static let ways = Course(isRound: false, [
+        (0.10, [[0.093, -0.339, 0.558], [0.80, 0.16, -0.58], [0.57, -0.26, 0.78]]),
+        (0.22, [[-0.104, -0.206, 0.369], [-0.17, 0.97, -0.18], [0.27, 0.15, 0.95]]),
+        (0.34, [[-0.133, -0.137, 0.358], [-0.17, 0.93, -0.33], [0.02, 0.26, 0.97]]),
+        (0.46, [[-0.163, -0.036, 0.352], [-0.10, 0.79, -0.61], [-0.38, 0.53, 0.76]]),
+        (0.60, [[-0.193, 0.090, 0.308], [-0.08, 0.56, -0.82], [-0.61, 0.63, 0.48]]),
+        (0.78, [[-0.200, 0.198, 0.252], [-0.22, 0.58, -0.79], [-0.85, 0.28, 0.45]])])
     /// Which way their elbows point, now and then in a stroke, as their chest has it.
-    private static let elbows: [Elbows] = [
-        Elbows(0.00, [0.02, -0.95, 0.32], [0.84, 0.16, -0.51]),
-        Elbows(0.14, [-0.09, -0.97, 0.24], [0.75, -0.66, 0.03]),
-        Elbows(0.28, [-0.24, -0.94, -0.24], [0.57, -0.79, -0.23]),
-        Elbows(0.42, [-0.26, -0.95, 0.18], [0.41, -0.91, -0.07]),
-        Elbows(0.56, [-0.26, -0.80, 0.54], [0.24, -0.91, 0.34]),
-        Elbows(0.70, [-0.05, -0.91, 0.40], [-0.07, -0.76, 0.65]),
-        Elbows(0.86, [-0.18, -0.57, 0.80], [0.01, -0.70, 0.71])]
+    private static let elbows = Course(isRound: true, [
+        (0.00, [[0.02, -0.95, 0.32], [0.84, 0.16, -0.51]]),
+        (0.14, [[-0.09, -0.97, 0.24], [0.75, -0.66, 0.03]]),
+        (0.28, [[-0.24, -0.94, -0.24], [0.57, -0.79, -0.23]]),
+        (0.42, [[-0.26, -0.95, 0.18], [0.41, -0.91, -0.07]]),
+        (0.56, [[-0.26, -0.80, 0.54], [0.24, -0.91, 0.34]]),
+        (0.70, [[-0.05, -0.91, 0.40], [-0.07, -0.76, 0.65]]),
+        (0.86, [[-0.18, -0.57, 0.80], [0.01, -0.70, 0.71]])])
     private static let usualArm: Float = 0.4928
 
     /// The recording, with both feet where they are when somebody stands at ease.
@@ -192,28 +184,13 @@ struct Chopping {
 
     /// Which way their elbows point then, the right one first, as their chest has it.
     func elbows(at beat: Double) -> [SIMD3<Float>] {
-        let u = Float(beat - beat.rounded(.down)), all = Self.elbows, i = all.lastIndex { $0.at <= u } ?? 0
-        // Round and round.
-        let near = (-1...2).map { all[(i + $0 + all.count) % all.count] }, long = (near[2].at > near[1].at ? near[2].at : 1) - near[1].at, t = (u - near[1].at) / long
-        return [Self.through(near.map(\.right), t), Self.through(near.map(\.left), t)]
+        Self.elbows.at(Float(beat - beat.rounded(.down)))
     }
 
     /// Where `ways` has it.
     private func way(_ u: Float) -> (middle: SIMD3<Float>, turn: simd_quatf) {
-        let all = Self.ways, i = min(all.lastIndex { $0.at <= u } ?? 0, all.count - 2)
-        let near = (-1...2).map { all[min(max(i + $0, 0), all.count - 1)] }, t = min(max((u - near[1].at) / (near[2].at - near[1].at), 0), 1)
-        return (Self.through(near.map(\.middle), t), Self.turned(Self.through(near.map(\.along), t), Self.through(near.map(\.edge), t)))
-    }
-
-    /// Smoothly from the second one to the third one.
-    private static func through(_ all: [SIMD3<Float>], _ t: Float) -> SIMD3<Float> {
-        let (a, b, c, d) = (all[0], all[1], all[2], all[3])
-        let once: SIMD3<Float> = c - a, early: SIMD3<Float> = a * 2 - b * 5, late: SIMD3<Float> = c * 4 - d
-        let twice: SIMD3<Float> = early + late, across: SIMD3<Float> = (b - c) * 3, ends: SIMD3<Float> = d - a
-        let thrice: SIMD3<Float> = across + ends
-        let steep: SIMD3<Float> = thrice * t + twice
-        let bent: SIMD3<Float> = steep * t + once
-        return b + bent * (t / 2)
+        let now = Self.ways.at(u)
+        return (now[0], Self.turned(now[1], now[2]))
     }
 
     /// The handle this way, and the edge that way as nearly as it can.
@@ -223,120 +200,8 @@ struct Chopping {
     }
 
     /// From one way to another, round the shortest way.
-    private static func arc(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
+    static func arc(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
         let angle = acos(min(max(simd_dot(a, b), -1), 1))
         return angle < 1e-4 ? a : (a * sin((1 - t) * angle) + b * sin(t * angle)) / sin(angle)
-    }
-}
-
-/// On its way from one end of something to the other. It sets off, stops and turns round like something
-/// that weighs something: never at once.
-struct Slide {
-    private(set) var at: Float
-    private var speed: Float = 0
-
-    init(at: Float = 0) { self.at = at }
-
-    /// - Parameter long: how many seconds all of the way takes.
-    mutating func go(to end: Float, in long: Double, on seconds: Double) {
-        let push = 4 / Float(long * long), t = Float(seconds), left = end - at
-        // No faster than it can still stop from.
-        let fit = push * ((t * t + 2 * abs(left) / push).squareRoot() - t)
-        speed += min(max((left < 0 ? -fit : fit) - speed, -push * t), push * t)
-        at += speed * t
-        if abs(end - at) < 1e-4, abs(speed) <= push * t { (at, speed) = (end, 0) }
-    }
-}
-
-/// How far somebody has got with felling a tree: the axe off their back, so many strokes, and back
-/// where it was.
-///
-/// All of it goes from 0 to 1 and back in its own time, so that whatever they are asked for, and
-/// whenever, they go on from where they are.
-struct Strokes {
-    private var ways = (right: Slide(), left: Slide(), drawn: Slide(), body: Slide(), swing: Slide())
-    /// How far each hand is on its way to the handle, how far the axe is on its way from their back to
-    /// where they strike from, and how much of the body is in it.
-    var right: Float { ways.right.at }
-    var left: Float { ways.left.at }
-    var drawn: Float { ways.drawn.at }
-    var body: Float { ways.body.at }
-    /// How many strokes it has been. With a whole one the edge is in the wood.
-    private(set) var beat = Chopping.start
-    /// Whether it is on their back, or will be there next.
-    private(set) var isLeaving = false
-    private var isAskedAgain = false
-    /// After which stroke they are done, and how long they have it in their hands then.
-    private var last: Int?, pause = 0.0
-
-    /// Seconds until a hand is on the handle, and beside them again, until the axe is in front of them or
-    /// on their back again, and until the body is in it.
-    static let reach = 0.52, back = 0.58, draw = 0.70, lean = 0.60
-    /// How far through a stroke they finish it if they are asked to stop, how far through one it is as
-    /// good as there and nobody holds it back any more, and how far after one it is out of the wood.
-    private static let committed = 0.55, late = 0.92, out = 0.20
-    /// Whether they are off as soon as the one that is as good as there has hit.
-    private var isOff = false
-
-    /// How far they have gone on from where the last stroke went in to where the next one will. Not
-    /// before the axe is out of the wood, and it is settled by the time that it comes down.
-    var onward: Float { beat < 1 ? 1 : simd_smoothstep(0.30, 0.72, Float(beat - beat.rounded(.down))) }
-
-    /// Whether the axe is anywhere but on their back.
-    var isAtWork: Bool { !isLeaving || drawn > 0 || isAskedAgain }
-    var isOver: Bool { !isAtWork && max(right, left, body) == 0 }
-
-    /// They have it in front of them already, and it goes over their shoulder.
-    static var away: Strokes {
-        var strokes = Strokes()
-        (strokes.ways.right, strokes.ways.drawn, strokes.isLeaving) = (Slide(at: 1), Slide(at: 1), true)
-        return strokes
-    }
-
-    /// That was the last one. A stroke that is on its way they finish.
-    /// - Parameter seconds: how long they stay like that. What they are told last counts.
-    mutating func finish(after seconds: Double) {
-        if last != nil { pause = seconds }
-        guard !isLeaving, last == nil else { return }
-        let whole = Int(beat), isOnItsWay = ways.swing.at > 0 && beat - Double(whole) > Self.committed
-        if whole == 0, !isOnItsWay { return leave() }
-        (last, pause) = (isOnItsWay ? whole + 1 : whole, seconds)
-    }
-
-    /// Back where it was, from wherever it is. Only what is as good as in the wood gets there.
-    mutating func leave() {
-        isAskedAgain = false
-        if ways.swing.at > 0.5, beat - beat.rounded(.down) > Self.late { isOff = true } else { isLeaving = true }
-    }
-
-    /// It has to be on their back before they can take it from there.
-    mutating func again() {
-        if isLeaving { isAskedAgain = true } else { (last, isOff) = (nil, false) }
-    }
-
-    /// - Returns: whether they have just got hold of it, and whether it has just hit.
-    mutating func go(on seconds: Double, rate: Double) -> (isThere: Bool, hasStruck: Bool) {
-        if isLeaving, isAskedAgain, drawn == 0 {
-            let was = ways
-            self = Strokes()
-            ways = was
-        }
-        let hadIt = right == 1, whole = Int(beat), isDone = last.map { beat >= Double($0) + Self.out } ?? false
-        let letsGo = isLeaving && drawn == 0
-        ways.right.go(to: letsGo ? 0 : 1, in: letsGo ? Self.back : Self.reach, on: seconds)
-        if hadIt { ways.drawn.go(to: isLeaving ? 0 : 1, in: Self.draw, on: seconds) }
-        ways.left.go(to: !isLeaving && drawn > 0.25 ? 1 : 0, in: Self.reach, on: seconds)
-        // They stand up straight for as long as it is on their back. Bent over backwards, they had the
-        // stone in it.
-        ways.body.go(to: !isLeaving && drawn > 0.1 ? 1 : 0, in: Self.lean, on: seconds)
-        ways.swing.go(to: !isLeaving && !isDone && drawn > 0.55 ? 1 : 0, in: isLeaving ? 0.2 : 0.3, on: seconds)
-        beat += seconds * rate * Double(ways.swing.at)
-        if isDone, ways.swing.at == 0, !isLeaving {
-            pause -= seconds
-            if pause <= 0 { leave() }
-        }
-        let isThere = !hadIt && right == 1 && !isLeaving, hasStruck = Int(beat) > whole && !isLeaving
-        if isOff, hasStruck { (isLeaving, isOff) = (true, false) }
-        return (isThere, hasStruck)
     }
 }

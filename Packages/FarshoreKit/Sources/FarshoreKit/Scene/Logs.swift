@@ -66,7 +66,7 @@ final class Logs: SCNNode, Grounded {
     /// The one that they have let go of.
     private var falling: (it: Shown, drop: Drop, since: Double, fire: UUID?)?
     /// What is in the way as soon as nobody stands in the middle of it any more.
-    private var coming: [(of: LogName, piece: Obstacle)] = []
+    private(set) var coming: [(of: LogName, piece: Obstacle)] = []
     var terrain: Terrain
 
     init(on terrain: Terrain) {

@@ -24,7 +24,8 @@ import Testing
     /// - Returns: whether it was a stroke.
     @discardableResult func step(at speed: Double = 0) -> Bool {
         somebody.step(aim: Hands.Aim(at: trunk, wide: thick), at: speed)
-        return looks.last!.heard.hasStruck
+        if looks.last!.heard.hasStruck { hits.append(looks.count - 1) }
+        return hits.last == looks.count - 1
     }
 
     /// From when they are asked for it until so many strokes later, and until the axe is on their back
@@ -41,7 +42,8 @@ import Testing
         return looks
     }
 
-    var hits: [Int] { looks.indices.filter { looks[$0].heard.hasStruck } }
+    /// In which pictures the edge has gone in.
+    private(set) var hits: [Int] = []
 }
 
 private extension Handy.Look {

@@ -85,6 +85,17 @@ public struct Obstacles: Sendable {
     /// Whether that one is still there.
     func has(_ obstacle: Obstacle) -> Bool { standing[Self.cell(obstacle.x, obstacle.z)]?.contains(obstacle) == true }
 
+    /// Every one of them that reaches as near as that to a spot, and the fires. Not whoever else is about: they walk off again.
+    func near(_ spot: SIMD2<Double>, within far: Double) -> [Obstacle] {
+        let low = Self.cell(spot.x - far - Self.square, spot.y - far - Self.square), high = Self.cell(spot.x + far + Self.square, spot.y + far + Self.square)
+        var all = fires
+        for i in low.x...high.x {
+            // One that reaches into several squares is in each of them, and here it counts once.
+            for j in low.y...high.y { all += (standing[SIMD2(i, j)] ?? []).filter { Self.cell($0.x, $0.z) == SIMD2(i, j) } }
+        }
+        return all.filter { hypot($0.x - spot.x, $0.z - spot.y) - $0.radius < far }
+    }
+
     /// All that nobody looks over who has their eyes that high, as far as that from there.
     func higher(than eyes: Double, within far: Double, of spot: SIMD2<Double>) -> [Obstacle] {
         // One that reaches into several squares is in each of them, and here it counts once.

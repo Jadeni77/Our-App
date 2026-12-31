@@ -160,7 +160,7 @@ struct FellingATreeTests {
         glade.cutDown()
         glade.go(20) { glade.strokes == glade.many - 1 }
         glade.go(0.95)
-        glade.player.stopFelling()
+        glade.player.stop()
         glade.go(2) { glade.strokes == glade.many }
         let struck = glade.pictures
         glade.go(8) { glade.player.errands.isEmpty }
@@ -175,7 +175,7 @@ struct FellingATreeTests {
         let glade = try Glade()
         glade.cutDown()
         glade.go(20) { glade.strokes == glade.many - 1 }
-        glade.player.stopFelling()
+        glade.player.stop()
         glade.go(6) { glade.player.errands.isEmpty }
         func notch() -> String? { Mirror(reflecting: glade.woodcutting).descendant("asked", "some", "mark", "some").map { "\($0)" } }
         let one = notch()
@@ -357,6 +357,31 @@ struct FellingATreeTests {
             least = min(least, glade.aside(log))
         }
         #expect(least > 0.3, "\(least)")
+    }
+
+    /// **Where its logs will lie is known from the last stroke on**, until they are in the way there. There is no moment in between, and it can be a long
+    /// one if somebody stands right there.
+    @Test func whereItsLogsWillLieIsKnownAllAlong() throws {
+        let glade = try Glade()
+        #expect(glade.woodcutting.coming.isEmpty)
+        glade.cutDown()
+        glade.go(30) { !glade.woodcutting.coming.isEmpty }
+        let all = glade.woodcutting.coming, log = try #require(glade.records.first?.logs.compactMap { $0 }.first)
+        #expect(all.count > 4 && all.contains { hypot($0.x - log.x, $0.z - log.z) < 0.3 }, "\(all.count) pieces")
+        glade.player.place(x: log.x, z: log.z, facing: 0, on: glade.terrain)
+        var most = 0
+        func look() -> Bool {
+            let coming = glade.woodcutting.coming
+            most = max(most, all.filter { piece in !coming.contains(piece) && !glade.obstacles.near(SIMD2(piece.x, piece.z), within: 0.1).contains(piece) }.count)
+            return false
+        }
+        glade.go(8) { look() || glade.has(.settles) }
+        glade.go(1) { look() }
+        #expect(most == 0, "\(most) of \(all.count) pieces of them")
+        let left = glade.woodcutting.coming.count
+        #expect(left > 0 && left < all.count, "\(left) of \(all.count) with somebody in the middle of one")
+        glade.go(2, input: SIMD2(-cos(log.yaw), -sin(log.yaw))) { look() }
+        #expect(most == 0 && glade.woodcutting.coming.isEmpty)
     }
 
     /// The next one can be begun while the last one is on its way, and what is left of both is in the way.

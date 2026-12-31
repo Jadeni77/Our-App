@@ -25,6 +25,8 @@ final class Hands {
         var log: Carrying?
         /// How it lies there, if it is their spear.
         var lie: simd_float4x4?
+        /// Where the earth goes, if they dig there.
+        var onto: SIMD3<Float>?
     }
 
     private struct Arm {
@@ -71,11 +73,11 @@ final class Hands {
     /// Where a hand can go: to what is there, to where a fire is laid the so many-eth time, to what
     /// they have on their back, to the mouth, in front of the chest, and to the axe that they make there:
     /// round its handle, and round the end with the stone. `nil` is wherever it was
-    /// recorded. The last two are only passed: round the shoulder or the hip on the way to their
-    /// back, and in front of the knees. When they roast something it is to the stick, to the end of it that the meat goes onto,
-    /// and to their thigh.
+    /// recorded. The last three are only passed: round the shoulder or the hip on the way to their
+    /// back, beside the hip on the way to the end of a spade there, and in front of the knees. When they roast something it is to the
+    /// stick, to the end of it that the meat goes onto, and to their thigh.
     private enum Place: Equatable {
-        case there, laying(Int), pack, mouth, chest, handle, head, stick, point, thigh, round, knees
+        case there, laying(Int), pack, hip, mouth, chest, handle, head, stick, point, thigh, round, beside, knees
 
         /// Whether they lean over for it.
         var isDown: Bool {
@@ -103,6 +105,7 @@ final class Hands {
     private static func detour(_ from: Place?, _ to: Place?) -> Place? {
         if from == to { return nil }
         if from == .pack || to == .pack { return .round }
+        if from == .hip || to == .hip { return .beside }
         return to?.isDown == true || (from?.isDown == true && to != .mouth) ? .knees : nil
     }
 
@@ -171,7 +174,7 @@ final class Hands {
             return Plan(right: [(-0.89, nil), (-0.51, .pack), (-0.47, .pack), (0, .stick), (Roasting.beside, .stick), (Roasting.seconds, .pack), (Roasting.seconds + 0.04, .pack), (Roasting.seconds + 0.52, nil)],
                         left: [(-0.89, nil), (-0.27, .pack), (-0.19, .pack), (Roasting.point, .point), (Roasting.on, .point), (Roasting.on + 0.55, .thigh), (Roasting.back, .thigh), (Roasting.seconds, nil)],
                         from: -0.49, to: Roasting.seconds)
-        case .chop, .aim, .fetch, .pick, .fall, .bed, .wake:
+        case .chop, .dig, .aim, .fetch, .pick, .fall, .bed, .wake:
             return nil
         }
     }
@@ -186,6 +189,8 @@ final class Hands {
     /// How everything is turned when they stand at ease. What is behind them or in front of them
     /// then is so however they lean.
     private let ease: Figure.Joints
+    /// How each hand goes on from its forearm then.
+    private lazy var easy = arms.map { turns($0, hold(of: $0, ease), ease)[2] }
     var harness: Harness?
 
     private var work: (what: Person.Act, now: Double)?
@@ -196,6 +201,9 @@ final class Hands {
     let chopping: Chopping?
     private(set) var strokes: Strokes?
     private var trunk: (at: SIMD3<Float>, thick: Float)?, axe: Chopping.Held?
+    /// Digging: how that is done, where they do it and where the earth goes, and where the spade is in this picture.
+    let digging: Digging?
+    private var ground: Digging.Goal?, spade: Chopping.Held?
     /// Throwing a spear: how that is done, how far they are with it, what they throw it at and which way it goes there, and where it is
     /// in this picture.
     let throwing: Throwing?
@@ -262,6 +270,7 @@ final class Hands {
         self.ease = figure.joints(of: ease)
         joints = self.ease
         chopping = Chopping(figure)
+        digging = Digging(figure)
         throwing = Throwing(figure)
     }
 
@@ -296,11 +305,12 @@ final class Hands {
     func begin(_ what: Person.Act, in seconds: Double) {
         // Passing out they let go of it as well.
         if what == .fall || what == .bed, strokes != nil || cast != nil { return leave() }
-        if what == .chop, strokes != nil { return strokes!.again() }
+        if what == .chop || what == .dig, strokes != nil { return strokes!.again(what == .dig ? .spade : .axe) }
         if what == .aim, cast != nil { return cast!.again() }
         stop()
         if Self.plan(what) != nil { work = (what, -seconds) }
-        if what == .chop, chopping != nil { strokes = Strokes() }
+        if what == .chop, chopping != nil { strokes = Strokes(.axe) }
+        if what == .dig, digging != nil { strokes = Strokes(.spade) }
         if what == .aim, throwing != nil { cast = Cast() }
         if what == .fetch || what == .pick { (cast, lain) = (Cast(fetching: what == .pick, in: seconds), nil) }
     }
@@ -310,9 +320,24 @@ final class Hands {
         guard let strokes, let chopping else { return nil }
         return chopping.aim(for: simd_mix(last, next, SIMD3(repeating: strokes.onward)), thick)
     }
+    /// What to dig at for the blade to go in there, after it went in at the other place.
+    func aim(from last: Aim, to next: Aim) -> Aim? {
+        guard let strokes, strokes.tool == .spade, let onto = (last.onto, next.onto) as? (SIMD3<Float>, SIMD3<Float>) else { return nil }
+        let part = SIMD3<Float>(repeating: strokes.onward)
+        return Aim(at: simd_mix(last.at, next.at, part), onto: simd_mix(onto.0, onto.1, part))
+    }
 
-    /// Done with the tree, so many seconds from now.
+    /// How they are held at their strokes, so much of it as is in it by now. `nil` if they are at nothing of that kind.
+    func body(over pose: Figure.Pose) -> Figure.Pose? {
+        guard isAtWork, let strokes else { return nil }
+        if strokes.tool == .spade { return digging?.body(at: strokes.beat, over: pose, strokes.body) }
+        return chopping.map { pose.toward($0.body(at: strokes.beat, over: pose), strokes.body) }
+    }
+
+    /// Done with the tree or the hole, so many seconds from now.
     func finish(after seconds: Double) { strokes?.finish(after: seconds) }
+    /// Off to another place with it.
+    func carry() { strokes?.carry() }
 
     /// Off with the spear, if they have drawn it back by now. And back with it to where it was.
     func letGo() { cast?.letGo() }
@@ -327,7 +352,7 @@ final class Hands {
         cast?.leave()
         // As much as there is of it is an axe by the time that it is on their back. Before the stick is in
         // front of them there is nothing yet to put there.
-        if let tool = makes, let work, work.now >= 0, axe != nil || spear != nil { return make(tool, Making.seconds) }
+        if let tool = makes, let work, work.now >= 0, (axe ?? spear ?? spade) != nil { return make(tool, Making.seconds) }
         // Whoever roasts something has eaten it, as far as the rules go. The stick goes back to where it came from.
         if let now = roasts, let plan = Self.plan(.roast), now >= plan.from {
             guard now < Roasting.back else { return }
@@ -343,7 +368,7 @@ final class Hands {
     func stop() {
         // Whoever has been as they were recorded for a while has nothing to go on from.
         before = work != nil || strokes != nil || cast != nil || handedOver() < 1 ? shown.map { ($0.arms, $0.lean, 0) } : nil
-        (work, bow, strokes, trunk, cast, mark) = (nil, 0, nil, nil, nil, nil)
+        (work, bow, strokes, trunk, ground, cast, mark) = (nil, 0, nil, nil, nil, nil, nil)
         hang()
         drop()
     }
@@ -351,7 +376,7 @@ final class Hands {
     /// At once, and as if there had never been anything.
     func rest() {
         (work, aim, bow, fists, shown, before) = (nil, nil, 0, .zero, nil, nil)
-        (strokes, trunk, log, lie, cast, mark, gaze) = (nil, nil, nil, nil, nil, nil, nil)
+        (strokes, trunk, ground, log, lie, cast, mark, gaze) = (nil, nil, nil, nil, nil, nil, nil, nil)
         hang()
         drop()
     }
@@ -402,14 +427,15 @@ final class Hands {
         // It was that stick.
         drop()
         harness?.making = (tool, Making.parts(of: tool, at: now))
-        guard now >= Making.seconds, let own = axe ?? spear else { return }
+        guard now >= Making.seconds, let own = axe ?? spear ?? spade else { return }
         let back = joints.turns[chest].inverse
         made = Chopping.Held(grip: back.act(own.grip - joints.places[chest]), turn: back * own.turn, right: own.right, left: own.left)
         before = shown.map { ($0.arms, $0.lean, 0) }
         (work, lain) = (nil, nil)
         switch tool {
-        case .axe: strokes = chopping.map { _ in .away }
+        case .axe: strokes = chopping.map { _ in .away(.axe) }
         case .spear: cast = throwing.map { _ in .made }
+        case .spade: strokes = digging.map { _ in .away(.spade) }
         }
     }
     /// The one that they have just made, as they have it from there on.
@@ -417,13 +443,17 @@ final class Hands {
         made.map { Chopping.Held(grip: joints.places[chest] + joints.turns[chest].act($0.grip), turn: joints.turns[chest] * $0.turn, right: $0.right, left: $0.left) }
     }
 
-    /// The same, at a tree.
+    /// The same, at a tree or in the ground.
     private func go(on seconds: Double, at aim: Aim?) -> (isThere: Bool, hasDrawn: Bool, hasStruck: Bool, hasThrown: Bool, noise: Noise?) {
-        guard var strokes, let chopping else { return (false, false, false, false, nil) }
-        if let aim { trunk = (aim.at, aim.wide) }
-        let news = strokes.go(on: seconds, rate: chopping.rate(at: strokes.beat))
+        guard var strokes, let rate = strokes.tool == .spade ? digging?.rate(at: strokes.beat) : chopping?.rate(at: strokes.beat) else { return (false, false, false, false, nil) }
+        if strokes.tool == .spade {
+            if let aim, let onto = aim.onto { ground = (aim.at, onto) }
+        } else if let aim {
+            trunk = (aim.at, aim.wide)
+        }
+        let news = strokes.go(on: seconds, rate: rate)
         self.strokes = strokes
-        if strokes.isOver { (self.strokes, trunk) = (nil, nil) }
+        if strokes.isOver { (self.strokes, trunk, ground) = (nil, nil, nil) }
         if strokes.drawn == 0 { made = nil }
         close(SIMD2(strokes.right > 0.9 ? 1 : 0, strokes.left > 0.9 ? 1 : 0), seconds)
         return (news.isThere, false, news.hasStruck, false, nil)
@@ -482,7 +512,9 @@ final class Hands {
             if bow > 0 { needed = wanted(knelt ?? pose, [(arms[0], hold(arms[0], on: lain, isOver: true, elbow: elbow(cast, joints), joints).wrist)], rise) }
         }
         var lean = Lean().toward(needed, bow)
-        if let strokes, let chopping {
+        if let strokes, strokes.tool == .spade {
+            if let ground, let (turn, hips) = digging?.lean(at: strokes.beat, ground) { lean = Lean(turn: turn * strokes.body, hips: hips * strokes.body) }
+        } else if let strokes, let chopping {
             // If the tree is not quite where it would be best, their hips are over there with it.
             let off = trunk.map { SIMD2($0.at.x, $0.at.z) - chopping.stand(by: $0.thick) } ?? .zero
             lean.turn.y = chopping.twist(at: strokes.beat) * strokes.body
@@ -499,7 +531,7 @@ final class Hands {
         shown = work == nil && strokes == nil && cast == nil && before == nil && log == nil ? nil : (shown?.arms ?? [], lean)
         apply(lean, to: &pose)
         if let log { tilt(&pose, log.tilt) }
-        if let strokes, let trunk { look(&pose, at: trunk.at, strokes.body) }
+        if let strokes, let spot = trunk?.at ?? ground.flatMap({ digging?.look(at: strokes.beat, $0) }) { look(&pose, at: spot, strokes.body) }
         if let cast, let mark { look(&pose, at: mark.at, cast.body) }
         if let tool = makes, let work {
             gaze = (bench(tool, figure.joints(of: pose), work.now).at(Making.measures(of: tool).head), Making.look(at: work.now))
@@ -605,7 +637,7 @@ final class Hands {
         guard shown != nil || fists != .zero else { return }
         let joints = figure.joints(of: pose), at = joints.places[chest], turned = joints.turns[chest]
         var now: [Spot] = []
-        (axe, spear) = (swung(joints), drawn(joints))
+        (axe, spear, spade) = (swung(joints), drawn(joints), brought(joints))
         let there = log.map { place(of: $0, joints) }
         lie = there.flatMap { place in log.flatMap { $0.isHeld ? $0.lie(place) : nil } }
         for (i, arm) in arms.enumerated() {
@@ -621,10 +653,12 @@ final class Hands {
                 let a = at(from, or: spot), b = at(to, or: from == nil ? spot : own)
                 spot = Spot(hold: way(arm, from: a, to: b, part, joints), place: part < 0.5 ? a.place : b.place)
                 // Whoever walks off in the middle of it is somewhere on its way all at once, and goes over there from where their hands were.
-                if from != nil, let before, before.arms.count > i, handedOver() < 1 { spot.hold = before.arms[i].after(before.since).out(of: joints.places[chest], turned).toward(spot.hold, handedOver()) }
+                if from != nil, let before, before.arms.count > i, handedOver() < 1 { spot.hold = over(arm, before.arms[i].after(before.since).out(of: joints.places[chest], turned), spot.hold, handedOver(), joints) }
             }
-            if let strokes, let axe {
-                let part = i == 0 ? strokes.right : strokes.left, on = Spot(hold: hold(arm, on: axe, elbow: out(chest, joints, elbow(arm, strokes)), joints), place: i == 0 ? .pack : nil)
+            if let strokes, let own = axe ?? spade {
+                let part = i == 0 ? strokes.right : strokes.left, place: Place = strokes.tool == .spade ? .hip : .pack
+                // At their hip a spade goes up from their hand nearly the way that their arm comes down.
+                let on = Spot(hold: hold(arm, on: own, bent: place == .hip && i == 0 ? 0.95 : 0.3, elbow: out(chest, joints, elbow(arm, strokes)), joints), place: i == 0 ? place : nil)
                 spot = Spot(hold: way(arm, from: spot, to: on, part, joints), place: part < 0.5 ? spot.place : on.place)
             }
             if i == 0, let cast, let spear {
@@ -639,13 +673,13 @@ final class Hands {
                 if up > 0 {
                     var by = spot.hold.toward(on.hold, 0.5)
                     by.wrist += out(chest, joints, SIMD3(0, 0, 1.1 * up))
-                    spot.hold = spot.hold.toward(by, h).toward(by.toward(on.hold, h), h)
+                    spot.hold = over(arm, over(arm, spot.hold, by, h, joints), over(arm, by, on.hold, h, joints), h, joints)
                 } else {
                     spot.hold = way(arm, from: spot, to: on, h, joints)
                 }
                 if h >= 0.5 { spot.place = on.place }
             }
-            if i == 1, let cast { spot.hold = spot.hold.toward(ahead(arm, joints), Throwing.aims(at: cast.picture)) }
+            if i == 1, let cast { spot.hold = over(arm, spot.hold, ahead(arm, joints), Throwing.aims(at: cast.picture), joints) }
             // How far each finger bends that is on the bark of a log. Round anything else the whole hand closes.
             var onLog: [Float]?
             if let log, let there {
@@ -653,7 +687,7 @@ final class Hands {
                 if let detour = log.detour(isLeft: i == 1) {
                     var by = spot.hold.toward(on, 0.5)
                     by.wrist += detour
-                    spot = Spot(hold: spot.hold.toward(by, part).toward(by.toward(on, part), part))
+                    spot = Spot(hold: over(arm, over(arm, spot.hold, by, part, joints), over(arm, by, on, part, joints), part, joints))
                 } else {
                     spot = Spot(hold: way(arm, from: spot, to: Spot(hold: on), part, joints))
                 }
@@ -675,10 +709,8 @@ final class Hands {
     /// Where the axe is, from their back to the tree and back again: over the shoulder, with the stone
     /// behind them and then above them.
     private func swung(_ joints: Figure.Joints) -> Chopping.Held? {
-        guard let strokes, let chopping, let harness else { return nil }
-        let hung = simd_float4x4(translation: joints.places[chest]) * simd_float4x4(joints.turns[chest]) * harness.hung
-        let turn = simd_quatf(simd_float3x3(simd_make_float3(hung.columns.0), simd_make_float3(hung.columns.1), simd_make_float3(hung.columns.2)))
-        let there = Chopping.Held(grip: simd_make_float3(hung * SIMD4(0, 0.08, 0, 1)), turn: turn, right: 0.08, left: Chopping.lower)
+        guard let strokes, strokes.tool == .axe, let chopping, let harness else { return nil }
+        let there = hung(harness.hung, at: 0.08, Chopping.lower, joints)
         guard strokes.drawn > 0 else { return there }
         /// Turned from there as little as it takes for the stone to be that way.
         func over(_ from: Chopping.Held, _ at: SIMD3<Float>, _ way: SIMD3<Float>, _ right: Float) -> Chopping.Held {
@@ -692,6 +724,34 @@ final class Hands {
         return a.toward(b, t).toward(b.toward(c, t), t)
     }
 
+    /// What hangs on their back like that, for a hand that far up it.
+    private func hung(_ lie: simd_float4x4, at right: Float, _ left: Float, _ joints: Figure.Joints) -> Chopping.Held {
+        let there = simd_float4x4(translation: joints.places[chest]) * simd_float4x4(joints.turns[chest]) * lie
+        let turn = simd_quatf(simd_float3x3(simd_make_float3(there.columns.0), simd_make_float3(there.columns.1), simd_make_float3(there.columns.2)))
+        return Chopping.Held(grip: simd_make_float3(there * SIMD4(0, right, 0, 1)), turn: turn, right: right, left: left)
+    }
+
+    /// Where the spade is, from their back to the ground and back again: the end of it out past their right hip and forward beside them, with the
+    /// stone up behind them and then over in front.
+    private func brought(_ joints: Figure.Joints) -> Chopping.Held? {
+        guard let strokes, strokes.tool == .spade, let digging, let harness else { return nil }
+        let there = hung(harness.stowed, at: Harness.low, 0.55, joints)
+        guard strokes.drawn > 0 else { return there }
+        let hips = joints.places[pelvis]
+        func over(_ from: Chopping.Held, _ at: SIMD3<Float>, _ way: SIMD3<Float>, _ right: Float) -> Chopping.Held {
+            Chopping.Held(grip: hips + out(pelvis, joints, at), turn: simd_quatf(from: from.along, to: simd_normalize(out(pelvis, joints, way))) * from.turn, right: right, left: 0.60)
+        }
+        let behind = over(there, SIMD3(-0.32, 0.06, -0.33), SIMD3(-0.05, 0.98, -0.15), Harness.low), isNew = made != nil
+        // One that they have just made has its stone on their left, and goes past in front of their face: farther out.
+        let beside = over(behind, isNew ? SIMD3(-0.46, 0.18, 0.14) : SIMD3(-0.42, 0.10, 0.02), isNew ? SIMD3(-0.12, 0.70, 0.70) : SIMD3(-0.22, 0.93, 0.28), 0.16)
+        let spot = SIMD2(Float(sin(DiggingRules.aside)), Float(cos(DiggingRules.aside)))
+        var front = made(joints) ?? digging.held(at: strokes.beat, from: hips, to: ground ?? (SIMD3(spot.x, 0, spot.y) * 1.1, SIMD3(spot.x, 0, spot.y) * 2.7))
+        // As they walk with it they have it across in front of them, with the stone up at their left shoulder.
+        if strokes.carried > 0 { front = front.toward(over(front, SIMD3(-0.20, 0.05, 0.23), SIMD3(0.50, 0.74, 0.45), 0.14), strokes.carried) }
+        let t = strokes.drawn, a = there.toward(behind, t), b = behind.toward(beside, t), c = beside.toward(front, t)
+        return a.toward(b, t).toward(b.toward(c, t), t)
+    }
+
     /// Which way they throw it, and how far up that is.
     private var along: SIMD3<Float> { mark?.along ?? SIMD3(0, 0, 1) }
     private var upward: Float { asin(min(max(along.y, -1), 1)) }
@@ -701,9 +761,7 @@ final class Hands {
     /// and only then down beside their face, with the blunt end behind them. From there on it goes the way that it is thrown: see `Throwing`.
     private func drawn(_ joints: Figure.Joints) -> Chopping.Held? {
         guard let cast, let harness else { return nil }
-        let hung = simd_float4x4(translation: joints.places[chest]) * simd_float4x4(joints.turns[chest]) * harness.slung
-        let turn = simd_quatf(simd_float3x3(simd_make_float3(hung.columns.0), simd_make_float3(hung.columns.1), simd_make_float3(hung.columns.2)))
-        let there = Chopping.Held(grip: simd_make_float3(hung * SIMD4(0, Harness.taken, 0, 1)), turn: turn, right: Harness.taken, left: 0)
+        let there = hung(harness.slung, at: Harness.taken, 0, joints)
         guard cast.drawn > 0 else { return there }
         let shoulder = joints.places[arms[0].upper]
         func over(_ from: Chopping.Held, _ at: SIMD3<Float>, _ way: SIMD3<Float>) -> Chopping.Held {
@@ -759,8 +817,11 @@ final class Hands {
 
     /// Which way an elbow points then, as their chest has it.
     private func elbow(_ arm: Arm, _ strokes: Strokes) -> SIMD3<Float> {
-        let isRight = arm.side < 0, elbow = chopping?.elbows(at: strokes.beat)[isRight ? 0 : 1] ?? SIMD3(arm.side, -1, 0)
-        return isRight ? Self.elbow(to: elbow, strokes.drawn) : elbow
+        let isRight = arm.side < 0, elbow = (strokes.tool == .spade ? digging?.elbows(at: strokes.beat) : chopping?.elbows(at: strokes.beat))?[isRight ? 0 : 1] ?? SIMD3(arm.side, -1, 0)
+        let along = isRight ? SIMD3<Float>(-0.75, -0.60, -0.30) : SIMD3<Float>(0.55, -0.82, -0.10), front = simd_mix(elbow, along, SIMD3(repeating: strokes.carried))
+        guard isRight else { return front }
+        // To a spade it goes back past their side. With one that they have just made it goes there from where it was as they made it.
+        return strokes.tool == .spade ? Self.bow(SIMD3(-0.60, -0.30, -0.70), SIMD3(-0.75, -0.35, -0.55), made == nil ? front : Self.aside, strokes.drawn) : Self.elbow(to: front, strokes.drawn)
     }
     /// Behind their shoulder it points up, and it gets down from there by way of their side.
     private static func elbow(to end: SIMD3<Float>, _ t: Float) -> SIMD3<Float> {
@@ -782,20 +843,21 @@ final class Hands {
         return Self.bow(out(chest, joints, up), out(chest, joints, aside), front, t)
     }
 
-    /// And with one that they are just making, from below: close to their side, and down.
-    private static let under = SIMD3<Float>(-0.35, -1, -0.35)
+    /// And with one that they are just making, from below: close to their side, and down. With a spade it is out to the side.
+    private static let under = SIMD3<Float>(-0.35, -1, -0.35), aside = SIMD3<Float>(-0.85, -0.60, -0.20)
 
     /// Round the handle, as far up it as that hand has it. The hand goes on from the forearm as nearly
     /// as a wrist can.
+    /// - Parameter bent: how far back along it their fingers may lie at most, for every bit that they go across it.
     /// - Parameter isOver: with the thumb toward the lower end of it, as whoever throws something long has it over their shoulder.
-    private func hold(_ arm: Arm, on axe: Chopping.Held, isOver: Bool = false, elbow: SIMD3<Float>, _ joints: Figure.Joints) -> Hold {
+    private func hold(_ arm: Arm, on axe: Chopping.Held, isOver: Bool = false, bent: Float = 0.3, elbow: SIMD3<Float>, _ joints: Figure.Joints) -> Hold {
         let isRight = arm.side < 0, spot = axe.at(isRight ? axe.right : axe.left), up = isOver ? -axe.along : axe.along, thumb = up * (isRight ? 1 : -1), shoulder = joints.places[arm.upper]
         let elbow = simd_normalize(elbow)
         var hold = Hold(wrist: spot - simd_normalize(spot - shoulder) * 0.08, turn: joints.turns[arm.hand], elbow: elbow)
         for _ in 0..<3 {
             let upper = joints.turns[figure.bones[arm.upper].parent] * turns(arm, hold, joints)[0], way = simd_normalize(spot - shoulder - upper.act(figure.bones[arm.fore].offset))
             let lean = simd_dot(way, up), across = way - up * lean, long = max(simd_length(across), 1e-3)
-            let fingers = simd_normalize(across / long + up * min(max(lean / long, -0.3), 0.6)), palm = simd_normalize(simd_cross(thumb, fingers))
+            let fingers = simd_normalize(across / long + up * min(max(lean / long, -bent), 0.6)), palm = simd_normalize(simd_cross(thumb, fingers))
             hold = Hold(at: spot, turn: simd_quatf(simd_float3x3(fingers, palm, simd_cross(fingers, palm))), elbow: elbow)
         }
         return hold
@@ -855,8 +917,27 @@ final class Hands {
     /// On the way from one place to the other, and round themselves if they are in the way.
     private func way(_ arm: Arm, from a: Spot, to b: Spot, _ part: Float, _ joints: Figure.Joints) -> Hold {
         guard part > 0 else { return a.hold }
-        guard part < 1, let by = by(arm, a, b, joints) else { return a.hold.toward(b.hold, part) }
-        return a.hold.toward(by, part).toward(by.toward(b.hold, part), part)
+        guard part < 1, let by = by(arm, a, b, joints) else { return over(arm, a.hold, b.hold, part, joints) }
+        return over(arm, over(arm, a.hold, by, part, joints), over(arm, by, b.hold, part, joints), part, joints)
+    }
+
+    /// From the one hold to the other. **A hand turns over the way that its forearm lets it**: with about half a turn between the two the shorter
+    /// way is now the one and now the other, and it flipped over from one picture to the next.
+    private func over(_ arm: Arm, _ a: Hold, _ b: Hold, _ part: Float, _ joints: Figure.Joints) -> Hold {
+        var hold = a.toward(b, part)
+        // Nearer to each other than that there is only one way that comes into question.
+        guard part > 0, part < 1, abs(simd_dot(a.turn.vector, b.turn.vector)) < 0.5 else { return hold }
+        let easy = easy[arm.side < 0 ? 0 : 1], half = a.toward(b, 0.5)
+        /// How it goes on from the forearm, from how it does when they stand at ease.
+        func own(_ hold: Hold) -> SIMD4<Float> {
+            let way = (easy.inverse * turns(arm, hold, joints)[2]).vector
+            return way.w < 0 ? -way : way
+        }
+        let there = turns(arm, half, joints), fore = joints.turns[figure.bones[arm.upper].parent] * there[0] * there[1]
+        let halfway = fore * easy * simd_quatf(vector: simd_normalize(own(a) + own(b))), near = simd_dot(halfway.vector, half.turn.vector)
+        // Half way the two of them are half a turn apart. It is the one that is less than a quarter off from how the hand would be then.
+        if near * near < 0.5 { hold.turn = Figure.between(a.turn, b.turn, part, isLong: true) }
+        return hold
     }
 
     /// What there is on that way that it goes toward, without quite getting there.
@@ -922,14 +1003,20 @@ final class Hands {
         case .axe:
             return Chopping.Held(grip: middle + leant.act(SIMD3(-0.07, -0.18, 0.22)), turn: Chopping.turned(leant.act(SIMD3(0.36, 0.74, 0.57) + give), leant.act(SIMD3(-0.2, -0.5, 0.8))),
                                  right: right, left: Chopping.lower)
-        case .spear:
+        case .spear, .spade:
             return Chopping.Held(grip: middle + leant.act(SIMD3(-0.25, -0.19, 0.26)), turn: Chopping.turned(leant.act(SIMD3(0.92, 0.34, 0.24) + give * 0.5), leant.act(SIMD3(-0.2, 0.9, 0.3))),
                                  right: right, left: 0)
         }
     }
 
     /// Which way the elbow of the hand points that has it there.
-    private func benched(_ tool: Tool, _ joints: Figure.Joints) -> SIMD3<Float> { out(chest, joints, tool == .axe ? elbow(arms[0], .away) : Self.under) }
+    private func benched(_ tool: Tool, _ joints: Figure.Joints) -> SIMD3<Float> {
+        switch tool {
+        case .axe: out(chest, joints, elbow(arms[0], .away(.axe)))
+        case .spear: out(chest, joints, Self.under)
+        case .spade: out(chest, joints, Self.aside)
+        }
+    }
 
     // MARK: - The places
 
@@ -981,8 +1068,9 @@ final class Hands {
         case .stick:
             return roasts.map { hold(arm, on: spit(joints, $0), elbow: spitting(joints, $0), joints) }
         case .point:
-            // From the side that is away from them, with the meat in the fingers, and along the stick with it.
-            guard let now = roasts else { return nil }
+            // From the side that is away from them, with the meat in the fingers, and along the stick with it. Once the meat is where it stays
+            // that hand lets go, and does not go out over the flames as well.
+            guard let now = roasts.map({ min($0, Roasting.on) }) else { return nil }
             let stick = spit(joints, now), far = out(chest, joints, SIMD3(0, 0.25, 0.97)), aside = simd_normalize(far - stick.along * simd_dot(far, stick.along))
             return Hold(at: stick.at(Self.up(it: now)) + aside * 0.035, turn: Self.turned(fingers: out(chest, joints, SIMD3(-0.80, 0.25, 0.45)), palm: -aside), elbow: out(chest, joints, SIMD3(0.8, -0.6, 0)), deep: 0.02)
         case .thigh:
@@ -998,6 +1086,11 @@ final class Hands {
             }
             return Hold(at: joints.places[pelvis] + out(pelvis, joints, SIMD3(0.44, 0.12, 0.05)), turn: Self.turned(fingers: out(pelvis, joints, SIMD3(0, -0.75, 0.65)), palm: out(pelvis, joints, SIMD3(-1, 0, 0))),
                         elbow: out(pelvis, joints, SIMD3(0.5, 0.1, -0.85)), deep: 0.012)
+        case .hip:
+            return nil
+        case .beside:
+            return Hold(at: joints.places[pelvis] + out(pelvis, joints, SIMD3(-0.42, 0.02, -0.10)), turn: Self.turned(fingers: out(pelvis, joints, SIMD3(0.1, -0.75, -0.65)), palm: out(pelvis, joints, SIMD3(1, 0, 0))),
+                        elbow: out(pelvis, joints, SIMD3(-0.6, 0.1, -0.8)))
         case .knees:
             let high = knees.map { joints.places[$0].y }.max() ?? 0, front = knees.map { joints.places[$0].z }.max() ?? 0
             return Hold(at: SIMD3(side * 0.17, high + 0.15, front + 0.26), turn: Self.turned(fingers: SIMD3(0, -0.5, 0.87), palm: SIMD3(-side * 0.6, -0.8, 0)),
@@ -1021,7 +1114,7 @@ final class Hands {
         case .lift where aim.log != nil:
             let log = aim.log!
             return hold(arm, on: log, log.place(from: .zero, chest: simd_quatf(ix: 0, iy: 0, iz: 0, r: 1))) { $0 }
-        case .stick, .stoke, .chop, .aim, .fetch, .pick, .make, .roast, .lift, .fall, .bed, .wake:
+        case .stick, .stoke, .chop, .dig, .aim, .fetch, .pick, .make, .roast, .lift, .fall, .bed, .wake:
             // From above, and with the thumb at whichever end of it is more to the front.
             let along = simd_normalize(aim.along ?? SIMD3(0.8, 0, 0.6)), thumb = simd_dot(along, SIMD3(0.5, 0, 0.87)) < 0 ? -along : along
             let over = simd_normalize(simd_cross(thumb, SIMD3(0, 1, 0)))
@@ -1068,11 +1161,11 @@ final class Hands {
     /// Brings along what is in their hand.
     func carry(_ pose: Figure.Pose, _ seconds: Double) {
         let isSettling = harness?.settle(seconds) == true
-        guard isSettling || work != nil || strokes != nil || axe != nil || cast != nil || spear != nil || log != nil else { return }
+        guard isSettling || work != nil || strokes != nil || cast != nil || (axe ?? spear ?? spade) != nil || log != nil else { return }
         joints = figure.joints(of: pose)
         if let tool = makes, let work {
             let own = work.now < Making.handle ? nil : inHand(tool, work.now)
-            (axe, spear) = tool == .axe ? (own, nil) : (nil, own)
+            (axe, spear, spade) = (tool == .axe ? own : nil, tool == .spear ? own : nil, tool == .spade ? own : nil)
         }
         hang()
         bring()
@@ -1090,7 +1183,7 @@ final class Hands {
     /// did, and by the time that it is in front of them as it is held there.
     private func inHand(_ tool: Tool, _ now: Double) -> Chopping.Held {
         let axe = bench(tool, joints, now), hold = hold(arms[0], on: axe, isOver: tool == .spear, elbow: benched(tool, joints), joints)
-        return inHand(axe, as: hold, thumb: tool == .axe ? 1 : -1, simd_smoothstep(Float(Making.handle), 0, Float(now)))
+        return inHand(axe, as: hold, thumb: tool == .spear ? -1 : 1, simd_smoothstep(Float(Making.handle), 0, Float(now)))
     }
     /// - Parameter part: how far it is held as it is there, 0 to 1. At nought it goes along the thumb, as anything does that is off their back.
     private func inHand(_ stick: Chopping.Held, as hold: Hold, thumb: Float, _ part: Float) -> Chopping.Held {
@@ -1175,16 +1268,16 @@ final class Hands {
             root.addChildNode(chip)
         }
         let hand = arms[1].hand, turn = joints.turns[hand] * simd_quatf(angle: .pi / 2, axis: SIMD3(1, 0, 0)), middle = joints.places[hand] + joints.turns[hand].act(SIMD3(Self.palm + 0.03, 0.03, 0))
-        let there = simd_smoothstep(Float(Making.stone) - 0.2, Float(Making.stone), Float(work.now)), head = Making.measures(of: tool).head, end = axe ?? spear ?? Chopping.Held(grip: middle, turn: turn, right: head, left: 0)
+        let there = simd_smoothstep(Float(Making.stone) - 0.2, Float(Making.stone), Float(work.now)), head = Making.measures(of: tool).head, end = axe ?? spear ?? spade ?? Chopping.Held(grip: middle, turn: turn, right: head, left: 0)
         let turned = simd_slerp(turn, end.turn, there), at = simd_mix(middle, end.at(head), SIMD3(repeating: there))
         chip.simdTransform = simd_float4x4(translation: at - turned.act(SIMD3(0, head, 0))) * simd_float4x4(turned)
     }
 
-    /// The axe and the spear are where they have them, and on their back when they do not.
+    /// The axe, the spear and the spade are where they have them, and on their back when they do not.
     private func hang() {
         guard let harness else { return }
         if makes == nil {
-            if strokes == nil { axe = nil }
+            if strokes == nil { (axe, spade) = (nil, nil) }
             if cast == nil { spear = nil }
             // Until it is on their back it is what they have made.
             if strokes == nil, cast == nil || made == nil { (made, harness.making) = (nil, nil) }
@@ -1195,12 +1288,13 @@ final class Hands {
         // As long as they only reach for it, it is not on them.
         let isHeld = cast?.isReaching != true
         harness.held = spear.flatMap { isHeld ? back * $0.lie * pole : nil }
+        harness.wielded = spade.map { back * $0.lie * pole }
     }
 
     /// As much of its length as there is of it by now, with the hand where it has it.
     private var pole: simd_float4x4 {
-        guard makes == .spear, let now = work?.now, case let (long, right) = Making.pole(at: now), long < 1 else { return matrix_identity_float4x4 }
-        return simd_float4x4(translation: SIMD3(0, Making.measures(of: .spear).right - right, 0)) * simd_float4x4(diagonal: SIMD4(1, long, 1, 1))
+        guard let tool = makes, tool != .axe, let now = work?.now, case let (long, right) = Making.pole(of: tool, at: now), long < 1 else { return matrix_identity_float4x4 }
+        return simd_float4x4(translation: SIMD3(0, Making.measures(of: tool).right - right, 0)) * simd_float4x4(diagonal: SIMD4(1, long, 1, 1))
     }
 
     /// - Parameter geometry: `nil` for what is alive. Whoever draws that asks where it is in their hand.

@@ -22,6 +22,7 @@ struct WordsTests {
         let needs = Need.allCases.flatMap { need in FeelingRules.Feeling.allCases.map { "farshore.feeling.\(need.rawValue).\($0)" } }
         let cards = Lesson.allCases.filter { ![.walk, .look, .run].contains($0) }.map { "farshore.need.\($0.rawValue).first" }
         let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue } + SleepRules.Awake.allCases.map { "farshore.awake." + $0.rawValue }
+            + DiggingRules.NotLevelled.allCases.map { "farshore.level." + $0.rawValue }
         // What holding does is only said where a tap does something else.
         let holds = Self.actions.filter(\.isHeld).map { "farshore.action.\($0.name).hold" }
         let pack = Supply.allCases.flatMap { ["farshore.pack." + $0.rawValue, "farshore.pack.\($0.rawValue).of"] }
@@ -42,8 +43,8 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
-        .make(.axe), .make(.spear), .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID()), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
-        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp
+        .make(.axe), .make(.spear), .make(.spade), .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID()), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
+        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp, .dig, .level
     ]
 
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {
@@ -84,6 +85,7 @@ struct WordsTests {
         #expect(try numbers("supplies") == [PackRules.most])
         #expect(try numbers("axe") == [Tool.axe.price.wood, Tool.axe.price.stone])
         #expect(try numbers("spear") == [Tool.spear.price.wood, Tool.spear.price.stone])
+        #expect(try numbers("spade") == [Tool.spade.price.wood, Tool.spade.price.stone])
         #expect(try numbers("meat") == [MeatRules.pieces, HareRules.pieces, CrabRules.pieces, PackRules.most])
         let meat = try #require(words["farshore.need.meat.first"])
         for pieces in [MeatRules.pieces, HareRules.pieces, CrabRules.pieces] { #expect(meat.contains(" \(pieces) "), "\(pieces)") }

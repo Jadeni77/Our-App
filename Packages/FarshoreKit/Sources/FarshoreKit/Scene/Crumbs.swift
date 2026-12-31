@@ -54,18 +54,18 @@ enum Crumbs {
             guard max(p[0].y, p[1].y, p[2].y) > -size * 0.1 else { continue }
             let out = simd_normalize(simd_cross(p[1] - p[0], p[2] - p[0]))
             for corner in p {
-                // Broken, but not cut. And what is low on it has the ground right beside it.
-                let round = simd_normalize(out + simd_normalize(corner) * 0.6 + SIMD3(0, 0.25, 0)), sky: Float = corner.y > 0 ? 1 : 0.72
+                // Broken, but not cut, and nearly as light as what it lies on. And what is low on it has the ground right beside it.
+                let round = simd_normalize(out + simd_normalize(corner) * 0.6 + SIMD3(0, 0.6, 0)), sky: Float = corner.y > 0 ? 1 : 0.72
                 mesh.indices.append(mesh.add(foot + corner, round, bare: SIMD2(1, sky), was: SIMD2(1, change)))
             }
         }
     }
 
-    private typealias Shape = (points: [SIMD3<Float>], sides: [[Int]])
+    typealias Shape = (points: [SIMD3<Float>], sides: [[Int]])
     /// Eight sides, and twenty.
-    private static let crumb: Shape = ([SIMD3(1, 0, 0), SIMD3(-1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, -1, 0), SIMD3(0, 0, 1), SIMD3(0, 0, -1)],
+    static let crumb: Shape = ([SIMD3(1, 0, 0), SIMD3(-1, 0, 0), SIMD3(0, 1, 0), SIMD3(0, -1, 0), SIMD3(0, 0, 1), SIMD3(0, 0, -1)],
                                        [[2, 4, 0], [2, 1, 4], [2, 5, 1], [2, 0, 5], [3, 0, 4], [3, 4, 1], [3, 1, 5], [3, 5, 0]])
-    private static let lump: Shape = {
+    static let lump: Shape = {
         let t = (1 + Float(5).squareRoot()) / 2
         let corners: [SIMD3<Float>] = [SIMD3(-1, t, 0), SIMD3(1, t, 0), SIMD3(-1, -t, 0), SIMD3(1, -t, 0), SIMD3(0, -1, t), SIMD3(0, 1, t),
                                        SIMD3(0, -1, -t), SIMD3(0, 1, -t), SIMD3(t, 0, -1), SIMD3(t, 0, 1), SIMD3(-t, 0, -1), SIMD3(-t, 0, 1)]

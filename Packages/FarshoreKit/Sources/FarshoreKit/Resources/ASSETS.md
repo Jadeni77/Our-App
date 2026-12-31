@@ -38,6 +38,7 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 | the strokes of an axe in `person-f.body` and `person-m.body` | Carnegie Mellon University — Graphics Lab Motion Capture Database, subject 80, trial 71, as the BVH that Bruce Hahne made of it: `80_71.bvh`, at `https://github.com/una-dinosauria/cmu-mocap` | free for any use, with thanks |
 | how they lie asleep in the same two files | the same database, subject 114, trial 2: `114_02.bvh`, at the same place | the same |
 | how they throw a spear in the same two files | the same database, subject 111, trial 33: `111_33.bvh`, at the same place | the same |
+| how they dig in the same two files | the same database, subject 79, trial 4: `79_04.bvh`, at the same place | the same |
 | `sack.jpg`, `sack-n.jpg`, for what they carry stones in and the straps | Poly Haven — `hessian_380` | CC0 |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 
@@ -107,6 +108,10 @@ credits. Do not take that away while there is a deer, a gull or a hare on the is
 | `sound-struck.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
 | `sound-collapse.m4a` | Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
 | `sound-pull.m4a` | Freesound 556002 — Nox_Sound, Freesound 556042 — Nox_Sound, Radio Aporee `aporee_42775_48770` — alas23/sala | public domain, CC0 |
+| `sound-dig-earth.m4a` | Radio Aporee `aporee_23154_26915` — Sounding Lines, Radio Aporee `aporee_21933_25483` — Matthes, Freesound 556042 — Nox_Sound | public domain, CC0 |
+| `sound-dig-sand.m4a` | Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
+| `sound-load-earth.m4a` | Radio Aporee `aporee_23154_26915` — Sounding Lines, Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
+| `sound-load-sand.m4a` | Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-wings.m4a` | Freesound 205109 — floft | CC0 |
@@ -154,7 +159,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `island.py` | the island | `numba` |
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
-| `people.py` | `person-*` | Rocketbox FBX and TGA, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
+| `people.py` | `person-*` | Rocketbox FBX and TGA, `79_04.bvh`, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
 | `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `gull/make.py` | `gull-*` | the two models as GLB; `bpy` |
 | `crab/make.py` | `crab.*` | the model as GLB; `bpy` |

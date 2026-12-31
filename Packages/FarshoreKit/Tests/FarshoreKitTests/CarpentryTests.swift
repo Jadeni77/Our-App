@@ -26,6 +26,12 @@ struct CarpentryTests {
         }
         /// How far its lowest corner is over the ground there.
         func low(_ n: Int) -> Double { bark(n).map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }.min()! }
+        /// How far that is from the bark of one of them, or from the end of it.
+        func off(_ corner: SIMD3<Float>, _ n: Int) -> Float {
+            let load = parts[n].log.load, own = simd_make_float3(parts[n].lie.inverse * SIMD4(corner, 1)) * load.size, far = min(max(own.x, -load.half), load.half)
+            let middle = load.at(far).at * load.size, side = SIMD2(own.y - middle.y, own.z - middle.z), out = simd_length(side) - load.bark(far, toward: side)
+            return own.x == far ? out : simd_length(SIMD2(own.x - far, max(out, 0)))
+        }
         /// The middle of that one so far from its middle toward its upper end, or toward the left of whoever looks out, in the shelter's own space.
         func middle(_ n: Int, _ up: Float) -> SIMD3<Float> {
             let it = parts[n], far: Float = it.isThinUp ? up : -up, own: SIMD3<Float> = it.log.load.at(far).at
@@ -95,18 +101,39 @@ struct CarpentryTests {
                 let built = try built(UInt64(i * 100 + seed), on: terrain), there = built.carpentry.spear(on: built.parts.map { (load: $0.log.load, lie: $0.lie) })
                 let corners = points.map { simd_make_float3(there * SIMD4($0, 1)) }, over = corners.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
                 #expect(over.min()! > -0.03 && over.min()! < 0.004, "it is \(over.min()!) m over the ground")
-                /// How far that is from the bark of one of them, or from the end of it.
-                func off(_ corner: SIMD3<Float>, _ n: Int) -> Float {
-                    let load = built.parts[n].log.load, own = simd_make_float3(built.parts[n].lie.inverse * SIMD4(corner, 1)) * load.size, far = min(max(own.x, -load.half), load.half)
-                    let middle = load.at(far).at * load.size, side = SIMD2(own.y - middle.y, own.z - middle.z), out = simd_length(side) - load.bark(far, toward: side)
-                    return own.x == far ? out : simd_length(SIMD2(own.x - far, max(out, 0)))
-                }
                 var nearest = (off: Float.infinity, up: Float(0))
-                for (point, corner) in zip(points, corners) { for n in built.parts.indices where off(corner, n) < nearest.off { nearest = (off(corner, n), point.y) } }
+                for (point, corner) in zip(points, corners) { for n in built.parts.indices where built.off(corner, n) < nearest.off { nearest = (built.off(corner, n), point.y) } }
                 #expect(nearest.off > -0.004 && nearest.off < 0.025, "\(nearest.up) m up it is \(nearest.off) m from the wood")
                 let own: simd_float4x4 = built.carpentry.frame.inverse * there, foot = simd_make_float3(own.columns.3), along = simd_make_float3(own.columns.1)
                 #expect(along.y > 0.9 && along.z < -0.2 && foot.z > 0.25 && foot.z < 0.8 && abs(foot.x - 0.5) < 0.15, "from \(foot), \(along)")
                 #expect(foot.y + along.y * Spear.long > Float(built.carpentry.high) + 0.2, "its point is behind the roof")
+            }
+        }
+    }
+
+    /// **A spade stands in the ground beside it,** where they have pushed it in: the stone nearly all the way down, and the cord dry. It is out of the way of
+    /// the roof, of their spear, and of whoever comes out between the posts.
+    @Test func aSpadeStandsBesideIt() throws {
+        let points = Spade.parts.flatMap(\.points), cord = Spade.parts[2].points
+        for (i, terrain) in Self.grounds.enumerated() {
+            for seed in 0..<3 {
+                let built = try built(UInt64(i * 50 + seed), on: terrain), there = built.carpentry.spade(), spear = built.carpentry.spear(on: built.parts.map { (load: $0.log.load, lie: $0.lie) })
+                func over(_ points: [SIMD3<Float>]) -> [Double] {
+                    points.map { simd_make_float3(there * SIMD4($0, 1)) }.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
+                }
+                #expect(over(points).min()! < -0.12 && over(points).min()! > -0.22, "it is \(-over(points).min()!) m deep in the ground")
+                #expect(over(cord).min()! > 0.01, "the cord is \(over(cord).min()!) m over it")
+                let own: simd_float4x4 = built.carpentry.frame.inverse * there, up = -simd_make_float3(own.columns.1), end = simd_make_float3(own.columns.3), foot = simd_make_float3(own * SIMD4(Spade.edge, 1))
+                #expect(up.y > 0.95 && up.y < 0.995, "it stands like \(up)")
+                #expect(end.z > foot.z && foot.z > 0.2 && foot.z < 0.8, "it leans in under the roof, from \(foot) to \(end)")
+                let corners = points.map { simd_make_float3(there * SIMD4($0, 1)) }, inside = points.map { simd_make_float3(own * SIMD4($0, 1)).x }
+                #expect(inside.min()! > Float(Shelter.apart / 2 + Obstacles.body), "who comes out walks into it")
+                var wood = Float.infinity, other = Float.infinity
+                for corner in corners {
+                    for n in built.parts.indices { wood = min(wood, built.off(corner, n)) }
+                    for up in stride(from: Float(0), through: Spear.long, by: 0.1) { other = min(other, simd_distance(corner, simd_make_float3(spear * SIMD4(0, up, 0, 1)))) }
+                }
+                #expect(wood > 0.08 && other > 0.15, "\(wood) m from the wood, \(other) m from their spear")
             }
         }
     }

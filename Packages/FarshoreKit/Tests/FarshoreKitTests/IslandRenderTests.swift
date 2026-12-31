@@ -75,7 +75,7 @@ struct IslandRenderTests {
         for kind in [ForagePoint.Kind.berries, .spring] {
             let thing = try #require(engine.forage.first { $0.kind == kind })
             engine.player.place(x: thing.x, z: thing.z - 1.9, facing: 0, on: terrain)
-            engine.write { $0.isHolding = true; $0.heading = 0; $0.pitch = 0.5 }
+            engine.write { $0.held = .buildFire; $0.heading = 0; $0.pitch = 0.5 }
             for _ in 0..<12 {
                 time += 0.1
                 engine.renderer(renderer, updateAtTime: time)

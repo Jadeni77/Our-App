@@ -489,7 +489,7 @@ struct PersonTests {
     }
 
     /// Down on one knee first, and only then are they at it.
-    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .lay, .clear, .make(.axe), .make(.spear)]) func theHandsGetThereOnce(act: Person.Act) throws {
+    @Test(arguments: [Person.Act.stick, .stone, .eat, .stoke, .gather, .lay, .clear, .make(.axe), .make(.spear), .make(.spade)]) func theHandsGetThereOnce(act: Person.Act) throws {
         let person = try #require(Person(.man, in: .module))
         #expect(try reached(person, 1) == [])
         person.perform(act)

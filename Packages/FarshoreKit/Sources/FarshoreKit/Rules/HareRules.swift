@@ -10,10 +10,10 @@ enum HareRules {
     static func flat(speed: Double) -> Double { 5 + 5 * share(speed) }
     static func off(speed: Double) -> Double { 2.5 + 2.5 * share(speed) }
 
-    /// Metres from something that comes down at which it is off. An axe goes on and on, and it knows that before long.
+    /// Metres from something that comes down at which it is off. An axe goes on and on, and so does a spade, and it knows that before long.
     static func shock(of racket: DeerRules.Racket) -> Double {
         switch racket {
-        case .chopping: return 0
+        case .chopping, .digging: return 0
         case .spear: return 4
         case .tree: return 40
         }

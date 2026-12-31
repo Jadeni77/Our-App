@@ -8,9 +8,9 @@ two things the game needs to know: how fast each walk really travels, so that
 feet stay where they land, and where the lowest foot is in every frame.
 
 Needs Blender as a module (`bpy`), numpy and pillow. The figures and nearly all
-of the motion are Microsoft Rocketbox, MIT. Nobody in there swings an axe,
+of the motion are Microsoft Rocketbox, MIT. Nobody in there swings an axe, digs,
 throws a spear or lies down to sleep. Those are recordings of Carnegie Mellon's,
-`80_71.bvh`, `111_33.bvh` and `114_02.bvh`; see Resources/ASSETS.md.
+`80_71.bvh`, `79_04.bvh`, `111_33.bvh` and `114_02.bvh`; see Resources/ASSETS.md.
 """
 import json, math, os, sys
 import bpy
@@ -29,9 +29,9 @@ MOVES = {
     "kneel": ("crouch_in", None, 1, False), "work": ("crouch_gestic", (40, 190), 2, True), "rise": ("crouch_out", None, 1, False),
 }
 # Out of another library: file, first and last frame, keep every nth, how many of them go by in a
-# second. The strokes go round from the moment the axe hits, through two of them, to that moment again.
+# second. The strokes go round from the moment the axe hits, or the spade is in the ground, through two of them, to that moment again.
 # Whoever throws stands, takes a step back, throws, and stands where they stood, on the same left foot.
-BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84), "throw": ("111_33.bvh", (604, 994), 2, 120)}
+BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84), "throw": ("111_33.bvh", (604, 994), 2, 120), "dig": ("79_04.bvh", (298, 580), 2, 120)}
 # A recording of somebody lying on their right side, and the frame in which they lie as if asleep.
 ASLEEP = ("114_02.bvh", 270)
 # Which joint there turns which bone here.

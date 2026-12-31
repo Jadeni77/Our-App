@@ -363,9 +363,9 @@ struct GameAndIslandTests {
         #expect(both.game.island.action == .buildFire)
 
         both.game.lean(on: both.game.island.offer)
-        #expect(both.engine.told.isHolding, "or there is no ring on the ground to say where")
+        #expect(both.engine.told.held == .buildFire, "or there is no ring on the ground to say where")
         both.game.lift()
-        #expect(!both.engine.told.isHolding)
+        #expect(both.engine.told.held == nil)
         // For longer than it would have had to be held.
         try await Task.sleep(for: .milliseconds(80))
         await both.go(0.2)
@@ -375,7 +375,7 @@ struct GameAndIslandTests {
         #expect(await eventually { !both.game.isHolding })
         await both.go(0.2)
         #expect(both.engine.fires.count == 2)
-        #expect(!both.engine.told.isHolding)
+        #expect(both.engine.told.held == nil)
     }
 
     /// The same finger at the same fire: a tap is a stick on it, and leaning is an end to it.
@@ -428,7 +428,7 @@ struct GameAndIslandTests {
         await both.go(0.2)
         let marks = try #require(both.engine.scene.rootNode.childNodes.lazy.compactMap { $0 as? Marks }.first)
         #expect(marks.ring.opacity < 0.01)
-        both.engine.write { $0.isHolding = true }
+        both.engine.write { $0.held = .buildFire }
         await both.go(0.7)
         #expect(marks.ring.opacity > 0.95)
         both.engine.ask(.build)
@@ -436,7 +436,7 @@ struct GameAndIslandTests {
         let fire = try #require(both.engine.fires.first { abs($0.z - landing.y) > 5 }), hoop = try #require(marks.ring.geometry).boundingBox
         #expect(abs(Double(hoop.min.x + hoop.max.x) / 2 - fire.x) < 0.05)
         #expect(abs(Double(hoop.min.z + hoop.max.z) / 2 - fire.z) < 0.05)
-        both.engine.write { $0.isHolding = false }
+        both.engine.write { $0.held = nil }
         await both.go(1)
         #expect(marks.ring.opacity < 0.01)
     }

@@ -12,8 +12,8 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case water, food, warmth
     /// That a fire has to be looked after.
     case fire
-    /// That an axe can be made, and what it is good for. The same for a spear.
-    case axe, spear
+    /// That an axe can be made, and what it is good for. The same for a spear and a spade.
+    case axe, spear, spade
     /// That meat has to be roasted.
     case meat
     /// That logs can be a shelter.
@@ -31,6 +31,7 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
         switch tool {
         case .axe: self = .axe
         case .spear: self = .spear
+        case .spade: self = .spade
         }
     }
 }
@@ -55,7 +56,7 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe, .spear, .meat, .shelter: return false
+        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .shelter: return false
         }
     }
 

@@ -67,7 +67,7 @@ struct Figure {
         let speed: Double
         var hips: [SIMD3<Float>]
         /// Frame by frame, every bone in order.
-        let turns: [simd_quatf]
+        var turns: [simd_quatf]
         let bones: [Bone]
         /// Which of the bones are the feet: `Figure.feet`.
         let feet: [Int]
@@ -230,10 +230,10 @@ struct Figure {
         return joints.turns[bone].act(SIMD3(at.x, at.y, at.z)) + joints.places[bone]
     }
 
-    /// The short way round. Straight-line mixing and renormalising, which over
+    /// The short way round, or the other one. Straight-line mixing and renormalising, which over
     /// the small angles between two frames cannot be told from the arc.
-    static func between(_ a: simd_quatf, _ b: simd_quatf, _ t: Float) -> simd_quatf {
-        let other = simd_dot(a.vector, b.vector) < 0 ? -b.vector : b.vector
+    static func between(_ a: simd_quatf, _ b: simd_quatf, _ t: Float, isLong: Bool = false) -> simd_quatf {
+        let other = (simd_dot(a.vector, b.vector) < 0) != isLong ? -b.vector : b.vector
         return simd_quatf(vector: simd_normalize(simd_mix(a.vector, other, SIMD4(repeating: t))))
     }
 }

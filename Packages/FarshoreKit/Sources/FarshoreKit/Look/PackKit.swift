@@ -70,7 +70,7 @@ final class PackKit {
     }
 
     /// A tool, as there is more and more of it: its stick, the same with the stone in it, and then one more turn of
-    /// the cord each time. The last one is all of it. See `Axe` and `Spear`.
+    /// the cord each time. The last one is all of it. See `Axe`, `Spear` and `Spade`.
     private(set) lazy var tools: [Tool: [SCNGeometry]] = Self.tools.mapValues { sources, elements in
         elements.map { some in
             let tool = SCNGeometry(sources: sources, elements: some)
@@ -78,15 +78,15 @@ final class PackKit {
             return tool
         }
     }
-    var axe: SCNGeometry { tools[.axe]!.last! }
-    var spear: SCNGeometry { tools[.spear]!.last! }
+    func whole(_ tool: Tool) -> SCNGeometry { tools[tool]!.last! }
     /// The stone of each of them by itself.
     private(set) lazy var chips: [Tool: SCNGeometry] = Self.tools.mapValues { sources, elements in
         let chip = SCNGeometry(sources: sources, elements: [elements[1][1]])
         chip.materials = [stone]
         return chip
     }
-    private static let tools: [Tool: (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]])] = [.axe: stages(Axe.parts, Axe.turns), .spear: stages(Spear.parts, Spear.turns)]
+    private static let tools: [Tool: (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]])] = [
+        .axe: stages(Axe.parts, Axe.turns), .spear: stages(Spear.parts, Spear.turns), .spade: stages(Spade.parts, Spade.turns)]
     private static func stages(_ parts: [MeshPack.Mesh], _ turns: [Int]) -> (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]]) {
         let whole = shape(parts), solid = Array(whole.elements.prefix(2)), before = UInt32(parts[0].points.count + parts[1].points.count)
         let cord = parts[2].indices.map { $0 + before }

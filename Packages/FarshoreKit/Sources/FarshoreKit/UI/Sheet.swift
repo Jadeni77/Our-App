@@ -140,14 +140,14 @@ struct GuideList: View {
     enum Mark: Equatable, Sendable {
         case symbol(String)
         /// The game's own, where there is no symbol for it.
-        case supplies, campfire, wood, axe, spear, meat, log, shelter, deer, crab
+        case supplies, campfire, wood, axe, spear, spade, meat, log, shelter, deer, crab
     }
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"), (.spade, "spade"),
          (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
@@ -180,6 +180,7 @@ struct GuideList: View {
         case .wood: Campfire(sticks: 1).frame(width: 24, height: 24)
         case .axe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 23).rotationEffect(.degrees(24))
         case .spear: SpearAcross().frame(width: 22, height: 22)
+        case .spade: SpadeAcross().frame(width: 22, height: 22)
         case .meat: Haunch().frame(width: 15 * Haunch.shape, height: 15)
         case .log: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).frame(width: 25).rotationEffect(.degrees(-16))
         case .shelter: LeanTo().frame(width: 23, height: 23)
@@ -199,7 +200,7 @@ struct CreditsList: View {
     /// order it is written down in `ASSETS.md`.
     nonisolated static let recordists = ["felix.blume", "floft", "squashy555", "Sclolex", "chrov_", "samarobryn", "Nox_Sound", "spenceomatic", "ryansitz",
                                          "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "martinpufin", "Peter Cusack", "alas23/sala",
-                                         "Nicholas A. Judy", "Matthes", "soma611", "Canardo55", "daandraait", "natalie"]
+                                         "Nicholas A. Judy", "Matthes", "soma611", "Sounding Lines", "dlee", "Canardo55", "daandraait", "natalie"]
     /// Whose animals they are, and whose pictures showed how those move.
     nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Innovation Studio", "Julian Johnson-Mortimer", "Eadweard Muybridge"]
     /// What Carnegie Mellon asks everybody to say who uses its recordings, word for word.

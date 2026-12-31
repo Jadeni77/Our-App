@@ -135,6 +135,16 @@ SHORT = {
     "collapse": (0.90, [[("21933", 139.800, 0.20, 0, 0, 60, 460, 1.2), ("21933", 139.800, 0.20, 2, 0.16, 60, 520, 1.35), ("sound-step-grass", 0.52, 0.44, 8, 0.0, 200, None, 0.75), ("sound-step-grass", 2.52, 0.44, 8, 0.15, 200, None, 0.7)]]),
     # Out of the ground, or up from it, by somebody who has got hold of it: grit, a little grass, and the wood in their hand.
     "pull": (0.55, [[("sound-stone", 1.3 * n, 0.14, 4, 0, 300), ("sound-step-grass", 0.5 * step + 0.05, 0.36, 3, 0.05, 260, None, 0.85), ("42775", creak, 0.20, 7, 0.02, 260, 3000, 1.3)] for n, (step, creak) in enumerate(((3, 23.340), (7, 26.960)))]),
+    # A spade into the ground: the cut, whoever leans on it, and what gives way as they lever it up again. Somebody dug by the River Suir, and
+    # somebody else in the salt of a dry lake, which is as coarse as sand.
+    "dig-earth": (0.80, [[("23154", t, 0.30, 0, 0, 200, 7500, 0.78), ("21933", 139.800, 0.18, 5, 0, 70, 480, speed), ("sound-step-grass", 0.5 * step + 0.03, 0.42, 16, 0.18, 300, 5200, 0.75, None, 0.14)]
+                         for t, step, speed in ((25.347, 1, 1.30), (26.086, 4, 1.20), (29.668, 6, 1.38), (31.015, 2, 1.25), (44.903, 7, 1.34), (47.896, 5, 1.16))]),
+    "dig-sand": (0.80, [[("58279", t, long, 0, 0, 240, 9000, 0.80), ("21933", 139.800, 0.18, 9, 0, 70, 380, speed), ("58279", after, 0.48, 17, 0.12, 400, 7000, 0.8, None, 0.16)]
+                        for t, long, after, speed in ((3.560, 0.24, 0.42, 1.15), (15.205, 0.24, 2.10, 1.25), (23.688, 0.24, 8.30, 1.08), (41.672, 0.22, 10.90, 1.20), (43.505, 0.26, 43.74, 1.12), (48.930, 0.26, 37.35, 1.28))]),
+    # And what was on it, where it comes down: clods one after another, and then the last crumbs.
+    "load-earth": (0.80, [[("23154", t, 0.32, 0, 0, 340, 6500, 0.75, None, 0.03), ("21933", 139.800, 0.18, 5, 0.05, 70, 420, speed), ("21933", 139.800, 0.14, 10, 0.13, 90, 600, 1.4 * speed), ("58279", crumbs, 0.42, 13, 0.16, 600, 6000, 0.8, None, 0.08)]
+                          for t, crumbs, speed in ((6.800, 13.44, 1.30), (14.800, 71.62, 1.18), (22.390, 0.58, 1.40), (39.870, 24.02, 1.24))]),
+    "load-sand": (1.00, [[("58279", t, 0.80, 0, 0, 300, 8500, 0.85, None, 0.02), ("21933", 139.800, 0.18, 11, 0.03, 70, 350, speed)] for t, speed in ((0.262, 1.15), (1.840, 1.25), (7.885, 1.05), (37.115, 1.2))]),
     # Fat that drips into the flames: water on hot stones, and a fire that crackles faster than any does.
     "sizzle": (1.10, [[("sound-hiss", 0.30 + 0.75 * n, 1.00, 0, 0, 1500, None, 1, None, 0.24), ("sound-fire", t, 1.30, 2, 0.12, 1800, None, 1.7, None, 0.05)] for n, t in enumerate((1.45, 26.05, 45.00))]),
     # Teeth in meat with a crust on it, and a bit of it that comes off.

@@ -20,6 +20,13 @@ enum Ground {
 }
 
 extension Terrain {
+    /// The same island after somebody has done that to it.
+    func with(_ earth: Earthwork) -> Terrain {
+        var it = self
+        it.earth = earth
+        return it
+    }
+
     /// Somebody has dug a hole there, that deep, or thrown up a heap if it is less than nothing. It has steep sides, and is as wide as it takes for that.
     mutating func dig(_ spot: SIMD2<Double>, deep: Double, flat: Double = 0.2) {
         let reach = abs(deep) + flat, low = ((spot - reach) * 4).rounded(.up), high = ((spot + reach) * 4).rounded(.down)

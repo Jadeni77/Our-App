@@ -17,6 +17,12 @@ func eventually(_ isSo: () -> Bool) async -> Bool {
     return isSo()
 }
 
+/// Where there is only one finger there is no need to say which.
+@MainActor extension Game {
+    func lift() { if let finger { lift(finger) } }
+    func takeOff() { if let finger { takeOff(finger) } }
+}
+
 /// The game around the island, with no island: it is told what one would have
 /// said, and asked what would be on the screen.
 @MainActor
@@ -34,9 +40,10 @@ struct GameTests {
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, offer: Offer = .nothing, carried: Stock = .none, noRoomFor: Supply? = nil,
-                      isFireLow: Bool = false, aim: IslandReport.Aim = .none, hour: Double = 0.2, day: Int = 0, isPlaying: Bool = true) -> IslandReport {
+                      isFireLow: Bool = false, spade: Offer = .nothing, notLevelled: DiggingRules.NotLevelled? = nil, aim: IslandReport.Aim = .none, hour: Double = 0.2, day: Int = 0,
+                      isPlaying: Bool = true) -> IslandReport {
         IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), offer: offer, carried: carried, noRoomFor: noRoomFor,
-                     isFireLow: isFireLow, aim: aim, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
+                     isFireLow: isFireLow, spade: spade, notLevelled: notLevelled, aim: aim, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
     }
 
     private func playing(pace: Double = 0.02, sound: Recorder? = nil) -> Game {
@@ -479,7 +486,7 @@ struct GameTests {
         #expect(taps { game.forgetLessons() } == 1)
         #expect(taps { game.press(.buildFire) } == 0)
         #expect(taps { game.lean(on: Offer(hold: .buildFire)) } == 0)
-        game.letGoOfTheButton()
+        game.takeOff()
         sound.rewind()
         await game.leave()
         #expect(sound.noises == [.tap])
@@ -559,7 +566,7 @@ struct GameTests {
     /// An axe is made with a tap, a tree is cut down with one, and with one they stop. Beside a tree
     /// there is still room for a fire, and for that one has to hold.
     @Test func oneTapIsEnoughForAnAxeAndForATree() async {
-        for (tap, asks) in [(ContextualAction.make(.axe), IslandEngine.Request.make(.axe)), (.cutDown(7), .cutDown(7)), (.stop, .stop)] {
+        for (tap, asks) in [(ContextualAction.make(.axe), IslandEngine.Request.make(.axe)), (.make(.spade), .make(.spade)), (.cutDown(7), .cutDown(7)), (.stop, .stop)] {
             let offer = Offer(tap: tap, hold: tap == .stop ? nil : .buildFire), (game, asked) = standing(at: offer, pace: 10)
             game.lean(on: offer)
             #expect(asked.all.isEmpty == (offer.hold != nil), "\(tap)")
@@ -745,6 +752,7 @@ struct GameTests {
         // A log that they let go of, on the ground or on a fire.
         #expect(Haptics.felt(from: IslandReport(falls: 1, thuds: 1), to: IslandReport(falls: 1, thuds: 2)) == [.heavy])
         #expect(Haptics.felt(from: IslandReport(hits: 1), to: IslandReport(hits: 2)) == [.heavy], "their spear has hit a deer")
+        #expect(Haptics.felt(from: IslandReport(digs: 1), to: IslandReport(digs: 2)) == [.strike], "their spade is in the ground")
     }
 
     /// And leaning on it puts the fire out. The stick stays in their hand.
@@ -797,6 +805,11 @@ struct GameTests {
             #expect(asked.all.isEmpty)
             #expect(await eventually { game.reply == nil })
         }
+        // Where a tap does something else, it is said as soon as it is no tap any more.
+        let both = Offer(tap: .make(.axe), hold: .buildFire), (maker, asks) = standing(at: both, with: Tool.axe.price, pace: 0.2)
+        maker.lean(on: both)
+        #expect(await eventually { maker.reply != nil })
+        #expect(maker.reply == .missing(.both) && !maker.isHolding && asks.all.isEmpty)
         // One of three ways to press it, and all of them ask the same.
         let (game, asked) = standing(at: Self.atAFire, with: Stock(stone: 8))
         game.lean(on: Self.atAFire)
@@ -931,6 +944,114 @@ struct GameTests {
         #expect(asked.all == [.aim])
     }
 
+    // MARK: - Their spade
+
+    /// A hole, and the ground round them made level.
+    private static let onSoil = Offer(tap: .dig, hold: .level)
+
+    /// The game with that on the button of their spade, and with a fire to be built on the other one.
+    private func digging(_ offer: Offer = onSoil, notLevelled: DiggingRules.NotLevelled? = nil, pace: Double = 0.02) -> (game: Game, asked: Asked) {
+        let (game, asked) = standing(at: Offer(hold: .buildFire), pace: pace)
+        game.hear(news(offer: Offer(hold: .buildFire), carried: Self.plenty, spade: offer, notLevelled: notLevelled, hour: 0))
+        return (game, asked)
+    }
+
+    /// Nothing is dug before the finger has left: it might have been there to stay.
+    @Test func aTapOnTheirSpadeIsAHole() {
+        let (game, asked) = digging(pace: 10)
+        game.lean(on: Self.onSoil)
+        #expect(asked.all.isEmpty && !game.isHolding)
+        game.lift()
+        #expect(asked.all == [.dig] && game.reply == nil)
+    }
+
+    /// And a finger that stays makes the ground level. It is only the one button that they lean on then.
+    @Test func holdingTheirSpadeMakesItLevel() async {
+        let (game, asked) = digging()
+        game.lean(on: Self.onSoil)
+        #expect(await eventually { game.isHolding }, "it never begins to count")
+        #expect(game.heldFor == .level && game.isHolding(Self.onSoil) && !game.isHolding(Offer(hold: .buildFire)))
+        #expect(await eventually { !game.isHolding })
+        game.lift()
+        #expect(asked.all == [.level])
+    }
+
+    /// **Whoever leans on it where the ground is level already does not mean a hole.** They are told, as soon as it could not have been a tap any more, and
+    /// the button does not fill up for nothing.
+    @Test func whereItCannotBeMadeLevelTheyAreToldWhy() async {
+        for why in DiggingRules.NotLevelled.allCases {
+            let (game, asked) = digging(notLevelled: why)
+            game.lean(on: Self.onSoil)
+            var hasCounted = false
+            let isTold = await eventually { hasCounted = hasCounted || game.isHolding; return game.reply != nil }
+            #expect(isTold && game.reply == .level(why) && !hasCounted, "\(why)")
+            game.lift()
+            #expect(game.reply == .level(why))
+            try? await Task.sleep(for: .milliseconds(60))
+            #expect(asked.all.isEmpty, "\(why)")
+            // A hole they can have all the same.
+            game.lean(on: Self.onSoil)
+            game.lift()
+            #expect(asked.all == [.dig])
+        }
+    }
+
+    /// Where there is no room for a hole, a tap is too short for what is left. It is said beside that button and not beside the other one.
+    @Test func whereItCanOnlyBeMadeLevelItHasToBeHeld() async {
+        let (game, asked) = digging(Offer(hold: .level))
+        game.lean(on: Offer(hold: .level))
+        #expect(game.heldFor == .level)
+        game.lift()
+        #expect(game.reply == .level(nil) && asked.all.isEmpty)
+        // What is on the other button has nothing to do with that.
+        game.hear(news(offer: Offer(tap: .takeBack), carried: Self.plenty, spade: Offer(hold: .level), hour: 0))
+        #expect(game.reply == .level(nil))
+        #expect(ActionButton.note(for: Offer(hold: .buildFire), reply: .level(nil), isDown: false, carried: Self.plenty) == nil)
+        #expect(await eventually { game.reply == nil }, "it goes on saying it")
+    }
+
+    /// **There can be a finger on each of them.** What the first one had begun is over when the second one comes, and it does not end that, however long
+    /// it stays: neither before that begins to count nor after.
+    @Test(arguments: [false, true]) func theFirstFingerDoesNotEndTheSecond(isTaken: Bool) async {
+        for (one, other, asks) in [(Self.atAFire, Self.onSoil, [IslandEngine.Request.level]), (Self.onSoil, Self.atAFire, [.putOut(Self.fire)])] {
+            for isCounting in [false, true] {
+                let (game, asked) = digging(pace: 0.2), first = game.lean(on: one), second = game.lean(on: other)
+                if isCounting { #expect(await eventually { game.isHolding }) }
+                isTaken ? game.takeOff(first) : game.lift(first)
+                #expect(asked.all.isEmpty && game.reply == nil && game.isHolding == isCounting)
+                #expect(await eventually { !asked.all.isEmpty }, "it was let go of for them")
+                game.lift(second)
+                #expect(asked.all == asks)
+            }
+        }
+        // It leaves before the other one comes, as it nearly always does.
+        let (game, asked) = digging(pace: 10)
+        game.lift(game.lean(on: Self.onSoil))
+        game.lift(game.lean(on: Self.atAFire))
+        #expect(asked.all == [.dig, .feed(Self.fire)])
+    }
+
+    /// Two buttons: what comes and goes on the one makes no difference to a finger on the other.
+    @Test func theOtherButtonIsNotTheirSpades() async {
+        let (game, asked) = digging(pace: 0.4)
+        game.lean(on: Self.onSoil)
+        #expect(await eventually { game.isHolding })
+        game.hear(news(offer: Offer(tap: .cutDown(3)), carried: Self.plenty, spade: Self.onSoil, hour: 0))
+        #expect(game.heldFor == .level, "a tree is no reason to let go of it")
+        // They have been pushed off, or the ground has.
+        game.hear(news(offer: Offer(tap: .cutDown(3)), carried: Self.plenty, hour: 0))
+        #expect(!game.isHolding)
+        try? await Task.sleep(for: .milliseconds(400))
+        #expect(asked.all.isEmpty)
+
+        let (other, asks) = digging()
+        other.lean(on: Offer(hold: .buildFire))
+        other.hear(news(offer: Offer(hold: .buildFire), carried: Self.plenty, hour: 0))
+        #expect(other.heldFor == .buildFire)
+        #expect(await eventually { !asks.all.isEmpty })
+        #expect(asks.all == [.build])
+    }
+
     // MARK: - A fire that wants wood
 
     /// It is the one thing here that has to be looked after, and it is said once, when there
@@ -958,7 +1079,7 @@ struct GameTests {
     }
 
     /// The first time that they have what it takes, wherever that is. After that the button says it. And what to do with meat, at the first deer.
-    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .takeMeat(2)), .meat),
+    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .make(.spade), hold: .buildFire), .spade), (Offer(tap: .takeMeat(2)), .meat),
                       (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))

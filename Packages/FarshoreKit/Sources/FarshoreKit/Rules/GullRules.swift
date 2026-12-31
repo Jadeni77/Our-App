@@ -16,6 +16,7 @@ enum GullRules {
         case .chopping: return 22
         case .tree: return 45
         case .spear: return 16
+        case .digging: return 8
         }
     }
     /// And when somebody throws something.

@@ -12,7 +12,7 @@ final class Haptics {
         case heavy
         /// One half of a heartbeat.
         case beat
-        /// An axe going into a tree, and a tree hitting the ground.
+        /// An axe going into a tree or a spade into the ground, and a tree hitting the ground.
         case strike, crash
     }
 
@@ -37,6 +37,6 @@ final class Haptics {
 
     /// What of the island's news is felt.
     static func felt(from before: IslandReport, to news: IslandReport) -> [Tap] {
-        (news.strokes > before.strokes ? [.strike] : []) + (news.falls > before.falls ? [.crash] : []) + (news.thuds > before.thuds || news.hits > before.hits ? [.heavy] : [])
+        (news.strokes > before.strokes || news.digs > before.digs ? [.strike] : []) + (news.falls > before.falls ? [.crash] : []) + (news.thuds > before.thuds || news.hits > before.hits ? [.heavy] : [])
     }
 }

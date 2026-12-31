@@ -989,7 +989,7 @@ struct IslandEngineTests: DrivesAnIsland {
         let renderer = frames()
         let heard = Heard()
         let spot = spots(on: terrain)[0]
-        let camp = try UnwritableStore(fireAtX: terrain.landing.x, z: terrain.landing.z, tools: [.axe, .spear])
+        let camp = try UnwritableStore(fireAtX: terrain.landing.x, z: terrain.landing.z, tools: Set(Tool.allCases))
         let engine = IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: false) { heard.hear($0) }
         // The spawn fire was already in the store, so building the engine
         // wrote nothing, and the failures below are the first.

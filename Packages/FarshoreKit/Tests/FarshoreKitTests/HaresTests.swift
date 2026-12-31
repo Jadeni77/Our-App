@@ -472,7 +472,7 @@ struct HaresTests {
         }
     }
 
-    /// A tree that comes down puts it to flight from far off, a spear only when it comes down beside it, and an axe not at all.
+    /// A tree that comes down puts it to flight from far off, a spear only when it comes down beside it, and an axe not at all, nor a spade.
     @Test func whatFrightensIt() {
         for (racket, reach) in [(DeerRules.Racket.spear, 4.0), (.tree, 40.0)] {
             for (far, isGone) in [(reach - 0.3, true), (reach + 0.3, false)] {
@@ -482,7 +482,7 @@ struct HaresTests {
             }
         }
         var hares = some()
-        hares.hear(.chopping, at: hares.all[0].place + SIMD2(1, 0))
+        for racket in [DeerRules.Racket.chopping, .digging] { hares.hear(racket, at: hares.all[0].place + SIMD2(1, 0)) }
         #expect(!isOff(hares.all[0]))
         // One that lies flat does not lie there for that.
         live(&hares, from: Self.middle + SIMD2(0, 20), seconds: 60) { hares, at in hares.all[0].doing == .lies ? nil : toward(hares.all[0].place, from: at, 0.7) }

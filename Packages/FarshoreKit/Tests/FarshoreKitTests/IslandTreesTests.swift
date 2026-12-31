@@ -100,7 +100,7 @@ struct IslandTreesTests: DrivesAnIsland {
         #expect(wood.isle.wait(4) { harness.shown == .none } != nil)
         #expect(harness.axe.isHidden && wood.isle.isHolding)
         // From when they take the stick down until it has gone over their shoulder, and their hand has let go of it.
-        let steps = wood.isle.watch(0.5 + Making.seconds + Strokes.draw + Strokes.back + 0.2) { harness.axe.isHidden ? -1 : harness.making?.parts ?? 99 }
+        let steps = wood.isle.watch(0.5 + Making.seconds + Chopping.times.draw + Strokes.back + 0.2) { harness.axe.isHidden ? -1 : harness.making?.parts ?? 99 }
         #expect(steps == [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 99], "\(steps)")
         #expect(engine.player.errands.isEmpty)
         wood.isle.wait(2) { false }
@@ -293,6 +293,53 @@ struct IslandTreesTests: DrivesAnIsland {
 
     /// Where the camera looks, across the ground.
     private func looking(_ engine: IslandEngine) -> Double { atan2(Double(engine.camera.simdWorldFront.x), Double(engine.camera.simdWorldFront.z)) }
+
+    /// **Both hands are at the axe**, so there is nothing to be dug until they are told to stop. Their view is free for anything beside it all along.
+    @Test func atATreeThereIsNothingToDig() throws {
+        let wood = try wood(tools: Set(Tool.allCases)), engine = wood.engine, isle = wood.isle
+        let away = engine.player.facing + .pi - engine.vantage.turned
+        engine.write { $0.heading = away }
+        try #require(isle.wait(3) { engine.spade.offer.tap == .dig } != nil, "there is nothing to dig in any case")
+        engine.ask(.cutDown(wood.tree.name))
+        var offered = 0, n = 0
+        try #require(isle.wait(12) {
+            n += 1
+            if engine.player.isFelling, engine.spade.offer != .nothing { offered += 1 }
+            if n % 20 == 10 { engine.ask(.dig) }
+            return engine.strokes == 2
+        } != nil)
+        #expect(offered == 0, "in \(offered) of \(n) pictures")
+        #expect(engine.player.errands.allSatisfy { $0.digs == nil })
+        engine.ask(.stop)
+        #expect(isle.wait(3) { engine.spade.offer.tap == .dig } != nil)
+    }
+
+    /// **Nor is anything dug up there.** Where its logs will lie is settled when it is cut through, and with a heap in that place by then they would be stuck in it.
+    @Test func nothingIsDugWhereATreeComesDown() throws {
+        let wood = try wood(tools: Set(Tool.allCases)), engine = wood.engine, isle = wood.isle
+        engine.ask(.cutDown(wood.tree.name))
+        try #require(isle.wait(60) { !wood.isStanding } != nil)
+        let logs = try #require(try wood.records().first).logs.compactMap { $0 }, log = try #require(logs.last), before = engine.heap.terrain
+        // From here a hole would be right in the middle of it.
+        let facing = engine.player.facing, way = facing + DiggingRules.aside, spot = SIMD2(log.x, log.z) - SIMD2(sin(way), cos(way)) * DiggingRules.ahead
+        engine.player.place(x: spot.x, z: spot.y, facing: facing, on: before)
+        let finger = facing - engine.vantage.turned
+        engine.write { $0.heading = finger }
+        for _ in 0..<3 { isle.frame() }
+        #expect(try #require(engine.woodcutting).nodes.logs.lying.isEmpty, "it is down already")
+        engine.ask(.dig)
+        isle.wait(20) { false }
+        let after = engine.heap.terrain, lying = try #require(engine.woodcutting).nodes.logs.lying
+        #expect(lying.count == logs.count)
+        var most = 0.0
+        for log in lying {
+            for part in stride(from: -0.5, through: 0.5, by: 0.05) {
+                let at: SIMD2<Double> = log.middle + log.along * (part * log.long)
+                most = max(most, abs(after.height(atX: at.x, z: at.y) - before.height(atX: at.x, z: at.y)))
+            }
+        }
+        #expect(most < 0.01, "\(most) metres up or down under a log")
+    }
 
     /// **The view comes round so far that there is something to be seen of it**, and the tree falls into the
     /// picture. It comes round once. From then on it is theirs, and the next session begins where they look.

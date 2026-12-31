@@ -75,24 +75,29 @@ public enum ContextualAction: Hashable, Sendable {
     /// Into that shelter for the night, and out of it again before that is over.
     case sleep(UUID)
     case getUp
+    /// A hole where they look. And the ground round them as high as it is under their feet.
+    case dig
+    case level
 
     /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
     /// nothing. A fire is one of three there will ever be, and so is a shelter. Putting out the one and
     /// taking the other apart are the only things on this island that undo what somebody has made — so
-    /// all of them ask you to mean it.
+    /// all of them ask you to mean it. With a spade it is the bigger piece of work of the two that has to be meant. A hole is dug one
+    /// stroke at a time, and they can stop after each.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp: return false
-        case .buildFire, .putOut, .buildShelter, .takeLog: return true
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .sleep, .getUp, .dig: return false
+        case .buildFire, .putOut, .buildShelter, .takeLog, .level: return true
         }
     }
 
     /// Whether a tap may turn out to be the beginning of a hold. With a log on their shoulder there is something to hold for as soon as they
-    /// come to a stop, and by then there can be a finger on the button.
+    /// come to a stop, and by then there can be a finger on the button. And whoever leans on their spade means to make the ground level,
+    /// also where it cannot be done.
     public var waits: Bool {
         switch self {
-        case .putDown, .burn: return true
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp: return false
+        case .putDown, .burn, .dig: return true
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .sleep, .getUp, .level: return false
         }
     }
 
@@ -103,7 +108,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .feed: return FireRules.helping
         case .roast: return MeatRules.helping
         case .make(let tool): return tool.price
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp: return .none
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level: return .none
         }
     }
 }
