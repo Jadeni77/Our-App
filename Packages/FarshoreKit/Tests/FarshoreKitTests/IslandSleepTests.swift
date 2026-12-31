@@ -39,7 +39,6 @@ struct IslandSleepTests: DrivesAnIsland {
         await landed()
         #expect(heard.last.offer.tap == .sleep(try id(site)) && heard.last.awake == nil && !heard.last.isAsleep, "\(heard.last.offer), \(String(describing: heard.last.awake))")
         try fallAsleep(site)
-        #expect(engine.spade.offer == .nothing, "nobody digs in their sleep")
         #expect(simd_distance(site.bare.own(isle.place), IslandEngine.bed) < 1e-6 && engine.player.facing == site.place.yaw)
         let after = try getUp(site)
         #expect((6...16).contains(after), "it takes \(after) s")
@@ -61,6 +60,16 @@ struct IslandSleepTests: DrivesAnIsland {
         isle.wait(1.5) { false }
         let own = site.bare.own(isle.place)
         #expect(simd_distance(isle.place, there) > 2.5 && abs(own.x) > 2.5 && own.y > 0.2, "they are at \(own)")
+    }
+
+    /// From their bed nobody digs, whatever there is to be levelled in front of it.
+    @Test func inBedThereIsNothingToDig() throws {
+        let site = try done(tools: Set(Tool.allCases)), engine = site.engine
+        var ground = engine.heap.terrain
+        ground.dig(site.bare.spot(0, 1.7), deep: 0.35, flat: 0.4)
+        engine.reshape(to: ground.earth)
+        try fallAsleep(site)
+        #expect(engine.spade.offer == .nothing)
     }
 
     /// The next night is as long as the first one was.

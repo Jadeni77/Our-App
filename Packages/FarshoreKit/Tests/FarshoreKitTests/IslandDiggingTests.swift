@@ -551,18 +551,20 @@ struct IslandDiggingTests: DrivesAnIsland {
         }
     }
 
-    /// And about what is there by now, also for whoever has not moved since.
+    /// And about what is there by now, also for whoever has not moved since. Only not in every picture: it takes some working out.
     @Test func whatCanBeDoneIsAskedAgain() throws {
         let one = try worker(slope: 0.18...0.3)
-        one.isle.wait(0.3) { false }
+        // Until the view has come to rest.
+        one.isle.wait(2) { false }
         #expect(one.engine.spade.offer.hold == .level && one.engine.spade.notLevelled == nil)
         let before = one.ground, dig = try DiggingRules.level(round: one.isle.place, facing: 0, on: before, among: .none) { _, _ in .grass }.get()
         one.engine.reshape(to: dig.earth(before.earth, after: dig.strokes.count))
-        // Not in every picture: it takes some working out.
-        one.isle.frame()
-        #expect(one.engine.spade.notLevelled == nil)
-        one.isle.wait(0.7) { false }
+        try #require(one.isle.wait(0.7) { one.engine.spade.notLevelled == .already } != nil, "nobody asks again")
+        // That was just now.
+        one.engine.reshape(to: before.earth)
+        for _ in 0..<8 { one.isle.frame() }
         #expect(one.engine.spade.notLevelled == .already)
+        #expect(one.isle.wait(0.5) { one.engine.spade.notLevelled == nil } != nil)
     }
 
     /// As long as a load is in the air there is nothing to be had: how the ground will be is not there to be seen yet.
