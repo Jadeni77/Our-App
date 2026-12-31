@@ -613,6 +613,9 @@ final class Hands {
         return lean
     }
 
+    /// Their shoulders so far round to the left.
+    func turn(_ pose: inout Figure.Pose, by angle: Float) { apply(Lean(turn: SIMD3(0, angle, 0)), to: &pose) }
+
     /// The legs stay as they are, or the boots would tip over with the rest of them.
     private func apply(_ lean: Lean, to pose: inout Figure.Pose) {
         pose.hips += lean.hips

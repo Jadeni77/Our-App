@@ -262,7 +262,8 @@ struct DiggingTests {
     }
 
     /// - Parameter fast: how far their head and their hips may go in a sixtieth of a second.
-    private func checkThatNothingJumps(_ digger: Digger, _ who: Person.Who, _ note: String = "", fast: Float = 0.038) {
+    /// - Parameter foot: how much farther a foot may go in one than in the one before. Whoever sets off has a foot in the air that goes 6 centimetres in each.
+    private func checkThatNothingJumps(_ digger: Digger, _ who: Person.Who, _ note: String = "", fast: Float = 0.038, foot: Float = 0.03) {
         let names = ["R Hand", "L Hand", "R Forearm", "L Forearm", "Head", "Pelvis", "R Foot", "L Foot"]
         let ways = names.map { name in (name, digger.looks.map { $0.joints.places[digger.somebody.bone(name)] }) } + [("stone", digger.looks.map(\.edge)), ("end of the handle", digger.looks.map { $0.spade(0, 0) })]
         for (name, at) in ways {
@@ -272,7 +273,7 @@ struct DiggingTests {
                 let when = steps.indices.filter { i in digger.hits.contains { i > $0 - 4 && i < $0 + 3 } == isIn }
                 guard let far = when.max(by: { simd_length(steps[$0]) < simd_length(steps[$1]) }), let start = when.max(by: { starts[$0] < starts[$1] }) else { continue }
                 #expect(simd_length(steps[far]) < (isBody ? fast : name == "stone" ? 0.17 : 0.10), "\(who)\(note): the \(name) goes \(simd_length(steps[far])) m in picture \(far), hits \(digger.hits)")
-                #expect(starts[start] < (isBody ? 0.012 : isIn ? 0.07 : 0.03), "\(who)\(note): the \(name) gives a start of \(starts[start]) m in picture \(start), hits \(digger.hits)")
+                #expect(starts[start] < (isBody ? 0.012 : isIn ? 0.07 : name.hasSuffix("Foot") ? foot : 0.03), "\(who)\(note): the \(name) gives a start of \(starts[start]) m in picture \(start), hits \(digger.hits)")
             }
         }
     }
@@ -496,7 +497,7 @@ struct DiggingTests {
         digger.person.perform(.dig)
         while !digger.step(), digger.looks.count < there + 300 {}
         #expect(digger.hits.count == 2 && Double(digger.looks.count - there) * Handy.frame < 2, "\(who): \(Double(digger.looks.count - there) * Handy.frame) s until the next one")
-        checkThatNothingJumps(digger, who, ", on to the next place")
+        checkThatNothingJumps(digger, who, ", on to the next place", foot: 0.05)
         // And from there they put it away as ever.
         digger.person.finish()
         while digger.person.hands?.isAtWork == true, digger.looks.count < 3000 { digger.step() }
@@ -519,7 +520,7 @@ struct DiggingTests {
             digger.step(at: speed)
         }
         #expect(digger.looks.count < from + 120 && digger.hits.count == 1, "\(digger.looks.count - from) pictures")
-        checkThatNothingJumps(digger, .man, ", off on the way there")
+        checkThatNothingJumps(digger, .man, ", off on the way there", foot: 0.05)
     }
 
     // MARK: - Off again
@@ -543,8 +544,11 @@ struct DiggingTests {
                 plain.step(at: speed)
             }
             #expect(!digger.person.isBusy && digger.hits.count - before <= 1, "\(who), after \(after) s")
-            let apart = zip(digger.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!
-            #expect(apart < 0.01, "\(who), after \(after) s: \(apart) m from how anybody walks")
+            // A boot stands where it came down, and that is not to the centimetre where somebody else's does.
+            let legs = ["Thigh", "Calf", "Foot", "Toe"], names = digger.person.figure.bones.map(\.name)
+            let apart = zip(digger.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }, isLeg = names.map { name in legs.contains { name.contains($0) } }
+            let (leg, rest) = (zip(apart, isLeg).filter(\.1).map(\.0).max()!, zip(apart, isLeg).filter { !$0.1 }.map(\.0).max()!)
+            #expect(rest < 0.01 && leg < 0.08, "\(who), after \(after) s: \(rest) m from how anybody walks, and \(leg) m with their legs")
             func worst(_ looks: [Handy.Look]) -> Float {
                 ["R Hand", "L Hand"].map(digger.somebody.bone).map { joint in
                     let at = looks.map { $0.joints.places[joint] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }

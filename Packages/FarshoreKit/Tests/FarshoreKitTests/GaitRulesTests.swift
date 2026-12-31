@@ -74,7 +74,7 @@ struct GaitRulesTests {
         var feet = GaitRules.Feet(), phase = 0.25, landed = 0
         for frame in 0..<(frames * strides) {
             phase = GaitRules.advance(phase, by: 1.4 / Double(frames), stride: 1.4)
-            landed += feet.move(to: phase, landing: landing(frame))
+            landed += feet.move(to: phase, landing: landing(frame)).count
         }
         return landed
     }
@@ -101,8 +101,8 @@ struct GaitRulesTests {
     /// on the ground already.
     @Test func feetThatAreDownAlreadyAreNotHeard() {
         var feet = GaitRules.Feet()
-        #expect(feet.move(to: 0.07, landing: landing) == 0)
-        #expect(feet.move(to: 0.12, landing: landing) == 0)
-        #expect(feet.move(to: 0.60, landing: landing) == 1)
+        #expect(feet.move(to: 0.07, landing: landing) == [])
+        #expect(feet.move(to: 0.12, landing: landing) == [])
+        #expect(feet.move(to: 0.60, landing: landing) == [1])
     }
 }

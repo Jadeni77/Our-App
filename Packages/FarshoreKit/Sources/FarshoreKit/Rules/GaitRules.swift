@@ -62,17 +62,17 @@ public enum GaitRules {
     struct Feet {
         private var isDown = [true, true]
 
-        /// How many came down just now.
+        /// Which of them came down just now, the left one or the right one, 0 or 1.
         ///
         /// - Parameter landing: when each does, left and then right, as a share of
         ///   the stride.
-        mutating func move(to phase: Double, landing: SIMD2<Double>) -> Int {
-            var landed = 0
+        mutating func move(to phase: Double, landing: SIMD2<Double>) -> [Int] {
+            var landed: [Int] = []
             for foot in isDown.indices {
                 let since = phase - landing[foot] - floor(phase - landing[foot])
                 if !isDown[foot], since < 0.4 {
                     isDown[foot] = true
-                    landed += 1
+                    landed.append(foot)
                 } else if (0.5..<0.85).contains(since) {
                     isDown[foot] = false
                 }
@@ -81,11 +81,6 @@ public enum GaitRules {
         }
 
         /// Both on the ground, whatever they were in the middle of.
-        ///
-        /// - Returns: how many had to be put there.
-        mutating func stand() -> Int {
-            defer { isDown = [true, true] }
-            return isDown.filter { !$0 }.count
-        }
+        mutating func stand() { isDown = [true, true] }
     }
 }

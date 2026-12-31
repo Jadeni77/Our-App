@@ -354,8 +354,11 @@ struct ChoppingTests {
             // One that was as good as there: see `whatIsAsGoodAsThereStillHits`.
             let late = feller.hits.dropFirst(before)
             #expect(late.count <= 1 && late.allSatisfy { $0 < from + 6 }, "\(who), after \(after) s: a stroke at a tree they have left")
-            let apart = zip(feller.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!
-            #expect(apart < 0.01, "\(who), after \(after) s: \(apart) m from how anybody walks")
+            // A boot stands where it came down, and that is not to the centimetre where somebody else's does.
+            let legs = ["Thigh", "Calf", "Foot", "Toe"], names = feller.person.figure.bones.map(\.name)
+            let apart = zip(feller.looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }, isLeg = names.map { name in legs.contains { name.contains($0) } }
+            let (leg, rest) = (zip(apart, isLeg).filter(\.1).map(\.0).max()!, zip(apart, isLeg).filter { !$0.1 }.map(\.0).max()!)
+            #expect(rest < 0.01 && leg < 0.08, "\(who), after \(after) s: \(rest) m from how anybody walks, and \(leg) m with their legs")
             /// The hardest start of a hand from then on. Walking has some, too, and a stroke that hits ends
             /// at once.
             func worst(_ looks: [Handy.Look]) -> Float {

@@ -3,66 +3,53 @@ import Foundation
 /// Which way the character is pointing, and how it catches up with where it
 /// is actually walking.
 ///
-/// Pure — no SceneKit, no UIKit (`Rules/` is PURE, P39's extraction boundary
-/// again: a rotation formula does not need a scene graph to be correct, and
-/// keeping it out of one means "it spun the wrong way round" is debuggable by
-/// reading numbers, not by walking in circles on a phone.
-public enum FacingRules {
-    /// Radians per second. Fast enough that a direction change reads within a
-    /// couple of frames; slow enough that the turn is visible as a turn
-    /// rather than a snap — a character that snaps to a new facing every
-    /// frame reads as broken.
-    public static let turnRatePerSecond: Double = .pi * 3
+/// Pure — no SceneKit, no UIKit: a rotation formula does not need a scene graph
+/// to be correct, and keeping it out of one means "it spun the wrong way round"
+/// is debuggable by reading numbers, not by walking in circles on a phone.
+enum FacingRules {
+    /// How somebody turns round.
+    struct Haste: Sendable {
+        /// How soon they are at it, and how soon they come to rest again: the higher, the sooner.
+        let eager: Double
+        /// Radians per second, at the most.
+        let most: Double
 
-    /// Turns `current` toward the direction of `towards`, at
-    /// `turnRatePerSecond`, taking the shortest way round, and never
-    /// overshooting the target within one step. Returns `current` unchanged
-    /// when `towards` is the zero vector — standing still must not reset
-    /// facing to due north.
+        /// With a thumb on the stick, which does not want to wait.
+        static let steered = Haste(eager: 14, most: 3 * .pi)
+        /// By themselves, to something that they are going to do.
+        static let unhurried = Haste(eager: 8, most: 4.4)
+        /// With a log on their shoulder.
+        static let laden = Haste(eager: 9, most: 3.0)
+        /// After what they aim at.
+        static let aiming = Haste(eager: 14, most: 3.3)
+    }
+
+    /// The angle of that way.
     ///
-    /// **The angle convention is `LocomotionRules`', restated here on
-    /// purpose so the two files cannot quietly disagree.** `LocomotionRules`
-    /// documents `FollowCamera`'s forward as `(sin heading, cos heading)` in
-    /// world `(x, z)`, and derives strafe from that pair explicitly rather
-    /// than assuming it. `towards` here is fed the player's own per-frame
-    /// movement delta — the same `(x, z)` displacement `LocomotionRules`
-    /// hands back — so the target angle that makes
-    /// `(sin target, cos target) == normalize(towards)` is
-    /// `atan2(towards.x, towards.y)`: **`x` first**, matching `sin` first in
-    /// that pair, not the `atan2(y, x)` a reader might paste in from habit
-    /// (screen-space or map-heading code usually wants the other order).
+    /// **The convention is `LocomotionRules`', restated here on purpose so the
+    /// two files cannot quietly disagree.** `FollowCamera`'s forward is
+    /// `(sin heading, cos heading)` in world `(x, z)`. So the angle that makes
+    /// `(sin angle, cos angle)` point along `way` is `atan2(x, z)`: **`x`
+    /// first**, and not the `atan2(y, x)` a reader might paste in from habit.
+    /// Swapped, it compiles, still turns smoothly and takes the shortest way
+    /// round: the character would just face 90° off from the way it is
+    /// walking, silently, forever.
+    static func bearing(of way: SIMD2<Double>) -> Double { atan2(way.x, way.y) }
+
+    /// How far it is from the one to the other, the shortest way round. Without that, turning from
+    /// just under +pi to just over -pi, which is a hair's turn, would be almost a full circle.
+    static func left(from facing: Double, to bearing: Double) -> Double {
+        let far = (bearing - facing).remainder(dividingBy: 2 * .pi)
+        return far == -.pi ? .pi : far
+    }
+
+    /// One picture of it: from rest faster and faster, and gently to rest again where they want to look, and never past it.
     ///
-    /// Getting this backwards would be the **third** sign/rotation bug in
-    /// this project — slice 1 already shipped an inverted strafe axis and a
-    /// turn gesture that integrated a cumulative drag offset, and both
-    /// survived several reviews because the code still ran and still turned,
-    /// just wrongly. Swapping the two arguments here compiles, still turns
-    /// smoothly, and takes the shortest way round — it would just make the
-    /// character face 90° off from the way it is walking, silently, forever.
-    public static func face(current: Double, towards: SIMD2<Double>, dt: Double) -> Double {
-        guard towards.x != 0 || towards.y != 0 else { return current }
-        let target = atan2(towards.x, towards.y)
-
-        // Shortest way round: wrap the raw difference into (-pi, pi] before
-        // applying any rate limit. Without this, turning from just-under
-        // +pi to just-over -pi (a hair's turn) computes as a turn of nearly
-        // -2*pi (almost a full circle the long way), and the character
-        // visibly spins on the spot instead of nudging across the seam.
-        var delta = target - current
-        while delta > .pi { delta -= 2 * .pi }
-        while delta <= -.pi { delta += 2 * .pi }
-
-        // Clamping the STEP to at most `delta` in magnitude (via min/max
-        // against `±maxStep`) is what makes "never overshoots" true: `delta`
-        // is already the exact signed distance to the target, so taking any
-        // step no larger than it in the same direction can only land at or
-        // short of the target, never past it. A naive version that instead
-        // always steps by the full `turnRatePerSecond * dt` — rather than
-        // capping it at the remaining `delta` — flies past the target the
-        // moment the allowed step exceeds what's left to turn (e.g. a large
-        // `dt` after a frame hitch), and then oscillates around it forever.
-        let maxStep = turnRatePerSecond * dt
-        let step = max(-maxStep, min(maxStep, delta))
-        return current + step
+    /// Like a door with a good closer on it. What pulls does not see farther than it takes for the
+    /// highest speed, and how long the picture took makes no difference.
+    static func turn(_ facing: Double, at speed: Double, to bearing: Double, _ haste: Haste, dt: Double) -> (facing: Double, speed: Double) {
+        let sight = 2 * haste.most / haste.eager, off = min(max(-left(from: facing, to: bearing), -sight), sight)
+        let push = speed + haste.eager * off, fade = exp(-haste.eager * dt)
+        return (facing - off + (off + push * dt) * fade, (speed - haste.eager * push * dt) * fade)
     }
 }

@@ -16,6 +16,8 @@ public final class PlayerNode: SCNNode {
     /// is where the *camera* looks: walking backward relative to where you are
     /// looking still faces the body the way it is walking.
     public private(set) var facing: Double = 0
+    /// Where they are to look, and how fast they are turning there, in radians per second.
+    private var bearing = 0.0, turning = 0.0
 
     private(set) var person: Person?
     private(set) var velocity: SIMD2<Double> = .zero
@@ -78,6 +80,7 @@ public final class PlayerNode: SCNNode {
         (errands, noises, log, seat, bed) = ([], [], nil, nil, nil)
         person?.getUp()
         if let facing { self.facing = facing }
+        (bearing, turning) = (self.facing, 0)
         person?.node.simdTransform = simd_float4x4(simd_quatf(angle: Float(self.facing), axis: SIMD3(0, 1, 0)))
         settle(on: terrain)
     }
@@ -248,8 +251,25 @@ public final class PlayerNode: SCNNode {
     /// Where they would come to a stop if they were to now.
     var halt: SIMD2<Double> { SIMD2(worldX, worldZ) + velocity * (LocomotionRules.answering / nimble) }
 
-    /// How fast they get going, come to a stop and turn round, of how fast they do without a log on their shoulder, or a spear out in front of them.
-    private var nimble: Double { carried == nil && person?.hands?.cast?.isSwung != true ? 1 : 0.35 }
+    /// How quickly they get going and come to a stop, of how quickly they do for a thumb. Left to themselves nobody is in such a hurry, and with
+    /// a log on their shoulder, or a spear out in front of them, nobody can be.
+    private var nimble: Double {
+        if carried != nil || person?.hands?.cast?.isSwung == true { return 0.35 }
+        return isPushed || errands.isEmpty ? 1 : 0.55
+    }
+    /// Where they look, from the way they face: at what they are going to do, or else where the camera does.
+    private func gaze(at errand: Errand?, _ heading: Double) -> Double {
+        guard let errand else { return heading - facing }
+        let way = errand.spot - SIMD2(worldX, worldZ)
+        return simd_length(way) > 0.3 ? FacingRules.left(from: facing, to: FacingRules.bearing(of: way)) : 0
+    }
+
+    /// How they turn round, with that to do.
+    private func haste(for errand: Errand?) -> FacingRules.Haste {
+        if carried != nil { return .laden }
+        if person?.hands?.cast?.isSwung == true { return .aiming }
+        return errand == nil ? .steered : .unhurried
+    }
     /// How much of what the thumb asks for their feet do. As long as a log takes both of their feet they stand, and nobody runs with
     /// one. What they are asked to do with it comes before the thumb, for a moment, and so does going to bed: they come to a stop for that. A crab does
     /// until their hands are on it, or until they let go of the stick: nobody walks off from it by being on their way to it.
@@ -290,7 +310,7 @@ public final class PlayerNode: SCNNode {
             errands.removeAll { $0.goesOn ? !$0.isBegun : !$0.isReached || $0.prey != nil }
             for i in errands.indices where errands[i].goesOn { errands[i].isLeft = true }
         }
-        let wanted = asked == .zero ? onward(dt, terrain) : asked
+        let wanted = asked == .zero ? onward(dt, terrain) : asked * LocomotionRules.readiness(for: LocomotionRules.turned(asked, by: aside), facing: facing)
         velocity = LocomotionRules.velocity(velocity, toward: wanted, dt: dt * nimble)
         let before = SIMD2(worldX, worldZ)
         // Only where a step ends is looked at. So a picture that took long is several short
@@ -311,8 +331,11 @@ public final class PlayerNode: SCNNode {
         // Only where the ground turns them aside do they look along it.
         aside += (turn - aside) * (1 - exp(-dt / 0.15))
         let ahead = asked == .zero ? errands.first { (!$0.isReached || person?.isBusy == true) && !$0.isLeft } : nil
-        let toward = ahead.map { look(to: $0, from: before) } ?? LocomotionRules.turned(wanted, by: aside)
-        facing = FacingRules.face(current: facing, towards: toward, dt: dt * nimble)
+        let toward = ahead.map { look(to: $0, from: before) } ?? LocomotionRules.turned(asked, by: aside)
+        // Whoever only gives the stick a flick wants them to look over there.
+        if toward != .zero { bearing = FacingRules.bearing(of: toward) }
+        let faced = facing
+        (facing, turning) = FacingRules.turn(facing, at: turning, to: bearing, haste(for: ahead), dt: dt)
         hits = log?.carrying.go(on: dt) ?? []
         if log?.carrying.isOver == true { (log, seat) = (nil, nil) }
         if log?.carrying.isUp == true { seat = nil }
@@ -328,8 +351,9 @@ public final class PlayerNode: SCNNode {
         aimForTheSeat()
         // Looking at what they go for, they may be going away from it.
         let isBack = ahead != nil && simd_dot(covered, SIMD2(sine, cosine)) < 0
-        heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), seconds: dt,
-                            gaze: heading - facing, aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }, log: log?.carrying, on: rise(terrain))
+        let move = Boots.Move(by: SIMD2(covered.x * cosine - covered.y * sine, covered.x * sine + covered.y * cosine), turned: facing - faced, left: FacingRules.left(from: facing, to: bearing))
+        heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), move: move, seconds: dt,
+                            gaze: gaze(at: ahead, heading), aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }, log: log?.carrying, on: rise(terrain))
         heard.noise.map { noises.append($0) }
         if heard.hasStruck, let digs = errands.first?.digs { goOn(from: digs.next, person, terrain) }
         guard let first = errands.first, !first.goesOn else { return }
@@ -398,6 +422,13 @@ public final class PlayerNode: SCNNode {
         guard let thick = errand.tree?.thick else { return way }
         let best = stand(by: thick), near = 1 - simd_smoothstep(1.0, 1.6, simd_length(way))
         return LocomotionRules.turned(way, by: -atan2(best.x, best.y) * near)
+    }
+
+    /// Whether they have turned to what they are there for. Nobody swings a spade round with them.
+    private func looks(at errand: Errand) -> Bool {
+        var there = errand
+        there.stand = nil
+        return abs(FacingRules.left(from: facing, to: FacingRules.bearing(of: look(to: there, from: SIMD2(worldX, worldZ))))) < 0.12
     }
 
     /// Where their hands go for that.
@@ -491,10 +522,12 @@ public final class PlayerNode: SCNNode {
         let isStone = next.fire != nil || next.act == .roast, isTree = next.tree != nil
         let stand = next.tree.map { simd_length(self.stand(by: $0.thick)) } ?? next.edge + (isStone ? kneeling : Self.arm)
         let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
-        (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + dt)
+        // As long as they turn round to it they do not try. Right on top of it there is no turning to it.
+        let ahead = simd_dot(way / away, SIMD2(sin(facing), cos(facing)))
+        (errands[0].nearest, errands[0].stuck) = isNearer ? (abs(away - stand), 0) : (next.nearest, next.stuck + (ahead > 0.7 || away < 0.05 ? dt : 0))
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
         // way, they do not lean on it for long.
-        let isSlow = speed < 0.5, on = speed * LocomotionRules.answering
+        let isSlow = speed < 0.5, on = speed * LocomotionRules.answering / nimble
         // A tree has to be where the axe comes down.
         let isTooNear = (isStone || isTree) && away < stand - (isSlow ? (isTree ? 0.06 : 0.1) : on)
         let isTooFar = away > (isSlow ? (isTree ? stand + 0.06 : next.edge + Self.arm + 0.25) : stand + on)
@@ -511,7 +544,7 @@ public final class PlayerNode: SCNNode {
         person?.leave()
         if isTooNear { person?.stepBack(by: stand - away) }
         // Turning round comes first.
-        return way / away * Self.pace * (isTooNear ? -0.5 : 1) * max(simd_dot(way / away, SIMD2(sin(facing), cos(facing))), 0)
+        return way / away * Self.pace * (isTooNear ? -0.5 : 1) * max(ahead, 0)
     }
 
     /// Down for the first of them. In the sea they stay on their feet, for what they have dropped there floats. A crab does not.
@@ -532,10 +565,11 @@ public final class PlayerNode: SCNNode {
     /// The way to the next spot on their way round a shelter, and whether they look at it by then. At the end of the way they do, and what is left
     /// of it is a step to the side, or one back. That near they can do it as well, if there is something where they want to stand. With a log on
     /// their shoulder they do it from the last corner on: right in front of it that would sweep through what is there already. And whoever goes to bed
-    /// does it from where they cannot get any nearer.
+    /// does it from where they cannot get any nearer. With a log they also step back to the first corner, if that is behind them: nobody turns round for that.
     private func next(of site: Errand.Site, for errand: Errand, from place: SIMD2<Double>) -> (way: SIMD2<Double>, isLast: Bool, isAtIt: Bool) {
         let last = site.way.count - 1, way = site.way[min(errand.passed, last)] - place, isLast = errand.passed >= last, isStuck = errand.bed != nil && errand.stuck >= Self.enough
-        return (way, isLast, isStuck || isLast && (log != nil || simd_length(way) < Self.near || Self.isBack(way, errand.spot - place)))
+        let isBack = (isLast || log != nil) && Self.isBack(way, errand.spot - place)
+        return (way, isLast, isStuck || isBack || isLast && (log != nil || simd_length(way) < Self.near))
     }
     private static let near = 0.3
     /// Seconds. Whoever has got no nearer for so long does not try any more.
@@ -560,7 +594,8 @@ public final class PlayerNode: SCNNode {
         let last = site.way.count - 1, pace = log == nil ? Self.pace : LogRules.pace
         while errands[0].passed < last, simd_distance(site.way[errands[0].passed], place) < 0.3 { (errands[0].passed, errands[0].nearest, errands[0].stuck) = (errands[0].passed + 1, .infinity, 0) }
         let (way, isLast, isAtIt) = next(of: site, for: errands[0], from: place), away = max(simd_length(way), 1e-6), look = simd_normalize(spot - place)
-        let ahead = max(simd_dot(isAtIt ? look : way / away, sight), 0)
+        // With a log on their shoulder they turn round first, and go then: it is as long as all of it is wide.
+        let turned = max(simd_dot(isAtIt ? look : way / away, sight), 0), ahead = log == nil ? turned : simd_smoothstep(0.85, 0.99, turned)
         guard !hasGot(to: isLast ? away - 0.05 : away, ahead, dt) else {
             // Not from anywhere: they would put it next to where it goes. To bed they can go from there. Nobody sees how they get in.
             if away > Self.near, errands[0].bed == nil { errands.removeFirst(); return .zero }
@@ -581,12 +616,14 @@ public final class PlayerNode: SCNNode {
         let ahead = max(simd_dot(isBack ? simd_normalize(spot - place) : way / away, sight), 0)
         guard !hasGot(to: isBeside && abs(tooNear) < 0.1 ? 0 : away, ahead, dt) else {
             // Not from anywhere: their hands are where they are, and so is what they go for. Only at a deer it does not matter so much.
-            if away < 0.3 { begin(terrain) } else if errands[0].prey != nil { errands[0].stand = nil } else if errands[0].isBegun { stop() } else { errands.removeFirst() }
+            if away < 0.3 {
+                if !isBeside || looks(at: errands[0]) { begin(terrain) }
+            } else if errands[0].prey != nil { errands[0].stand = nil } else if errands[0].isBegun { stop() } else { errands.removeFirst() }
             return .zero
         }
         if !errands[0].isBegun { person?.leave() }
         if isBack { person?.stepBack(by: tooNear) }
-        return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.15)) * ahead
+        return way / away * (isBack ? Self.pace / 2 : min(Self.pace, away / 0.3)) * ahead
     }
 
     /// The same for a log that they have: up to a fire with it. To put it down they only turn round.
