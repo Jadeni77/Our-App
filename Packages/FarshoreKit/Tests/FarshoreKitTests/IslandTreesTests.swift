@@ -294,6 +294,26 @@ struct IslandTreesTests: DrivesAnIsland {
     /// Where the camera looks, across the ground.
     private func looking(_ engine: IslandEngine) -> Double { atan2(Double(engine.camera.simdWorldFront.x), Double(engine.camera.simdWorldFront.z)) }
 
+    /// **Both hands are at the axe**, so there is nothing to be dug until they are told to stop. Their view is free for anything beside it all along.
+    @Test func atATreeThereIsNothingToDig() throws {
+        let wood = try wood(tools: Set(Tool.allCases)), engine = wood.engine, isle = wood.isle
+        let away = engine.player.facing + .pi - engine.vantage.turned
+        engine.write { $0.heading = away }
+        try #require(isle.wait(3) { engine.spade.offer.tap == .dig } != nil, "there is nothing to dig in any case")
+        engine.ask(.cutDown(wood.tree.name))
+        var offered = 0, n = 0
+        try #require(isle.wait(12) {
+            n += 1
+            if engine.player.isFelling, engine.spade.offer != .nothing { offered += 1 }
+            if n % 20 == 10 { engine.ask(.dig) }
+            return engine.strokes == 2
+        } != nil)
+        #expect(offered == 0, "in \(offered) of \(n) pictures")
+        #expect(engine.player.errands.allSatisfy { $0.digs == nil })
+        engine.ask(.stop)
+        #expect(isle.wait(3) { engine.spade.offer.tap == .dig } != nil)
+    }
+
     /// **Nor is anything dug up there.** Where its logs will lie is settled when it is cut through, and with a heap in that place by then they would be stuck in it.
     @Test func nothingIsDugWhereATreeComesDown() throws {
         let wood = try wood(tools: Set(Tool.allCases)), engine = wood.engine, isle = wood.isle

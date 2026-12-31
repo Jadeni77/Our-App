@@ -950,10 +950,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Whether they have the spade and their hands for it, and stand still. As long as they have it in their hands from the last time, one more stroke can
-    /// be on its way in, also when they have been told to stop. The ground is another one after that.
+    /// be on its way in, also when they have been told to stop. The ground is another one after that. Once it is on their back all of the earth is down, too.
     private var isFreeToDig: Bool {
         atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isToThrow && night == nil
-            && player.errands.allSatisfy { $0.digs == nil && $0.bed == nil } && !spadework.isAtWork
+            && player.errands.allSatisfy { $0.digs == nil && $0.bed == nil }
     }
 
     /// What there is to be done with it where they stand, for whoever has a thumb to do it with, and what keeps them from making it level there.

@@ -652,6 +652,20 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(!engine.player.isDigging)
     }
 
+    /// Nor with their spear in it, until they put that away.
+    @Test func withTheirSpearInHandTheyDoNotDig() throws {
+        let one = try worker(), engine = one.engine
+        #expect(engine.spade.offer != .nothing)
+        engine.ask(.aim)
+        for _ in 0..<3 { one.isle.frame() }
+        #expect(one.player.isToThrow && engine.spade.offer == .nothing)
+        engine.ask(.dig)
+        for _ in 0..<3 { one.isle.frame() }
+        #expect(!one.player.isDigging)
+        engine.ask(.lower)
+        #expect(one.isle.wait(3) { engine.spade.offer != .nothing } != nil)
+    }
+
     /// Without one there is nothing to be asked for, and nothing comes of it.
     @Test func withoutASpadeTheyDoNotDig() throws {
         let one = try worker(tools: [.axe, .spear])
