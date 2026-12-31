@@ -227,7 +227,7 @@ public struct BuiltShelter: Equatable, Sendable {
     public let id: UUID, place: Shelter.Place
     /// In the order in which they were put there.
     public let logs: [Log]
-    /// When somebody built at it or slept in it last.
+    /// When somebody was at it last.
     public let used: Date
 
     /// One of them, and which way round it is: whether its thinner end is up, or, for the beam, on the left of whoever looks out.

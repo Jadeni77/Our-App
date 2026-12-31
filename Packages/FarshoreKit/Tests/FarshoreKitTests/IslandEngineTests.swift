@@ -1560,17 +1560,17 @@ struct IslandEngineTests: DrivesAnIsland {
         #expect(engine.placementNodes.isPresent(id: spawnID))
     }
 
-    /// **A spawn fire written again is a fire like any other** — the edge
-    /// `FarshorePlacement.spawnFireID` owns up to. Put the spawn fire out, then
-    /// lose the second fire as well (from the other device, while this one was
-    /// away: the store has no rule against it, only the button does). The next
-    /// launch finds nothing burning and writes the spawn fire again, under the
-    /// id it has always had, beside the row that is its own tombstone.
+    /// **There is a fire at the landing again when there is none left, and it is
+    /// a fire like any other.** Put the spawn fire out, then lose the second
+    /// fire as well (from the other phone, while this one was away: the store
+    /// has no rule against it, only the button does). The next launch finds
+    /// nothing burning and lights one.
     ///
-    /// That has to work: be drawn, be counted once, and — with a second fire
-    /// beside it — go out when put out. Put out by looking up *one* row by id,
-    /// it would find the tombstone first and leave the live one burning.
-    @Test func aSpawnFireWrittenAgainAfterItWasPutOutIsAFireLikeAnyOther() throws {
+    /// It is not the one that was put out: what was taken down is down for good,
+    /// and the other phone would put it out again. It is the next one, and the
+    /// same on both of them (`FarshorePlacement.spawnFireID`). It is drawn,
+    /// counted once, and — with a second fire beside it — goes out when put out.
+    @Test func whenThereIsNoneLeftThereIsANewOneAtTheLanding() throws {
         let terrain = try island()
         let camp = try camp()
         let renderer = frames()
@@ -1590,17 +1590,17 @@ struct IslandEngineTests: DrivesAnIsland {
         try camp.store.remove(built, now: Date())
         #expect(try camp.live().isEmpty)
 
-        let relaunched = makeEngine(terrain, camp: camp)
-        #expect(relaunched.fires.map(\.id) == [spawnID])
-        #expect(relaunched.placementNodes.isPresent(id: spawnID))
-        #expect(try camp.rows().filter { $0.id == spawnID }.count == 2)
+        let relaunched = makeEngine(terrain, camp: camp), nextID = FarshorePlacement.spawnFireID(worldID: camp.worldID, after: 1)
+        #expect(relaunched.fires == [FirePosition(id: nextID, x: terrain.landing.x, z: terrain.landing.z)])
+        #expect(relaunched.placementNodes.isPresent(id: nextID))
+        #expect(try camp.rows().filter { $0.id == spawnID }.map { $0.deletedAt != nil } == [true])
 
         tapBuild(relaunched, at: spots[1], on: terrain, renderer: renderer, frame: 20)
-        tapPutOut(relaunched, fire: spawnID,
+        tapPutOut(relaunched, fire: nextID,
                   at: terrain.landing, on: terrain, renderer: renderer, frame: 30)
 
-        #expect(relaunched.placementNodes.isPresent(id: spawnID) == false)
-        #expect(try camp.live().contains { $0.id == spawnID } == false)
+        #expect(relaunched.placementNodes.isPresent(id: nextID) == false)
+        #expect(try camp.live().contains { $0.id == nextID } == false)
     }
 
     // MARK: - The render thread

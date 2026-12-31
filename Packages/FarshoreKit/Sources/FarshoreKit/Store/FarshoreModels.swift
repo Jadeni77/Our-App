@@ -10,6 +10,8 @@ public enum PlacementKind: String, Sendable, CaseIterable {
     case felled, log
     /// A shelter, and a log that is part of one. That is the same row as when it lay there.
     case shelter, built
+    /// Where whoever has this phone sleeps. It is nobody else's business: see `WorldStore.sleep`.
+    case bed
     /// A placement written by a build that knew something this one does not.
     /// It stays in the store and renders nothing.
     case unknown
@@ -97,11 +99,11 @@ public final class FarshorePlacement {
     public var updatedAt: Date = Date.now
     /// **Sticky tombstone** (P21): a thing you deliberately tore down must not
     /// come back. Rebuilding writes a *new* row with a new id, so stickiness
-    /// costs nothing — the spawn fire's derived id is the one exception, and
-    /// `spawnFireID(worldID:)` says what that costs.
+    /// costs nothing. The first fire is lit again under the next id in its row:
+    /// see `spawnFireID(worldID:after:)`.
     public var deletedAt: Date?
-    /// The LWW tiebreak, in slice 6. Nil until then, and present now because
-    /// the schema is additive-only.
+    /// Nil so far. Which of two versions counts is told by what they say: see
+    /// `SharedRecord.counts`.
     public var authorID: String?
 
     /// `id` is fresh and random unless the caller passes one, and **a built
@@ -135,6 +137,12 @@ public final class FarshorePlacement {
     /// they are called — and the other half is
     /// `WorldStore.collapsingDuplicates`, which reads the copies as one.
     ///
+    /// **Put out it is down for good, like anything else, and the next one has the
+    /// next id in the same row.** Two people can each put out one of the last two
+    /// fires while they are out of touch, and somebody has to be able to wake up
+    /// somewhere. Every phone counts how many of them were put out (`gone`), and so
+    /// comes to the same id again.
+    ///
     /// **Three ids, three rules, and the difference is the point:**
     /// - the *world's* id derives from the island. An island is one thing, so
     ///   every device that opens it must arrive at the same row;
@@ -151,18 +159,15 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…0009`.
-    ///
-    /// **One known edge.** Put the spawn fire out, and if the island later has
-    /// no fire burning at all (two devices can each put out a different fire
-    /// while offline), the next launch writes the spawn fire again under this
-    /// same id: a live row beside the old tombstone. It works — only live rows
-    /// are read, and `remove` tombstones every row with the id — but what a
-    /// tombstone means *across* rows is slice 6's to decide, and it will meet
-    /// this.
-    public static func spawnFireID(worldID: UUID) -> UUID {
+    /// fire anyone has written. The next derived thing takes `…000E`.
+    public static func spawnFireID(worldID: UUID, after gone: Int = 0) -> UUID {
         let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000002")!
-        return uuidV5(namespace: namespace, name: worldID.uuidString)
+        return uuidV5(namespace: namespace, name: worldID.uuidString + (gone > 0 ? "/" + String(gone) : ""))
+    }
+
+    /// The id of where whoever has this phone sleeps. They do that in one place.
+    static func bedID(worldID: UUID) -> UUID {
+        uuidV5(namespace: UUID(uuidString: "F0A25000-0000-4000-8000-00000000000C")!, name: worldID.uuidString)
     }
 
     /// The id of a tree that was cut down, by what the tree is called (`Tree.name`).

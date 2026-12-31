@@ -73,9 +73,9 @@ struct CropStoreTests {
             counted.insert(crops.first?.plantedAt)
             if later > 0 { #expect(crops.map(\.plantedAt) == (isPulled ? [] : [Self.now - 499])) }
 
-            // By a clock that has been set back since.
-            let another = Crop(Self.home, plantedAt: Self.now - 900)
-            try store(container).plant(another, worldID: Self.world, now: Self.now - 900)
+            // By a clock that has been set back since. The one that was planted last counts, and so this one was.
+            let another = try store(container).plant(Crop(Self.home, plantedAt: Self.now - 900), worldID: Self.world, now: Self.now - 900)
+            #expect(another == Crop(Self.home, plantedAt: Self.now - 497))
             #expect(try store(container).crops(worldID: Self.world, within: 512) == [another])
             try store(container).pullUp(another, for: Stock(root: 1), worldID: Self.world, now: Self.now - 800)
             #expect(try store(container).crops(worldID: Self.world, within: 512).isEmpty)

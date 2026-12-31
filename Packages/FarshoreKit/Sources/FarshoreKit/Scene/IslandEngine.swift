@@ -299,8 +299,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private(set) var fires: [FirePosition]
     /// Where they are at home. It is found out again before anybody is put there: see `findHome`.
     private(set) var home: Home
-    /// When each of the shelters was built at or slept in last.
-    private var used: [UUID: Date]
+    /// The shelter that they finished or slept in last themselves, and when somebody was at each of them last.
+    private var sleepsIn: UUID?, used: [UUID: Date]
 
     /// The longest a single frame is allowed to charge for. Named because two
     /// separate decisions read it — how far the player moves and how much of a
@@ -407,13 +407,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let props, let greenery { woodcutting = Woodcutting(trees, props, among: greenery, on: terrain) } else { woodcutting = nil }
         // What was cut down before. What there is to be had on the island was worked out as if every tree still
         // stood: a berry bush does not go somewhere else because of one.
-        let built = Self.built(kept, among: trees), used = Dictionary(built.map { ($0.id, $0.used) }, uniquingKeysWith: max)
-        var home = Home.among([], used: used, fires: fires, on: terrain)
+        let built = Self.built(kept, among: trees), used = Dictionary(built.map { ($0.id, $0.used) }, uniquingKeysWith: max), sleepsIn = Self.bed(kept)
+        var home = Home.among([], bed: sleepsIn, used: used, fires: fires, on: terrain)
         woodcutting?.lay(Self.felled(kept, among: trees), built, near: { shelters in
-            home = Home.among(shelters, used: used, fires: fires, on: terrain)
+            home = Home.among(shelters, bed: sleepsIn, used: used, fires: fires, on: terrain)
             return home.spot
         }, among: &obstacles)
-        (self.home, self.used) = (home, used)
+        (self.home, self.sleepsIn, self.used) = (home, sleepsIn, used)
         let kit = props.map(FireKit.init)
         placementNodes = PlacementNodes(on: terrain, kit: kit)
         forageNodes = ForageNodes(points: ripe, loose: loose, wild: wild, on: terrain, props: props)
@@ -608,7 +608,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Seconds. That is how long it takes until there is something to be seen again of somebody who comes round: see `BlackoutView`.
     private static let coming = 1.5
 
-    private func findHome() { home = Home.among(shelters, used: used, fires: fires, on: terrain) }
+    private func findHome() { home = Home.among(shelters, bed: sleepsIn, used: used, fires: fires, on: terrain) }
     /// Which way the title looks from there, and somebody who has just come.
     private func lookOut() -> Double {
         Outlook.best(from: home, on: terrain, among: obstacles, plants: plants + bent + (woodcutting?.trees.map(\.thing) ?? []))
@@ -705,6 +705,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
     }
 
+    /// Which of those they sleep in. If that cannot be read they have no bed of their own for now.
+    private static func bed(_ kept: (store: WorldStore, worldID: UUID)?) -> UUID? {
+        guard let kept else { return nil }
+        do { return try kept.store.bed(worldID: kept.worldID) } catch {
+            log.error("could not read where they sleep: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
     /// Writes something down.
     ///
     /// - Returns: whether it is safe. With no store there is nowhere for it to be safe, and
@@ -754,12 +763,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         guard let live = read(kept) else { return [] }
         guard live.isEmpty else { return live }
-        do {
-            try kept.store.place(kind: .campfire, x: landing.x, z: landing.z,
-                                 worldID: kept.worldID,
-                                 id: FarshorePlacement.spawnFireID(worldID: kept.worldID),
-                                 now: Date())
-        } catch {
+        do { try kept.store.lightTheFirstFire(at: SIMD2(landing.x, landing.z), worldID: kept.worldID, now: Date()) } catch {
             log.error("could not save the spawn fire: \(error.localizedDescription)")
             return live
         }
@@ -1039,8 +1043,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// The player asked for that.
     private func plant(now: Date) {
         guard let cell = bed else { return }
-        let crop = Crop(cell, plantedAt: now)
-        guard driver.plant(keep: { written("what was planted") { try $0.plant(crop, worldID: $1, now: now) } }) else { return }
+        // It is planted when the store says so. That can be later than now: see `WorldStore.plant`.
+        var crop = Crop(cell, plantedAt: now)
+        guard driver.plant(keep: { written("what was planted") { crop = try $0.plant(crop, worldID: $1, now: now) } }) else { return }
         mounds[cell] = mounds[cell] ?? 0
         crops.append(crop)
         player.see(to: .planting(crop, isSand: kind(crop.spot.x, crop.spot.y) == .sand))
@@ -1292,8 +1297,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// In the dark. What they carried lies beside them. If it cannot be written down that this is their home now, it is that until they leave.
     private func lieDown(in shelter: Shelter, _ now: Date) {
-        let now = Home.next(after: used, now: now)
-        used[shelter.id] = now
+        sleepsIn = shelter.id
         written("where they sleep") { try $0.sleep(in: shelter.id, worldID: $1, now: now) }
         let bed = shelter.spot(Self.bed.x, Self.bed.y), spots = [SIMD2(-1.45, 0.15), SIMD2(1.45, 0.15), SIMD2(-0.7, 0.85), SIMD2(0.7, 0.85)].map { shelter.spot($0.x, $0.y) }
         player.lie(at: bed, facing: shelter.place.yaw, on: terrain)
@@ -1318,13 +1322,16 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// They stand there with it. If it cannot be written down they keep it.
     private func build(_ name: LogName, in site: Errand.Site, _ now: Date) {
         guard let woodcutting, let joint = woodcutting.joint(for: player, in: site.shelter, at: site.place) else { return player.keepLog() }
-        let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp), now = Home.next(after: used, now: now)
-        var id = site.shelter
+        let log = BuiltShelter.Log(name: name, isThinUp: joint.isThinUp)
+        // With the last one that it takes they are at home there.
+        var id = site.shelter, whole = shelters.first { $0.id == id }
+        woodcutting.nodes.logs.carried.map { whole?.logs.append($0.length) }
+        let isDone = whole?.isDone == true
         let isKept = noted("a log of a shelter", now) { store, world in
-            if let id { try store.build(log, into: id, worldID: world, now: now) } else { id = try store.begin(site.place, with: log, worldID: world, now: now) }
+            if let id { try store.build(log, into: id, isDone: isDone, worldID: world, now: now) } else { id = try store.begin(site.place, with: log, worldID: world, now: now) }
         }
         guard isKept, let id else { return player.keepLog() }
-        used[id] = now
+        if isDone { sleepsIn = id }
         woodcutting.put(joint, into: Logs.Built(shelter: id, place: site.place, isThinUp: joint.isThinUp), by: player)
     }
 

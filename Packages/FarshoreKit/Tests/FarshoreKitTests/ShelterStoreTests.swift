@@ -64,38 +64,23 @@ struct ShelterStoreTests {
         #expect(try built(store, world) == [BuiltShelter(id: one, place: Self.place, logs: [Self.log(0), Self.log(3)]), BuiltShelter(id: two, place: other, logs: [Self.log(1), Self.log(2)])])
     }
 
-    /// **Where they built or slept last is where they are at home** (`Home`), and so that is known of each of them. A clock that was set back does not
-    /// make it any earlier.
+    /// Whoever has not slept anywhere yet is at home where anybody built last (`Home`), and so that is known of each of them.
     @Test func whenSomebodyWasThereLast() throws {
-        let (store, container, world) = try withLogs(), one = try store.begin(Self.place, with: Self.log(0), worldID: world, now: Self.now)
+        let (store, container, world) = try withLogs(), one = try store.begin(Self.place, with: Self.log(0), worldID: world, now: Self.now + 1)
         let two = try store.begin(Shelter.Place(x: 100, z: 90, yaw: 0), with: Self.log(1), worldID: world, now: Self.now + 5)
         func used() throws -> [UUID: Date] {
             let all = try WorldStore(context: ModelContext(container)).shelters(among: 0..<1_000, worldID: world)
             return Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0.used) })
         }
-        #expect(try used() == [one: Self.now, two: Self.now + 5])
+        #expect(try used() == [one: Self.now + 1, two: Self.now + 5])
         try store.build(Self.log(2), into: one, worldID: world, now: Self.now + 20)
         #expect(try used() == [one: Self.now + 20, two: Self.now + 5])
+        // Where somebody sleeps is not a matter of when they did: see `whereTheySleepIsKeptOnThisPhone`.
         try store.sleep(in: two, worldID: world, now: Self.now + 60)
-        for id in [one, two] { try store.sleep(in: id, worldID: world, now: Self.now - 900) }
-        #expect(try used() == [one: Self.now + 20, two: Self.now + 60])
+        #expect(try used() == [one: Self.now + 20, two: Self.now + 5])
         // It is the same shelter as before, and what is in it can come out again.
         #expect(try built(store, world) == [BuiltShelter(id: one, place: Self.place, logs: [Self.log(0), Self.log(2)]), BuiltShelter(id: two, place: Shelter.Place(x: 100, z: 90, yaw: 0), logs: [Self.log(1)])])
         try store.move(Self.names[2], to: FelledTree.Log(x: 1, z: 2, yaw: 3), worldID: world, now: Self.now + 70)
-        #expect(throws: WorldStoreError.self) { try store.sleep(in: UUID(), worldID: world, now: Self.now) }
-    }
-
-    /// Two copies of a shelter, off two phones, are one shelter, and whoever slept in either of them was there.
-    @Test func whoWasAtEitherCopyWasThere() throws {
-        let (store, container, world) = try withLogs(), id = try store.begin(Self.place, with: Self.log(0), worldID: world, now: Self.now)
-        for (since, until) in [(-5.0, 30.0), (5, 60)] {
-            let context = ModelContext(container), copy = FarshorePlacement(id: id, worldID: world, kind: .shelter, x: Self.place.x, z: Self.place.z, yaw: Self.place.yaw, createdAt: Self.now + since)
-            copy.updatedAt = Self.now + until
-            context.insert(copy)
-            try context.save()
-            let all = try WorldStore(context: ModelContext(container)).shelters(among: 0..<1_000, worldID: world)
-            #expect(all.map(\.id) == [id] && all.map(\.used) == [Self.now + until])
-        }
     }
 
     /// **It comes apart the way it went together, and its wood is there again,** where it was put down or on a fire. With its last log it is gone for good.
