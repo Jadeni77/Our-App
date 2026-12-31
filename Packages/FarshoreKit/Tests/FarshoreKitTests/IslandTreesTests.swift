@@ -294,6 +294,33 @@ struct IslandTreesTests: DrivesAnIsland {
     /// Where the camera looks, across the ground.
     private func looking(_ engine: IslandEngine) -> Double { atan2(Double(engine.camera.simdWorldFront.x), Double(engine.camera.simdWorldFront.z)) }
 
+    /// **Nor is anything dug up there.** Where its logs will lie is settled when it is cut through, and with a heap in that place by then they would be stuck in it.
+    @Test func nothingIsDugWhereATreeComesDown() throws {
+        let wood = try wood(tools: Set(Tool.allCases)), engine = wood.engine, isle = wood.isle
+        engine.ask(.cutDown(wood.tree.name))
+        try #require(isle.wait(60) { !wood.isStanding } != nil)
+        let logs = try #require(try wood.records().first).logs.compactMap { $0 }, log = try #require(logs.last), before = engine.heap.terrain
+        // From here a hole would be right in the middle of it.
+        let facing = engine.player.facing, way = facing + DiggingRules.aside, spot = SIMD2(log.x, log.z) - SIMD2(sin(way), cos(way)) * DiggingRules.ahead
+        engine.player.place(x: spot.x, z: spot.y, facing: facing, on: before)
+        let finger = facing - engine.vantage.turned
+        engine.write { $0.heading = finger }
+        for _ in 0..<3 { isle.frame() }
+        #expect(try #require(engine.woodcutting).nodes.logs.lying.isEmpty, "it is down already")
+        engine.ask(.dig)
+        isle.wait(20) { false }
+        let after = engine.heap.terrain, lying = try #require(engine.woodcutting).nodes.logs.lying
+        #expect(lying.count == logs.count)
+        var most = 0.0
+        for log in lying {
+            for part in stride(from: -0.5, through: 0.5, by: 0.05) {
+                let at: SIMD2<Double> = log.middle + log.along * (part * log.long)
+                most = max(most, abs(after.height(atX: at.x, z: at.y) - before.height(atX: at.x, z: at.y)))
+            }
+        }
+        #expect(most < 0.01, "\(most) metres up or down under a log")
+    }
+
     /// **The view comes round so far that there is something to be seen of it**, and the tree falls into the
     /// picture. It comes round once. From then on it is theirs, and the next session begins where they look.
     @Test func theViewComesRound() throws {

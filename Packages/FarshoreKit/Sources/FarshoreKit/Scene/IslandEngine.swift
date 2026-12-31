@@ -933,11 +933,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     // MARK: - Digging
 
-    /// What nobody digs up although anybody can walk there: a berry bush, a spring, and the floor of a shelter, also of one that is only begun.
+    /// What nobody digs up although anybody can walk there: a berry bush, a spring, the floor of a shelter, also of one that is only begun, and where
+    /// a tree is coming down.
     private var rooted: [Obstacle] {
-        forage.filter { !$0.makesWay }.map { Obstacle(x: $0.x, z: $0.z, radius: $0.kind == .spring ? ForageField.bank : $0.edge) } + shelters.flatMap { shelter in
-            [0.6, -0.6].map { shelter.spot($0, -0.6) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.9) }
-        }
+        let food = forage.filter { !$0.makesWay }.map { Obstacle(x: $0.x, z: $0.z, radius: $0.kind == .spring ? ForageField.bank : $0.edge) }
+        let floors = shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.9) } }
+        return food + floors + (woodcutting?.coming ?? [])
     }
     private func kind(_ x: Double, _ z: Double) -> GroundCover.Kind { cover?.kind(atX: x, z: z, on: terrain) ?? .water }
     /// What there is for them to dig where they stand and look now, and to make level.

@@ -117,6 +117,9 @@ final class Woodcutting: Grounded {
     func comesDown(onX x: Double, z: Double) -> Bool {
         down.map { FellingRules.comesDown($0.tree.thing, toward: $0.way, on: SIMD2(x, z)) } ?? false || logs.comes(onX: x, z: z)
     }
+    /// The logs that are about to lie there, as they will be in the way. How high up is settled long before they are down, so the ground there has to
+    /// stay as it is.
+    var coming: [Obstacle] { (down?.remains.logs.flatMap(\.pieces) ?? []) + logs.coming.map(\.piece) }
 
     // MARK: - Its logs
 
