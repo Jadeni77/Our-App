@@ -71,7 +71,7 @@ struct PlayerNodeStepFacingTests {
     @Test func theTurnIsGradualRatherThanASnap() throws {
         let terrain = Ground.flat(), (player, _) = try player(on: terrain)
         player.step(input: SIMD2(0, -1), heading: 0, dt: dt, terrain: terrain)
-        #expect(abs(player.facing) <= FacingRules.turnRatePerSecond * dt + 0.0001)
+        #expect(abs(player.facing) <= FacingRules.Haste.steered.most * dt)
         #expect(abs(player.facing) > 0)
     }
 

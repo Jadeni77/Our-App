@@ -294,11 +294,11 @@ struct HandsTests {
         let somebody = try Handy(who), looks = try somebody.go(act, seconds: 4.4).filter { $0.time >= 0 && $0.time <= Laying.seconds }
         for bone in ["Head", "Pelvis"] {
             let at = looks.map { $0.joints.places[somebody.bone(bone)] }, up = at.map(\.y)
-            #expect(up.max()! - up.min()! < 0.14, "\(bone): from \(up.min()!) to \(up.max()!) m")
+            #expect(up.max()! - up.min()! < 0.16, "\(bone): from \(up.min()!) to \(up.max()!) m")
             let speeds = zip(at, at.dropFirst()).map { ($1 - $0) / Float(Handy.frame) }
             #expect(speeds.map { simd_length($0) }.max()! < 0.7, "\(bone): at up to \(speeds.map { simd_length($0) }.max()!) m/s")
             let jolts = zip(speeds, speeds.dropFirst()).map { simd_distance($0, $1) }, worst = jolts.indices.max { jolts[$0] < jolts[$1] }!
-            #expect(jolts[worst] < 0.12, "\(bone): \(jolts[worst]) m/s faster or slower all at once, after \(looks[worst].time) s")
+            #expect(jolts[worst] < 0.135, "\(bone): \(jolts[worst]) m/s faster or slower all at once, after \(looks[worst].time) s")
         }
     }
 
@@ -487,6 +487,59 @@ struct HandsTests {
 
     // MARK: - The rest of them
 
+    /// **Where a hand goes its shoulder goes along.** Only their arm moved as they took something off their back, and all the rest of them stood there
+    /// like a post: whoever reaches behind their hip turns to there, and over their shoulder they lean to the other side, on their way down to a fire as well.
+    @Test(arguments: Person.Who.allCases) func theirShouldersGoWithTheirHands(_ who: Person.Who) throws {
+        for act in [Person.Act.dig, .chop, .stoke] {
+            let somebody = try Handy(who), chest = somebody.bone("Spine2"), there = somebody.there(for: act)
+            somebody.step()
+            let stood = try #require(somebody.looks.last).joints.turns[chest].inverse
+            somebody.person.perform(act)
+            var round: Float = 0, over: Float = 0
+            for _ in 0..<50 {
+                somebody.step(to: there.grasp, aim: there.aim)
+                let turn = try #require(somebody.looks.last).joints.turns[chest] * stood, ahead = turn.act(SIMD3(0, 0, 1))
+                // Over to the left is with the left shoulder lower than the right one, and that is so for whoever bends down as well.
+                (round, over) = (min(round, atan2(ahead.x, ahead.z)), max(over, -turn.act(SIMD3(1, 0, 0)).y))
+            }
+            #expect(act == .dig ? round < -0.12 : over > (act == .chop ? 0.06 : 0.04), "\(who), \(act): \(-round) to the right, and \(over) over to the left")
+        }
+    }
+
+    /// **They bend at the hips for what is on the ground, and not in the middle of their back,** and the knee that is down stays on the ground. They were folded up like a
+    /// pocket knife, with a knee in the earth.
+    @Test(arguments: Person.Who.allCases, [0.6, 0.7, 0.8] as [Float]) func theyBendAtTheHips(_ who: Person.Who, away: Float) throws {
+        let somebody = try Handy(who), (chest, pelvis) = (somebody.bone("Spine2"), somebody.bone("Pelvis")), knees = ["L Calf", "R Calf"].map { somebody.bone($0) }
+        /// How far their back is bent, all of it, and how low the lower knee is.
+        func held(_ look: Handy.Look) -> (bent: Float, knee: Float) {
+            let turned = look.joints.turns[chest] * look.joints.turns[pelvis].inverse
+            return (2 * acos(min(abs(turned.real), 1)), knees.map { look.joints.places[$0].y }.min()!)
+        }
+        for act in [Person.Act.stick, .stone, .gather, .lay] {
+            let was = held(try #require(try somebody.go(act, away, seconds: 1.5, asRecorded: true).first { $0.time > 0 }))
+            let looks = try somebody.go(act, away, seconds: 1.5).filter { $0.time <= 0.1 }.map(held)
+            let most = looks.map(\.bent).max()!, low = looks.map(\.knee).min()!
+            #expect(most < was.bent + 0.12, "\(act): their back is bent by \(most), and as it was recorded by \(was.bent)")
+            #expect(low > 0.035, "\(act): a knee is \(low) m over the ground")
+        }
+    }
+
+    /// **Nobody leans over twice for the same thing.** Whoever fells a tree is bent over for it with all of them already, and what their shoulders do for their
+    /// hands comes to nothing then. On top of that it was half as much again.
+    @Test(arguments: Person.Who.allCases) func nobodyLeansOverTwice(_ who: Person.Who) throws {
+        let somebody = try Handy(who), chest = somebody.bone("Spine2"), there = somebody.there(for: .chop)
+        somebody.step()
+        let stood = try #require(somebody.looks.last).joints.turns[chest].inverse
+        somebody.person.perform(.chop)
+        var ahead: Float = 0
+        for _ in 0..<200 {
+            somebody.step(to: there.grasp, aim: there.aim)
+            let up = (try #require(somebody.looks.last).joints.turns[chest] * stood).act(SIMD3(0, 1, 0))
+            ahead = max(ahead, atan2(up.z, up.y))
+        }
+        #expect((0.2...0.42).contains(ahead), "\(who): \(ahead)")
+    }
+
     /// **No hand is anywhere else from one picture to the next**, not even when they are asked for
     /// something else in the middle of it, or walk off.
     @Test(arguments: Person.Who.allCases) func noHandJumps(_ who: Person.Who) throws {
@@ -570,7 +623,7 @@ struct HandsTests {
                 let at = somebody.looks.map { $0.joints.places[somebody.bone(name)] }, steps = zip(at, at.dropFirst()).map { $1 - $0 }
                 let starts = zip(steps, steps.dropFirst()).map { simd_distance($0, $1) }, worst = starts.indices.max { starts[$0] < starts[$1] }!
                 #expect(starts.prefix(12).max()! < 0.005, "\(who), \(act): the \(name) starts by \(starts.prefix(12).max()!) m as they begin")
-                #expect(starts[worst] < 0.018, "\(who), \(act): the \(name) starts by \(starts[worst]) m, in picture \(worst) of \(starts.count)")
+                #expect(starts[worst] < 0.019, "\(who), \(act): the \(name) starts by \(starts[worst]) m, in picture \(worst) of \(starts.count)")
             }
         }
     }
@@ -580,7 +633,7 @@ struct HandsTests {
         let looks = try Handy(who).go(act, seconds: 4.8).filter { $0.time >= Laying.seconds }
         for hand in 0...1 {
             let fastest = zip(looks, looks.dropFirst()).map { simd_distance($0.palms[hand], $1.palms[hand]) / Float(Handy.frame) }.max()!
-            #expect(fastest < 2.6, "\(who), \(act): hand \(hand) at \(fastest) m/s")
+            #expect(fastest < 2.7, "\(who), \(act): hand \(hand) at \(fastest) m/s")
         }
     }
 

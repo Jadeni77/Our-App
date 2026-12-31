@@ -77,6 +77,9 @@ final class Person {
     private var pace = 0.0
     private var phase = 0.0
     private var feet = GaitRules.Feet()
+    /// Where their boots are, and how much of a turn is still to come, as their shoulders have it.
+    private var boots = Boots()
+    private var stood = Footing.Stood(), lead: Float = 0
     private var clock = 0.0
     private var stillFor = 0.0
     /// The step back they are taking: how much of it they have done, how long it is, and how much of
@@ -196,6 +199,7 @@ final class Person {
         pace = 0
         back = nil
         feet = GaitRules.Feet()
+        (boots, stood, lead) = (Boots(), Footing.Stood(), 0)
         hands?.rest()
     }
 
@@ -211,6 +215,9 @@ final class Person {
         guard let down = times(of: .wake)?.down else { return }
         (act, actWeight) = ((.wake, down - seconds, down, false), 1)
     }
+
+    /// Whether their boots have not come round yet with the rest of them.
+    var isWrung: Bool { boots.isWrung }
 
     /// How much room their boots take up in front of where they stand, down on one knee.
     var room: Double { kneeling.map { Double($0.room) } ?? 0 }
@@ -253,13 +260,14 @@ final class Person {
     /// - Parameters:
     ///   - travelled: metres covered since the last one — what the ground says,
     ///     not what the thumb asked for. Less than nothing is backwards.
+    ///   - move: the same as seen from how they stand, and how they turn round. Straight ahead, if nobody says.
     ///   - gaze: where the camera looks, as an angle from where the body faces.
     ///   - aim: what they are to take, while they have not got to it.
     ///   - log: the one that they have.
     ///   - rise: how far the ground is above the feet, at a spot in the
     ///     figure's own space.
     @discardableResult
-    func live(travelled: Double, seconds: Double, gaze toward: Double, aim: Hands.Aim? = nil, log: Carrying? = nil, on rise: (SIMD2<Float>) -> Float) -> Sounds {
+    func live(travelled: Double, move: Boots.Move? = nil, seconds: Double, gaze toward: Double, aim: Hands.Aim? = nil, log: Carrying? = nil, on rise: (SIMD2<Float>) -> Float) -> Sounds {
         var heard = Sounds()
         guard seconds > 0 else { return heard }
         hands?.log = log
@@ -278,7 +286,10 @@ final class Person {
         let walk = figure.clips["walk"]!, run = figure.clips["run"]!
         let gait = GaitRules.gait(speed: pace, walk: .init(speed: walk.speed, stride: walk.stride),
                                   run: .init(speed: run.speed, stride: run.stride))
+        // From a stand they set off with the foot in the air that is on the side they turn to, and not in the middle of a stride with both feet apart.
+        if pace == 0 { phase = passing + ((move?.left ?? 0) < 0 ? 0.5 : 0) }
         phase = GaitRules.advance(phase, by: travelled, stride: gait.stride)
+        var landed: [Int] = []
         if gait.moving > 0 {
             var step = walk.pose(through: phase), lands = landing["walk"]!
             // The moment a foot comes down moves with the legs it belongs to.
@@ -291,14 +302,36 @@ final class Person {
             turn(into: "run", gait.running)
             pose = pose.toward(step, Float(gait.moving))
             heard.hurry = gait.running
-            // Nearly standing, neither of them is off the ground to speak of.
-            heard.feet = gait.moving > 0.1 ? feet.move(to: phase, landing: lands) : feet.stand()
+            // Whoever stops has that foot in the air for longer than the walk does.
+            if gait.moving > 0.1, travelled > pace * seconds / 2 { landed = feet.move(to: phase, landing: lands) } else { feet.stand() }
         }
-        let ahead = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
+        let (ahead, isUp, down) = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
         if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck, heard.hasThrown, heard.noise) = (news.isThere, news.hasDrawn, news.hasStruck, news.hasThrown, news.noise) }
         pose = doing(pose, seconds)
         for i in pose.ankles.indices { pose.ankles[i].z += ahead[i] }
+        if let footing {
+            var places = footing.places(in: pose)
+            // Of a step back they only have the heels in the air. Whoever walks on in the middle of it does that as always.
+            let isGoingBack = back != nil && travelled <= 0
+            if isGoingBack { for i in places.indices { places[i].up = isUp[i] ? 1 : 0 } }
+            // Going down on a knee has a step in it, and so has digging. Whoever is still stepping back takes that one first.
+            let own = back == nil ? recorded.map { footing.places(in: $0) } : nil
+            if let own, let recordedFeet { for i in places.indices { places[i].goes = simd_smoothstep(0.1, 0.5, simd_distance(own[i].at, recordedFeet[i]) / seconds) } }
+            recordedFeet = own?.map(\.at)
+            if act?.isUpright == true { for i in places.indices { places[i].isHeard = own != nil } }
+            let isBusy = act.map { ($0.isUpright ? own != nil : $0.elapsed > 0.15) && back == nil && gait.moving < 0.5 } ?? false
+            // Of a step back they have heard that one already.
+            if isGoingBack { landed = down }
+            let heels = landed.filter { boots.hear($0) }.count, late = boots.go(move ?? Boots.Move(by: SIMD2(0, travelled)), to: places, isBusy: isBusy, on: seconds)
+            heard.feet += late + (isGoingBack ? 0 : heels)
+            pose = footing.put(pose, at: boots.all, &stood, seconds: seconds)
+        } else {
+            heard.feet += landed.count
+        }
         look(&pose, toward, seconds)
+        // Whoever turns round does it from the top: first their eyes, then their shoulders, and their feet last.
+        lead += (min(max(Float(move?.left ?? 0), -1), 1) - lead) * Float(1 - exp(-seconds * 10))
+        if abs(lead) > 0.001 { hands?.turn(&pose, by: lead * 0.25) }
         shiver(&pose)
         hands?.lean(&pose, downAt: knelt(from: pose), on: rise)
         if let footing { pose = footing.settle(pose, on: rise) }
@@ -332,9 +365,11 @@ final class Person {
     /// First with the left foot and then with the right one, like half a stride the other way round.
     /// While one of them is on its way the other one stays where it is.
     ///
-    /// - Returns: how far each of them is in front of where it belongs.
-    private func steppingBack(_ pose: inout Figure.Pose, _ covered: Double, _ seconds: Double, _ heard: inout Sounds) -> SIMD2<Float> {
-        guard var step = back else { return .zero }
+    /// - Returns: how far each of them is in front of where it belongs, whether it is in the air, and which of them are down again and have been heard.
+    private func steppingBack(_ pose: inout Figure.Pose, _ covered: Double, _ seconds: Double, _ heard: inout Sounds) -> (ahead: SIMD2<Float>, isUp: [Bool], down: [Int]) {
+        // One that they have not begun is asked for again in the next picture, or it is not wanted any more. It held both of their feet on the ground for good.
+        if let back, back.gone == 0, covered == 0 { self.back = nil }
+        guard var step = back else { return (.zero, [false, false], []) }
         let was = step.gone / step.whole
         step.gone += covered
         // They are there, or something is in their way.
@@ -351,18 +386,19 @@ final class Person {
             (pose.ankles[i].x, pose.ankles[i].z) = (at.x, at.z)
         }
         let left = ways.map { step.gone - step.whole * simd_smoothstep($0.lifts, $0.lands, now) }
-        return SIMD2(Float(left[0]), Float(left[1])) * step.part
+        return (SIMD2(Float(left[0]), Float(left[1])) * step.part, ways.map { now > $0.lifts && now < $0.lands }, ways.indices.filter { now >= ways[$0].lands })
     }
 
     /// Down on one knee, busy for a moment, and up again. Or at a tree, or with their spear.
     private func doing(_ pose: Figure.Pose, _ seconds: Double) -> Figure.Pose {
+        recorded = nil
         guard let kneeling else { return pose }
         var wanted: Float = 0
         if act?.what == .chop || act?.what == .dig {
             // For as long as the axe or the spade is anywhere but on their back.
             if let own = hands?.body(over: pose) {
                 wanted = 1
-                actPose = goingOn(to: own, seconds)
+                (recorded, actPose) = (hands?.stance, goingOn(to: own, seconds))
             } else {
                 act = nil
             }
@@ -383,13 +419,15 @@ final class Person {
                 func part(from: Double, to: Double, _ now: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
                 if t < down || going.what == .fall || going.what == .bed {
                     let now = max(t, going.low)
-                    actPose = pose.toward(kneeling.down.pose(at: now), part(from: 0, to: 0.4, now))
+                    let down = kneeling.down.pose(at: now)
+                    (recorded, actPose) = (down, pose.toward(down, part(from: 0, to: 0.4, now)))
                 } else {
                     // Every recording goes on while the next one takes over, and that one has begun by
                     // then. Held still where they meet, they stopped dead there.
                     let now = t - down, atIt = part(from: 0, to: 0.5, now) * (1 - part(from: busy - 0.5, to: busy, now))
-                    actPose = kneeling.down.pose(at: t).toward(kneeling.up.pose(at: (now - busy) / Self.heavy(going.what)), part(from: 0, to: busy, now))
-                        .toward(kneeling.work.pose(at: now), atIt).toward(pose, part(from: busy + up - 2 * Kneeling.ease, to: busy + up, now))
+                    let own = kneeling.down.pose(at: t).toward(kneeling.up.pose(at: (now - busy) / Self.heavy(going.what)), part(from: 0, to: busy, now))
+                        .toward(kneeling.work.pose(at: now), atIt)
+                    (recorded, actPose) = (own, own.toward(pose, part(from: busy + up - 2 * Kneeling.ease, to: busy + up, now)))
                 }
                 actPose = actPose.map { goingOn(to: $0, seconds) }
             }
@@ -426,6 +464,8 @@ final class Person {
         return down.pose(at: down.seconds).toward(now, simd_smoothstep(0.4, 1, Float(act.elapsed / down.seconds)))
     }
     private var actPose: Figure.Pose?
+    /// What they do as it was recorded, before it is faded in or out, and where its feet were in the last picture.
+    private var recorded: Figure.Pose?, recordedFeet: [SIMD2<Double>]?
     /// How they were held in the last picture, before the ground and the camera had their say.
     private var body: Figure.Pose?
 

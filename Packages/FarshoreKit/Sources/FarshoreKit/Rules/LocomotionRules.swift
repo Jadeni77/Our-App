@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// How input becomes movement. Pure, so it can be tested without a scene.
 public enum LocomotionRules {
@@ -38,6 +39,13 @@ public enum LocomotionRules {
         let next = current + (wanted - current) * (1 - exp(-dt / answering))
         let isStopping = wanted == .zero && (next.x * next.x + next.y * next.y).squareRoot() < 0.05
         return isStopping ? .zero : next
+    }
+
+    /// How much of that speed they are ready for, 0 to 1. Nobody goes sideways, or backwards: whoever wants to go
+    /// somewhere else turns there first. For less than half of a quarter turn they do not slow down.
+    static func readiness(for way: SIMD2<Double>, facing: Double) -> Double {
+        let far = simd_length(way)
+        return far > 0 ? simd_smoothstep(-0.2, 0.7, simd_dot(way, SIMD2(sin(facing), cos(facing))) / far) : 0
     }
 
     /// Metres of water you will walk into. Chest-deep: this is a survival game

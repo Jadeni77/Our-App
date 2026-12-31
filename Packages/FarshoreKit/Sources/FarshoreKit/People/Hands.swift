@@ -229,9 +229,11 @@ final class Hands {
     /// come along.
     private struct Lean {
         var turn = SIMD3<Float>.zero, hips = SIMD3<Float>.zero
+        /// How much of that turn is in their hips, 0 to 1. What is left of it is in their back.
+        var low: Float = 0.4
         func toward(_ other: Lean, _ t: Float) -> Lean {
             let part = SIMD3<Float>(repeating: t)
-            return Lean(turn: simd_mix(turn, other.turn, part), hips: simd_mix(hips, other.hips, part))
+            return Lean(turn: simd_mix(turn, other.turn, part), hips: simd_mix(hips, other.hips, part), low: low + (other.low - low) * t)
         }
     }
     /// How it all was in the last picture, the arms within the chest. And how it was when they
@@ -244,6 +246,8 @@ final class Hands {
     /// How far over they have to be for it, how much of that they are meant to be by now, and how
     /// far each hand has closed, 0 to 1.
     private var needed = Lean(), bow: Float = 0, fists = SIMD2<Float>.zero
+    /// How far their back turns with their hands, about which axis and as long as the angle, and how fast that changes.
+    private var sway = SIMD3<Float>.zero, swaying = SIMD3<Float>.zero
 
     private var joints: Figure.Joints
     private var held: Held?
@@ -334,6 +338,9 @@ final class Hands {
         return chopping.map { pose.toward($0.body(at: strokes.beat, over: pose), strokes.body) }
     }
 
+    /// How they stand while they dig: that has steps in it.
+    var stance: Figure.Pose? { strokes.flatMap { $0.tool == .spade && $0.body > 0.5 ? digging?.stance(at: $0.beat) : nil } }
+
     /// Done with the tree or the hole, so many seconds from now.
     func finish(after seconds: Double) { strokes?.finish(after: seconds) }
     /// Off to another place with it.
@@ -352,7 +359,12 @@ final class Hands {
         cast?.leave()
         // As much as there is of it is an axe by the time that it is on their back. Before the stick is in
         // front of them there is nothing yet to put there.
-        if let tool = makes, let work, work.now >= 0, (axe ?? spear ?? spade) != nil { return make(tool, Making.seconds) }
+        if let tool = makes, let work, work.now >= 0, (axe ?? spear ?? spade) != nil {
+            make(tool, Making.seconds)
+            // The other hand goes down first. As they get up it came past close to their shoulder, and its elbow went over to the back in three pictures.
+            before?.arms[1].speed += joints.turns[chest].inverse.act(out(chest, joints, SIMD3(0.6, -1.5, 0)))
+            return
+        }
         // Whoever roasts something has eaten it, as far as the rules go. The stick goes back to where it came from.
         if let now = roasts, let plan = Self.plan(.roast), now >= plan.from {
             guard now < Roasting.back else { return }
@@ -375,7 +387,7 @@ final class Hands {
 
     /// At once, and as if there had never been anything.
     func rest() {
-        (work, aim, bow, fists, shown, before) = (nil, nil, 0, .zero, nil, nil)
+        (work, aim, bow, fists, shown, before, sway, swaying) = (nil, nil, 0, .zero, nil, nil, .zero, .zero)
         (strokes, trunk, ground, log, lie, cast, mark, gaze) = (nil, nil, nil, nil, nil, nil, nil, nil)
         hang()
         drop()
@@ -524,11 +536,14 @@ final class Hands {
             lean.turn += log.lean
             lean.hips.y -= log.low
         }
+        if makes != nil, let work { lean.turn += (joints.turns[chest] * ease.turns[chest].inverse).act(Making.sway(at: work.now)) }
         // Up at something they lean back, and down at it they lean over.
         if let cast, !cast.isFetching { lean.turn = SIMD3(-upward / 2 * cast.body, Throwing.turned * Throwing.aims(at: cast.picture), 0) }
         if let before { lean = before.lean.toward(lean, handedOver()) }
         // The arms have their say in the same picture.
         shown = work == nil && strokes == nil && cast == nil && before == nil && log == nil ? nil : (shown?.arms ?? [], lean)
+        goAlong()
+        lean.turn += sway
         apply(lean, to: &pose)
         if let log { tilt(&pose, log.tilt) }
         if let strokes, let spot = trunk?.at ?? ground.flatMap({ digging?.look(at: strokes.beat, $0) }) { look(&pose, at: spot, strokes.body) }
@@ -543,6 +558,30 @@ final class Hands {
         }
         if let gaze { look(&pose, at: gaze.at, gaze.much) }
     }
+
+    /// **Where a hand goes its shoulder goes a part of the way**, and the back turns for that: only their arms moved, and all the rest of them stood
+    /// there like a post. A swing with an axe or a throw was recorded with everything that belongs to it.
+    private func goAlong() {
+        var wanted = SIMD3<Float>.zero
+        if work != nil || strokes != nil || cast != nil, let arms = shown?.arms, arms.count == 2 {
+            // Where they were in the last picture, from where they hang.
+            let off = zip(arms, self.arms).map { hand, arm in ease.turns[chest].act(hand.hold.wrist) - ease.places[arm.hand] + ease.places[chest] }
+            let high = ease.places[self.arms[0].upper].y - ease.places[pelvis].y, wide = simd_distance(ease.places[self.arms[0].upper], ease.places[self.arms[1].upper])
+            wanted = SIMD3((off[0].z + off[1].z) / (2 * high), (off[0].z - off[1].z) / wide, -(off[0].x + off[1].x) / (2 * high)) * (strokes == nil ? Self.along : Self.behind)
+            // Whoever reaches up on one side leans over to the other one.
+            wanted.z += (off[1].y - off[0].y) / wide * Self.over
+            // Whoever leans over for something does that with their hands already.
+            wanted *= 1 - max(bow, strokes?.body ?? 0, cast?.body ?? 0)
+            let much = simd_length(wanted)
+            if much > Self.most { wanted *= Self.most / much }
+            wanted = (joints.turns[chest] * ease.turns[chest].inverse).act(wanted)
+        }
+        let left = sway - wanted, push = swaying + Self.eager * left, fade = exp(-Self.eager * Float(frame))
+        (sway, swaying) = (wanted + (left + push * Float(frame)) * fade, (swaying - Self.eager * push * Float(frame)) * fade)
+    }
+    /// How much of the way ahead and across a shoulder goes, how much of it for what hangs behind them, and how much of the way up. How far a back
+    /// turns for that at most, and how soon.
+    private static let along: Float = 0.14, behind: Float = 0.22, over: Float = 0.05, most: Float = 0.3, eager: Float = 9
 
     /// Whoever was recorded looked up after the axe. Nobody does who means to hit something: the head
     /// stays with that, whatever the shoulders do, and half of the way down is for the eyes.
@@ -580,7 +619,8 @@ final class Hands {
         // On a slope the hips come down to where the lower foot can reach: see `Footing`.
         let low = min(pose.ankles.map { rise(SIMD2($0.x, $0.z)) }.min() ?? 0, 0)
         let goal = goals.reduce(.zero) { $0 + $1.at * share } - SIMD3(0, low, 0)
-        var lean = Lean(), axis: SIMD3<Float>?
+        // **They bend at the hips,** and hold their back as they held it. With most of that in the back they were folded up like a pocket knife.
+        var lean = Lean(low: 1), axis: SIMD3<Float>?
         /// Where the hips and the shoulders are then, and how far they are still off it.
         func now() -> (low: SIMD3<Float>, high: SIMD3<Float>, short: Float) {
             var leant = pose
@@ -594,11 +634,11 @@ final class Hands {
             let part = simd_clamp(0.5 + 0.5 * (1.2 - much) / 0.3, 0, 1)
             return max(simd_mix(1.2, much, part) - 0.3 * part * (1 - part), 0)
         }
-        // The hips come along a little, the back does what it can, and the hips the rest of it.
+        // The hips hardly come along, or the knee that is down goes into the ground. They turn as far as that goes, and only then they do the rest of it.
         let first = now()
         guard first.short > 0 else { return lean }
         let ahead = SIMD3(goal.x - first.high.x, 0, goal.z - first.high.z)
-        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * min(0.12, first.short * 0.3)
+        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * min(0.03, first.short * 0.3)
         for _ in 0..<5 {
             let (low, high, short) = now()
             // Off by as much as could be seen, it was a twitch whenever it took one turn more.
@@ -613,6 +653,9 @@ final class Hands {
         return lean
     }
 
+    /// Their shoulders so far round to the left.
+    func turn(_ pose: inout Figure.Pose, by angle: Float) { apply(Lean(turn: SIMD3(0, angle, 0)), to: &pose) }
+
     /// The legs stay as they are, or the boots would tip over with the rest of them.
     private func apply(_ lean: Lean, to pose: inout Figure.Pose) {
         pose.hips += lean.hips
@@ -620,7 +663,7 @@ final class Hands {
         guard angle > 1e-4 else { return }
         let joints = figure.joints(of: pose), axis = lean.turn / angle, still = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         var above = still, done: Float = 0
-        for (bone, share) in zip(back, [0.40, 0.30, 0.30] as [Float]) {
+        for (bone, share) in zip(back, [lean.low, (1 - lean.low) / 2, (1 - lean.low) / 2]) {
             let parent = figure.bones[bone].parent, hung = parent >= 0 ? above * joints.turns[parent] : still
             done += share
             above = simd_quatf(angle: angle * done, axis: axis)

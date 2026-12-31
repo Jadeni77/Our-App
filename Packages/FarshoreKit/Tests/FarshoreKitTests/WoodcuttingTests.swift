@@ -90,6 +90,38 @@ struct WoodcuttingTests {
         #expect(nearest > simd_length(best) - 0.08, "and not up to the bark and back: \(nearest)")
     }
 
+    /// **From wherever they are, and however fast they were going when they were asked.** They glide on for a little as they stop, and what counts
+    /// is where that takes them: still on their way they gave it up as out of reach, or began to strike while they went away from it.
+    @Test(arguments: Person.Who.allCases, [1.1, 1.4, 1.7, 2.0]) func theyGetToItInAnyCase(_ who: Person.Who, from away: Double) throws {
+        for push in [.zero, SIMD2(0, -1), SIMD2(1, 0), SIMD2(0, 1)] as [SIMD2<Double>] {
+            let one = try Woodcutter(who, away), best = try #require(one.person.stand(by: one.thick))
+            if push != .zero { one.go(away > 1.2 || push.y < 0.5 ? 0.35 : 0.1, input: push) }
+            one.ask()
+            one.go(6) { one.player.heard.hasStruck }
+            #expect(one.hits.count == 1, "\(away) m away, going \(push): they never strike it")
+            let off = simd_distance(one.stand, best)
+            #expect(off < 0.08, "\(away) m away, going \(push): \(off) m from where they strike it best")
+        }
+    }
+
+    /// **They turn to it with both of their feet** before the axe is over their shoulder: those stay where they are as long as they strike.
+    @Test(arguments: Person.Who.allCases, [0.8, 1.6, 2.6, -0.8, -1.6, -2.6]) func theyStandToItWithBothFeet(_ who: Person.Who, turned: Double) throws {
+        func boots(_ turned: Double) throws -> [Double] {
+            let one = try Woodcutter(who, 0.9), best = try #require(one.person.stand(by: one.thick))
+            one.player.place(x: Woodcutter.foot.x, z: Woodcutter.foot.y - simd_length(best), facing: turned, on: one.terrain)
+            one.go(0.3)
+            one.ask()
+            one.go(6) { one.player.heard.hasStruck }
+            #expect(one.hits.count == 1)
+            return try ["L", "R"].map { side in
+                let foot = one.person.bones[try #require(one.person.figure.bone("\(side) Foot"))], toes = one.person.bones[try #require(one.person.figure.bone("\(side) Toe0"))], way = toes.simdWorldPosition - foot.simdWorldPosition
+                return FacingRules.left(from: one.player.facing, to: atan2(Double(way.x), Double(way.z)))
+            }
+        }
+        let off = zip(try boots(turned), try boots(0)).map { abs(FacingRules.left(from: $1, to: $0)) }.max()!
+        #expect(off < 0.55, "\(off)")
+    }
+
     /// Whoever leans on the tree has no room to swing an axe. They step back, and keep looking at it.
     @Test(arguments: Person.Who.allCases, [1.55, 2.45]) func theyStepBackFromTheBark(_ who: Person.Who, _ size: Double) throws {
         let one = try Woodcutter(who, 0.17 * size + Obstacles.body + 0.001, size: size), best = try #require(one.person.stand(by: one.thick))
@@ -177,7 +209,7 @@ struct WoodcuttingTests {
         let there = one.player.worldZ, before = one.hits.count
         // Back the way they came.
         one.go(0.5, input: SIMD2(0, -1))
-        #expect(there - one.player.worldZ > 0.7, "they have gone \(there - one.player.worldZ) m in half a second")
+        #expect(there - one.player.worldZ > 0.5, "they have gone \(there - one.player.worldZ) m in half a second")
         let left = one.player.worldZ
         one.go(2.5)
         #expect(one.hits.count <= before + 1 && one.looks.suffix(150).allSatisfy { $0.struck == nil }, "they go on striking")

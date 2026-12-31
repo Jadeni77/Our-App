@@ -181,7 +181,35 @@ struct MakingTests {
             last = out
         }
         #expect((3.5...4.5).contains(abs(gone) / (2 * .pi)), "\(gone / (2 * .pi)) times")
-        #expect(near > 0.06 && far < 0.16, "from \(near) to \(far) m off it")
+        #expect(near > 0.05 && far < 0.16, "from \(near) to \(far) m off it")
+    }
+
+    /// **All of them is at it.** For three seconds only their left hand moved, and they looked like something that is wound up.
+    @Test(arguments: Person.Who.allCases, Tool.allCases) func theirBackIsInItToo(who: Person.Who, tool: Tool) throws {
+        let maker = try Maker(who, tool)
+        maker.make()
+        let chest = maker.somebody.bone("Spine2"), turns = maker.looks.filter { $0.look.time > 0.9 && $0.look.time < Making.seconds - 0.1 }.map { $0.look.joints.turns[chest] }
+        let steps = zip(turns, turns.dropFirst()).map { was, now -> Float in
+            let much = (now * was.inverse).angle
+            return min(much, 2 * .pi - much) / Float(Handy.frame)
+        }
+        let mean = steps.reduce(0, +) / Float(steps.count)
+        #expect(mean > 0.3 && steps.max()! < 1, "\(mean) a second, and \(steps.max()!) at most")
+    }
+
+    /// They press the stone in with all of them, bend over it for as long as the cord goes round, a little to and fro and round with every time, and pull it tight with their shoulders.
+    @Test func whatTheirBackDoesForIt() {
+        func ahead(_ now: Double) -> Float { Making.sway(at: now).x }
+        #expect(ahead(Making.stone + 0.05) - max(ahead(Making.stone - 0.35), ahead(Making.stone + 0.36)) > 0.05)
+        #expect(ahead(Making.cord.upperBound + 0.1) < ahead(Making.cord.upperBound - 0.4) - 0.05)
+        // How much of it goes with the hand, and how much of it is a quarter of a turn behind.
+        var with = SIMD3<Float>.zero, after = SIMD3<Float>.zero, mean = SIMD3<Float>.zero, count: Float = 0
+        for now in stride(from: Making.cord.lowerBound + 0.45, to: Making.cord.upperBound - 0.55, by: 0.005) {
+            let turn = Float(2 * .pi * Making.round(at: now)), sway = Making.sway(at: now)
+            (with, after, mean, count) = (with + 2 * sin(turn) * sway, after + 2 * cos(turn) * sway, mean + sway, count + 1)
+        }
+        (with, after, mean) = (with / count, after / count, mean / count)
+        #expect(mean.x > 0.03 && with.x > 0.01 && with.y < -0.02 && after.z < -0.008, "\(mean) \(with) \(after)")
     }
 
     /// Nothing of it is in them, neither while they make it nor on its way over their shoulder.

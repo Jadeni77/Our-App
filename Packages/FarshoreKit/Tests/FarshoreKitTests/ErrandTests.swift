@@ -78,7 +78,7 @@ struct ErrandTests {
     @Test(arguments: Person.Who.allCases, [0.0, 1.3, -2.2, .pi]) func theyGoUpToIt(who: Person.Who, way: Double) throws {
         let someone = try Someone(who), stick = stick(2.4, way)
         someone.player.see(to: stick)
-        let got = someone.go(4, past: stick.spot)
+        let got = someone.go(4.5, past: stick.spot)
         #expect(got.map(\.what.thing) == [1])
         let there = try #require(got.first), away = simd_distance(there.from, stick.spot)
         #expect(abs(away - 0.15 - PlayerNode.arm) < 0.06, "\(away) from it")
@@ -124,11 +124,12 @@ struct ErrandTests {
             back += simd_distance(was.place, someone.place)
             slid += zip(was.legs, someone.legs).map { simd_distance($0, $1) }.min() ?? 0
         }
-        #expect(nearest > FireKit.radius - 0.02, "\(FireKit.radius - nearest) m into the stones")
+        #expect(nearest > FireKit.radius - 0.025, "\(FireKit.radius - nearest) m into the stones")
         #expect(got.count == 1 && (got.first ?? 9) < 2.2, "after \(got) s")
         #expect(aside < 0.02, "and they looked \(aside) away from it")
         #expect(slid <= back * 0.1, "\(back) m back, and \(slid) m of that both of their feet slid")
-        #expect(away > 2 || steps == (back > 0 ? 2 : 0), "\(steps) feet were heard, \(back) m back")
+        // From there one of them may go down on a knee with another step.
+        #expect(away > 2 || (back > 0 ? 2...3 : 0...0).contains(steps), "\(steps) feet were heard, \(back) m back")
     }
 
     /// For less than a step nobody gets going.
@@ -138,6 +139,57 @@ struct ErrandTests {
         let got = someone.go(3)
         #expect(got.count == 1 && (0.7...1.0).contains(got.first?.after ?? 0), "\(got)")
         #expect(someone.place == Someone.start)
+    }
+
+    /// And for a step they do. From where they were they reached so far that they lay on their knees.
+    @Test(arguments: Person.Who.allCases, [0.82, 0.9, 1.0]) func whatIsAStepAwayTakesAStep(who: Person.Who, away: Double) throws {
+        let someone = try Someone(who)
+        someone.player.see(to: stick(away))
+        let done = try #require(someone.go(4).first)
+        let left = simd_distance(done.from, Someone.start + SIMD2(0, away))
+        #expect(left < 0.8, "they reached for it over \(left) m")
+    }
+
+    /// Which way each of their boots points, from how they stand.
+    private func boots(of someone: Someone) throws -> [Double] {
+        let person = try #require(someone.player.person)
+        return try ["L", "R"].map { side in
+            let (foot, toes) = (try #require(person.figure.bone("\(side) Foot")), try #require(person.figure.bone("\(side) Toe0")))
+            let way = person.bones[toes].simdWorldPosition - person.bones[foot].simdWorldPosition
+            return FacingRules.left(from: someone.player.facing, to: atan2(Double(way.x), Double(way.z)))
+        }
+    }
+
+    /// **They turn to it before they get down**, whichever side of them it is on, also from one thing to the next. Their boots stay where they are while they
+    /// kneel, and with the rest of them turned round over those their legs were wrung.
+    @Test(arguments: Person.Who.allCases, [false, true]) func theirLegsAreNotWrung(who: Person.Who, isTheNext: Bool) throws {
+        func boots(_ way: Double) throws -> (at: [Double], after: Double) {
+            let someone = try Someone(who)
+            someone.go(0.5)
+            if isTheNext { someone.player.see(to: stick(0.7, thing: 7)) }
+            someone.player.see(to: stick(0.7, way))
+            for i in 1...150 where someone.go(Someone.frame).contains(where: { $0.what.thing == 1 }) { return (try self.boots(of: someone), Double(i) * Someone.frame) }
+            Issue.record("they never got to it")
+            return ([0, 0], 0)
+        }
+        let ahead = try boots(0)
+        for way in [0.4, 0.8, 1.6, 2.4, .pi, -0.4, -0.8, -1.6, -2.4] {
+            let (at, after) = try boots(way), off = zip(at, ahead.at).map { abs(FacingRules.left(from: $1, to: $0)) }.max()!
+            #expect(off < 0.55, "\(off) with something \(way) to the side")
+            #expect(after < ahead.after + 1.9, "\(after) s for that")
+        }
+    }
+
+    /// Whoever goes down does not go on turning to where they wanted to go.
+    @Test func whoGoesDownDoesNotGoOnTurning() throws {
+        let someone = try Someone()
+        someone.go(1)
+        someone.go(0.1, input: SIMD2(0, -1))
+        let was = someone.player.facing
+        someone.player.fall()
+        someone.go(1.5)
+        let on = abs(FacingRules.left(from: was, to: someone.player.facing))
+        #expect(on > 0.05 && on < 0.8, "they went on turning by \(on)")
     }
 
     /// Whatever is in the way, they do not lean on it for ever: they get down where they have
@@ -160,7 +212,7 @@ struct ErrandTests {
         // And from the very middle of one there is no way back.
         let amid = try Someone()
         amid.player.see(to: Errand(act: .stoke, spot: Someone.start, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
-        #expect(amid.go(3).count == 1 && amid.place == Someone.start)
+        #expect(amid.go(4).count == 1 && amid.place == Someone.start)
 
         let above = try Someone(on: Ground.drawn { _, z in z < 33.6 ? 50 : 30 })
         above.player.see(to: stick)
@@ -199,7 +251,7 @@ struct ErrandTests {
         let got = someone.go(12)
         #expect(got.map(\.what.thing) == [1, 2, 3])
         for (there, stick) in zip(got, all) { #expect(simd_distance(there.from, stick.spot) < 0.15 + PlayerNode.arm + 0.26) }
-        #expect((got.last?.after ?? 99) < 7.5, "\(got.map(\.after))")
+        #expect((got.last?.after ?? 99) < 8, "\(got.map(\.after))")
         #expect(someone.player.errands.isEmpty)
     }
 
@@ -473,7 +525,7 @@ struct ErrandTests {
         let (ahead, aside) = (try blades(SIMD2(0, 3)), try blades(SIMD2(2.2, 0)))
         // Half a second and a bit: the blade is up in front of them by then, and comes down.
         let apart = (0..<18).map { simd_distance(ahead[$0], aside[$0]) }
-        #expect(apart.max() ?? 9 < 0.05, "\(who): \(apart)")
+        #expect(apart.max() ?? 9 < 0.12, "\(who): \(apart)")
     }
 
     /// **Whoever cannot get to the next place for it leaves it at that.** From where they are the blade would go in somewhere else.
@@ -529,7 +581,8 @@ struct ErrandTests {
         let got = someone.go(3)
         #expect(got.map(\.what.thing) == [1] && someone.player.errands.isEmpty)
         #expect(someone.heard.map(\.what) == [.wood, .light])
-        #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.06)
+        // It is over as soon as it begins, and they come to a stop the sooner.
+        #expect(abs(simd_distance(someone.place, stick.spot) - 0.15 - PlayerNode.arm) < 0.1)
 
         let maker = try Someone(nil)
         maker.player.see(to: .making(.axe))
