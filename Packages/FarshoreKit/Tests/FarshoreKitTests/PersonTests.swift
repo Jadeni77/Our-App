@@ -264,6 +264,25 @@ struct PersonTests {
         #expect(now.far < usual.far + 0.02 && abs(now.stood - usual.stood) < 0.05 && abs(now.feet - usual.feet) <= 1, "\(now), and \(usual) without one")
     }
 
+    /// **Whoever cannot take it gets down where they are, like anybody else.** With something behind them they never begin it, and then it held both of
+    /// their boots on the ground as they knelt.
+    @Test(arguments: Person.Who.allCases) func whoCannotStepBackKneelsLikeAnybodyElse(who: Person.Who) throws {
+        func kneel(asked: Bool) throws -> [[SIMD3<Float>]] {
+            let person = try #require(Person(who, in: .module)), toes = try ["L Toe0", "R Toe0"].map { person.bones[try #require(person.figure.bone($0))] }
+            _ = try looks(person, [0])
+            if asked { person.stepBack(by: 0.4) }
+            person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 }
+            person.perform(.stoke)
+            return (0..<60).map { _ in
+                person.live(travelled: 0, seconds: Self.frame, gaze: 0) { _ in 0 }
+                return toes.map(\.simdWorldPosition)
+            }
+        }
+        let usual = try kneel(asked: false), now = try kneel(asked: true)
+        let off = zip(usual, now).map { zip($0, $1).map { simd_distance($0, $1) }.max()! }.max()!
+        #expect(off < 0.01, "a boot is \(off) m from where it is otherwise")
+    }
+
     /// Kept from it in the middle of one, they soon have both feet under them again. Put somewhere
     /// else they have at once.
     @Test(arguments: Person.Who.allCases, [true, false]) func nobodyStaysInTheMiddleOfAStepBack(who: Person.Who, isPutBack: Bool) throws {
