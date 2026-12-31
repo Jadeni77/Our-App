@@ -11,13 +11,13 @@ import simd
 enum Planting {
     /// When it is in the ground and the left hand lets go of it. When they have drawn the earth over it, both of the times. When they pat it, and when they
     /// are done.
-    static let set = 0.30, draws = [0.95, 1.55], pats = [1.84, 2.12], seconds = 2.36
+    static let set = 0.40, draws = [1.05, 1.65], pats = [2.01, 2.35], seconds = 2.55
     /// When there is something to be heard of that: the earth, each time that they draw at it, and under their hands.
-    static let noises = [0.66, 1.28, 1.84]
+    static let noises = [0.76, 1.38, 2.01]
 
     /// Where a hand is.
     enum Stage: Int, CaseIterable {
-        /// The left one, with the root over the place and then in it. The right one waits beside that.
+        /// The left one, with the root over the place and then in it. The right one is on the ground beside that until then, and they lean on it.
         case over, within, beside
         /// Out to its own side, and in again with the earth. The second time it comes from their own side of it.
         case out, drawn, outAgain, drawnAgain
@@ -28,13 +28,13 @@ enum Planting {
         var reach: SIMD3<Float> {
             switch self {
             case .over: SIMD3(0, 0.06, 0)
-            case .within: SIMD3(0, -0.035, 0)
-            case .beside: SIMD3(0.14, 0.07, -0.02)
+            case .within: SIMD3(0, -0.05, 0)
+            case .beside: SIMD3(0.16, 0.02, 0)
             case .out: SIMD3(0.25, 0.035, 0.09)
             case .drawn: SIMD3(0.085, 0.055, 0.03)
             case .outAgain: SIMD3(0.22, 0.035, -0.11)
             case .drawnAgain: SIMD3(0.075, 0.08, -0.01)
-            case .above: SIMD3(0.06, 0.14, 0.02)
+            case .above: SIMD3(0.06, 0.13, 0.02)
             case .on: SIMD3(0.06, 0.08, 0.02)
             }
         }
@@ -48,8 +48,10 @@ enum Planting {
             }
         }
     }
+    /// When the left hand has it out of the sack.
+    static let has = -0.28
     /// What both hands do once it is in there, and when they are at each of those.
-    static let both: [(at: Double, stage: Stage)] = [(0.62, .out), (draws[0], .drawn), (1.22, .outAgain), (draws[1], .drawnAgain), (1.71, .above), (pats[0], .on), (1.98, .above), (pats[1], .on), (seconds, .on)]
+    static let both: [(at: Double, stage: Stage)] = [(0.72, .out), (draws[0], .drawn), (1.32, .outAgain), (draws[1], .drawnAgain), (1.85, .above), (pats[0], .on), (2.19, .above), (pats[1], .on), (seconds, .on)]
     /// How high a hand is lifted on the way from the one to the other, in metres. With earth in front of it it stays on the ground.
     static func lifted(from: Stage, to: Stage) -> Float {
         switch (from, to) {
@@ -60,14 +62,14 @@ enum Planting {
     }
 
     /// How far each hand is closed, the right one first.
-    static func grips(at now: Double) -> SIMD2<Float> { SIMD2(now > -0.3 && now < seconds ? 0.2 : 0, now >= seconds ? 0 : now > -0.47 && now < set ? 0.8 : now > 0 ? 0.2 : 0) }
+    static func grips(at now: Double) -> SIMD2<Float> { SIMD2(now > -0.3 && now < seconds ? 0.2 : 0, now >= seconds ? 0 : now > has && now < set ? 0.8 : now > 0 ? 0.2 : 0) }
 
     /// Whether it is in the ground when so much of it is done, 0 to 1.
     static func isSet(by share: Double) -> Bool { share * seconds >= set }
 
     /// How much of the heap is there when so much of it is done, both from 0 to 1.
     static func heaped(by share: Double) -> Double {
-        let now = share * seconds, first: Double = simd_smoothstep(0.62, draws[0], now), second: Double = simd_smoothstep(1.22, draws[1], now)
+        let now = share * seconds, first: Double = simd_smoothstep(0.72, draws[0], now), second: Double = simd_smoothstep(1.32, draws[1], now)
         return 0.6 * first + 0.4 * second
     }
 }

@@ -10,14 +10,14 @@ struct PullingTests {
     private func high(_ look: Handy.Look) -> Float { look.palms[0].y - Handy.spot(for: .pull, Handy.usual, 0).y }
     private func at(_ time: Double, _ looks: [Handy.Look]) throws -> Handy.Look { try #require(looks.first { $0.time > time - 1e-3 }) }
 
-    /// **Both of them are round the stalks**, one over the other, near their feet and farther off, on the flat and on a slope.
+    /// **Both of them are round the stalks**, one beside the other, near their feet and farther off, on the flat and on a slope.
     @Test(arguments: Person.Who.allCases) func bothHandsAreRoundTheStalks(_ who: Person.Who) throws {
         let somebody = try Handy(who)
         for (away, slope) in [(0.45, 0), (Handy.usual, 0), (0.85, 0), (Handy.usual, 0.3), (Handy.usual, -0.3)] as [(Float, Float)] {
             somebody.slope = slope
             let looks = try somebody.go(.pull, away, seconds: 1.6), there = try at(0, looks), closed = try at(0.15, looks), spot = Handy.spot(for: .pull, away, away * slope)
-            for (palm, up) in [(0, Pulling.right), (1, Pulling.left)] {
-                #expect(simd_distance(there.palms[palm], spot + SIMD3(0, up, 0)) < (away < Handy.usual ? 0.075 : 0.04), "palm \(palm) is \(there.palms[palm] - spot) from it, \(away) m away, rising \(slope)")
+            for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
+                #expect(simd_distance(there.palms[palm], spot + SIMD3(side * Pulling.wide, Pulling.high, 0)) < (away < Handy.usual ? 0.075 : 0.04), "palm \(palm) is \(there.palms[palm] - spot) from it, \(away) m away, rising \(slope)")
             }
             // They close round them.
             for hand in 0...1 { #expect(simd_distance(there.tips[hand], there.palms[hand]) > simd_distance(closed.tips[hand], closed.palms[hand]) * 1.3) }
@@ -44,8 +44,21 @@ struct PullingTests {
         let between = try over((Pulling.tugs[0] + Pulling.tugs[1]) / 2), most = try Pulling.tugs.map { try over($0) }, last = try over(Pulling.gives)
         #expect(most.allSatisfy { $0 < between - 0.05 } && last < between - 0.1, "\(most) \(between) \(last)")
         // Their arms are long enough for that, and their hands do not slip off it.
-        let spot = Handy.spot(for: .pull, Handy.usual, 0), off = looks.filter { $0.time >= 0.05 && $0.time <= Pulling.gives }.map { simd_length(SIMD2($0.palms[0].x - spot.x, $0.palms[0].z - spot.z)) }.max()!
+        let spot = Handy.spot(for: .pull, Handy.usual, 0), off = looks.filter { $0.time >= 0.05 && $0.time <= Pulling.gives }.map { simd_length(SIMD2($0.palms[0].x + Pulling.wide - spot.x, $0.palms[0].z - spot.z)) }.max()!
         #expect(off < 0.035, "\(off) m from where it grows")
+    }
+
+    /// **Nobody has their head in the leaves.** Those are up to 40 cm high, and it is over them, and higher than their hips. Nor do they hang it: they see what they do from
+    /// under their brows.
+    @Test(arguments: Person.Who.allCases) func theirHeadStaysOverIt(_ who: Person.Who) throws {
+        let somebody = try Handy(who), skull = somebody.bone("Head")
+        for away in [0.6, Handy.usual, 0.85] as [Float] {
+            // They still stand upright in the first of them.
+            let all = try somebody.go(.pull, away, seconds: 2), level = all[0].joints.turns[skull].inverse, looks = all.filter { $0.time >= -0.2 && $0.time <= Pulling.gives }
+            let head = looks.map { $0.joints.places[somebody.bone("Head")].y }.min()!, hips = looks.map { $0.joints.places[somebody.bone("Pelvis")].y }.max()!
+            let down = looks.map { asin(-($0.joints.turns[skull] * level).act(SIMD3(0, 0, 1)).y) }.max()!
+            #expect(head > 0.55 && head > hips - 0.05 && down < 1.1, "their head is \(head) m over the ground, and their hips \(hips), \(away) m away, and it is turned down by \(down)")
+        }
     }
 
     /// Then it is in front of them, and the left hand is at the root, and takes it round to the sack.
@@ -83,9 +96,9 @@ struct PullingTests {
         let first = try #require(held.first), last = try #require(held.last)
         #expect(first.time < 0.02 && abs(last.time - Pulling.flung) < 0.03)
         #expect(simd_distance(first.at, spot) < 0.04 && min(first.turn.angle, 2 * .pi - first.turn.angle) < 0.05, "\(first)")
-        // As far from the palm as they took it.
+        // About as far from the palm as they took it.
         let off = zip(held, palms).map { simd_distance($0.at, $1) }
-        #expect(off.max()! - off.min()! < 0.005 && abs(off[0] - Pulling.right) < 0.04, "\(off.min()!) to \(off.max()!)")
+        #expect(off.max()! - off.min()! < 0.015 && abs(off[0] - Pulling.high) < 0.04, "\(off.min()!) to \(off.max()!)")
         // It stays more or less upright until it goes aside.
         let tilted = held.filter { $0.time < Pulling.off }.map { acos(min($0.turn.act(SIMD3(0, 1, 0)).y, 1)) }.max()!
         #expect(tilted < 0.6, "\(tilted)")

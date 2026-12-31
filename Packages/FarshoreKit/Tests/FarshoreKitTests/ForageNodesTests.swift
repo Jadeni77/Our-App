@@ -78,6 +78,17 @@ struct ForageNodesTests {
         }
     }
 
+    /// And so does what they have planted themselves.
+    @Test func soDoesOneThatTheyHavePlanted() throws {
+        let nodes = try bed(), crop = Self.crop(20)
+        nodes.tend([crop], now: Self.morning)
+        let plant = try #require(nodes.childNodes.first)
+        for (away, isThere) in [(3.0, true), (40, false), (10, true)] {
+            nodes.shade(around: SIMD2(crop.spot.x + away, crop.spot.y))
+            #expect(plant.castsShadow == isThere, "from \(away) m")
+        }
+    }
+
     /// **A leaf that is seen from the side is all there.** In a tree there are plenty behind such a one, and it is thinned out. Here there is only the ground behind
     /// it, and it fell to pieces.
     @Test func aLeafIsWholeFromTheSideAsWell() throws {

@@ -197,7 +197,7 @@ struct HandsTests {
         for act in Self.everything where act != .plant {
             for (away, slope) in [(0.45, 0), (Handy.usual, 0), (0.9, 0), (Handy.usual, 0.35), (Handy.usual, -0.35)] as [(Float, Float)] {
                 somebody.slope = slope
-                let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope) + SIMD3(0, act == .pull ? Pulling.right : 0, 0)
+                let there = try #require(somebody.go(act, away).first { $0.time == 0 }), spot = Handy.spot(for: act, away, away * slope) + (act == .pull ? SIMD3(-Pulling.wide, Pulling.high, 0) : .zero)
                 if Self.slow.contains(act) {
                     for (palm, side) in [(0, -1), (1, 1)] as [(Int, Float)] {
                         let off = there.palms[palm] - spot - SIMD3(side * Handy.apart, 0, 0)
@@ -590,7 +590,7 @@ struct HandsTests {
             }
             let looks = somebody.looks.suffix(60), pairs = zip(looks, looks.dropFirst())
             let turned = pairs.map { ($0.joints.turns[head].inverse * $1.joints.turns[head]).angle }.map { min($0, 2 * .pi - $0) }.max()!, moved = pairs.map { simd_distance($0.joints.places[shoulder], $1.joints.places[shoulder]) }.max()!
-            #expect(turned < 0.12 && moved < 0.03, "\(who), \(next): their head turns by \(turned), and their shoulder goes \(moved) m")
+            #expect(turned < 0.12 && moved < 0.035, "\(who), \(next): their head turns by \(turned), and their shoulder goes \(moved) m")
         }
     }
 

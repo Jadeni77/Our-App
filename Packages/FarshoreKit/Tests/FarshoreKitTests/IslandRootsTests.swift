@@ -59,7 +59,7 @@ import Testing
         #expect(took != nil && isRight)
         // It grows, it is out, its root is in their hand, and that is in the sack.
         #expect(changes == [[true, false, false], [false, true, false], [false, true, true], [false, true, false]], "\(changes)")
-        #expect(hands.count == 2 && hands.allSatisfy { $0.away < 0.12 && $0.above < 0.2 }, "\(hands)")
+        #expect(hands.count == 2 && hands.allSatisfy { $0.away < 0.12 && abs($0.above - Double(Pulling.high)) < 0.06 }, "\(hands)")
         #expect(most > 0.7, "they have it up in front of them: \(most) m")
         #expect(isle.harness.shown.root == 1)
         // What they have thrown aside comes down a moment later.

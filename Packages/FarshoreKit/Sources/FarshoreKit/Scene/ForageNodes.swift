@@ -117,7 +117,7 @@ public final class ForageNodes: SCNNode, Grounded {
         for plant in plants where !unreached.contains(plant.id) {
             let known = planted[plant.id], isNew = known?.plant.seed != plant.seed, node = known?.node ?? SCNNode()
             if known == nil { add(node, for: plant.id) }
-            if isNew || !hasDrawn && (known!.isStale || abs(plant.grown - known!.plant.grown) >= Self.more || (plant.grown == 1) != (known!.plant.grown == 1)) {
+            if isNew || !hasDrawn && (known!.isStale || abs(plant.grown - known!.plant.grown) >= Self.more) {
                 grow(node, plant)
                 planted[plant.id] = (node, plant, false)
                 hasDrawn = true

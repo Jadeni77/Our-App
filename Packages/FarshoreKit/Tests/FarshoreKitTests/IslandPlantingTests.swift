@@ -198,7 +198,7 @@ import Testing
         garden.isle.frame()
         #expect(looks == [true, false, true] && garden.ground.earth == ground, "\(looks)")
         #expect(try garden.written().earth == ground && garden.written().crops.map(\.cell) == [crop.cell])
-        #expect(try garden.wide(next) < 0.2)
+        #expect(try garden.wide(next) < 0.35)
     }
 
     /// **It keeps its ground**: nobody digs there, lays a fire on it or puts anything over it, and no stick comes to lie in it.

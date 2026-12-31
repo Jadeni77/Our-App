@@ -3,6 +3,9 @@ import simd
 
 /// Pulling a plant up out of the ground, in seconds from when both of their hands are round its stalks.
 ///
+/// They take those from above, one hand beside the other, two hands' breadths over the ground. With one over the other, their thumbs up and right down at the ground
+/// his head was in the leaves.
+///
 /// **It does not want to come.** They tug at it twice, and it gives a little and goes back. The third time they put their back into it, and it comes all at once. They
 /// get up with it, and as they do they have it in front of them, the left hand takes the root off it, and the right one throws the rest of it aside.
 enum Pulling {
@@ -14,8 +17,12 @@ enum Pulling {
     /// When they get up again. That is what it gives way to, more than to their arms.
     static let rises = 1.15
 
-    /// How high over the ground either hand is round the stalks, in metres. The lower one goes down to the root afterwards, and that is so far under the other one then.
-    static let right: Float = 0.10, left: Float = 0.045, under: Float = 0.18
+    /// How high over the ground their hands are round the stalks, in metres, and how far each of them is off to its own side.
+    static let high: Float = 0.18, wide: Float = 0.05
+    /// Once it is up in front of them the left one is so far under the right one, and then it goes down to the root, which is so far under that.
+    static let below: Float = 0.055, under: Float = 0.25
+    /// How far it is on its way up to there, 0 to 1.
+    static func risen(at now: Double) -> Float { Float(simd_smoothstep(gives, up, now)) }
 
     /// How hard they pull, 0 to 1, at each of the tugs and then until it gives.
     private static func pull(at now: Double) -> (tugs: Double, last: Double) {
@@ -37,7 +44,7 @@ enum Pulling {
         /// There and back again.
         func swing(_ from: Double, _ to: Double, _ back: Double, _ end: Double) -> Double { simd_smoothstep(from, to, now) * (1 - simd_smoothstep(back, end, now)) }
         let (tugs, last) = pull(at: now), over = swing(gives, gives + 0.12, gives + 0.12, up + 0.2), throwing = swing(off, flung, flung + 0.05, seconds + 0.2)
-        let close: Double = 0.10 * swing(-0.4, 0, gives, up), back: Double = 0.16 * tugs + 0.20 * last + 0.06 * over
+        let close: Double = 0.08 * swing(-0.4, 0, gives, up), back: Double = 0.16 * tugs + 0.20 * last + 0.06 * over
         return SIMD3(Float(close - back), Float(-0.22 * throwing), 0)
     }
 

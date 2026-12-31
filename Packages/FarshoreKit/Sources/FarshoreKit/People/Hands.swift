@@ -187,9 +187,9 @@ final class Hands {
         case .plant:
             func way(_ begins: Way) -> Way { begins + Planting.both.map { ($0.at, .laying($0.stage.rawValue)) } + [(Planting.seconds + 0.86, nil)] }
             func place(_ stage: Planting.Stage) -> Place { .laying(stage.rawValue) }
-            return Plan(right: way([(-0.89, nil), (0, place(.beside)), (Planting.set + 0.06, place(.beside))]),
-                        left: way([(-0.89, nil), (-0.51, .pack), (-0.45, .pack), (0, place(.over)), (Planting.set, place(.within)), (Planting.set + 0.04, place(.within))]),
-                        from: -0.47, to: Planting.seconds, sets: Planting.set, isCarried: false)
+            return Plan(right: way([(-0.45, nil), (0.06, place(.beside)), (Planting.set + 0.06, place(.beside))]),
+                        left: way([(-0.89, nil), (Planting.has - 0.02, .pack), (Planting.has + 0.04, .pack), (0.16, place(.over)), (Planting.set, place(.within)), (Planting.set + 0.04, place(.within))]),
+                        from: Planting.has, to: Planting.seconds, sets: Planting.set, rises: 0.7, isCarried: false)
         case .chop, .dig, .aim, .fetch, .pick, .fall, .bed, .wake:
             return nil
         }
@@ -299,7 +299,7 @@ final class Hands {
     /// Whether it takes both hands.
     private static func isWithBoth(_ what: Person.Act) -> Bool { plan(what)?.left.isEmpty == false }
     /// How long it takes at least to be at it, for whoever is down there already.
-    static func least(for what: Person.Act) -> Double { what == .pick ? Cast.reach : plan(what).map { -$0.right[0].at } ?? 0 }
+    static func least(for what: Person.Act) -> Double { what == .pick ? Cast.reach : plan(what).map { -min($0.right[0].at, $0.left.first?.at ?? 0) } ?? 0 }
     /// How long after that it is where it belongs. There is something to hear then, and it is in
     /// the same recording.
     static func away(for what: Person.Act) -> Double? { plan(what)?.to }
@@ -446,7 +446,11 @@ final class Hands {
     private func close(_ wanted: SIMD2<Float>, _ seconds: Double) {
         let most = Float(seconds) * 12
         fists += simd_clamp(wanted - fists, SIMD2(repeating: -most), SIMD2(repeating: most))
+        loose += simd_clamp((pulls ?? plants) == nil ? -loose : 1 - loose, -most / 4, most / 4)
     }
+    /// How far their fingers are as they have them when they stand at ease, and not as they were recorded. Down there one hand of each of them was a fist, and they
+    /// drew the earth over a root with that and patted it.
+    private var loose: Float = 0
 
     /// How far they are with a plant, if they have hold of one, and with a root that they set into the ground.
     private var pulls: Double? { work.flatMap { $0.what == .pull ? $0.now : nil } }
@@ -454,9 +458,11 @@ final class Hands {
     /// Where the stalks of it are for as long as they have hold of them, in the world, and how far round they have turned since they took them. `nil` once they have let go.
     var stalks: (now: Double, at: SIMD3<Float>, turn: simd_quatf)? {
         guard let now = pulls, now >= 0, now < Pulling.flung, let aim, joints.places.count > arms[0].hand else { return nil }
-        let hand = joints.turns[arms[0].hand], turn = hand * there(arms[0], .there, aim).turn.inverse
+        // They hang straight down from it when it has them from above, and when it has them up in front of them with the thumb on top.
+        let up = Pulling.risen(at: now), straight = simd_slerp(there(arms[0], .there, aim).turn, Self.turned(round: SIMD3(0, 1, 0), fingers: SIMD3(0.4, -0.25, 0.9)), up)
+        let hand = joints.turns[arms[0].hand], turn = hand * straight.inverse
         let palm = joints.places[arms[0].hand] + hand.act(Self.within)
-        return (now, root.simdConvertPosition(palm - turn.act(SIMD3(0, Pulling.right, 0)), to: nil), root.simdWorldOrientation * turn * root.simdWorldOrientation.inverse)
+        return (now, root.simdConvertPosition(palm - turn.act(SIMD3(-Pulling.wide * (1 - up), Pulling.high, 0)), to: nil), root.simdWorldOrientation * turn * root.simdWorldOrientation.inverse)
     }
 
     /// What they make, if that is what they are at.
@@ -580,9 +586,12 @@ final class Hands {
         if let tool = makes, let work {
             gaze = (bench(tool, figure.joints(of: pose), work.now).at(Making.measures(of: tool).head), Making.look(at: work.now))
         } else if let now = pulls, now < Pulling.flung, let aim {
-            // At where it comes out of the ground, and then at the root of it.
-            let joints = figure.joints(of: pose), up = simd_smoothstep(Float(Pulling.gives), Float(Pulling.up), Float(now))
-            gaze = (simd_mix(aim.0.at, front(joints) - SIMD3(0, Pulling.under * 0.6, 0), SIMD3(repeating: up)), Pulling.look(at: now))
+            // At where it comes out of the ground, and then at the root of it. That is right under them, and there only their eyes look: with their face to the ground
+            // they hung their head.
+            let joints = figure.joints(of: pose)
+            var spot = simd_mix(aim.0.at, front(joints) - SIMD3(0, Pulling.under * 0.6, 0), SIMD3(repeating: Pulling.risen(at: now)))
+            spot.z = max(spot.z, joints.places[head].z + 0.3)
+            gaze = (spot, Pulling.look(at: now))
         } else if let now = roasts, now < Roasting.back {
             gaze = (spit(figure.joints(of: pose), now).at(Spit.meat), Roasting.look(at: now))
         } else if let last = gaze {
@@ -774,6 +783,9 @@ final class Hands {
                 onLog = arm.fingers.indices.map { bend(arm, $0, of: on, pose, on: log, there) }
             }
             for (bone, turn) in zip([arm.upper, arm.fore, arm.hand], turns(arm, spot.hold, joints)) { pose.turns[bone] = turn }
+            for joint in arm.fingers.joined() where loose > 0 {
+                pose.turns[joint.bone] = simd_slerp(pose.turns[joint.bone], ease.turns[figure.bones[joint.bone].parent].inverse * ease.turns[joint.bone], loose)
+            }
             for (n, finger) in arm.fingers.enumerated() where fists[i] > 0 {
                 for (joint, turn) in zip(finger, turns(arm, n, bent: (onLog?[n] ?? 1) * fists[i], isOnLog: onLog != nil, pose)) { pose.turns[joint.bone] = turn }
             }
@@ -1164,8 +1176,8 @@ final class Hands {
             return Hold(at: simd_mix(hip, knee, SIMD3(repeating: 0.72)) + SIMD3(0, 0.085, 0), turn: Self.turned(fingers: along * 0.9 + SIMD3(-0.35, 0, 0), palm: SIMD3(0, -1, 0)),
                         elbow: out(chest, joints, SIMD3(0.75, -0.35, -0.55)), deep: 0.02)
         case .front, .below:
-            // The one hand over the other, as they had it in the ground, and all those leaves a little away from their face.
-            let down = place == .below ? Pulling.under : isRight ? 0 : Pulling.right - Pulling.left
+            // The one hand over the other, and all those leaves a little away from their face.
+            let down = place == .below ? Pulling.under : isRight ? 0 : Pulling.below
             return Hold(at: front(joints) - SIMD3(0, down, 0), turn: Self.turned(round: SIMD3(0, 0.94, 0.34) * -side, fingers: out(chest, joints, SIMD3(-side * 0.55, 0, 0.8))), elbow: SIMD3(side * 0.75, -0.55, -0.3))
         case .aside:
             return Hold(at: front(joints) + out(chest, joints, SIMD3(-0.62, -0.12, -0.10)), turn: Self.turned(round: out(chest, joints, SIMD3(-0.75, 0.55, 0.35)), fingers: out(chest, joints, SIMD3(-0.3, -0.5, 0.8))),
@@ -1206,9 +1218,9 @@ final class Hands {
             // The palm half way up, to scoop with.
             return Hold(at: aim.at, turn: Self.turned(fingers: SIMD3(0.15, -0.35, 0.92), palm: SIMD3(0.7, 0.7, 0.1)), elbow: elbow, deep: 0.02)
         case .pull:
-            // The thumbs up, one hand over the other, and up with it as far as it gives.
-            let up = (side < 0 ? Pulling.right : Pulling.left) + (work.map { Pulling.lifted(at: $0.now) } ?? 0)
-            return Hold(at: aim.at + SIMD3(0, up, 0), turn: Self.turned(round: SIMD3(0, -side, 0), fingers: SIMD3(-side * 0.4, -0.25, 0.9)), elbow: elbow)
+            // From above, with the thumbs toward each other, and up with it as far as it gives.
+            let up = Pulling.high + (work.map { Pulling.lifted(at: $0.now) } ?? 0)
+            return Hold(at: aim.at + SIMD3(side * Pulling.wide, up, 0), turn: Self.turned(round: SIMD3(-side * 0.8, 0.5, 0.33) * -side, fingers: SIMD3(-side * 0.2, -0.8, 0.55)), elbow: elbow)
         case .plant:
             // Round the root, or with the earth before the palm, or on it.
             let (fingers, palm) = (stage ?? .beside).turned(side)
