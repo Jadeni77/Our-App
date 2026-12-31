@@ -216,7 +216,13 @@ extension IslandEngine {
     /// On a phone whatever a picture has used is let go of after it. In a test that happens only once the
     /// test waits for something, and then for all that ran before it as well: two minutes of pictures are
     /// half a gigabyte. So whoever takes many of them in one go takes them with this.
+    ///
+    /// A picture works off what was changed for it as well. Until then every shape that the ground has had is still there, and four holes were
+    /// 400 megabytes.
     func draw(_ renderer: SCNRenderer, at time: TimeInterval) {
-        autoreleasepool { self.renderer(renderer, updateAtTime: time) }
+        autoreleasepool {
+            self.renderer(renderer, updateAtTime: time)
+            SCNTransaction.flush()
+        }
     }
 }

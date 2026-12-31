@@ -19,7 +19,8 @@ import Testing
 
         init(_ isle: Isle, _ camp: Camp, _ sound: Recorder, _ heard: Heard, at place: SIMD2<Double>, facing: Double) {
             (self.isle, self.camp, self.sound, self.heard, self.place, self.facing) = (isle, camp, sound, heard, place, facing)
-            engine.wallClock = { [unowned self] in isle.today + later }
+            // `isle` alone would be the one that came in here, and an island that holds itself is never let go of.
+            engine.wallClock = { [unowned self] in self.isle.today + later }
             stand(at: place)
         }
         func stand(at spot: SIMD2<Double>, facing: Double? = nil) {
