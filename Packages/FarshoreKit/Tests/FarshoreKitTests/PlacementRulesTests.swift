@@ -121,9 +121,9 @@ struct PlacementRulesTests {
 
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe and a spear, and are not looking for either.
-    private func offer(_ point: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], carried: Stock = Stock(wood: 8, stone: 8),
+    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], carried: Stock = Stock(wood: 8, stone: 8),
                        tools: Set<Tool> = Set(Tool.allCases), thrown: Belongings.Thrown? = nil, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false, isHungry: Bool = false) -> Offer {
-        PlacementRules.offer(point, dropped: dropped, prey: prey, whole: whole, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
+        PlacementRules.offer(point, bed: bed, young: young, dropped: dropped, prey: prey, whole: whole, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
                              seaLevel: 0, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
     }
     private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
@@ -203,6 +203,52 @@ struct PlacementRulesTests {
         let id = UUID()
         let fires = [hearth(0, 1, id: id, left: 0), Hearth(elsewhere, left: 300)]
         #expect(offer(hearths: fires) == Offer(tap: .feed(id, isOut: true), hold: .putOut(id, isOut: true)))
+    }
+
+    // MARK: - What somebody has planted
+
+    private func crop(_ x: Double, _ z: Double, isRipe: Bool = false) -> ForagePoint { ForagePoint(id: -9, x: x, z: z, kind: .crop(isRipe: isRipe)) }
+
+    /// **Whoever looks at a fire is there for the fire.** Open earth is right at their feet, and nobody gets nearer to the middle of a fire than to its stones. So whoever has one
+    /// thing to eat and has come to roast it would put it in the ground.
+    @Test func atAFireNobodyPlants() {
+        let id = UUID(), bed = SIMD2(0.3, 0.0), root = Stock(root: 1), sticks = Stock(wood: 3, root: 1)
+        #expect(offer(bed: bed, hearths: [hearth(0, 1.2, id: id)], carried: root, isHungry: true).tap == .roast(id, .root))
+        #expect(offer(bed: bed, hearths: [hearth(0, 2.4, id: id, left: 300)], carried: sticks).tap == .feed(id, isOut: false))
+        #expect(offer(bed: bed, hearths: [hearth(0.6, 1.2, id: id, left: 0)], carried: root).tap == .feed(id, isOut: true))
+        // One that wants for nothing does not keep anybody from it.
+        #expect(offer(bed: bed, hearths: [hearth(0, 1.2, id: id)], carried: root).tap == .plant)
+        // And whoever has it at their back is there for the bed.
+        #expect(offer(bed: bed, hearths: [hearth(0, -1.2, id: id)], carried: root, isHungry: true).tap == .plant)
+        #expect(offer(bed: bed, hearths: [hearth(-1.2, 0.1, id: id, left: 300)], carried: sticks).tap == .plant)
+    }
+
+    /// **A bed keeps nobody from anything that they lean on the button for.** Ground is made level for a fire as well.
+    @Test func whoeverCanPlantCanStillHold() {
+        let id = UUID(), bed = SIMD2(0.0, 0.9), root = Stock(root: 1)
+        #expect(offer(bed: bed, carried: root) == Offer(tap: .plant, hold: .buildFire))
+        #expect(offer(bed: bed, hearths: [hearth(0, 1.2, id: id), Hearth(elsewhere, left: 300)], carried: root) == Offer(tap: .plant, hold: .putOut(id, isOut: false)))
+        #expect(offer(bed: bed, hearths: [hearth(0, 1.2, id: id)], carried: root) == Offer(tap: .plant))
+        // One in the wrong place comes out again, whether they have another one in the sack or not.
+        #expect(offer(bed: bed, young: crop(0.4, 1), carried: root, height: -1) == Offer(tap: .plant, hold: .uproot(crop(0.4, 1))))
+        #expect(offer(young: crop(0.4, 1), height: -1) == Offer(hold: .uproot(crop(0.4, 1))))
+    }
+
+    /// **One that is not ripe comes after everything else.** It keeps nobody from making something or from a fire, and nobody who only walks past it hears of it.
+    @Test func oneThatIsNotRipeKeepsNobodyFromAnything() {
+        let young = crop(0, -1), axe = Tool.axe.price
+        #expect(offer(young: young) == Offer(hold: .buildFire))
+        #expect(offer(young: young, carried: axe, tools: []) == Offer(tap: .make(.axe), hold: .buildFire))
+        #expect(offer(young: young, carried: axe, tools: [], height: -1) == Offer(tap: .make(.axe), hold: .uproot(young)))
+        #expect(offer(young: young, tree: tree(0, 1), height: -1) == Offer(tap: .cutDown(7), hold: .uproot(young)))
+        #expect(offer(young: young, height: -1, isStanding: false) == .nothing)
+    }
+
+    /// A ripe one that they have in front of them is pulled up before the next one is planted, however near there is room for that.
+    @Test func whatIsRipeComesOutBeforeTheNextOneGoesIn() {
+        let ripe = crop(0, 1.5, isRipe: true)
+        #expect(offer(ripe, bed: SIMD2(0, 0.4), carried: Stock(root: 1)) == Offer(tap: .take(ripe)))
+        #expect(offer(berries(1), bed: SIMD2(0, 0.4), carried: Stock(root: 1)).tap == .plant)
     }
 
     // MARK: - An axe, and trees
@@ -301,9 +347,9 @@ struct PlacementRulesTests {
     /// out gets its stick before it does.
     @Test func whoeverIsHungryRoastsAPiece() {
         let id = UUID(), burning = hearth(0, 1, id: id), low = hearth(0, 1, id: id, left: FireRules.low / 2), cold = hearth(0, 1, id: id, left: 0), both = Stock(wood: 3, meat: 2)
-        #expect(offer(hearths: [burning], carried: both, isHungry: true).tap == .roast(id))
-        #expect(offer(hearths: [burning], carried: Stock(meat: 1), isHungry: true).tap == .roast(id))
-        #expect(offer(hearths: [low], carried: Stock(meat: 1), isHungry: true).tap == .roast(id), "there is nothing to put on it")
+        #expect(offer(hearths: [burning], carried: both, isHungry: true).tap == .roast(id, .meat))
+        #expect(offer(hearths: [burning], carried: Stock(meat: 1), isHungry: true).tap == .roast(id, .meat))
+        #expect(offer(hearths: [low], carried: Stock(meat: 1), isHungry: true).tap == .roast(id, .meat), "there is nothing to put on it")
         #expect(offer(hearths: [low], carried: both, isHungry: true).tap == .feed(id, isOut: false))
         #expect(offer(hearths: [cold], carried: both, isHungry: true).tap == .feed(id, isOut: true))
         #expect(offer(hearths: [cold], carried: Stock(meat: 1), isHungry: true).tap == .feed(id, isOut: true), "that is what it wants")
@@ -314,6 +360,15 @@ struct PlacementRulesTests {
         let far = hearth(0, 60)
         #expect(offer(hearths: [burning, far], carried: both, isHungry: true).hold == .putOut(id, isOut: false))
         #expect(offer(hearths: [far], carried: both, isHungry: true).tap == nil, "it is out of reach")
+    }
+
+    /// **A sweet potato is roasted like meat, and after it.** What somebody had to run after comes first.
+    @Test func aRootIsRoastedWhenThereIsNoMeat() {
+        let id = UUID(), burning = hearth(0, 1, id: id)
+        #expect(offer(hearths: [burning], carried: Stock(root: 1), isHungry: true).tap == .roast(id, .root))
+        #expect(offer(hearths: [burning], carried: Stock(meat: 1, root: 5), isHungry: true).tap == .roast(id, .meat))
+        #expect(offer(hearths: [burning], carried: Stock(root: 5)).tap == nil, "they are not hungry")
+        #expect(ContextualAction.roast(id, .root).price == Stock(root: 1))
     }
 
     /// It takes no room, and nothing that there can only be three of.
@@ -488,7 +543,7 @@ struct PlacementRulesTests {
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
         #expect([ContextualAction.buildShelter, .takeLog(id), .level].allSatisfy { $0.isHeld })
         #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .make(.axe), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id), .sleep(id), .getUp].contains { $0.isHeld })
-        #expect(![ContextualAction.make(.spear), .make(.spade), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id)].contains { $0.isHeld || $0.waits })
+        #expect(![ContextualAction.make(.spear), .make(.spade), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id, .meat)].contains { $0.isHeld || $0.waits })
         // Whoever leans on that button has something else in mind than a hole.
         #expect(!ContextualAction.dig.isHeld && ContextualAction.dig.waits)
     }
@@ -501,7 +556,7 @@ struct PlacementRulesTests {
         #expect(ContextualAction.make(.axe).price == Stock(wood: 2, stone: 1))
         #expect(ContextualAction.make(.spear).price == Stock(wood: 3, stone: 1) && ContextualAction.takeSpear.price == .none)
         #expect(ContextualAction.make(.spade).price == Stock(wood: 2, stone: 2))
-        #expect(ContextualAction.roast(id).price == Stock(meat: 1) && ContextualAction.takeMeat(4).price == .none && ContextualAction.takeWhole(.crab(2)).price == .none)
+        #expect(ContextualAction.roast(id, .meat).price == Stock(meat: 1) && ContextualAction.takeMeat(4).price == .none && ContextualAction.takeWhole(.crab(2)).price == .none)
         #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeLog(id), .sleep(id), .getUp].allSatisfy { $0.price == .none })
     }
 }

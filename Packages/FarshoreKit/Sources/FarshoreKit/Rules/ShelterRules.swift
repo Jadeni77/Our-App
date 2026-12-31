@@ -311,7 +311,7 @@ public enum ShelterRules {
                 let at = shelter.spot(spot.x, spot.y)
                 return obstacles.isClear(x: at.x, z: at.y, radius: room) && height(at) > sea + 0.1 && isOpen(at)
             }) else { return false }
-            guard near.allSatisfy({ let at = SIMD2($0.x, $0.z); return simd_distance(shelter.nearest(to: at), at) > $0.edge + room }) else { return false }
+            guard near.allSatisfy({ let at = SIMD2($0.x, $0.z); return simd_distance(shelter.nearest(to: at), at) > $0.ground + room }) else { return false }
             let left = height(shelter.spot(Shelter.apart / 2, 0)), right = height(shelter.spot(-Shelter.apart / 2, 0)), level = (left + right) / 2
             guard abs(left - right) <= aslant else { return false }
             guard Shelter.feet.allSatisfy({ let off = height(shelter.spot($0.x, $0.y)) - level; return off >= -lower && off <= higher }) else { return false }

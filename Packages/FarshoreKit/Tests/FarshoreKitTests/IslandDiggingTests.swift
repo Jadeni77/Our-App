@@ -491,12 +491,12 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(leap < 0.2, "\(leap) metres from one picture to the next")
     }
 
-    /// **A berry bush and a spring keep the ground that they have.** Anybody can walk there, so they are in nobody's way otherwise.
-    @Test(arguments: [true, false]) func aBushAndASpringAreNotDugUp(isASpring: Bool) throws {
+    /// **A berry bush, a spring and a sweet potato that grows wild keep the ground that they have.** Anybody can walk there, so they are in nobody's way otherwise.
+    @Test(arguments: [(.berries, 0), (.spring, ForageField.bank), (.vine, 0.3)] as [(ForagePoint.Kind, Double)]) func whatTheyLiveOnIsNotDugUp(kind: ForagePoint.Kind, wide: Double) throws {
         let one = try worker()
         var asked = 0, worst = (off: Double.infinity, what: "")
-        for thing in one.engine.forage where !thing.makesWay && (thing.kind == .spring) == isASpring {
-            let edge = isASpring ? ForageField.bank : thing.edge, spot = SIMD2(thing.x, thing.z)
+        for thing in one.engine.forage where thing.kind == kind {
+            let edge = max(wide, thing.edge), spot = SIMD2(thing.x, thing.z)
             for n in 0..<8 where asked < 6 {
                 // It is right where the hole would be, or not much more than a step away.
                 let way = Double(n) * .pi / 4, at = spot - SIMD2(sin(way), cos(way)) * (DiggingRules.ahead + edge * 0.5)

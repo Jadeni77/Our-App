@@ -5,7 +5,7 @@ Every third-party file is listed here with its source and licence. A file not
 listed here does not ship.
 
 Few sources, on purpose: **Poly Haven** for everything that grows, lies about or
-is walked on, **Microsoft Rocketbox** for the people, two works each from **Sketchfab**
+is walked on, but for the leaves of one plant from **ambientCG**, **Microsoft Rocketbox** for the people, two works each from **Sketchfab**
 for the deer and the gulls and one each for the crabs and the hares, **Freesound** for most of what is heard,
 and **Noto** for the lettering. One scanned library for the whole
 island is what keeps it from looking like a pile of other people's games.
@@ -27,7 +27,13 @@ draw; the licence is that of what they were made from.
 | `plants-leaves.png`, `plants-far.png`, `wood.jpg`, `wood-n.jpg` | Poly Haven — `island_tree_02`, `tree_small_02`, `searsia_lucida`, `fern_02`, `grass_medium_02`, `shrub_sorrel_01`, `shrub_03`, `dry_branches_medium_01`, `lambis_shell`, and for the inside of a tree `oak_veneer_02` and `rough_wood` | CC0 |
 | `stone.jpg`, `stone-n.jpg` | Poly Haven — `rock_moss_set_01`, `stone_fire_pit`, `dead_tree_trunk_02` | CC0 |
 
+| `root.mesh`, `root.jpg`, `root-n.jpg` | Poly Haven — `sweet_potato` | CC0 |
+
 Any of them is at `https://polyhaven.com/a/<name>`.
+
+| File | Made from | Licence |
+|---|---|---|
+| `crop-leaves.png`, the leaves of the sweet potatoes | ambientCG — `LeafSet023`, at `https://ambientcg.com/a/LeafSet023`; the yellow ones are the same, painted by `crops.py` | CC0 |
 
 ## The people
 
@@ -159,6 +165,7 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `island.py` | the island | `numba` |
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
+| `crops.py` | `crop-leaves.png`, `root*` | the model, 1k glTF, and the leaves, 2k JPG |
 | `people.py` | `person-*` | Rocketbox FBX and TGA, `79_04.bvh`, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
 | `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `gull/make.py` | `gull-*` | the two models as GLB; `bpy` |

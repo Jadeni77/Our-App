@@ -604,9 +604,9 @@ final class Game {
         case .feed(let fire, _):
             haptics.play(.done)
             ask(.feed(fire))
-        case .roast(let fire):
+        case .roast(let fire, let food):
             haptics.play(.done)
-            ask(.roast(fire))
+            ask(.roast(fire, food))
         case .make(let tool):
             haptics.play(.heavy)
             ask(.make(tool))
@@ -646,6 +646,12 @@ final class Game {
         case .level:
             haptics.play(.heavy)
             ask(.level)
+        case .plant:
+            haptics.play(.done)
+            ask(.plant)
+        case .uproot(let point):
+            haptics.play(.heavy)
+            ask(.take(point))
         }
     }
 

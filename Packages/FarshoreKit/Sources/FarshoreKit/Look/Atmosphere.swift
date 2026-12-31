@@ -130,6 +130,11 @@ final class Atmosphere {
                 playing[ObjectIdentifier(material)] = load.contains { $0 === material } ? .load : .them
             }
         }
+        // Some of that they only have in their hands now and then. It was black, because it was not there yet when everything else was lit.
+        for material in load where playing[ObjectIdentifier(material)] == nil {
+            dress(material)
+            playing[ObjectIdentifier(material)] = .load
+        }
     }
 
     /// One frame. `seconds` only ever goes up, from nothing when the island was

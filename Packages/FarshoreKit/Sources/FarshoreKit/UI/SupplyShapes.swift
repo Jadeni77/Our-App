@@ -434,21 +434,117 @@ struct Haunch: Shape {
     }
 }
 
-/// What is done with it.
-struct HaunchOverAFire: View {
+/// A sweet potato, standing on its tail.
+struct Root: Shape {
+    /// Its width by its height.
+    static let shape: CGFloat = 0.54
+    /// With the creases in its skin let out of it. Too fine to be seen in a small one.
+    var hasCreases = false
+
+    func path(in box: CGRect) -> Path {
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * box.width, y: box.minY + y * box.height) }
+        var root = Path()
+        root.move(to: at(0.44, 0))
+        root.addCurve(to: at(1, 0.36), control1: at(0.80, 0), control2: at(1, 0.15))
+        root.addCurve(to: at(0.57, 0.84), control1: at(1, 0.60), control2: at(0.68, 0.70))
+        root.addQuadCurve(to: at(0.60, 1), control: at(0.53, 0.92))
+        root.addQuadCurve(to: at(0.38, 0.84), control: at(0.42, 0.98))
+        root.addCurve(to: at(0, 0.34), control1: at(0.26, 0.70), control2: at(0, 0.58))
+        root.addCurve(to: at(0.44, 0), control1: at(0, 0.13), control2: at(0.14, 0))
+        root.closeSubpath()
+        guard hasCreases else { return root }
+        // From its sides inward.
+        var creases = Path()
+        for (from, to, y) in [(-0.1, 0.30, 0.27), (1.1, 0.66, 0.40), (-0.1, 0.36, 0.53)] as [(CGFloat, CGFloat, CGFloat)] {
+            creases.move(to: at(from, y - 0.02))
+            creases.addQuadCurve(to: at(to, y), control: at((from + to) / 2, y + 0.02))
+        }
+        return root.subtracting(creases.strokedPath(StrokeStyle(lineWidth: box.width * 0.08, lineCap: .round)))
+    }
+}
+
+/// One with its leaves on it, as somebody has pulled it up.
+struct RootWithLeaves: Shape {
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height), high = side * 0.72, lean: CGFloat = 0.70
+        // Where the stalks come out of it. It hangs from there down to the left, and they go up to the right.
+        let top = CGAffineTransform(translationX: box.midX + side * 0.10, y: box.midY - side * 0.06).rotated(by: lean)
+        let root = Root(hasCreases: true).path(in: CGRect(x: -high * Root.shape * 0.46, y: 0, width: high * Root.shape, height: high)).applying(top)
+        var stalks = Path(), leaves = Path()
+        for (turn, stalk, long) in [(-1.16, 0.12, 0.35), (-0.02, 0.17, 0.37), (1.14, 0.12, 0.35)] as [(CGFloat, CGFloat, CGFloat)] {
+            let way = top.rotated(by: turn)
+            stalks.move(to: CGPoint(x: 0, y: side * 0.03).applying(top))
+            stalks.addLine(to: CGPoint(x: 0, y: -side * (stalk + 0.03)).applying(way))
+            leaves.addPath(Self.leaf.applying(way.translatedBy(x: 0, y: -side * stalk).scaledBy(x: side * long, y: side * long)))
+        }
+        return root.union(stalks.strokedPath(StrokeStyle(lineWidth: side * 0.05, lineCap: .round))).union(leaves)
+    }
+
+    /// A leaf like a heart, one long, with its stalk at nought and its tip straight up.
+    fileprivate static let leaf: Path = {
+        var leaf = Path()
+        leaf.move(to: .zero)
+        leaf.addCurve(to: CGPoint(x: 0.40, y: -0.22), control1: CGPoint(x: 0.10, y: 0.12), control2: CGPoint(x: 0.38, y: 0.06))
+        leaf.addCurve(to: CGPoint(x: 0, y: -1), control1: CGPoint(x: 0.42, y: -0.54), control2: CGPoint(x: 0.12, y: -0.68))
+        leaf.addCurve(to: CGPoint(x: -0.40, y: -0.22), control1: CGPoint(x: -0.12, y: -0.68), control2: CGPoint(x: -0.42, y: -0.54))
+        leaf.addCurve(to: .zero, control1: CGPoint(x: -0.38, y: 0.06), control2: CGPoint(x: -0.10, y: 0.12))
+        leaf.closeSubpath()
+        return leaf
+    }()
+}
+
+/// One that has gone into the ground, and what comes up from it.
+struct RootInTheEarth: View {
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height), high = side * 0.70
+            ZStack {
+                // It lies there, a little aslant.
+                Root(hasCreases: true).frame(width: high * Root.shape, height: high).rotationEffect(.degrees(-76)).offset(y: side * 0.30)
+                Capsule().frame(width: side * 1.02, height: side * 0.075).offset(y: side * 0.03)
+                Sprout().frame(width: side, height: side * 0.62).offset(y: -side * 0.29)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+
+    /// Two leaves on one stalk, from the bottom of the box up.
+    private struct Sprout: Shape {
+        func path(in box: CGRect) -> Path {
+            let foot = CGAffineTransform(translationX: box.midX, y: box.maxY)
+            var stalk = Path(), leaves = Path()
+            stalk.move(to: CGPoint.zero.applying(foot))
+            stalk.addLine(to: CGPoint(x: 0, y: -box.height * 0.42).applying(foot))
+            for (turn, long) in [(-1.02, 0.62), (0.80, 0.72)] as [(CGFloat, CGFloat)] {
+                leaves.addPath(RootWithLeaves.leaf.applying(foot.translatedBy(x: 0, y: -box.height * 0.36).rotated(by: turn).scaledBy(x: box.height * long, y: box.height * long)))
+            }
+            return stalk.strokedPath(StrokeStyle(lineWidth: box.width * 0.055, lineCap: .round)).union(leaves)
+        }
+    }
+}
+
+/// What is done with either of them.
+struct OverAFire: View {
+    let food: Supply
+
     var body: some View {
         GeometryReader { box in
             let side = min(box.size.width, box.size.height), wide = side * 0.98
             ZStack {
                 Image(systemName: "flame.fill").resizable().scaledToFit().frame(height: side * 0.48).offset(x: -side * 0.13, y: side * 0.33)
-                Haunch().frame(width: wide, height: wide / Haunch.shape).rotationEffect(.degrees(-6)).offset(y: -side * 0.25)
+                Group {
+                    if food == .root { Root(hasCreases: true).frame(width: wide * Root.shape, height: wide).rotationEffect(.degrees(-82)) } else {
+                        Haunch().frame(width: wide, height: wide / Haunch.shape).rotationEffect(.degrees(-6))
+                    }
+                }
+                .offset(y: -side * 0.25)
             }
             .frame(width: box.size.width, height: box.size.height)
         }
     }
 }
 
-/// So many sticks, stones and pieces of meat, drawn and not counted: one for each that is there, and
+/// So many sticks, stones, pieces of meat and roots, drawn and not counted: one for each that is there, and
 /// the outline of one for each that is wanting.
 struct StockRow: View {
     let have: Stock
@@ -463,13 +559,16 @@ struct StockRow: View {
 
     /// What the button has to show for what it uses up. For something that is built from so
     /// many of each, that many places. For a stick on a fire, all the sticks there are to put
-    /// on it, or the one that is missing. For a piece of meat over it, all the pieces there are.
+    /// on it, or the one that is missing. For something to eat over it, or to go into the ground, all that there is of that.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
         case .buildFire, .make: (have, places) = (carried, action.price)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
-        case .roast: (have, places) = (carried, Stock(meat: min(carried.meat, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level: return nil
+        case .roast(_, let food):
+            have = carried
+            places = Supply.allCases.reduce(into: .none) { $0[$1] = $1 == food ? min(carried[$1], PackRules.most) : 0 }
+        case .plant: (have, places) = (carried, Stock(root: min(carried.root, PackRules.most)))
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, .uproot: return nil
         }
     }
 
@@ -508,6 +607,7 @@ private struct SupplyMark: View {
         case .wood: mark(Stick()).frame(width: 7.5, height: 18)
         case .stone: mark(Stone()).frame(width: 14, height: 12)
         case .meat: mark(Haunch()).frame(width: 12.5 * Haunch.shape, height: 12.5)
+        case .root: mark(Root()).frame(width: 17 * Root.shape, height: 17)
         }
     }
 

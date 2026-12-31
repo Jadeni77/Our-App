@@ -44,6 +44,11 @@ public final class SurvivalDriver {
     /// What they are standing at and cannot carry any more of.
     public private(set) var noRoomFor: Supply?
 
+    /// What somebody has planted, as it is now: see `Crop`. All of it each time, as with the fires.
+    var planted: [ForagePoint] = []
+    /// The nearest of those in reach that is not ripe. It is not what they came for, and whoever wants it out all the same has to mean it.
+    private(set) var young: ForagePoint?
+
     /// When each point was last taken, keyed by `ForagePoint.id`. A spring
     /// never gets an entry — see the comment in `take` — so a non-nil entry
     /// here always means "it was taken, and there may be nothing there yet."
@@ -95,12 +100,15 @@ public final class SurvivalDriver {
 
         let place = (x: playerX, z: playerZ), fires = hearths.map(\.fire)
         func isThere(_ point: ForagePoint) -> Bool { !covered.contains(point.id) && ForageField.isThere(point, pickedAt: pickedAt[point.id], under: fires, now: now) }
-        offer = ProximityRules.reachable(from: place, among: points) { isThere($0) && hasRoom(for: $0) }
-        noRoomFor = ProximityRules.reachable(from: place, among: points) { isThere($0) && !hasRoom(for: $0) }?.supply
+        func isReady(_ point: ForagePoint) -> Bool { point.kind != .crop(isRipe: false) }
+        let points = points + planted
+        offer = ProximityRules.reachable(from: place, among: points) { isReady($0) && isThere($0) && hasRoom(for: $0) }
+        young = ProximityRules.reachable(from: place, among: planted) { !isReady($0) && isThere($0) && hasRoom(for: $0) }
+        noRoomFor = ProximityRules.reachable(from: place, among: points) { isReady($0) && isThere($0) && !hasRoom(for: $0) }?.supply
     }
 
     private func hasRoom(for point: ForagePoint) -> Bool {
-        point.supply.map { PackRules.hasRoom(for: $0, beside: belongings.carried) } ?? true
+        PackRules.hasRoom(for: point.stock, beside: belongings.carried)
     }
 
     /// Attempts to pick up `point`. Returns `false`, and changes nothing at
@@ -128,21 +136,21 @@ public final class SurvivalDriver {
     ///   could not be written down is still lying there.
     @discardableResult
     public func take(_ point: ForagePoint, now: Date, keep: (Stock) -> Bool = { _ in true }) -> Bool {
-        guard offer?.id == point.id else { return false }
+        guard offer?.id == point.id || young?.id == point.id else { return false }
 
         // The driver's own record of the point, not the caller's copy —
         // same "do not trust what was handed in" reasoning as the reach
         // check above, aimed at what there is to be had from it instead of
         // its position.
-        guard let known = points.first(where: { $0.id == point.id }) else { return false }
+        guard let known = (points + planted).first(where: { $0.id == point.id }) else { return false }
         guard ForageField.isAvailable(known.kind, pickedAt: pickedAt[known.id], now: now) else { return false }
 
         switch known.gain {
         case .relief(let need, let much):
             state = SurvivalRules.satisfy(state, need, by: much)
-        case .supply(let supply):
-            guard hasRoom(for: known), keep(.one(supply)) else { return false }
-            gain(.one(supply))
+        case .supply:
+            guard hasRoom(for: known), keep(known.stock) else { return false }
+            gain(known.stock)
         }
 
         // A spring is not consumed — `ForageField.isAvailable` returns true
@@ -150,9 +158,19 @@ public final class SurvivalDriver {
         // would be a timestamp nothing ever reads, and worse, a future
         // reader could reasonably take a non-nil `pickedAt` entry to mean
         // "this was exhausted," which is exactly backwards for a spring.
-        if known.kind != .spring {
-            pickedAt[known.id] = now
+        switch known.kind {
+        case .spring: break
+        // Nothing comes up there again by itself.
+        case .crop: planted.removeAll { $0.id == known.id }
+        case .berries, .vine, .loose: pickedAt[known.id] = now
         }
+        return true
+    }
+
+    /// One of those goes into the ground. `false`, and nothing at all has changed, if they have none, or if it could not be written down: `keep` does that.
+    func plant(keep: () -> Bool = { true }) -> Bool {
+        guard belongings.carried.covers(CropRules.price), keep() else { return false }
+        use(CropRules.price)
         return true
     }
 
@@ -177,14 +195,14 @@ public final class SurvivalDriver {
         return true
     }
 
-    /// They roast a piece of it on that fire, and eat it. `false`, and nothing at all has changed, if they have none, if they are not hungry,
+    /// They roast one of those on that fire, and eat it. `false`, and nothing at all has changed, if it is no food, if they have none, if they are not hungry,
     /// if it does not burn, or if it could not be written down that there is one less: `spend` does that.
     @discardableResult
-    public func roast(on fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
-        guard let hearth = hearths.first(where: { $0.fire.id == fire }), !hearth.isOut, MeatRules.isHungry(state),
-              belongings.carried.covers(MeatRules.helping), spend(MeatRules.helping) else { return false }
-        use(MeatRules.helping)
-        state = SurvivalRules.satisfy(state, .food, by: MeatRules.fills)
+    public func roast(_ food: Supply, on fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard RoastRules.foods.contains(food), let hearth = hearths.first(where: { $0.fire.id == fire }), !hearth.isOut, RoastRules.isHungry(state),
+              belongings.carried[food] > 0, spend(.one(food)) else { return false }
+        use(.one(food))
+        state = SurvivalRules.satisfy(state, .food, by: RoastRules.fills(food))
         return true
     }
 

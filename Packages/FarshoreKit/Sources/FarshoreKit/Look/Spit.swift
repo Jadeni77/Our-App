@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// The stick that they roast meat on, peeled and with a point, and the piece that is on it.
+/// The stick that they roast on, peeled and with a point, and the piece of meat that is on it, or the root.
 ///
 /// It goes along y, from the end that they hold it by to its point, and they bite into the side of the meat that its x points to. **They hold it
 /// by the numbers here**, as they do an axe.
@@ -26,9 +26,51 @@ enum Spit {
     /// else, no two sides of it are alike.
     static let pieces: [MeshPack.Mesh] = [[], [bites[0]], bites].map(piece)
     /// Where they bite into it, from the middle of it, and how far round.
-    private static let bites: [(at: SIMD3<Float>, wide: Float)] = [(SIMD3(0.047, 0.030, 0.002), 0.031), (SIMD3(0.046, -0.014, -0.003), 0.034)]
+    private typealias Bite = (at: SIMD3<Float>, wide: Float)
+    private static let bites: [Bite] = [(SIMD3(0.047, 0.030, 0.002), 0.031), (SIMD3(0.046, -0.014, -0.003), 0.034)]
 
-    private static func piece(_ bites: [(at: SIMD3<Float>, wide: Float)]) -> MeshPack.Mesh {
+    /// The same for a root, as it is out of the ground: one of the smaller ones, with the stick through the length of it.
+    static func roots(_ whole: MeshPack.Mesh) -> [MeshPack.Mesh] {
+        var root = whole
+        root.points = whole.points.map { SIMD3($0.x, $0.z, -$0.y) * 0.8 }
+        root.normals = whole.normals.map { SIMD3($0.x, $0.z, -$0.y) }
+        for i in root.extras.indices { root.extras[i].y = 0 }
+        let bites: [Bite] = [(SIMD3(0.041, 0.032, 0.002), 0.036), (SIMD3(0.041, -0.022, -0.003), 0.038)]
+        return [[], [bites[0]], bites].map { bitten(root, $0) }
+    }
+
+    private static func bitten(_ whole: MeshPack.Mesh, _ bites: [Bite]) -> MeshPack.Mesh {
+        guard !bites.isEmpty else { return whole }
+        var mesh = whole
+        for (i, p) in whole.points.enumerated() {
+            let middle = SIMD3(0, p.y, 0), left = left(of: p - middle, from: middle, bites, atan2(p.z, p.x), p.y / half.y)
+            mesh.points[i] = middle + (p - middle) * left
+            mesh.extras[i].y = simd_smoothstep(0, 0.12, 1 - left)
+        }
+        // Where there is none of its skin left it faces as the sides round every corner do on average.
+        var ways: [SIMD3<Float>: SIMD3<Float>] = [:]
+        for n in stride(from: 0, to: mesh.indices.count - 2, by: 3) {
+            let corners = (0..<3).map { mesh.points[Int(mesh.indices[n + $0])] }, way = simd_cross(corners[1] - corners[0], corners[2] - corners[0])
+            for corner in corners { ways[corner, default: .zero] += way }
+        }
+        for i in mesh.points.indices where mesh.extras[i].y > 0 { ways[mesh.points[i]].map { if simd_length($0) > 1e-9 { mesh.normals[i] = simd_normalize($0) } } }
+        return mesh
+    }
+
+    /// How much there is left of it that way out from its middle, 0 to 1.
+    /// - Parameters:
+    ///   - angle: which way that is round the stick, and `up` how far up it: no two teeth are alike.
+    private static func left(of whole: SIMD3<Float>, from middle: SIMD3<Float>, _ bites: [Bite], _ angle: Float, _ up: Float) -> Float {
+        var left: Float = 1
+        for (n, bite) in bites.enumerated() {
+            let to = bite.at - middle, teeth = 1 + 0.05 * sin(angle * 11 + up * 14 + Float(n)), long = max(simd_length_squared(whole), 1e-8)
+            let along = simd_dot(to, whole) / long, off = (bite.wide * teeth) * (bite.wide * teeth) - simd_length_squared(to - whole * along)
+            if off > 0, along > 0 { left = min(left, max(along - (off / long).squareRoot(), 0.12)) }
+        }
+        return left
+    }
+
+    private static func piece(_ bites: [Bite]) -> MeshPack.Mesh {
         let rows = 23, columns = 33
         var mesh = MeshPack.Mesh()
         for row in 0..<rows {
@@ -42,13 +84,7 @@ enum Spit {
                 let size = round * lump * (0.92 - 0.14 * up)
                 let middle = SIMD3(0.005 * sin(up * 2.4), up * half.y, 0), whole = SIMD3(way.x * half.x * size, up * half.y * 0.05 * way.x, way.y * half.z * size)
                 // As far out from there as there is anything left of it.
-                var left: Float = 1
-                for (n, bite) in bites.enumerated() {
-                    let to = bite.at - middle, teeth = 1 + 0.05 * sin(angle * 11 + up * 14 + Float(n)), long = max(simd_length_squared(whole), 1e-8)
-                    let along = simd_dot(to, whole) / long, off = (bite.wide * teeth) * (bite.wide * teeth) - simd_length_squared(to - whole * along)
-                    if off > 0, along > 0 { left = min(left, max(along - (off / long).squareRoot(), 0.12)) }
-                }
-                let inside = simd_smoothstep(0, 0.12, 1 - left)
+                let left = left(of: whole, from: middle, bites, angle, up), inside = simd_smoothstep(0, 0.12, 1 - left)
                 mesh.points.append(middle + whole * left)
                 mesh.normals.append(simd_normalize(SIMD3(way.x * round, up, way.y * round) + SIMD3(0, up * 0.01, 0)))
                 mesh.uvs.append(SIMD2(Float(k) / Float(columns - 1), up * 0.5 + 0.5))

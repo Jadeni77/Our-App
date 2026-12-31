@@ -14,10 +14,12 @@ final class Props {
     let pack: MeshPack
     let leaves: SCNMaterialProperty
     let pictures: SCNMaterialProperty
+    private let vines: SCNMaterialProperty
     let noise: SCNMaterialProperty
     let ripples: SCNMaterialProperty
     private let wood: (colors: SCNMaterialProperty, shapes: SCNMaterialProperty)
     private let stone: (colors: SCNMaterialProperty, shapes: SCNMaterialProperty)
+    private let skin: (colors: SCNMaterialProperty, shapes: SCNMaterialProperty)
     private let seaLevel: Float
     /// Whatever the wind moves and distance fades. Kept here so that whoever
     /// asks for a material does not also have to remember to feed it.
@@ -31,8 +33,10 @@ final class Props {
         }
         leaves = sheets("plants-leaves", "png", 6, true)
         pictures = sheets("plants-far", "png", 4, true)
+        vines = sheets("crop-leaves", "png", 2, true)
         wood = (sheets("wood", "jpg", 8, true), sheets("wood-n", "jpg", 8, false))
         stone = (sheets("stone", "jpg", 3, true), sheets("stone-n", "jpg", 3, false))
+        skin = (Textures.property(Textures.color("root", in: bundle)), Textures.property(Textures.data("root-n", in: bundle)))
         noise = Textures.property(Textures.data("noise", "png", in: bundle))
         ripples = Textures.property(Textures.data("ripples", "png", in: bundle))
         seaLevel = Float(terrain.definition.seaLevel)
@@ -56,6 +60,9 @@ final class Props {
         material.setValue(sheets, forKey: "leafSheets")
         return alive(material, reach)
     }
+
+    /// A sweet potato, above the ground: see `Vines`.
+    func vines(reach: SIMD4<Float>) -> SCNMaterial { leafy(vines, shape: Shaders.vineShape, surface: Shaders.wholeLeaves, reach: reach) }
 
     /// Wood and stone that comes and goes with distance.
     ///
@@ -104,6 +111,17 @@ final class Props {
     func roast() -> SCNMaterial {
         let material = IslandLook.outdoors(surface: Shaders.roast, geometry: Shaders.carriedShape)
         material.lightingModel = .physicallyBased
+        material.setValue(noise, forKey: "roastNoise")
+        for key in ["roastLook", "personSun"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: key) }
+        return material
+    }
+
+    /// The root of a sweet potato, as it is out of the ground. How done it is has to be said as well.
+    func root() -> SCNMaterial {
+        let material = IslandLook.outdoors(surface: Shaders.baked, geometry: Shaders.carriedShape)
+        material.lightingModel = .physicallyBased
+        material.setValue(skin.colors, forKey: "bakedColors")
+        material.setValue(skin.shapes, forKey: "bakedShapes")
         material.setValue(noise, forKey: "roastNoise")
         for key in ["roastLook", "personSun"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: key) }
         return material

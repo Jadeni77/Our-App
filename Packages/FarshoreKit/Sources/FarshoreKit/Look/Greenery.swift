@@ -98,8 +98,8 @@ final class Greenery: Grounded {
     /// Everything here that fades with distance.
     var materials: [SCNMaterial] { [leaves, undergrowthLeaves, pictures, wood, stone] + meadow.materials }
 
-    /// - Parameter lawns: the middle of every place where hares keep the grass short.
-    init(things: [IslandThing], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
+    /// - Parameter lawns: the middle of every place where the grass is short, and how far round that.
+    init(things: [IslandThing], springs: [SIMD2<Float>] = [], lawns: [SIMD3<Float>] = [], terrain: Terrain, props: Props, in bundle: Bundle) {
         self.terrain = terrain
         rooted = Dictionary(grouping: things.map { SIMD2($0.x, $0.z) }) { terrain.cell(atX: $0.x, z: $0.y) }
         outlines = props.pack.entries
@@ -398,9 +398,9 @@ final class Meadow: Grounded {
     private static let beyond = SIMD4<Float>(0.60, 38, 0.44, 10.5)
     private static let flowers = SIMD4<Float>(0.62, 24, 0.34, 0)
 
-    init(terrain: Terrain, springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], props: Props, in bundle: Bundle) {
+    init(terrain: Terrain, springs: [SIMD2<Float>] = [], lawns: [SIMD3<Float>] = [], props: Props, in bundle: Bundle) {
         self.springs = springs
-        self.lawns = lawns.map { SIMD3($0.x, $0.y, Float(HareRules.wide)) }
+        self.lawns = lawns
         self.terrain = terrain
         bare = BareGround(for: terrain)
         let heights = SCNMaterialProperty(contents: Textures.heights(of: terrain.field) as Any)

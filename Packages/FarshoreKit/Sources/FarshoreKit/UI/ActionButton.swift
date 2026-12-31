@@ -107,7 +107,10 @@ struct ActionButton: View {
         // Nobody who is about to make an axe has to be told of a fire that they have too little for.
         if offer.tap != nil, !carried.covers(held.price) { return nil }
         if offer.tap != nil { return ("farshore.action.\(held.name).hold", isDown || reply == .hold) }
-        return isDown ? ("farshore.action.hold", true) : nil
+        if isDown { return ("farshore.action.hold", true) }
+        // Why it takes more than a tap.
+        if case .uproot = held { return ("farshore.unripe", false) }
+        return nil
     }
 }
 
@@ -142,6 +145,7 @@ extension ContextualAction {
             switch point.action {
             case .drink: return "drink"
             case .eat: return "eat"
+            case .pullUp: return "pullUp"
             case .pickUp(.wood): return "stick"
             case .pickUp: return "stone"
             }
@@ -169,6 +173,8 @@ extension ContextualAction {
         case .getUp: return "getUp"
         case .dig: return "dig"
         case .level: return "level"
+        case .plant: return "plant"
+        case .uproot: return "pullUp"
         }
     }
 }
@@ -342,6 +348,7 @@ struct ActionGlyph: View {
             switch point.action {
             case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
             case .eat: Berries()
+            case .pullUp: RootWithLeaves()
             case .pickUp(.wood): Stick().aspectRatio(0.42, contentMode: .fit).rotationEffect(.degrees(38))
             case .pickUp: Stone(hasEdge: true).aspectRatio(1.18, contentMode: .fit)
             }
@@ -350,7 +357,7 @@ struct ActionGlyph: View {
         case .takeMeat: Haunch().aspectRatio(Haunch.shape, contentMode: .fit).scaleEffect(1.14).rotationEffect(.degrees(32))
         case .takeWhole(.crab): CrabAbove().aspectRatio(CrabAbove.shape, contentMode: .fit)
         case .takeWhole(.hare): Image(systemName: "hare.fill").resizable().scaledToFit()
-        case .roast: HaunchOverAFire()
+        case .roast(_, let food): OverAFire(food: food)
         case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
         case .buildFire: Campfire()
         case .putOut(_, let isOut):
@@ -360,6 +367,8 @@ struct ActionGlyph: View {
         case .make(.spear): SpearAcross()
         case .make(.spade), .dig: SpadeAcross()
         case .level: SpadeOnALine()
+        case .plant: RootInTheEarth()
+        case .uproot: RootWithLeaves()
         case .cutDown: FallingTree()
         case .stop: Image(systemName: "xmark").resizable().fontWeight(.semibold).scaledToFit().scaleEffect(0.72)
         case .lift: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).rotationEffect(.degrees(-22))

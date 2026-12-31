@@ -116,7 +116,7 @@ public enum LogRules {
             guard stand(at: log, from: player, reaching: arm, on: terrain, among: obstacles) != nil else { return false }
             return near.allSatisfy { point in
                 let at = SIMD2(point.x, point.z)
-                return simd_distance(log.nearest(to: at), at) > point.edge + thick
+                return simd_distance(log.nearest(to: at), at) > point.ground + thick
             }
         }
         // As a heading, what is to the right is less.

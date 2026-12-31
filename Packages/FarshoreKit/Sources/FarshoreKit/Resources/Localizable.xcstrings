@@ -183,11 +183,32 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "撿起野兔" } }
       }
     },
+    "farshore.action.pullUp" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pull up sweet potato" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拔红薯" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拔番薯" } }
+      }
+    },
+    "farshore.action.pullUp.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to pull one up" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拔红薯" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拔番薯" } }
+      }
+    },
+    "farshore.action.plant" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Plant sweet potato" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "种红薯" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "種番薯" } }
+      }
+    },
     "farshore.action.roast" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Roast and eat" } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "烤肉吃" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "烤肉吃" } }
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "烤着吃" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "烤著吃" } }
       }
     },
     "farshore.action.throwSpear" : {
@@ -330,6 +351,20 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "肉：%1$lld/%2$lld" } }
       }
     },
+    "farshore.pack.sweetpotato" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sweet potatoes: %lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "红薯：%lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "番薯：%lld" } }
+      }
+    },
+    "farshore.pack.sweetpotato.of" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sweet potatoes: %1$lld of %2$lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "红薯：%1$lld/%2$lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "番薯：%1$lld/%2$lld" } }
+      }
+    },
     "farshore.pack.axe" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Axe" } },
@@ -412,6 +447,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You get 4 pieces of meat from a deer, 2 from a hare and 1 from a crab. When you're hungry, roast a piece at a burning fire." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "一头鹿能取 4 块肉，一只野兔 2 块，一只螃蟹 1 块。\n饿了的时候，在燃烧的火堆旁烤一块吃。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "一頭鹿能取 4 塊肉，一隻野兔 2 塊，一隻螃蟹 1 塊。\n餓了的時候，在燃燒的火堆旁烤一塊吃。" } }
+      }
+    },
+    "farshore.need.root.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When you're hungry, you can roast a sweet potato at a burning fire. Plant one in dug earth, and after a day and a half in real time you can pull up three." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "饿了的时候，可以在燃烧的火堆旁烤红薯吃。也可以种在挖开的土里，现实时间过一天半，就能收三个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "餓了的時候，可以在燃燒的火堆旁烤番薯吃。也可以種在挖開的土裡，現實時間過一天半，就能收三個。" } }
       }
     },
     "farshore.need.shelter.first" : {
@@ -1058,6 +1100,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "一頭鹿能取 4 塊肉，一隻野兔 2 塊，一隻螃蟹 1 塊，最多帶 8 塊。餓了的時候，在燃燒的火堆旁點一下按鈕就能烤一塊吃，比漿果更能填飽肚子。" } }
       }
     },
+    "farshore.guide.root" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sweet potatoes grow wild on open ground. Look for heart-shaped leaves low on the ground and tap the button to pull one up. When you're hungry, roast it at a burning fire. To grow your own, level some ground with a spade and plant one there. It takes a day and a half in real time, also while you're not playing, and then you can pull up three." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "开阔的地方长着野生的红薯，藤蔓贴着地面，叶子是心形的。走到旁边点一下按钮就能拔起来。饿了的时候，可以在燃烧的火堆旁烤着吃。想自己种，就用铲子平整一块地，把红薯种下去。现实时间过一天半，不玩的时候也在长，到时候能收三个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "開闊的地方長著野生的番薯，藤蔓貼著地面，葉子是心形的。走到旁邊點一下按鈕就能拔起來。餓了的時候，可以在燃燒的火堆旁烤著吃。想自己種，就用鏟子平整一塊地，把番薯種下去。現實時間過一天半，不玩的時候也在長，到時候能收三個。" } }
+      }
+    },
     "farshore.guide.logs" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "A tree you cut down turns into logs. You can carry one at a time. On a fire, a log burns as long as 5 sticks." } },
@@ -1126,6 +1175,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按" } }
+      }
+    },
+    "farshore.unripe" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not ready yet" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "还没长好" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "還沒長好" } }
       }
     },
     "farshore.moment.first" : {

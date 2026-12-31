@@ -43,8 +43,8 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
-        .make(.axe), .make(.spear), .make(.spade), .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID()), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
-        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp, .dig, .level
+        .make(.axe), .make(.spear), .make(.spade), .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID(), .meat), .roast(UUID(), .root), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .vine)), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
+        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp, .dig, .level, .plant, .uproot(ForagePoint(id: -1, x: 0, z: 0, kind: .crop(isRipe: false)))
     ]
 
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {

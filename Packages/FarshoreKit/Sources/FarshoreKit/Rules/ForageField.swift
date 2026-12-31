@@ -4,6 +4,10 @@ import Foundation
 public struct ForagePoint: Hashable, Sendable {
     public enum Kind: Sendable, Hashable {
         case berries, spring
+        /// A sweet potato that has come up by itself, with one root on it.
+        case vine
+        /// One that somebody has planted: see `Crop`.
+        case crop(isRipe: Bool)
         /// Lying about, to be picked up and carried off.
         case loose(Supply)
     }
@@ -35,8 +39,15 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return .relief(.food, 0.18)
         case .spring: return .relief(.water, 0.6)
+        case .vine, .crop: return .supply(.root)
         case .loose(let supply): return .supply(supply)
         }
+    }
+
+    /// All that they carry away from there.
+    public var stock: Stock {
+        if case .crop(isRipe: true) = kind { return Stock(root: CropRules.yield) }
+        return supply.map(Stock.one) ?? .none
     }
 
     /// What it is one of, if it is something to carry.
@@ -51,27 +62,40 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return .eat
         case .spring: return .drink
+        case .vine, .crop: return .pullUp
         case .loose(let supply): return .pickUp(supply)
         }
     }
 
     /// Whether a fire that was there would be on top of it: in the bush the berries
-    /// grow on, with its stones in the wet, or over what lies there.
+    /// grow on, with its stones in the wet or on the vines, or over what lies there.
     func isUnder(fireAtX x: Double, z: Double) -> Bool {
         switch kind {
         case .berries: return FireKit.covers(ForageField.bush(for: self), x: x, z: z)
         case .spring: return hypot(x - self.x, z - self.z) < FireKit.radius + ForageField.bank
+        case .vine, .crop: return hypot(x - self.x, z - self.z) < FireKit.radius + 0.5
         case .loose(let supply): return hypot(x - self.x, z - self.z) < FireKit.radius + (supply == .wood ? 1.0 : 0.25)
         }
     }
 
-    /// How far from the middle of it their hands go to it: to the leaves of a bush, and to the
-    /// water of a spring.
+    /// How far from the middle of it their hands go to it: to the leaves of a bush, to the
+    /// water of a spring, and to where the vines come out of the ground.
     var edge: Double {
         switch kind {
         case .berries: return ForageField.bush(for: self).spread
         case .spring: return ForageField.pool
+        case .vine, .crop: return 0.05
         case .loose: return 0.15
+        }
+    }
+
+    /// How far round the middle of it nobody digs, and nobody puts anything on it.
+    var ground: Double {
+        switch kind {
+        case .berries, .spring, .loose: return edge
+        case .vine: return 0.35
+        // And the earth that is heaped up round it.
+        case .crop: return 0.45
         }
     }
 
@@ -80,13 +104,20 @@ public struct ForagePoint: Hashable, Sendable {
         switch kind {
         case .berries: return Errand.Reach(into: 0.12, above: 0.6)
         case .spring: return Errand.Reach(into: 0.22, above: 0.05)
+        // Where its stalks come out of the ground. How high up those their hands are is up to `Pulling`.
+        case .vine, .crop: return Errand.Reach(into: edge, above: 0)
         case .loose: return nil
         }
     }
 
     /// Whether a fire can be laid on it. Whatever only lies about makes way, like all that
     /// grows, and is there again when the fire is gone. What somebody lives on does not.
-    var makesWay: Bool { supply != nil }
+    var makesWay: Bool {
+        switch kind {
+        case .berries, .spring, .vine, .crop: return false
+        case .loose: return true
+        }
+    }
 }
 
 /// What tapping `ActionButton` does, in words a player reads rather than a
@@ -94,7 +125,7 @@ public struct ForagePoint: Hashable, Sendable {
 /// mapping from `ForagePoint.kind` to a verb is one switch statement a test
 /// can pin, instead of a string literal copied wherever a label is drawn.
 public enum ForageAction: Sendable, Equatable {
-    case drink, eat, pickUp(Supply)
+    case drink, eat, pullUp, pickUp(Supply)
 }
 
 /// Something lying about, and how it lies there.
@@ -132,6 +163,7 @@ public enum ForageField {
 
         static let berries = Liking(kind: .berries, slope: 0.45, above: 1.0, room: 0.9, first: 7, within: 12...46)
         static let springs = Liking(kind: .spring, slope: 0.13, above: 2.2, room: 2.1, first: 1, within: 26...60)
+        static let vines = Liking(kind: .vine, slope: 0.32, above: 1.6, room: 1.6, first: 2, within: 20...62)
     }
 
     /// No two closer than this, or one press of the button is about to be
@@ -155,10 +187,15 @@ public enum ForageField {
     /// stop being one (see `ForagePoint.gain`).
     public static let berriesPerIsland = 40
     public static let springsPerIsland = 6
+    /// A root is a meal, or the beginning of a field. For meals alone there are too few of them.
+    public static let vinesPerIsland = 9
 
     /// Metres from the middle of a spring to the edge of its water, and to where the
     /// ground round it is dry again.
     static let pool = 1.12, bank = pool * 1.36
+
+    /// Metres round a sweet potato in which the grass is short. That is higher than its leaves.
+    static let lawn = 2.0
 
     /// Fixed forever, by construction rather than by discipline. This value
     /// has no meaning of its own — any 64-bit constant would do exactly as
@@ -166,6 +203,27 @@ public enum ForageField {
     /// every island that has ever been played on, which is the one thing this
     /// whole file exists to prevent (see the type's doc comment).
     private static let seed: UInt64 = 0xFA25_0FEE_D5EE_D000
+    /// The same goes for this one.
+    private static let wildSeed: UInt64 = 0x0B0A_7A7A_5000_073B
+
+    /// All that there is to be had on an island, in the order in which it is numbered: what feeds somebody, what lies about, and what grows wild.
+    static func everything(in terrain: Terrain, among things: [IslandThing]) -> (food: [ForagePoint], loose: [Loose], wild: [ForagePoint]) {
+        let solid = Obstacles(things.map(\.obstacle)), food = points(in: terrain, clearOf: solid), loose = loose(among: things, besides: food)
+        return (food, loose, wild(in: terrain, clearOf: solid, among: things, besides: food + loose.map(\.point)))
+    }
+
+    /// Where sweet potatoes grow by themselves: with room for their vines, and a long way from one another.
+    ///
+    /// **They came to the island after everything else**, and have dice of their own. All of that stays where it was.
+    private static func wild(in terrain: Terrain, clearOf obstacles: Obstacles, among things: [IslandThing], besides others: [ForagePoint]) -> [ForagePoint] {
+        var random = SeededRandom(seed: wildSeed &+ UInt64(terrain.field.width)), result = others
+        append(.vines, vinesPerIsland, in: terrain, clearOf: obstacles, using: &random, into: &result) { spot, all in
+            all[others.count...].allSatisfy { hypot($0.x - spot.x, $0.z - spot.y) > apart }
+                && things.allSatisfy { hypot($0.x - spot.x, $0.z - spot.y) > 1.2 }
+        }
+        return Array(result[others.count...])
+    }
+    private static let apart = 36.0
 
     /// Everything there is to eat and drink on an island, given what else is
     /// standing on it.
@@ -193,7 +251,8 @@ public enum ForageField {
     }
 
     private static func append(_ liking: Liking, _ count: Int, in terrain: Terrain, clearOf obstacles: Obstacles,
-                               using random: inout SeededRandom, into result: inout [ForagePoint]) {
+                               using random: inout SeededRandom, into result: inout [ForagePoint],
+                               where isGood: (SIMD2<Double>, [ForagePoint]) -> Bool = { _, _ in true }) {
         var placed = 0, attempts = 0, close = 0
         // Bounded so a pathological island cannot hang the loop. Falling short
         // is survivable; spinning forever is not.
@@ -202,7 +261,7 @@ public enum ForageField {
             // Near the landing if there is anywhere near it to be.
             let isNear = placed < liking.first && close < liking.first * 300
             if isNear { close += 1 }
-            guard let spot = spot(for: liking, near: isNear, in: terrain, clearOf: obstacles, besides: result, using: &random) else { continue }
+            guard let spot = spot(for: liking, near: isNear, in: terrain, clearOf: obstacles, besides: result, using: &random), isGood(spot, result) else { continue }
             result.append(ForagePoint(id: result.count, x: spot.x, z: spot.y, kind: liking.kind))
             placed += 1
         }
