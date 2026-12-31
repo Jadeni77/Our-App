@@ -88,4 +88,10 @@ struct CrumbsTests {
         }
         #expect(least > 0.3, "\(least)")
     }
+
+    /// And they are about as light as what they lie on: all in all they face up, as that does.
+    @Test func theyAreAsLightAsTheGround() {
+        let normals = Self.crumbs(0, Self.dug()).mesh.normals, up = normals.reduce(0) { $0 + $1.y } / Float(normals.count)
+        #expect(up > 0.15, "\(up)")
+    }
 }

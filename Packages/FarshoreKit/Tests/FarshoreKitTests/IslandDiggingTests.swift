@@ -211,12 +211,18 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(sinking.allSatisfy { (0.1...0.2).contains(Double($0) * one.isle.pace) }, "pictures until it is gone: \(sinking)")
     }
 
-    /// From every place they stand at for it they face the middle of what they dig there, and reach all of it with the blade.
+    /// From every place they stand at for it they face the middle of what they dig there, and reach all of it with the blade. **They do not turn before
+    /// the earth is off it**, not even when the next stroke is somewhere else: it would be dragged through the ground, and the earth would go anywhere.
     @Test func theyFaceWhatTheyDig() throws {
         let one = try worker(slope: 0.18...0.3)
         one.engine.ask(.level)
-        var worst = (turn: 0.0, off: 0.0), next: Dig.Stroke?
+        var worst = (turn: 0.0, off: 0.0, slip: 0.0, round: 0.0), next: Dig.Stroke?, isIn: SIMD3<Double>?, way = 0.0
         try one.work { _ in
+            // It goes on to the next spot once it is out of there. In the ground it stays where it is.
+            if let isIn { worst.slip = max(worst.slip, simd_distance(isIn, one.blade)) }
+            isIn = one.player.heard.hasStruck ? one.blade : nil
+            if one.player.heard.hasStruck { way = one.player.facing }
+            if let load = one.spadework.loads.last, !load.isInTheAir, load.down == 0 { worst.round = max(worst.round, abs(one.player.facing - way)) }
             if one.player.heard.hasStruck, let into = next?.into {
                 worst.turn = max(worst.turn, abs(remainder(one.off(into).turn - DiggingRules.aside, 2 * .pi)))
                 worst.off = max(worst.off, simd_distance(SIMD2(one.blade.x, one.blade.z), into))
@@ -224,6 +230,7 @@ struct IslandDiggingTests: DrivesAnIsland {
             next = one.player.errands.first?.digs?.next
         }
         #expect(worst.turn < 0.4 && worst.off < 0.3, "\(worst)")
+        #expect(worst.slip < 0.06 && worst.round < 0.05, "\(worst)")
     }
 
     /// Down a slope it falls farther, and the last of it is still on its way into the heap as the blade goes in again. Then there are two of them to be seen.
@@ -426,6 +433,56 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(try one.written() == one.ground.earth)
     }
 
+    // MARK: - What keeps its ground
+
+    /// Of all that is dug or filled up in that plan, how near to a spot it comes. Nothing at all is as far off as can be.
+    private func nearest(_ dig: Dig, to spot: SIMD2<Double>) -> Double {
+        dig.points.filter { $0.heights.last != $0.heights.first }.map { simd_distance($0.at, spot) }.min() ?? .infinity
+    }
+
+    /// **A berry bush and a spring keep the ground that they have.** Anybody can walk there, so they are in nobody's way otherwise.
+    @Test(arguments: [true, false]) func aBushAndASpringAreNotDugUp(isASpring: Bool) throws {
+        let one = try worker()
+        var asked = 0, worst = (off: Double.infinity, what: "")
+        for thing in one.engine.forage where !thing.makesWay && (thing.kind == .spring) == isASpring {
+            let edge = isASpring ? ForageField.bank : thing.edge, spot = SIMD2(thing.x, thing.z)
+            for n in 0..<8 where asked < 6 {
+                // It is right where the hole would be, or not much more than a step away.
+                let way = Double(n) * .pi / 4, at = spot - SIMD2(sin(way), cos(way)) * (DiggingRules.ahead + edge * 0.5)
+                guard one.engine.obstacles.isClear(x: at.x, z: at.y, radius: 0.5) else { continue }
+                one.stand(at: at, way - DiggingRules.aside)
+                one.engine.ask(n % 2 == 0 ? .dig : .level)
+                for _ in 0..<2 { one.isle.frame() }
+                guard let dig = one.player.errands.first?.digs?.all else { continue }
+                asked += 1
+                let off = nearest(dig, to: spot) - edge
+                if off < worst.off { worst = (off, "\(off) m from the edge of the one at \(spot), from \(at)") }
+            }
+        }
+        #expect(asked == 6 && worst.off > 0.1, "\(asked) times, \(worst.what)")
+    }
+
+    /// And nobody digs up the floor that they sleep on.
+    @Test func whatIsUnderTheRoofIsNotDugUp() throws {
+        let site = try done(tools: Set(Tool.allCases)), engine = site.engine
+        var asked = 0, worst = (under: 0, what: "")
+        for (x, z) in [(0, 1.0), (0.5, 0.9), (-0.5, 0.9), (0, 1.4), (1.9, -0.4), (-1.9, -0.4), (1.7, 0.6), (-1.7, 0.6)] {
+            for what in [IslandEngine.Request.dig, .level] {
+                try site.stand(at: x, z)
+                engine.ask(what)
+                for _ in 0..<2 { site.isle.frame() }
+                guard let dig = engine.player.errands.first?.digs?.all else { continue }
+                asked += 1
+                let under = dig.points.filter { point in
+                    let own = site.bare.own(point.at)
+                    return point.heights.last != point.heights.first && abs(own.x) < 1 && own.y < 0 && own.y > -1.2
+                }.count
+                if under > worst.under { worst = (under, "\(under) spots under the roof, as they \(what) at \(x), \(z)") }
+            }
+        }
+        #expect(asked > 2 && worst.under == 0, "\(asked) times, \(worst.what)")
+    }
+
     // MARK: - When they can
 
     /// They need the spade for it, both hands, and to stand still, and there has to be ground that can be dug.
@@ -445,6 +502,7 @@ struct IslandDiggingTests: DrivesAnIsland {
         await landed()
         #expect(one.heard.last.aim == .none, "both hands are at the spade")
         #expect(one.heard.last.offer == Offer(tap: .stop) && one.heard.last.spade == .nothing)
+        #expect(one.heard.last.offer(beside: .stop) == Offer(tap: .stop) && one.heard.last.offer(beside: .dig) == .nothing && one.heard.last.offer(beside: .level) == .nothing)
         try one.work()
         one.isle.wait(0.3) { false }
         await landed()
@@ -480,8 +538,14 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(one.engine.spade.offer.tap == .dig)
         for (turn, tap) in [(Double.pi, nil), (0, ContextualAction.dig)] {
             one.look(there.facing + turn)
-            one.isle.wait(1.2) { false }
-            #expect(one.engine.spade.offer.tap == tap, "\(turn)")
+            // While the view comes round as well, and not only when it would be asked again anyway.
+            var late = 0
+            for _ in 0..<30 {
+                one.isle.frame()
+                let sight = one.engine.camera.simdWorldFront, isThere = isAHole(one.isle.place, Double(atan2(sight.x, sight.z)))
+                if (one.engine.spade.offer.tap == .dig) != isThere { late += 1 }
+            }
+            #expect(one.engine.spade.offer.tap == tap && late < 4, "\(turn): \(late) pictures late")
         }
     }
 
@@ -492,8 +556,44 @@ struct IslandDiggingTests: DrivesAnIsland {
         #expect(one.engine.spade.offer.hold == .level && one.engine.spade.notLevelled == nil)
         let before = one.ground, dig = try DiggingRules.level(round: one.isle.place, facing: 0, on: before, among: .none) { _, _ in .grass }.get()
         one.engine.reshape(to: dig.earth(before.earth, after: dig.strokes.count))
+        // Not in every picture: it takes some working out.
+        one.isle.frame()
+        #expect(one.engine.spade.notLevelled == nil)
         one.isle.wait(0.7) { false }
         #expect(one.engine.spade.notLevelled == .already)
+    }
+
+    /// As long as a load is in the air there is nothing to be had: how the ground will be is not there to be seen yet.
+    @Test func untilAllOfItIsDownThereIsNothingToBeHad() throws {
+        let one = try worker()
+        one.engine.ask(.dig)
+        try one.work(until: 2)
+        try #require(one.isle.wait(2) { one.spadework.loads.last?.isInTheAir == true } != nil)
+        // They walk off, and think better of it at once.
+        one.engine.write { $0.input = SIMD2(0, 1) }
+        for _ in 0..<2 { one.isle.frame() }
+        one.engine.write { $0.input = .zero }
+        var pictures = 0
+        while one.spadework.isAtWork, pictures < 90 {
+            one.isle.frame()
+            if one.spadework.isAtWork { #expect(one.engine.spade.offer == .nothing, "after \(pictures) pictures") }
+            pictures += 1
+        }
+        #expect(pictures > 8)
+        one.isle.wait(1) { false }
+        #expect(one.engine.spade.offer != .nothing)
+    }
+
+    /// Nor with a log on their shoulder.
+    @Test func withALogTheyDoNotDig() throws {
+        let site = try site(built: 0, lying: 1, tools: Set(Tool.allCases)), engine = site.engine
+        #expect(engine.spade.offer != .nothing)
+        try site.lift(0)
+        try site.walk(to: 0, 1.9)
+        #expect(engine.player.isHauling && engine.spade.offer == .nothing)
+        engine.ask(.dig)
+        for _ in 0..<3 { site.isle.frame() }
+        #expect(!engine.player.isDigging)
     }
 
     /// Without one there is nothing to be asked for, and nothing comes of it.
@@ -567,6 +667,25 @@ struct IslandDiggingTests: DrivesAnIsland {
         await landed()
         #expect(hits > 2 && noises == (0..<hits).flatMap { _ in [.dig(isSand: isSand), .earth(isSand: isSand)] }, "\(noises)")
         #expect(one.heard.last.digs - felt == hits)
+    }
+
+    /// **Deer hear a spade**, and look up to see what that was. Those that are farther off go on grazing.
+    @Test func whoeverDigsIsHeard() throws {
+        let one = try worker(), terrain = one.ground
+        /// On dry land, so far from there.
+        func off(_ away: Double) throws -> SIMD2<Double> {
+            let spots = (0..<24).map { Double($0) * .pi / 12 }.map { one.place + SIMD2(sin($0), cos($0)) * away }
+            return try #require(spots.first { terrain.height(atX: $0.x, z: $0.y) > terrain.definition.seaLevel + 1 })
+        }
+        let places = [try off(20), try off(45)]
+        one.engine.fauna.pose(places.enumerated().map { Deer(id: $0, kind: .doe, herd: $0, place: $1, heading: 0, doing: .grazes(1e6)) })
+        func looks(_ n: Int) -> Bool { if case .looks = one.engine.fauna.life.deer[n].doing { true } else { false } }
+        one.isle.wait(1) { false }
+        #expect(!looks(0) && !looks(1))
+        one.engine.ask(.dig)
+        try one.work(until: 1)
+        one.isle.frame()
+        #expect(looks(0) && !looks(1), "\(one.engine.fauna.life.deer.map(\.doing))")
     }
 
     // MARK: - Kept

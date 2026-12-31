@@ -35,10 +35,11 @@ struct IslandSleepTests: DrivesAnIsland {
 
     /// **The sun is low, they lie down in it, the hours go by, and when it gets light they get up in front of it.**
     @Test func aNightGoesByInAMoment() async throws {
-        let heard = Heard(), site = try done(heard: heard), engine = site.engine, isle = site.isle
+        let heard = Heard(), site = try done(tools: Set(Tool.allCases), heard: heard), engine = site.engine, isle = site.isle
         await landed()
         #expect(heard.last.offer.tap == .sleep(try id(site)) && heard.last.awake == nil && !heard.last.isAsleep, "\(heard.last.offer), \(String(describing: heard.last.awake))")
         try fallAsleep(site)
+        #expect(engine.spade.offer == .nothing, "nobody digs in their sleep")
         #expect(simd_distance(site.bare.own(isle.place), IslandEngine.bed) < 1e-6 && engine.player.facing == site.place.yaw)
         let after = try getUp(site)
         #expect((6...16).contains(after), "it takes \(after) s")

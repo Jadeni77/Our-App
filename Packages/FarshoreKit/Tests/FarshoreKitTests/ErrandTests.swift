@@ -440,6 +440,74 @@ struct ErrandTests {
         #expect(someone.go(1, input: SIMD2(1, 0)).isEmpty)
     }
 
+    // MARK: - Digging
+
+    /// Somebody with a spade who has been asked for two strokes, one from where they stand and then one from so far off there. They face
+    /// both of them as they do on the island, and the earth goes on beyond.
+    private func digger(_ who: Person.Who = .woman, then off: SIMD2<Double> = SIMD2(0, 3), on terrain: Terrain = Ground.flat()) throws -> (someone: Someone, dig: Dig) {
+        let someone = try Someone(who, on: terrain), person = try #require(someone.player.person), island = try #require(Handy.island)
+        let harness = try #require(Harness(island, on: person, in: .module)), way = SIMD2(sin(DiggingRules.aside), cos(DiggingRules.aside))
+        harness.show(.none, tools: [.spade])
+        person.harness = harness
+        let dig = Dig(strokes: [SIMD2.zero, off].map { Someone.start + $0 }.map {
+            Dig.Stroke(stand: $0, into: $0 + way * DiggingRules.ahead, onto: $0 + way * (DiggingRules.ahead + DiggingRules.beyond))
+        }, points: [])
+        someone.player.see(to: .digging(dig))
+        return (someone, dig)
+    }
+
+    /// **At the next place they begin anew.** Wherever it was that they have dug before, they do not reach back for it.
+    @Test(arguments: Person.Who.allCases) func atTheNextPlaceTheyBeginAnew(who: Person.Who) throws {
+        /// Where the blade is in their own space, as it goes in there and in every picture before that, the last one first.
+        func blades(_ off: SIMD2<Double>) throws -> [SIMD3<Float>] {
+            let (someone, dig) = try digger(who, then: off), player = someone.player, person = try #require(player.person), spade = try #require(person.harness).spade
+            var blades: [SIMD3<Float>] = [], hits = 0
+            for _ in 0..<600 where hits < 2 {
+                someone.go(Someone.frame)
+                blades.append(person.node.simdConvertPosition(simd_make_float3(spade.simdWorldTransform * SIMD4(Spade.load, 1)), from: nil))
+                if player.heard.hasStruck { hits += 1 }
+            }
+            try #require(hits == 2 && simd_distance(someone.place, dig.strokes[1].stand) < 0.2, "\(hits) strokes, the last one from \(someone.place)")
+            return blades.reversed()
+        }
+        let (ahead, aside) = (try blades(SIMD2(0, 3)), try blades(SIMD2(2.2, 0)))
+        // Half a second and a bit: the blade is up in front of them by then, and comes down.
+        let apart = (0..<18).map { simd_distance(ahead[$0], aside[$0]) }
+        #expect(apart.max() ?? 9 < 0.05, "\(who): \(apart)")
+    }
+
+    /// **Whoever cannot get to the next place for it leaves it at that.** From where they are the blade would go in somewhere else.
+    @Test func whoCannotGetToTheNextPlaceDigsNoMore() throws {
+        let (someone, dig) = try digger(), player = someone.player, there = dig.strokes[1].stand
+        for _ in 0..<300 where player.errands.first?.digs?.isOnTheWay != true { someone.go(Someone.frame) }
+        try #require(player.errands.first?.digs?.isOnTheWay == true, "they do not go there")
+        someone.obstacles = Obstacles([Obstacle(x: there.x, z: there.y, radius: 1)])
+        var strokes = 0
+        for _ in 0..<240 {
+            someone.go(Someone.frame)
+            if player.heard.hasStruck { strokes += 1 }
+        }
+        #expect(strokes == 0 && player.errands.isEmpty, "\(strokes) more from \(someone.place)")
+        #expect(simd_distance(someone.place, there) > 1)
+    }
+
+    /// As they throw they look at where the earth goes, **however high the ground is there**.
+    @Test(arguments: Person.Who.allCases) func theyLookUpAndDownASlopeAsTheyThrow(who: Person.Who) throws {
+        /// How far up they look as the earth leaves the blade, when the ground where it goes is so much higher than where they stand.
+        func up(_ rise: Double) throws -> Float {
+            let (someone, _) = try digger(who, on: Ground.drawn { x, z in 50 + rise * min(max(hypot(x - 32, z - 32) - 1.5, 0), 1) })
+            let person = try #require(someone.player.person), head = person.bones[try #require(person.figure.bone("Head"))]
+            let ease = head.simdWorldOrientation.inverse * person.node.simdWorldOrientation
+            for _ in 0..<120 where !someone.player.heard.hasStruck { someone.go(Someone.frame) }
+            someone.go(0.8)
+            return asin((head.simdWorldOrientation * ease).act(SIMD3(0, 0, 1)).y)
+        }
+        let (down, level, high) = (try up(-1), try up(0), try up(1))
+        #expect(down < level - 0.1 && level < high - 0.1, "\(who): \(down), \(level), \(high)")
+    }
+
+    // MARK: - The end of it
+
     /// Whoever goes down, or is put somewhere else, has nothing left to do there.
     @Test(arguments: [true, false]) func thatIsTheEndOfIt(byFalling isFalling: Bool) throws {
         let someone = try Someone()

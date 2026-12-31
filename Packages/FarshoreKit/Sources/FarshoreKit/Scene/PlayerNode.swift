@@ -389,6 +389,8 @@ public final class PlayerNode: SCNNode {
             let next = next(of: site, for: errand, from: place)
             return errand.isBegun || next.isAtIt ? way : next.way
         }
+        // Until the earth is off the blade they stay as they are, also when the next stroke is somewhere else.
+        if errand.digs?.isOnTheWay == true, person?.hasItAlong != true { return .zero }
         // Beside a log they turn to it, and until then they look where they go.
         if let stand = errand.stand, !errand.isBegun || errand.digs?.isOnTheWay == true, !Self.offset(from: place, to: stand, beside: errand.spot).isBeside { return stand - place }
         // What they dig is to the left of where they look.
