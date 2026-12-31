@@ -25,7 +25,7 @@ struct CropRulesTests {
     // MARK: - How it grows
 
     /// **By the clock on the wall.** Planted on one evening, half of it is there on the next, and on the third it is ripe.
-    @Test(arguments: [(-5.0, 0.0), (0, 0), (18, 0.5), (24, 2.0 / 3), (36, 1), (2_000, 1)]) func itGrowsWithTime(_ hours: Double, _ much: Double) {
+    @Test(arguments: [(-5.0, 0.0), (0, 0), (18, 0.5), (24, 2.0 / 3), (36, 1), (2_000, 1)] as [(Double, Double)]) func itGrowsWithTime(_ hours: Double, _ much: Double) {
         let now = Date(timeIntervalSince1970: 1_800_000_000), crop = Crop(CellIndex(x: 20, z: 19), plantedAt: now.addingTimeInterval(-hours * Self.hour)), grown = crop.grown(at: now)
         #expect(abs(grown - much) < 1e-9 && crop.isRipe(at: now) == (hours >= 36), "after \(hours) h it is \(grown)")
     }
