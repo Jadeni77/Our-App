@@ -563,9 +563,7 @@ final class Hands {
     /// there like a post. A swing with an axe or a throw was recorded with everything that belongs to it.
     private func goAlong() {
         var wanted = SIMD3<Float>.zero
-        // Down for something they lean over with both of them, until they have it.
-        let isUp = work.flatMap { work in Self.plan(work.what)?.right.last { $0.place?.isDown == true }.map { work.now > $0.at } } ?? true
-        if isUp, work != nil || strokes != nil || cast != nil, let arms = shown?.arms, arms.count == 2 {
+        if work != nil || strokes != nil || cast != nil, let arms = shown?.arms, arms.count == 2 {
             // Where they were in the last picture, from where they hang.
             let off = zip(arms, self.arms).map { hand, arm in ease.turns[chest].act(hand.hold.wrist) - ease.places[arm.hand] + ease.places[chest] }
             let high = ease.places[self.arms[0].upper].y - ease.places[pelvis].y, wide = simd_distance(ease.places[self.arms[0].upper], ease.places[self.arms[1].upper])

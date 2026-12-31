@@ -488,9 +488,9 @@ struct HandsTests {
     // MARK: - The rest of them
 
     /// **Where a hand goes its shoulder goes along.** Only their arm moved as they took something off their back, and all the rest of them stood there
-    /// like a post: whoever reaches behind their hip turns to there, and over their shoulder they lean to the other side.
+    /// like a post: whoever reaches behind their hip turns to there, and over their shoulder they lean to the other side, on their way down to a fire as well.
     @Test(arguments: Person.Who.allCases) func theirShouldersGoWithTheirHands(_ who: Person.Who) throws {
-        for act in [Person.Act.dig, .chop] {
+        for act in [Person.Act.dig, .chop, .stoke] {
             let somebody = try Handy(who), chest = somebody.bone("Spine2"), there = somebody.there(for: act)
             somebody.step()
             let stood = try #require(somebody.looks.last).joints.turns[chest].inverse
@@ -498,10 +498,11 @@ struct HandsTests {
             var round: Float = 0, over: Float = 0
             for _ in 0..<50 {
                 somebody.step(to: there.grasp, aim: there.aim)
-                let turn = try #require(somebody.looks.last).joints.turns[chest] * stood, ahead = turn.act(SIMD3(0, 0, 1)), up = turn.act(SIMD3(0, 1, 0))
-                (round, over) = (min(round, atan2(ahead.x, ahead.z)), max(over, atan2(up.x, up.y)))
+                let turn = try #require(somebody.looks.last).joints.turns[chest] * stood, ahead = turn.act(SIMD3(0, 0, 1))
+                // Over to the left is with the left shoulder lower than the right one, and that is so for whoever bends down as well.
+                (round, over) = (min(round, atan2(ahead.x, ahead.z)), max(over, -turn.act(SIMD3(1, 0, 0)).y))
             }
-            #expect(act == .dig ? round < -0.12 : over > 0.06, "\(who), \(act): \(-round) to the right, and \(over) over to the left")
+            #expect(act == .dig ? round < -0.12 : over > (act == .chop ? 0.06 : 0.04), "\(who), \(act): \(-round) to the right, and \(over) over to the left")
         }
     }
 
