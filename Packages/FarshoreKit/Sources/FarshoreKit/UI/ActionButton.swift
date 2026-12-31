@@ -142,6 +142,7 @@ extension ContextualAction {
             switch point.action {
             case .drink: return "drink"
             case .eat: return "eat"
+            case .pullUp: return "pullUp"
             case .pickUp(.wood): return "stick"
             case .pickUp: return "stone"
             }
@@ -342,6 +343,7 @@ struct ActionGlyph: View {
             switch point.action {
             case .drink: Image(systemName: "drop.fill").resizable().scaledToFit()
             case .eat: Berries()
+            case .pullUp: RootWithLeaves()
             case .pickUp(.wood): Stick().aspectRatio(0.42, contentMode: .fit).rotationEffect(.degrees(38))
             case .pickUp: Stone(hasEdge: true).aspectRatio(1.18, contentMode: .fit)
             }
@@ -350,7 +352,7 @@ struct ActionGlyph: View {
         case .takeMeat: Haunch().aspectRatio(Haunch.shape, contentMode: .fit).scaleEffect(1.14).rotationEffect(.degrees(32))
         case .takeWhole(.crab): CrabAbove().aspectRatio(CrabAbove.shape, contentMode: .fit)
         case .takeWhole(.hare): Image(systemName: "hare.fill").resizable().scaledToFit()
-        case .roast: HaunchOverAFire()
+        case .roast(_, let food): OverAFire(food: food)
         case .feed(_, let isOut): isOut ? AnyView(Image(systemName: "flame.fill").resizable().scaledToFit()) : AnyView(Campfire(sticks: 1))
         case .buildFire: Campfire()
         case .putOut(_, let isOut):

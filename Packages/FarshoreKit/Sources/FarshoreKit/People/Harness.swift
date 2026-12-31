@@ -59,18 +59,21 @@ final class Harness {
     /// One of the sticks by itself, as it is in a hand.
     var stick: SCNGeometry? { kit.stick }
 
+    /// What they roast, if they do.
+    var food = Supply.meat
     /// The stick that they roast on, and the meat, which is not always on it. They belong to nobody's bones: a hand has them.
     let spit: SCNNode, meat: SCNNode
     /// How both of them lie then, in their own space, how brown the meat is, 0 to 1, and how many times they have bitten into it. `nil` as long
     /// as they roast nothing: nobody sees either of them then.
     var roast: (stick: simd_float4x4, meat: simd_float4x4?, brown: Float, eaten: Int)? {
         didSet {
-            (spit.isHidden, meat.isHidden) = (roast == nil, roast?.meat == nil || roast!.eaten >= kit.pieces.count)
+            let pieces = kit.pieces[food] ?? []
+            (spit.isHidden, meat.isHidden) = (roast == nil, roast?.meat == nil || roast!.eaten >= pieces.count)
             guard let roast else { return }
             spit.simdTransform = roast.stick
             roast.meat.map { meat.simdTransform = $0 }
-            if roast.eaten != oldValue?.eaten, roast.eaten < kit.pieces.count { meat.geometry = kit.pieces[roast.eaten] }
-            if roast.brown != oldValue?.brown { kit.meat.setValue(NSValue(scnVector4: SCNVector4(roast.brown, 0, 0, 0)), forKey: "roastLook") }
+            if roast.eaten != oldValue?.eaten, roast.eaten < pieces.count { meat.geometry = pieces[roast.eaten] }
+            if roast.brown != oldValue?.brown { pieces.first?.firstMaterial?.setValue(NSValue(scnVector4: SCNVector4(roast.brown, 0, 0, 0)), forKey: "roastLook") }
         }
     }
 
@@ -83,7 +86,7 @@ final class Harness {
     init?(_ props: Props, on person: Person, in bundle: Bundle) {
         kit = PackKit(props, in: bundle)
         (axe, loop, spear, spade) = (SCNNode(geometry: kit.whole(.axe)), SCNNode(), SCNNode(geometry: kit.whole(.spear)), SCNNode(geometry: kit.whole(.spade)))
-        (spit, meat) = (SCNNode(geometry: kit.spit), SCNNode(geometry: kit.pieces[0]))
+        (spit, meat) = (SCNNode(geometry: kit.spit), SCNNode(geometry: kit.pieces[.meat]?.first))
         strap = PackKit.sacking(in: bundle)
         let figure = person.figure
         guard let ease = figure.clips["idle"]?.pose(at: 0), let chest = figure.bone("Spine2"), let pelvis = figure.bone("Pelvis") else { return nil }

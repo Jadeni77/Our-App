@@ -173,7 +173,7 @@ struct ForageFieldTests {
             case .spring:
                 #expect(near.filter { $0.kind == .rock }.count >= 6)
                 #expect(near.filter { $0.kind == .fern }.count >= 5)
-            case .loose: Issue.record("nothing is put round what only lies there")
+            case .loose, .vine: Issue.record("nothing is put round what only lies there or grows by itself")
             }
         }
         // And none of it bars the way: you can still walk up to any of them.
@@ -213,9 +213,9 @@ struct ForageFieldTests {
                 edge.append(CellIndex(x: x, z: z))
             }
         }
-        let loose = ForageField.loose(among: IslandThings.load(.farshore02, from: .module), besides: points)
-        #expect(!loose.isEmpty)
-        for point in points + loose.map(\.point) {
+        let all = ForageField.everything(in: terrain, among: IslandThings.load(.farshore02, from: .module))
+        #expect(all.food == points && !all.loose.isEmpty && !all.wild.isEmpty)
+        for point in points + all.loose.map(\.point) + all.wild {
             let cell = terrain.cell(atX: point.x, z: point.z)
             #expect(reached[cell.z * side + cell.x], "\(point.kind) \(point.id) at \(point.x), \(point.z) is out of reach")
         }

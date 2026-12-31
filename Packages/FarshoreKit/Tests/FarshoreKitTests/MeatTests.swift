@@ -217,11 +217,11 @@ struct MeatTests: DrivesAnIsland {
         let heard = Heard(), sound = Recorder(), camp = try camp(with: Stock(wood: 2, stone: 1, meat: 3)), (isle, home) = try supper(sound: sound, heard: heard, camp: camp), engine = isle.engine, harness = isle.harness
         isle.frame()
         await landed()
-        #expect(heard.last.offer.tap == .roast(home.id))
+        #expect(heard.last.offer.tap == .roast(home.id, .meat))
         let food = engine.driver.state.food, before = sound.own.count
-        engine.ask(.roast(home.id))
+        engine.ask(.roast(home.id, .meat))
         isle.frame()
-        #expect(food < 0.8 && abs(engine.driver.state.food - min(food + MeatRules.fills, 1)) < 0.001)
+        #expect(food < 0.8 && abs(engine.driver.state.food - min(food + RoastRules.fills(.meat), 1)) < 0.001)
         #expect(try engine.driver.belongings.carried == Stock(wood: 2, stone: 1, meat: 2) && camp.stock().meat == 2)
         #expect(harness.shown.meat == 3 && harness.spit.isHidden && harness.meat.isHidden, "it is in their sack until they get it out")
         var changes: [[Bool]] = [], highest = 0.0, farthest = 0.0, close = 0.0
@@ -246,7 +246,7 @@ struct MeatTests: DrivesAnIsland {
         let own = sound.own.dropFirst(before).filter { if case .step = $0 { false } else { true } }
         #expect(own == wanted, "\(own)")
         await landed()
-        #expect(heard.last.offer.tap != .roast(home.id) && heard.last.carried.meat == 2, "they have had enough")
+        #expect(heard.last.offer.tap != .roast(home.id, .meat) && heard.last.carried.meat == 2, "they have had enough")
     }
 
     /// **From three sticks and a stone to a meal**, one after the other, as somebody plays it. And whoever comes back the next day has what they had then.
@@ -267,7 +267,7 @@ struct MeatTests: DrivesAnIsland {
         starve(engine)
         let food = engine.driver.state.food
         try isle.stand(2.3, from: SIMD2(home.x, home.z))
-        try await ask(.roast(home.id), .roast(home.id), 14)
+        try await ask(.roast(home.id, .meat), .roast(home.id, .meat), 14)
         #expect(food < 0.8 && engine.driver.state.food > 0.95)
         let later = makeEngine(isle.terrain, camp: kept)
         #expect(later.driver.belongings.tools == [.axe, .spear] && later.driver.belongings.carried.meat == MeatRules.pieces - 1)
@@ -281,9 +281,9 @@ struct MeatTests: DrivesAnIsland {
         starve(isle.engine)
         try isle.stand(2.3, from: SIMD2(home.x, home.z))
         await landed()
-        #expect(heard.last.offer.tap == .roast(home.id))
+        #expect(heard.last.offer.tap == .roast(home.id, .meat))
         let food = isle.engine.driver.state.food
-        isle.engine.ask(.roast(home.id))
+        isle.engine.ask(.roast(home.id, .meat))
         isle.frame()
         #expect(isle.engine.driver.state.food <= food && isle.engine.driver.belongings.carried.meat == 1 && isle.engine.player.errands.isEmpty)
     }
@@ -298,7 +298,7 @@ struct MeatTests: DrivesAnIsland {
         }
         isle.frame()
         let food = engine.driver.state.food
-        engine.ask(.roast(home.id))
+        engine.ask(.roast(home.id, .meat))
         isle.frame()
         #expect(engine.driver.state.food <= food && engine.driver.belongings.carried.meat == 3 && engine.player.errands.isEmpty)
     }

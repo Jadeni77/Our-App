@@ -20,6 +20,8 @@ final class Person {
         case stoke
         /// Getting together what lies there.
         case gather
+        /// A plant out of the ground with both hands, and the root of it into the sack.
+        case pull
         /// Laying a fire, and putting one out and taking it apart.
         case lay, clear
         /// Making one of those.
@@ -239,6 +241,7 @@ final class Person {
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
         case .make: Making.seconds
+        case .pull: Pulling.rises
         case .roast: Roasting.seconds
         case .lift: 0.15
         case .wake: 0.5

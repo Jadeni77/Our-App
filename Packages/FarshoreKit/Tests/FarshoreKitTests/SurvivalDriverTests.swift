@@ -505,8 +505,8 @@ struct SurvivalDriverTests {
     /// **A piece of it at a time, and at a fire that burns.** It is a good deal more than a handful of berries.
     @Test func aPieceIsRoastedAndEaten() throws {
         let fire = FirePosition(id: UUID(), x: 0, z: 0)
-        func driver(meat: Int = 2, hungry: Double = 0.5, burning: Bool = true) -> SurvivalDriver {
-            let driver = SurvivalDriver(fires: [fire], points: [], seaLevel: 0, owned: Stock(wood: 1, meat: meat))
+        func driver(meat: Int = 2, root: Int = 0, hungry: Double = 0.5, burning: Bool = true) -> SurvivalDriver {
+            let driver = SurvivalDriver(fires: [fire], points: [], seaLevel: 0, owned: Stock(wood: 1, meat: meat, root: root))
             // So long that they are as hungry as that, and beside the fire they do not get cold. Water does not matter here.
             let days = SurvivalRules.dayLengthsToEmpty[.food] ?? 1
             driver.step(playerX: 0, playerZ: 0, playerHeight: 10, dt: (1 - hungry) * days * SessionClock.dayLength, isNight: false, now: Date())
@@ -515,22 +515,30 @@ struct SurvivalDriverTests {
         }
         let one = driver(), before = one.state.food
         var written: Stock?
-        #expect(abs(before - 0.5) < 0.001 && MeatRules.isHungry(one.state))
-        #expect(!one.roast(on: fire.id) { _ in false } && one.state.food == before && one.belongings.carried.meat == 2)
-        #expect(one.roast(on: fire.id) { written = $0; return true })
-        #expect(abs(one.state.food - before - MeatRules.fills) < 0.001 && one.belongings.carried == Stock(wood: 1, meat: 1) && written == Stock(meat: 1))
-        #expect(!one.roast(on: fire.id), "they are not hungry any more")
-        #expect(!driver(meat: 0).roast(on: fire.id) && !driver(burning: false).roast(on: fire.id) && !driver().roast(on: UUID()))
+        #expect(abs(before - 0.5) < 0.001 && RoastRules.isHungry(one.state))
+        #expect(!one.roast(.meat, on: fire.id) { _ in false } && one.state.food == before && one.belongings.carried.meat == 2)
+        #expect(one.roast(.meat, on: fire.id) { written = $0; return true })
+        #expect(abs(one.state.food - before - RoastRules.fills(.meat)) < 0.001 && one.belongings.carried == Stock(wood: 1, meat: 1) && written == Stock(meat: 1))
+        #expect(!one.roast(.meat, on: fire.id), "they are not hungry any more")
+        #expect(!driver(meat: 0).roast(.meat, on: fire.id) && !driver(burning: false).roast(.meat, on: fire.id) && !driver().roast(.meat, on: UUID()))
+        // A root instead of it: less of that, and none of the meat is gone.
+        let other = driver(root: 3), was = other.state.food
+        #expect(other.roast(.root, on: fire.id) { written = $0; return true })
+        #expect(abs(other.state.food - was - RoastRules.fills(.root)) < 0.001 && other.belongings.carried == Stock(wood: 1, meat: 2, root: 2) && written == Stock(root: 1))
+        #expect(!driver().roast(.root, on: fire.id) && !driver().roast(.wood, on: fire.id), "a stick is not to be eaten")
     }
 
     /// Nobody is offered a piece that would be wasted on them, and one is worth more than two handfuls of berries.
     @Test func aPieceOfMeatIsWorthRoasting() throws {
         guard case .relief(.food, let berries) = ForagePoint(id: 0, x: 0, z: 0, kind: .berries).gain else { Issue.record("berries fill nobody"); return }
-        #expect(MeatRules.fills > 2 * berries && MeatRules.fills < 0.6)
-        #expect(!MeatRules.isHungry(.rested) && !MeatRules.isHungry(SurvivalState(warmth: 1, water: 1, food: 1 - MeatRules.fills / 3)))
-        #expect(MeatRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1 - MeatRules.fills)))
-        #expect(!MeatRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1)), "that is something else")
+        #expect(RoastRules.fills(.meat) > 2 * berries && RoastRules.fills(.meat) < 0.6)
+        #expect(!RoastRules.isHungry(.rested) && !RoastRules.isHungry(SurvivalState(warmth: 1, water: 1, food: 1 - RoastRules.fills(.meat) / 3)))
+        #expect(RoastRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1 - RoastRules.fills(.meat))))
+        #expect(!RoastRules.isHungry(SurvivalState(warmth: 0.1, water: 0.1, food: 1)), "that is something else")
         #expect(PackRules.most % MeatRules.pieces == 0, "nobody leaves half a deer there")
+        // One that only had to be pulled up is worth less than one that ran away from them, and more than a handful of berries.
+        #expect(RoastRules.fills(.root) < RoastRules.fills(.meat) && RoastRules.fills(.root) > 1.5 * berries)
+        #expect(RoastRules.foods == [.meat, .root] && Supply.allCases.filter { RoastRules.fills($0) > 0 } == RoastRules.foods)
     }
 
     /// Another one takes as much as the first did, and then the first is not to be found any more. While that

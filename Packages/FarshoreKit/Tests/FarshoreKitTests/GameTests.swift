@@ -585,7 +585,7 @@ struct GameTests {
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
                                                                      (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
                                                                      (.takeMeat(4), .takeMeat(4)), (.takeWhole(.crab(1)), .takeWhole(.crab(1))), (.takeWhole(.hare(1)), .takeWhole(.hare(1))),
-                                                                     (.roast(id), .roast(id))]
+                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root))]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)

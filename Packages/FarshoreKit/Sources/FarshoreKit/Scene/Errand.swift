@@ -225,12 +225,12 @@ struct Errand {
         return Errand(act: .make(tool), spot: .zero, edge: 0, noises: [(.wood, 0), (.clack, Making.stone / Making.seconds)] + cord, uses: tool.price, tool: tool)
     }
 
-    /// Roasting a piece of meat over that one, and eating it.
-    static func roasting(on fire: FirePosition) -> Errand {
-        let drips = Roasting.drips.map { (what: Noise.sizzle, at: $0 / Roasting.seconds) }
+    /// Roasting one of those over that fire, and eating it.
+    static func roasting(_ food: Supply, on fire: FirePosition) -> Errand {
+        let drips = Roasting.drips(of: food).map { (what: Noise.sizzle, at: $0 / Roasting.seconds) }
         // A bit of it is off when they have pulled at it for a tenth of a second.
         let bites = Roasting.bites.map { (what: Noise.bite, at: ($0 - 0.1) / Roasting.seconds) }
-        return Errand(act: .roast, spot: SIMD2(fire.x, fire.z), edge: FireKit.radius, reach: FireKit.flames, noises: [(.wood, 0)] + drips + bites + [(.wood, 1)], uses: MeatRules.helping)
+        return Errand(act: .roast, spot: SIMD2(fire.x, fire.z), edge: FireKit.radius, reach: FireKit.flames, noises: [(.wood, 0)] + drips + bites + [(.wood, 1)], uses: .one(food))
     }
 
     /// Laying a fire there, for so much.

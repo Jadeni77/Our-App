@@ -522,7 +522,7 @@ public final class PlayerNode: SCNNode {
         }
         let way = next.spot - SIMD2(worldX, worldZ), away = max(simd_length(way), 1e-6), speed = simd_length(velocity)
         // A fire has stones round it, and nobody gets down with a boot in those: from there they
-        // step back. On anything else they may be standing.
+        // step back. So they do from what they pull up, or they would stand on it. On anything else they may.
         let isStone = next.fire != nil || next.act == .roast, isTree = next.tree != nil
         let stand = next.tree.map { simd_length(self.stand(by: $0.thick)) } ?? next.edge + (isStone ? kneeling : Self.arm)
         let isNearer = abs(away - stand) < next.nearest - Self.pace / 4 * dt
@@ -535,7 +535,7 @@ public final class PlayerNode: SCNNode {
         // A tree has to be where the axe comes down once they have come to a stand, whichever way they are still going.
         let rest = isTree ? simd_length(next.spot - halt) : away
         // Whoever takes a step back takes all of it.
-        let isTooNear = isTree ? rest < stand - (simd_dot(velocity, way) < 0 ? 0 : 0.06) : isStone && away < stand - (isSlow ? 0.1 : on)
+        let isTooNear = isTree ? rest < stand - (simd_dot(velocity, way) < 0 ? 0 : 0.06) : (isStone || next.act == .pull) && away < stand - (isSlow ? 0.1 : on)
         let isTooFar = isTree ? rest > stand + (isSlow ? 0.06 : 0) : away > stand + (isSlow ? 0.1 : on)
         guard isTooNear || isTooFar, errands[0].stuck < 0.5 else {
             if isTree {
@@ -562,6 +562,7 @@ public final class PlayerNode: SCNNode {
         errands[0].isBegun = true
         if errands[0].digs != nil { (errands[0].digs!.isOnTheWay, dug) = (false, nil) }
         let isAfloat = errands[0].whole == nil && terrain.definition.seaLevel - Double(position.y) > Self.shallow
+        if errands[0].act == .roast { person?.harness?.food = errands[0].uses.root > 0 ? .root : .meat }
         if let act = errands[0].act { person?.perform(act, isUpright: isAfloat) }
     }
 

@@ -79,6 +79,14 @@ extension Shaders {
 
     static let plantShape = plant(root: "scn_node.modelTransform[3].xyz")
 
+    /// What runs along the ground. Each corner knows which plant it is of, and whoever walks through it has the leaves give way before their legs.
+    static let vineShape = plant(root: "(scn_node.modelTransform * float4(_geometry.texcoords[2].x, 0.0, _geometry.texcoords[2].y, 1.0)).xyz", loose: """
+    float2 fsOff = fsAt.xz - plantFocus.xz;
+    float fsPush = smoothstep(0.42, 0.10, length(fsOff)) * smoothstep(0.02, 0.10, fsPack.y);
+    fsAt.xz += fsOff / max(length(fsOff), 0.05) * (fsPush * 0.14);
+    fsAt.y -= fsPush * 0.07;
+    """)
+
     /// For a tree on its way down, which is not where its node is any more: its shade, and how the wind
     /// takes it, go by where it stood.
     ///
@@ -184,7 +192,11 @@ extension Shaders {
 
     /// Cut out by the leaf's own outline. The threshold falls as the picture
     /// shrinks, or a tree would go bald as it walks away.
-    static let leaves = """
+    static let leaves = leaves(thinned: "smoothstep(0.06, 0.30, abs(dot(normalize(cross(dfdx(_surface.position), dfdy(_surface.position))), normalize(_surface.position))))")
+    /// The same for a plant that lies on the ground. There is nothing behind such a leaf but that.
+    static let wholeLeaves = leaves(thinned: "1.0")
+    /// - Parameter thinned: how much of one is there, 0 to 1. A card seen edge-on is a smear of leaves, and in a tree there are plenty behind it.
+    private static func leaves(thinned: String) -> String { """
     #pragma arguments
     texture2d_array<float> leafSheets;
     float4 leafSky;
@@ -197,16 +209,14 @@ extension Shaders {
     float2 fsPx = dfdx(in.fsUV.xy) * leafSheets.get_width(), fsPy = dfdy(in.fsUV.xy) * leafSheets.get_height();
     float fsLod = max(0.5 * log2(max(dot(fsPx, fsPx), dot(fsPy, fsPy)) + 1e-8), 0.0);
     float fsGrain = fract(52.9829189 * fract(dot(floor(in.fragmentPosition.xy), float2(0.06711056, 0.00583715))));
-    // A card seen edge-on is a smear of leaves, and there are plenty behind it.
-    float3 fsFlat = normalize(cross(dfdx(_surface.position), dfdy(_surface.position)));
-    float fsShown = in.fsLook.z * fsParted(in.fsFrom, in.fsLine) * smoothstep(0.06, 0.30, abs(dot(fsFlat, normalize(_surface.position))));
+    float fsShown = in.fsLook.z * fsParted(in.fsFrom, in.fsLine) * \(thinned);
     if (fsC.a < mix(0.44, 0.17, saturate(fsLod * 0.25)) || fsGrain > fsShown) { discard_fragment(); }
     float3 fsTint = mix(float3(0.66, 0.83, 0.64), float3(1.03, 0.95, 0.72), in.fsLook.y);
     float3 fsColor = fsC.rgb * fsTint * mix(0.22, 1.12, in.fsLook.x);
     _surface.diffuse = float4(fsColor, 1.0);
     _surface.normal = normalize((scn_frame.viewTransform * float4(in.fsOut, 0.0)).xyz);
     _surface.emission = float4(fsColor * leafSky.rgb * (0.60 + 0.40 * in.fsOut.y), 1.0);
-    """
+    """ }
 
     /// A leaf is lit from in front, and glows when the light is behind it.
     static let leafLight = """
@@ -300,6 +310,36 @@ extension Shaders {
     _surface.diffuse = float4(fsC * in.fsLook.x, 1.0);
     _surface.roughness = mix(0.30, mix(0.38, 0.62, fsBlack), fsHere) + 0.12 * fsBroad.r;
     _surface.metalness = 0.0;
+    float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
+    _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
+    """
+
+    /// A root, and what a fire makes of it: its skin gets darker, and black where the flames were at it. Inside it is yellow.
+    ///
+    /// fsLook: x how light it is, y how far inside that is, 0 to 1.
+    /// roastLook: x how done it is, 0 to 1.
+    static let baked = """
+    #pragma arguments
+    texture2d<float> bakedColors;
+    texture2d<float> bakedShapes;
+    texture2d<float> roastNoise;
+    float4 roastLook;
+    float4 personSun;
+    #pragma declaration
+    \(relief)
+    \(fold)
+    #pragma body
+    constexpr sampler fsHard(filter::linear, mip_filter::linear, address::repeat, max_anisotropy(4));
+    float3 fsSkin = bakedColors.sample(fsHard, in.fsUV.xy).rgb, fsK = bakedShapes.sample(fsHard, in.fsUV.xy).rgb;
+    float3 fsBroad = roastNoise.sample(fsHard, in.fsUV.xy * 1.7).rgb, fsFine = roastNoise.sample(fsHard, in.fsUV.xy * 4.3 + 0.31).rgb;
+    float fsDone = smoothstep(0.0, 0.5, roastLook.x * 1.3 - fsBroad.g * 0.5);
+    float fsBlack = smoothstep(0.52, 0.80, fsBroad.r * 0.55 + fsFine.g * 0.30 + roastLook.x * 0.25) * smoothstep(0.35, 1.0, roastLook.x);
+    float3 fsC = mix(mix(fsSkin, fsSkin * float3(0.46, 0.33, 0.27), fsDone), float3(0.016, 0.012, 0.010), fsBlack * 0.9);
+    fsC = mix(fsC, mix(float3(0.46, 0.16, 0.022), float3(0.68, 0.31, 0.060), fsFine.b), in.fsLook.y);
+    _surface.diffuse = float4(fsC * in.fsLook.x, 1.0);
+    _surface.roughness = mix(clamp(fsK.b, 0.40, 1.0), 0.42, in.fsLook.y);
+    _surface.metalness = 0.0;
+    _surface.normal = fsRelief(normalize(_surface.normal), _surface.position, in.fsUV.xy, (fsK.rg * 2.0 - 1.0) * (1.0 - in.fsLook.y));
     float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
     _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
     """

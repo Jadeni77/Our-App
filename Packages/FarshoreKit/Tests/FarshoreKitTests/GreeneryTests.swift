@@ -106,16 +106,17 @@ struct GreeneryTests {
         private let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
 
         /// - Parameters:
+        ///   - lawns: where what grows is short, and how far round that.
         ///   - high: metres above the sea. At half of one there is only sand.
         ///   - rising: and how many more for every metre to the right.
         ///   - ground: or how high it is everywhere, if it is not as simple as that.
         ///   - earth: what somebody has done to it on another day.
-        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], high: Double = 50, rising: Double = 0,
+        init(_ things: [IslandThing] = [], springs: [SIMD2<Float>] = [], lawns: [SIMD2<Float>] = [], wide: Double = HareRules.wide, high: Double = 50, rising: Double = 0,
              ground: ((_ x: Double, _ z: Double) -> Double)? = nil, earth: Earthwork = Earthwork()) throws {
             terrain = Ground.drawn(ground ?? { x, _ in high + x * rising })
             terrain.earth = earth
             props = try #require(Props(terrain: terrain, in: .module))
-            greenery = Greenery(things: things, springs: springs, lawns: lawns, terrain: terrain, props: props, in: .module)
+            greenery = Greenery(things: things, springs: springs, lawns: lawns.map { SIMD3($0, Float(wide)) }, terrain: terrain, props: props, in: .module)
             atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module)
             greenery.materials.forEach(atmosphere.dress)
             scene.rootNode.addChildNode(greenery.root)
@@ -234,6 +235,18 @@ struct GreeneryTests {
         let much = try covered([]), others = [SIMD2<Float>(2, 2), SIMD2(62, 2), SIMD2(2, 62), SIMD2(62, 62)]
         let little = try covered(others + [Self.meadow]), asEver = try covered([Self.meadow + SIMD2(Float(HareRules.wide + HareRules.edge) + 4.5, 0)])
         #expect(little > much / 30 && little < much / 2, "\(little) and not \(much)")
+        #expect(asEver == much, "\(asEver) and not \(much)")
+    }
+
+    /// Round a sweet potato as well, only not as far: that is lower than the grass, and nobody would find it.
+    @Test(arguments: Growing.allCases) func itIsShortRoundASweetPotato(_ kind: Growing) throws {
+        func covered(_ away: Double) throws -> Double {
+            let field = try Field(lawns: [Self.meadow + SIMD2(Float(away), 0)], wide: ForageField.lawn)
+            field.only(kind.shape)
+            return try field.look(at: Self.meadow).covered(0..<1.2)
+        }
+        let much = try covered(30), little = try covered(0), asEver = try covered(ForageField.lawn + HareRules.edge + 3.5)
+        #expect(much > 0.02 && little < much / 2, "\(little) and not \(much)")
         #expect(asEver == much, "\(asEver) and not \(much)")
     }
 

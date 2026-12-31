@@ -112,7 +112,7 @@ struct ErrandTests {
     private func theirLegsStayOut(_ who: Person.Who, _ away: Double, _ roasts: Bool) throws {
         let someone = try Someone(who), fire = Someone.start + SIMD2(0, away)
         someone.obstacles = Obstacles([Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius)])
-        someone.player.see(to: roasts ? .roasting(on: FirePosition(id: UUID(), x: fire.x, z: fire.y)) : Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
+        someone.player.see(to: roasts ? .roasting(.meat, on: FirePosition(id: UUID(), x: fire.x, z: fire.y)) : Errand(act: .stoke, spot: fire, edge: FireKit.radius, reach: FireKit.reach, fire: .feeds(UUID())))
         var nearest = Double.infinity, aside = 0.0, got: [Double] = [], back = 0.0, slid = 0.0, steps = 0
         for i in 1...120 {
             let was = (place: someone.place, legs: someone.legs)
@@ -438,12 +438,12 @@ struct ErrandTests {
 
     /// **Roasting is heard as it is seen**: a stick out of the bundle, fat in the flames for as long as the meat is over them, every
     /// bite, and the stick going back to the others.
-    @Test(arguments: Person.Who.allCases) func roastingIsHeardAsItIsSeen(who: Person.Who) throws {
+    @Test(arguments: Person.Who.allCases, [Supply.meat, .root]) func roastingIsHeardAsItIsSeen(who: Person.Who, food: Supply) throws {
         let someone = try Someone(who)
-        someone.player.see(to: .roasting(on: Self.place))
+        someone.player.see(to: .roasting(food, on: Self.place))
         let start = try #require(someone.go(14).first).after
         var wanted: [(what: Noise, at: ClosedRange<Double>)] = [(.wood, -0.04...0.04)]
-        for _ in Roasting.drips { wanted.append((.sizzle, Roasting.over)) }
+        for _ in Roasting.drips(of: food) { wanted.append((.sizzle, Roasting.over)) }
         for bite in Roasting.bites { wanted.append((.bite, (bite - 0.14)...bite)) }
         wanted.append((.wood, (Roasting.seconds - 0.04)...(Roasting.seconds + 0.04)))
         #expect(someone.heard.map(\.what) == wanted.map(\.what))
@@ -454,7 +454,7 @@ struct ErrandTests {
     /// **Whoever walks off takes it out of the flames**, and there is nothing more of that to be heard. The stick goes back to the others all the same.
     @Test(arguments: [2.9, 4.0, 6.0]) func whoWalksOffTakesItOutOfTheFlames(after seconds: Double) throws {
         let someone = try Someone()
-        someone.player.see(to: .roasting(on: Self.place))
+        someone.player.see(to: .roasting(.meat, on: Self.place))
         #expect(someone.go(seconds).count == 1)
         let before = someone.heard.count
         #expect(before > 0 && before < Roasting.drips.count + 2)
@@ -465,7 +465,7 @@ struct ErrandTests {
     /// Whoever had not got to it yet has eaten it as well. That is all there is to be heard of it.
     @Test func inPassingItIsOnlyEaten() throws {
         let someone = try Someone()
-        someone.player.see(to: .roasting(on: Self.place))
+        someone.player.see(to: .roasting(.meat, on: Self.place))
         #expect(someone.go(0.3).isEmpty)
         someone.go(2, input: SIMD2(0, -1))
         #expect(Set(someone.heard.map(\.what)) == [.bite] && Set(someone.heard.map(\.at)).count == 1 && someone.player.errands.isEmpty, "\(someone.heard)")

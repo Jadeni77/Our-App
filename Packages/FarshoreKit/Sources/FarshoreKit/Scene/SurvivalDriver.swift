@@ -177,14 +177,14 @@ public final class SurvivalDriver {
         return true
     }
 
-    /// They roast a piece of it on that fire, and eat it. `false`, and nothing at all has changed, if they have none, if they are not hungry,
+    /// They roast one of those on that fire, and eat it. `false`, and nothing at all has changed, if it is no food, if they have none, if they are not hungry,
     /// if it does not burn, or if it could not be written down that there is one less: `spend` does that.
     @discardableResult
-    public func roast(on fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
-        guard let hearth = hearths.first(where: { $0.fire.id == fire }), !hearth.isOut, MeatRules.isHungry(state),
-              belongings.carried.covers(MeatRules.helping), spend(MeatRules.helping) else { return false }
-        use(MeatRules.helping)
-        state = SurvivalRules.satisfy(state, .food, by: MeatRules.fills)
+    public func roast(_ food: Supply, on fire: UUID, spend: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard RoastRules.foods.contains(food), let hearth = hearths.first(where: { $0.fire.id == fire }), !hearth.isOut, RoastRules.isHungry(state),
+              belongings.carried[food] > 0, spend(.one(food)) else { return false }
+        use(.one(food))
+        state = SurvivalRules.satisfy(state, .food, by: RoastRules.fills(food))
         return true
     }
 

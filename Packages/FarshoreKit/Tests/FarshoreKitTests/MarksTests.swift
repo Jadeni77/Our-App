@@ -124,7 +124,7 @@ struct MarksTests {
         show(.nothing, prey: deer(true), spear: spear, from: SIMD3(60, 8, 60))
         #expect(marks.glint.opacity < 0.01 && marks.spear.opacity > 0.5)
         // And nobody needs telling which fire they roast it on.
-        show(Offer(tap: .roast(fire.id)))
+        show(Offer(tap: .roast(fire.id, .meat)))
         #expect(marks.glint.opacity < 0.01)
     }
 

@@ -56,8 +56,8 @@ public enum ContextualAction: Hashable, Sendable {
     /// A stick on the fire. One that is out is lit by it, which is another word on the
     /// button and the same thing done.
     case feed(UUID, isOut: Bool)
-    /// A piece of meat over that one, and then they eat it.
-    case roast(UUID)
+    /// One of those over that fire, and then they eat it.
+    case roast(UUID, Supply)
     case buildFire
     case putOut(UUID, isOut: Bool)
     case make(Tool)
@@ -106,7 +106,7 @@ public enum ContextualAction: Hashable, Sendable {
         switch self {
         case .buildFire: return FireRules.price
         case .feed: return FireRules.helping
-        case .roast: return MeatRules.helping
+        case .roast(_, let food): return .one(food)
         case .make(let tool): return tool.price
         case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level: return .none
         }
@@ -216,13 +216,13 @@ public enum PlacementRules {
         return near
     }
 
-    /// The fire that they are standing at, if they are going to roast something on it now: they are hungry, they have some, and it burns. One that
+    /// The fire that they are standing at, and what they are going to roast on it now: they are hungry, they have some, and it burns. One that
     /// is about to go out gets its stick first, if there is one.
-    static func fireToRoastOn(atX x: Double, z: Double, hearths: [Hearth], carried: Stock, isHungry: Bool) -> Hearth? {
-        guard isHungry, carried.covers(MeatRules.helping) else { return nil }
+    static func roast(atX x: Double, z: Double, hearths: [Hearth], carried: Stock, isHungry: Bool) -> (fire: FirePosition, food: Supply)? {
+        guard isHungry, let food = RoastRules.foods.first(where: { carried[$0] > 0 }) else { return nil }
         return ProximityRules.nearestInReach(from: (x: x, z: z), among: hearths, at: { (x: $0.fire.x, z: $0.fire.z) }) {
             !$0.isOut && !(FireRules.isLow($0.left) && carried.covers(FireRules.helping))
-        }
+        }.map { ($0.fire, food) }
     }
 
     /// The shelter they are at that is like that.
@@ -260,7 +260,7 @@ public enum PlacementRules {
     ///   - log: the nearest in reach that they can get beside.
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - isCutting: whether they are cutting down a tree already.
-    ///   - isHungry: hungry enough for a piece of meat.
+    ///   - isHungry: hungry enough for something roasted.
     public static func offer(_ point: ForagePoint?, dropped: SIMD2<Double>?, prey: Prey?, whole: (what: Catch, spot: SIMD2<Double>)?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
                              seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
                              isHungry: Bool) -> Offer {
@@ -285,8 +285,8 @@ public enum PlacementRules {
             if away(spot.x, spot.y) <= ProximityRules.reachDistance, meat?.hasSpear != true { near.append((Offer(tap: .takeSpear), away(spot.x, spot.y))) }
             isLeftBehind = away(spot.x, spot.y) > SpearRules.reach
         }
-        if let hearth = fireToRoastOn(atX: playerX, z: playerZ, hearths: hearths, carried: carried, isHungry: isHungry) {
-            near.append((Offer(tap: .roast(hearth.fire.id), hold: out), away(hearth.fire.x, hearth.fire.z)))
+        if let (fire, food) = roast(atX: playerX, z: playerZ, hearths: hearths, carried: carried, isHungry: isHungry) {
+            near.append((Offer(tap: .roast(fire.id, food), hold: out), away(fire.x, fire.z)))
         } else if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
             near.append((Offer(tap: .feed(hearth.fire.id, isOut: hearth.isOut), hold: out), away(hearth.fire.x, hearth.fire.z)))
         }

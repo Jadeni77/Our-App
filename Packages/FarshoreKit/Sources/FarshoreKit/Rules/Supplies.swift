@@ -8,15 +8,18 @@ public enum Supply: String, CaseIterable, Sendable {
     case wood, stone
     /// A piece of it, as it comes from a deer.
     case meat
+    /// A sweet potato. It is roasted like meat, and another one grows from it.
+    case root = "sweetpotato"
 }
 
-/// So many sticks, so many stones and so much meat: what somebody has, or what something takes.
+/// So many sticks, so many stones, so much meat and so many roots: what somebody has, or what something takes.
 public struct Stock: Hashable, Sendable {
     public var wood: Int
     public var stone: Int
     public var meat: Int
+    public var root: Int
 
-    public init(wood: Int = 0, stone: Int = 0, meat: Int = 0) { (self.wood, self.stone, self.meat) = (wood, stone, meat) }
+    public init(wood: Int = 0, stone: Int = 0, meat: Int = 0, root: Int = 0) { (self.wood, self.stone, self.meat, self.root) = (wood, stone, meat, root) }
 
     public static let none = Stock()
 
@@ -32,6 +35,7 @@ public struct Stock: Hashable, Sendable {
             case .wood: return wood
             case .stone: return stone
             case .meat: return meat
+            case .root: return root
             }
         }
         set {
@@ -39,6 +43,7 @@ public struct Stock: Hashable, Sendable {
             case .wood: wood = newValue
             case .stone: stone = newValue
             case .meat: meat = newValue
+            case .root: root = newValue
             }
         }
     }
@@ -50,10 +55,10 @@ public struct Stock: Hashable, Sendable {
 
     /// Records from two phones can add up to less than nothing (F5), and nobody has
     /// less than nothing.
-    public var atLeastNothing: Stock { Stock(wood: max(wood, 0), stone: max(stone, 0), meat: max(meat, 0)) }
+    public var atLeastNothing: Stock { Stock(wood: max(wood, 0), stone: max(stone, 0), meat: max(meat, 0), root: max(root, 0)) }
 
-    public static func + (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood + b.wood, stone: a.stone + b.stone, meat: a.meat + b.meat) }
-    public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, stone: a.stone - b.stone, meat: a.meat - b.meat) }
+    public static func + (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood + b.wood, stone: a.stone + b.stone, meat: a.meat + b.meat, root: a.root + b.root) }
+    public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, stone: a.stone - b.stone, meat: a.meat - b.meat, root: a.root - b.root) }
 }
 
 /// How much one person can carry.
@@ -68,16 +73,26 @@ public enum PackRules {
     public static func hasRoom(for supply: Supply, beside carried: Stock) -> Bool { carried[supply] < most }
 }
 
-/// What there is to be had from a deer, and what it does for whoever eats it.
+/// What there is to be had from a deer.
 public enum MeatRules {
     /// So many pieces from one. Two deer are all that anybody can carry (`PackRules.most`).
     public static let pieces = 4
-    /// One at a time is roasted, and eaten there and then. Raw it is no food.
-    public static let helping = Stock(meat: 1)
-    /// How much of all their hunger that stills.
-    public static let fills = 0.4
-    /// Whether they are hungry enough for one: half of it at the least does them good.
-    public static func isHungry(_ state: SurvivalState) -> Bool { state.food < 1 - fills / 2 }
+}
+
+/// What can be roasted, and what it does for whoever eats it. One at a time, and they eat it there and then. Raw it is no food.
+public enum RoastRules {
+    /// Whoever has both roasts the first of them: that is what they had to run after.
+    public static let foods: [Supply] = [.meat, .root]
+    /// How much of all their hunger one of it stills.
+    public static func fills(_ food: Supply) -> Double {
+        switch food {
+        case .meat: return 0.4
+        case .root: return 0.3
+        case .wood, .stone: return 0
+        }
+    }
+    /// Whether they are hungry enough for something: half of a piece of meat at the least does them good.
+    public static func isHungry(_ state: SurvivalState) -> Bool { state.food < 1 - fills(.meat) / 2 }
 }
 
 /// What they make for themselves out of sticks and a stone. There is one of each, and it is theirs for good.

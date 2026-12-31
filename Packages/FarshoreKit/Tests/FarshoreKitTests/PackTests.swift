@@ -19,7 +19,7 @@ private func places(_ geometry: SCNGeometry?) throws -> [SIMD3<Float>] {
     return try places(load.geometry).map { simd_make_float3(load.simdWorldTransform * SIMD4($0, 1)) }
 }
 
-/// Sticks in a bundle, and stones and meat in a sack, as they look.
+/// Sticks in a bundle, and stones, meat and roots in a sack, as they look.
 @MainActor
 struct PackKitTests {
     /// **There are no numbers, so what is seen has to be right**: with each stick there is one
@@ -50,7 +50,7 @@ struct PackKitTests {
         }
     }
 
-    /// Each stone makes the sack hang rounder, and so does each piece of meat.
+    /// Each stone makes the sack hang rounder, and so does each piece of meat and each root. **With all of them in it it is no wider than their back.**
     @Test func oneMoreStoneIsMoreInTheSack() throws {
         let kit = PackKit(try props(), in: .module)
         var before: Float = 0
@@ -59,15 +59,16 @@ struct PackKitTests {
             let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), room = (high.x - low.x) * (high.z - low.z)
             #expect(room > before, "\(count) stones take up \(room), one less \(before)")
             before = room
+            #expect(high.x - low.x < 0.35, "\(count) of them are \(high.x - low.x) m wide")
         }
         #expect(kit.geometry(.sack, 40) === kit.geometry(.sack, PackKit.Load.sack.most))
     }
 
     /// What goes where, and how much of it that can be.
     @Test func sticksGoIntoTheBundleAndTheRestIntoTheSack() {
-        let all = Stock(wood: 3, stone: 2, meat: 4)
-        #expect(PackKit.Load.bundle.count(in: all) == 3 && PackKit.Load.sack.count(in: all) == 6)
-        #expect(PackKit.Load.bundle.most == PackRules.most && PackKit.Load.sack.most == 2 * PackRules.most)
+        let all = Stock(wood: 3, stone: 2, meat: 4, root: 5)
+        #expect(PackKit.Load.bundle.count(in: all) == 3 && PackKit.Load.sack.count(in: all) == 11)
+        #expect(PackKit.Load.bundle.most == PackRules.most && PackKit.Load.sack.most == 3 * PackRules.most)
     }
 
     /// **Nothing is made while somebody is looking.** What the first of them was made of is what
@@ -83,7 +84,7 @@ struct PackKitTests {
     }
 
     /// It is made to lie on a back, or on the ground.
-    @Test(arguments: PackKit.Load.allCases, [1, 4, 8, 16]) func itLiesAgainstWhatIsBehindIt(_ load: PackKit.Load, _ count: Int) throws {
+    @Test(arguments: PackKit.Load.allCases, [1, 4, 8, 16, 24]) func itLiesAgainstWhatIsBehindIt(_ load: PackKit.Load, _ count: Int) throws {
         let points = try places(PackKit(try props(), in: .module).geometry(load, count)), back = points.map(\.z).max()!
         #expect(back < 0.025 && back > -0.02, "\(back)")
         #expect(points.map(\.z).min()! < -0.03)
@@ -193,7 +194,7 @@ struct HarnessTests {
     /// The bundle and the sack are behind them, and neither is in their back.
     @Test(arguments: Person.Who.allCases, [0, PackRules.most]) func whatTheyCarryIsOnTheirBack(_ who: Person.Who, meat: Int) throws {
         let (person, harness) = try someone(who)
-        harness.show(Stock(wood: PackRules.most, stone: PackRules.most, meat: meat))
+        harness.show(Stock(wood: PackRules.most, stone: PackRules.most, meat: meat, root: meat))
         let skin = try posed(try body(person), every: 3)
         for load in PackKit.Load.allCases {
             let at = try whole(harness.loads[load]), middle = at.reduce(.zero, +) / Float(at.count)
@@ -439,7 +440,7 @@ struct HarnessTests {
         }
     }
 
-    /// A piece of meat instead of a stone is as much in the sack, and one more of the one or the other is more.
+    /// A piece of meat or a root instead of a stone is as much in the sack, and one more of any of them is more.
     @Test func whatIsInTheSackIsSeenOnIt() throws {
         let (_, harness) = try someone(.woman)
         func shape(_ stock: Stock) -> SCNGeometry? {
@@ -447,7 +448,7 @@ struct HarnessTests {
             return harness.loads[.sack]?.geometry
         }
         let two = shape(Stock(stone: 2)), three = shape(Stock(stone: 2, meat: 1))
-        #expect(two !== three && three === shape(Stock(meat: 3)) && two === shape(Stock(stone: 1, meat: 1)))
+        #expect(two !== three && three === shape(Stock(meat: 3)) && two === shape(Stock(stone: 1, meat: 1)) && three === shape(Stock(stone: 1, meat: 1, root: 1)))
     }
 
     /// Two phones can use the last of it before they hear of each other, and old stores can hold

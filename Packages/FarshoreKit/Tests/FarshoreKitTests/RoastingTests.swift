@@ -31,9 +31,10 @@ struct RoastingTests {
         var harness: Harness { somebody.harness }
         var isAtIt: Bool { person.hands?.isAtWork == true }
 
-        init(_ who: Person.Who) throws {
+        init(_ who: Person.Who, _ food: Supply = .meat) throws {
             somebody = try Handy(who)
             harness.show(Stock(wood: 3, stone: 1, meat: 3), tools: [.axe, .spear])
+            harness.food = food
             somebody.stand()
         }
 
@@ -72,7 +73,7 @@ struct RoastingTests {
     }
 
     /// There is less of it after every bite, and with the last one it is gone.
-    @Test func everyBiteTakesSomethingOff() {
+    @Test(arguments: [Supply.meat, .root]) func everyBiteTakesSomethingOff(_ food: Supply) throws {
         /// How much is inside of it, in cubic centimetres.
         func much(_ mesh: MeshPack.Mesh) -> Float {
             abs(stride(from: 0, to: mesh.indices.count - 2, by: 3).reduce(Float(0)) { sum, n in
@@ -80,15 +81,31 @@ struct RoastingTests {
                 return sum + simd_dot(a, simd_cross(b, c)) / 6
             }) * 1e6
         }
-        let all = Spit.pieces.map(much)
+        let root = try #require(MeshPack(named: "root", in: .module)?.mesh("root")), pieces = food == .root ? Spit.roots(root) : Spit.pieces, all = pieces.map(much)
         #expect(all.count == Roasting.bites.count && zip(all, all.dropFirst()).allSatisfy { $0 * 0.93 > $1 }, "\(all)")
+    }
+
+    /// A root is on the stick as it was in the ground: long, with the stick through it and out again at the point. Wherever they have bitten into it nobody sees its skin any more, and nothing
+    /// is out where it was not before.
+    @Test func aRootIsOnItLengthwise() throws {
+        let root = try #require(MeshPack(named: "root", in: .module)?.mesh("root")), pieces = Spit.roots(root), whole = pieces[0]
+        let low = whole.points.reduce(whole.points[0], simd_min), high = whole.points.reduce(whole.points[0], simd_max), size = high - low
+        #expect(size.y > 2 * max(size.x, size.z) && (0.10...0.15).contains(size.y) && abs(low.y + high.y) < 0.01, "\(size)")
+        #expect(Spit.meat + high.y < Spit.long && Spit.meat + high.y > Spit.long - 0.03 && simd_length(SIMD2(low.x + high.x, low.z + high.z)) < 0.012)
+        #expect(whole.extras.allSatisfy { $0.y == 0 })
+        for (n, piece) in pieces.enumerated().dropFirst() {
+            let eaten = piece.points.indices.filter { piece.extras[$0].y > 0.5 }
+            #expect(eaten.count > 30 * n && eaten.allSatisfy { simd_distance(piece.points[$0], whole.points[$0]) > 0.0005 })
+            #expect(piece.points.indices.allSatisfy { hypot(piece.points[$0].x, piece.points[$0].z) <= hypot(whole.points[$0].x, whole.points[$0].z) + 1e-5 })
+            #expect(piece.normals.allSatisfy { abs(simd_length($0) - 1) < 0.01 })
+        }
     }
 
     // MARK: - One thing after the other
 
     /// **First it is red, then it is brown, and then there is less and less of it.** After the last bite there is nothing on the stick, and in the end no stick.
-    @Test(arguments: Person.Who.allCases) func itIsRoastedAndEaten(who: Person.Who) throws {
-        let cook = try Cook(who)
+    @Test(arguments: Person.Who.allCases, [Supply.meat, .root]) func itIsRoastedAndEaten(who: Person.Who, food: Supply) throws {
+        let cook = try Cook(who, food)
         cook.roast()
         let shown = cook.looks.filter(\.isShown)
         #expect(zip(shown, shown.dropFirst()).allSatisfy { $0.brown <= $1.brown && $0.eaten <= $1.eaten })
@@ -120,6 +137,31 @@ struct RoastingTests {
             #expect(try look().brown == 1 && look().piece != firsts[0].piece)
         }
         #expect(firsts.allSatisfy { $0.brown == 0 && $0.piece == firsts[0].piece })
+    }
+
+    /// After a root it is meat again if that is what they have asked for, and the other way round. Each of the two has a paint of its own, and that says how done it is.
+    @Test func whatIsOnItIsWhatTheyRoast() throws {
+        let cook = try Cook(.man)
+        func look() throws -> (piece: ObjectIdentifier, paint: ObjectIdentifier, done: Float) {
+            let piece = try #require(cook.harness.meat.geometry), paint = try #require(piece.firstMaterial), done = try #require(paint.value(forKey: "roastLook") as? NSValue)
+            return (ObjectIdentifier(piece), ObjectIdentifier(paint), Float(done.scnVector4Value.x))
+        }
+        var firsts: [ObjectIdentifier] = [], paints: [ObjectIdentifier] = []
+        for food in [Supply.root, .meat, .root] {
+            cook.somebody.stand()
+            cook.harness.food = food
+            cook.person.perform(.roast)
+            repeat { cook.step() } while cook.looks.last!.meat == nil
+            let first = try look()
+            firsts.append(first.piece)
+            paints.append(first.paint)
+            #expect(first.done == 0)
+            while cook.harness.roast?.eaten == 0 { cook.step() }
+            let bitten = try look()
+            #expect(bitten.done == 1 && bitten.paint == first.paint && bitten.piece != first.piece)
+            while cook.isAtIt { cook.step() }
+        }
+        #expect(firsts[0] == firsts[2] && firsts[0] != firsts[1] && paints[0] == paints[2] && paints[0] != paints[1])
     }
 
     /// The stick comes out of the bundle and gets longer on the way to the front, and it goes back in there.

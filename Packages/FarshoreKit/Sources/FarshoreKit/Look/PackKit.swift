@@ -2,17 +2,17 @@ import Foundation
 import SceneKit
 import simd
 
-/// What somebody carries, as it looks: sticks in a bundle, and stones and meat in a sack.
+/// What somebody carries, as it looks: sticks in a bundle, and stones, meat and roots in a sack.
 ///
 /// **One more is one more.** On an island with no numbers this is where you see how much there
-/// is, so every stick that is carried is a stick in the bundle, and every stone and every piece of
-/// meat a lump in the sack. Those that were there before stay as they are.
+/// is, so every stick that is carried is a stick in the bundle, and every stone, every piece of
+/// meat and every root a lump in the sack. Those that were there before stay as they are.
 ///
 /// Both are made to lie against something, a back or the ground: that is at z = 0, and they
 /// rise from it toward −z. The bundle lies along y, and the sack hangs from its neck, down y.
 final class PackKit {
-    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial, meat: SCNMaterial
-    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth, meat] }
+    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial, meat: SCNMaterial, root: SCNMaterial
+    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth, meat, root] }
 
     /// What it is carried in.
     enum Load: CaseIterable {
@@ -45,7 +45,8 @@ final class PackKit {
         handle = props.carried(.handle)
         stone = props.carried(.stone)
         cloth = Self.sacking(in: bundle)
-        meat = props.roast()
+        (meat, root) = (props.roast(), props.root())
+        roots = MeshPack(named: "root", in: bundle)?.mesh("root").map(Spit.roots) ?? []
     }
 
     /// What sacks and straps are made of. One for everything that is lit in the same way.
@@ -99,11 +100,14 @@ final class PackKit {
         stick.materials = [handle]
         return stick
     }()
-    private(set) lazy var pieces: [SCNGeometry] = Spit.pieces.map {
-        let piece = $0.geometry()
-        piece.materials = [meat]
-        return piece
+    private(set) lazy var pieces: [Supply: [SCNGeometry]] = [.meat: (Spit.pieces, meat), .root: (roots, root)].mapValues { (all: [MeshPack.Mesh], paint: SCNMaterial) in
+        all.map {
+            let piece = $0.geometry()
+            piece.materials = [paint]
+            return piece
+        }
     }
+    private let roots: [MeshPack.Mesh]
 
     /// Where every point is of a bundle of so many, for what lies on it.
     static func points(_ count: Int) -> [SIMD3<Float>] { count > 0 ? bundles[min(count, Load.bundle.most) - 1].flatMap(\.points) : [] }
@@ -223,9 +227,10 @@ final class PackKit {
     // MARK: - The sack
 
     /// Cloth gathered at a neck with a cord round it. The more there is in it the
-    /// rounder it hangs, and above that it falls in folds. With half of what goes into it it is round already.
+    /// rounder it hangs, and above that it falls in folds. With a third of what goes into it it is round already, and the last third
+    /// goes mostly in between the rest.
     private static func sack(_ count: Int) -> MeshPack.Mesh {
-        let half = PackRules.most, full = Float(min(count, half) - 1) / Float(half - 1), more = Float(max(count - half, 0)) / Float(half), rows = 34, columns = 49
+        let half = PackRules.most, full = Float(min(count, half) - 1) / Float(half - 1), over = Float(max(count - half, 0)) / Float(half), more = min(over, 1) + max(over - 1, 0) * 0.4, rows = 34, columns = 49
         let belly = 0.060 + 0.044 * pow(full, 0.7) + 0.018 * more, level = 0.34 + 0.38 * full + 0.10 * more, neck: Float = 0.019
         var random = SeededRandom(seed: 0x5AC4)
         func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }

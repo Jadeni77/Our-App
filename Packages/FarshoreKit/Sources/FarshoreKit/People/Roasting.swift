@@ -12,6 +12,8 @@ enum Roasting {
     static let over = 1.35...4.45
     /// When fat drips out of it into them, once it is hot enough for that. It goes on hissing for most of a second each time.
     static let drips = [1.60, 2.25, 2.80, 3.30, 3.75]
+    /// There is none in a root. But once it is hot right through what is sweet about it comes out at the ends.
+    static func drips(of food: Supply) -> [Double] { food == .root ? Array(drips.suffix(2)) : drips }
     /// When they bite into it. After the last time there is none of it left.
     static let bites = [5.20, 5.85, 6.50]
     /// When they begin to put the stick away, when it is up beside their head for that, and when it is where it came from.

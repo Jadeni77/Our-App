@@ -48,6 +48,93 @@ struct ForageNodesTests {
         #expect(nodes.childNodes.map(\.simdTransform) == [before[0], Self.stone.thing.stance(on: terrain)] && nodes.childNodes[1].simdTransform != before[1])
     }
 
+    private static let vine = ForagePoint(id: 7, x: 32, z: 30, kind: .vine)
+    /// The one that grows there, from close to and from a few steps off: how high every point of it is over the ground, and how far from where its root is.
+    private func vine(_ nodes: ForageNodes, on terrain: Terrain) throws -> [(over: [Float], away: [Float])] {
+        let node = try #require(nodes.childNodes.first), shape = try #require(node.geometry), mid = try #require(shape.levelsOfDetail?.first?.geometry)
+        return try [shape, mid].map { shape in
+            let points = try #require(shape.sources(for: .vertex).first).places.map { $0 + node.simdPosition }
+            return (points.map { $0.y - Float(terrain.height(atX: Double($0.x), z: Double($0.z))) }, points.map { hypot($0.x - Float(Self.vine.x), $0.z - Float(Self.vine.z)) })
+        }
+    }
+
+    /// A sweet potato that grows wild is as large as they get. **Its leaves lie over the ground round about**, on a slope as on the flat.
+    @Test(arguments: [0.0, 0.3]) func aSweetPotatoIsDrawnWhereItGrows(rising: Double) throws {
+        let terrain = Ground.drawn { x, _ in 50 + x * rising }, nodes = ForageNodes(points: [], wild: [Self.vine], on: terrain, props: try #require(Props(terrain: terrain, in: .module)))
+        for (over, away) in try vine(nodes, on: terrain) {
+            #expect(over.min()! > -0.02 && over.max()! < 0.42 && over.filter { $0 < 0.03 }.count > 30, "\(over.min()!) to \(over.max()!)")
+            #expect((0.6...1.2).contains(away.max()!) && away.min()! < 0.02, "\(away.max()!)")
+        }
+        let levels = try #require(nodes.childNodes.first?.geometry?.levelsOfDetail)
+        #expect(levels.count == 2 && levels[0].worldSpaceDistance == CGFloat(Greenery.near) && levels[1].geometry == nil && levels[1].worldSpaceDistance == CGFloat(Greenery.far))
+    }
+
+    /// It is a heap of leaves that is a good step wide. Without a shadow it hangs over the ground, like whatever else lies there: see `whatLiesNearThemThrowsAShadow`.
+    @Test func itThrowsAShadowWhenTheyAreNear() throws {
+        let nodes = ForageNodes(points: [], wild: [Self.vine], on: Ground.flat(), props: try #require(Props(terrain: Ground.flat(), in: .module))), plant = try #require(nodes.childNodes.first)
+        for (away, isThere) in [(3.0, true), (40, false), (10, true)] {
+            nodes.shade(around: SIMD2(Self.vine.x + away, Self.vine.z))
+            #expect(plant.castsShadow == isThere, "from \(away) m")
+        }
+    }
+
+    /// **A leaf that is seen from the side is all there.** In a tree there are plenty behind such a one, and it is thinned out. Here there is only the ground behind
+    /// it, and it fell to pieces.
+    @Test func aLeafIsWholeFromTheSideAsWell() throws {
+        let terrain = Ground.flat(), scene = SCNScene(), props = try #require(Props(terrain: terrain, in: .module)), eye = SCNNode(), low = 0.14
+        let atmosphere = Atmosphere(scene: scene, terrain: terrain, ground: SCNMaterial(), in: .module), leaves = props.vines(reach: SIMD4(40, 44, 0, 0))
+        atmosphere.dress(leaves)
+        // A square metre of what the vines are made of: there is no gap in that.
+        var mesh = MeshPack.Mesh()
+        mesh.points = [SIMD3(-0.5, 0, -0.5), SIMD3(0.5, 0, -0.5), SIMD3(-0.5, 0, 0.5), SIMD3(0.5, 0, 0.5)]
+        (mesh.normals, mesh.uvs) = (Array(repeating: SIMD3(0, 1, 0), count: 4), Array(repeating: SIMD2(0.5, 0.975), count: 4))
+        (mesh.extras, mesh.roots, mesh.indices) = (Array(repeating: SIMD2(0.9, 0), count: 4), Array(repeating: .zero, count: 4), [0, 2, 1, 1, 2, 3])
+        let sheet = SCNNode(geometry: mesh.geometry()), at = SIMD3<Float>(30, 52, 30)
+        sheet.geometry?.materials = [leaves]
+        sheet.simdPosition = at
+        scene.rootNode.addChildNode(sheet)
+        eye.camera = SCNCamera()
+        IslandLook.configure(camera: eye.camera!)
+        eye.camera?.usesOrthographicProjection = true
+        eye.camera?.orthographicScale = 0.5
+        eye.simdPosition = at + SIMD3(0, Float(sin(low)), Float(cos(low))) * 8
+        eye.simdLook(at: at)
+        scene.rootNode.addChildNode(eye)
+        let renderer = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        renderer.scene = scene
+        renderer.pointOfView = eye
+        atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
+        props.apply(eye: eye.simdPosition, player: at + SIMD3(40, 0, 0), seconds: 0, sky: atmosphere.state)
+        func photograph() throws -> [UInt8] {
+            let size = CGSize(width: 200, height: 200), image = try #require(renderer.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X).cgImage)
+            var bytes = [UInt8](repeating: 0, count: 200 * 200 * 4)
+            CGContext(data: &bytes, width: 200, height: 200, bitsPerComponent: 8, bytesPerRow: 200 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                .draw(image, in: CGRect(origin: .zero, size: size))
+            return bytes
+        }
+        let with = try photograph()
+        sheet.isHidden = true
+        let without = try photograph()
+        let there = stride(from: 0, to: with.count, by: 4).filter { dot in (dot..<dot + 3).contains { abs(Int(with[$0]) - Int(without[$0])) > 3 } }.count
+        // Seen from that low it is a band, as wide as the picture and a seventh as high.
+        #expect((0.9...1.15).contains(Double(there) / (200 * 200 * sin(low))), "\(Double(there) / (200 * 200 * sin(low))) of it")
+    }
+
+    /// **Whoever digs next to it finds its leaves in the hole**, and not in the air where the ground was. One that is somewhere else stays as it is.
+    @Test func itsLeavesGoDownWithTheGround() throws {
+        var terrain = Ground.flat()
+        let nodes = ForageNodes(points: [], wild: [Self.vine], on: terrain, props: try #require(Props(terrain: terrain, in: .module))), before = try #require(nodes.childNodes.first?.geometry)
+        func dig(at x: Double) {
+            terrain.dig(SIMD2(x, Self.vine.z), deep: 0.35)
+            nodes.terrain = terrain
+            nodes.hasChanged(at: Set(terrain.earth.plots.keys))
+        }
+        dig(at: Self.vine.x - 8)
+        #expect(nodes.childNodes.first?.geometry === before)
+        dig(at: Self.vine.x - 0.8)
+        for (over, _) in try vine(nodes, on: terrain) { #expect(over.min()! > -0.06 && over.max()! < 0.42, "\(over.min()!) to \(over.max()!)") }
+    }
+
     /// Two hundred of them are lying about, and nobody can tell one from the sand from across
     /// the island. Those are not drawn at all.
     @Test func nothingThatSmallIsDrawnFromFarOff() throws {

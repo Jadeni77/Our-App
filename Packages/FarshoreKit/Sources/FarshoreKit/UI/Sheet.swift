@@ -140,14 +140,14 @@ struct GuideList: View {
     enum Mark: Equatable, Sendable {
         case symbol(String)
         /// The game's own, where there is no symbol for it.
-        case supplies, campfire, wood, axe, spear, spade, meat, log, shelter, deer, crab
+        case supplies, campfire, wood, axe, spear, spade, meat, root, log, shelter, deer, crab
     }
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.log, "logs"), (.shelter, "shelter"), (.spade, "spade"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.root, "root"), (.log, "logs"), (.shelter, "shelter"), (.spade, "spade"),
          (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
@@ -182,6 +182,7 @@ struct GuideList: View {
         case .spear: SpearAcross().frame(width: 22, height: 22)
         case .spade: SpadeAcross().frame(width: 22, height: 22)
         case .meat: Haunch().frame(width: 15 * Haunch.shape, height: 15)
+        case .root: RootWithLeaves().frame(width: 25, height: 25)
         case .log: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).frame(width: 25).rotationEffect(.degrees(-16))
         case .shelter: LeanTo().frame(width: 23, height: 23)
         case .deer: Buck().frame(width: 25, height: 25)

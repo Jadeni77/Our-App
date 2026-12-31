@@ -3,7 +3,7 @@ import SceneKit
 import simd
 import UIKit
 
-/// The fruit on the bushes, the water in the springs, and what lies about to be picked up.
+/// The fruit on the bushes, the water in the springs, the sweet potatoes that grow wild, and what lies about to be picked up.
 ///
 /// Not the bushes themselves, nor the stones and ferns round a spring: those
 /// are `ForageField.dressing`, and stand in the woods with everything else that
@@ -23,12 +23,14 @@ public final class ForageNodes: SCNNode, Grounded {
 
     private static let pool = Float(ForageField.pool)
 
-    init(points: [ForagePoint], loose: [Loose] = [], on terrain: Terrain, props: Props? = nil) {
+    /// - Parameter wild: what grows there with its leaves over the ground.
+    init(points: [ForagePoint], loose: [Loose] = [], wild: [ForagePoint] = [], on terrain: Terrain, props: Props? = nil) {
         let reach = SIMD4<Float>(Greenery.far - 4, Greenery.far, 0, 0)
         let fruit = props?.berries(reach: reach), wood = props?.solid(.wood, reach: reach, isLoose: true), stone = props?.solid(.stone, reach: reach, isLoose: true)
-        outdoors = [fruit, wood, stone].compactMap { $0 }
+        let leaves = props?.vines(reach: reach)
+        outdoors = [fruit, wood, stone, leaves].compactMap { $0 }
         water = props.map(Self.wet)
-        self.points = points + loose.map(\.point)
+        self.points = points + loose.map(\.point) + wild
         self.terrain = terrain
         super.init()
         let berries = props.flatMap { Self.berries($0.pack) }?.geometry(), pool = Self.disc()
@@ -46,6 +48,14 @@ public final class ForageNodes: SCNNode, Grounded {
             }
             add(child, for: point)
         }
+
+        for point in wild {
+            let child = SCNNode()
+            growing.append((child, point))
+            add(child, for: point)
+        }
+        self.leaves = leaves
+        growing.forEach(grow)
 
         var shapes: [String: SCNGeometry] = [:], holds: [String: (at: SIMD3<Float>, half: SIMD3<Float>)] = [:]
         for (point, thing) in loose.map({ ($0.point, $0.thing) }) {
@@ -73,29 +83,40 @@ public final class ForageNodes: SCNNode, Grounded {
 
     func grasp(of id: Int) -> Grasp? { grasps[id] }
 
+    /// What grows wild, and where, and what its leaves are painted with.
+    private var growing: [(node: SCNNode, point: ForagePoint)] = [], leaves: SCNMaterial?
+
+    /// Its leaves lie over the ground as that is.
+    private func grow(_ node: SCNNode, _ point: ForagePoint) {
+        node.geometry = leaves.map { Self.vines(of: point, $0, on: terrain) }
+        node.simdPosition = SIMD3(Float(point.x), Float(terrain.height(atX: point.x, z: point.z)), Float(point.z))
+    }
+
     /// What it is called in the pack.
     static func shape(of thing: IslandThing) -> String {
         thing.supply == .wood ? "branch" + ["a", "b", "c"][thing.variant % 3] : "rock\(thing.variant % 6)-mid"
     }
 
-    /// What lies about, and where. Only what lies near somebody throws a shadow: it is a small
+    /// What lies about, and where. Only what lies or grows near somebody throws a shadow: it is a small
     /// one, and from across the clearing there is none to be seen.
     private var lying: [(node: SCNNode, thing: IslandThing)] = []
     private static let shaded = 16.0
 
     func shade(around place: SIMD2<Double>) {
-        for (node, thing) in lying {
-            let isNear = simd_distance(SIMD2(thing.x, thing.z), place) < Self.shaded
+        for (node, at) in lying.map({ ($0.node, SIMD2($0.thing.x, $0.thing.z)) }) + growing.map({ ($0.node, SIMD2($0.point.x, $0.point.z)) }) {
+            let isNear = simd_distance(at, place) < Self.shaded
             if node.castsShadow != isNear { node.castsShadow = isNear }
         }
     }
 
-    /// What lies there goes down with the ground, or up. It leans as the ground does within a step.
+    /// What lies there goes down with the ground, or up. It leans as the ground does within a step. What grows there has its leaves on it.
     func hasChanged(at cells: Set<CellIndex>) {
-        for (node, thing) in lying {
-            let home = terrain.cell(atX: thing.x, z: thing.z), near = (-1...1).contains { x in (-1...1).contains { z in cells.contains(CellIndex(x: home.x + x, z: home.z + z)) } }
-            if near { node.simdTransform = thing.stance(on: terrain) }
+        func isNear(_ x: Double, _ z: Double, _ far: Int) -> Bool {
+            let home = terrain.cell(atX: x, z: z)
+            return (-far...far).contains { x in (-far...far).contains { z in cells.contains(CellIndex(x: home.x + x, z: home.z + z)) } }
         }
+        for (node, thing) in lying where isNear(thing.x, thing.z, 1) { node.simdTransform = thing.stance(on: terrain) }
+        for (node, point) in growing where isNear(point.x, point.z, 2) { grow(node, point) }
     }
 
     private func add(_ child: SCNNode, for point: ForagePoint) {
@@ -184,6 +205,20 @@ public final class ForageNodes: SCNNode, Grounded {
             }
         }
         return mesh
+    }
+
+    /// One of those that grow wild. It is as large as they get.
+    private static func vines(of point: ForagePoint, _ leaves: SCNMaterial, on terrain: Terrain) -> SCNGeometry {
+        let vines = Vines(seed: UInt64(point.id)), foot = terrain.height(atX: point.x, z: point.z)
+        let shapes = [true, false].map { isNear in
+            var mesh = vines.mesh(grown: 1, isNear: isNear) { Float(terrain.height(atX: point.x + Double($0.x), z: point.z + Double($0.y)) - foot) }
+            mesh.roots = Array(repeating: .zero, count: mesh.points.count)
+            let shape = mesh.geometry()
+            shape.materials = [leaves]
+            return shape
+        }
+        shapes[0].levelsOfDetail = [SCNLevelOfDetail(geometry: shapes[1], worldSpaceDistance: CGFloat(Greenery.near)), SCNLevelOfDetail(geometry: nil, worldSpaceDistance: CGFloat(Greenery.far))]
+        return shapes[0]
     }
 
     /// A round of water, and the wet earth about it.

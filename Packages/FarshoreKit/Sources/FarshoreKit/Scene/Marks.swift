@@ -27,6 +27,7 @@ final class Marks: SCNNode {
         switch kind {
         case .berries: return 1.42
         case .spring: return 0.72
+        case .vine: return 0.56
         case .loose: return 0.38
         }
     }

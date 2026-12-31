@@ -14,8 +14,8 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case fire
     /// That an axe can be made, and what it is good for. The same for a spear and a spade.
     case axe, spear, spade
-    /// That meat has to be roasted.
-    case meat
+    /// That meat has to be roasted, and what a sweet potato is good for.
+    case meat, root
     /// That logs can be a shelter.
     case shelter
 
@@ -56,7 +56,7 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .shelter: return false
+        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .root, .shelter: return false
         }
     }
 
@@ -69,6 +69,7 @@ enum LessonRules {
         if case .make(let tool)? = offer.tap, !learned.contains(Lesson(tool)) { return Lesson(tool) }
         let isAtADeer = if case .takeMeat? = offer.tap { true } else { false }
         if isAtADeer || carried.meat > 0, !learned.contains(.meat) { return .meat }
+        if carried.root > 0, !learned.contains(.root) { return .root }
         return offer.hold == .buildShelter && !learned.contains(.shelter) ? .shelter : nil
     }
 

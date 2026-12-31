@@ -108,9 +108,8 @@ extension DrivesAnIsland {
     /// all is F2: the field is a pure function of the terrain, so a test
     /// can recompute it instead of being handed it.
     func forage(on terrain: Terrain) -> [ForagePoint] {
-        let things = IslandThings.load(terrain.definition, from: .module)
-        let food = ForageField.points(in: terrain, clearOf: Obstacles(things.map(\.obstacle)))
-        return food + ForageField.loose(among: things, besides: food).map(\.point)
+        let all = ForageField.everything(in: terrain, among: IslandThings.load(terrain.definition, from: .module))
+        return all.food + all.loose.map(\.point) + all.wild
     }
 
     /// Dry, level and open, with nothing to be had and nothing in the way for five metres round it.

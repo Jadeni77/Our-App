@@ -301,9 +301,9 @@ struct PlacementRulesTests {
     /// out gets its stick before it does.
     @Test func whoeverIsHungryRoastsAPiece() {
         let id = UUID(), burning = hearth(0, 1, id: id), low = hearth(0, 1, id: id, left: FireRules.low / 2), cold = hearth(0, 1, id: id, left: 0), both = Stock(wood: 3, meat: 2)
-        #expect(offer(hearths: [burning], carried: both, isHungry: true).tap == .roast(id))
-        #expect(offer(hearths: [burning], carried: Stock(meat: 1), isHungry: true).tap == .roast(id))
-        #expect(offer(hearths: [low], carried: Stock(meat: 1), isHungry: true).tap == .roast(id), "there is nothing to put on it")
+        #expect(offer(hearths: [burning], carried: both, isHungry: true).tap == .roast(id, .meat))
+        #expect(offer(hearths: [burning], carried: Stock(meat: 1), isHungry: true).tap == .roast(id, .meat))
+        #expect(offer(hearths: [low], carried: Stock(meat: 1), isHungry: true).tap == .roast(id, .meat), "there is nothing to put on it")
         #expect(offer(hearths: [low], carried: both, isHungry: true).tap == .feed(id, isOut: false))
         #expect(offer(hearths: [cold], carried: both, isHungry: true).tap == .feed(id, isOut: true))
         #expect(offer(hearths: [cold], carried: Stock(meat: 1), isHungry: true).tap == .feed(id, isOut: true), "that is what it wants")
@@ -314,6 +314,15 @@ struct PlacementRulesTests {
         let far = hearth(0, 60)
         #expect(offer(hearths: [burning, far], carried: both, isHungry: true).hold == .putOut(id, isOut: false))
         #expect(offer(hearths: [far], carried: both, isHungry: true).tap == nil, "it is out of reach")
+    }
+
+    /// **A sweet potato is roasted like meat, and after it.** What somebody had to run after comes first.
+    @Test func aRootIsRoastedWhenThereIsNoMeat() {
+        let id = UUID(), burning = hearth(0, 1, id: id)
+        #expect(offer(hearths: [burning], carried: Stock(root: 1), isHungry: true).tap == .roast(id, .root))
+        #expect(offer(hearths: [burning], carried: Stock(meat: 1, root: 5), isHungry: true).tap == .roast(id, .meat))
+        #expect(offer(hearths: [burning], carried: Stock(root: 5)).tap == nil, "they are not hungry")
+        #expect(ContextualAction.roast(id, .root).price == Stock(root: 1))
     }
 
     /// It takes no room, and nothing that there can only be three of.
@@ -488,7 +497,7 @@ struct PlacementRulesTests {
         #expect([ContextualAction.buildFire, .putOut(id, isOut: false), .putOut(id, isOut: true)].allSatisfy { $0.isHeld })
         #expect([ContextualAction.buildShelter, .takeLog(id), .level].allSatisfy { $0.isHeld })
         #expect(![ContextualAction.take(berries(0)), .takeBack, .feed(id, isOut: false), .feed(id, isOut: true), .make(.axe), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .placeLog(id), .sleep(id), .getUp].contains { $0.isHeld })
-        #expect(![ContextualAction.make(.spear), .make(.spade), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id)].contains { $0.isHeld || $0.waits })
+        #expect(![ContextualAction.make(.spear), .make(.spade), .takeSpear, .takeMeat(4), .takeWhole(.crab(2)), .roast(id, .meat)].contains { $0.isHeld || $0.waits })
         // Whoever leans on that button has something else in mind than a hole.
         #expect(!ContextualAction.dig.isHeld && ContextualAction.dig.waits)
     }
@@ -501,7 +510,7 @@ struct PlacementRulesTests {
         #expect(ContextualAction.make(.axe).price == Stock(wood: 2, stone: 1))
         #expect(ContextualAction.make(.spear).price == Stock(wood: 3, stone: 1) && ContextualAction.takeSpear.price == .none)
         #expect(ContextualAction.make(.spade).price == Stock(wood: 2, stone: 2))
-        #expect(ContextualAction.roast(id).price == Stock(meat: 1) && ContextualAction.takeMeat(4).price == .none && ContextualAction.takeWhole(.crab(2)).price == .none)
+        #expect(ContextualAction.roast(id, .meat).price == Stock(meat: 1) && ContextualAction.takeMeat(4).price == .none && ContextualAction.takeWhole(.crab(2)).price == .none)
         #expect([ContextualAction.take(berries(0)), .takeBack, .putOut(id, isOut: false), .cutDown(7), .stop, .lift(one), .putDown, .burn(id, isOut: false), .buildShelter, .placeLog(id), .takeLog(id), .sleep(id), .getUp].allSatisfy { $0.price == .none })
     }
 }

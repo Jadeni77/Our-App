@@ -24,6 +24,7 @@ struct SuppliesTests {
         #expect(stock + Stock(wood: 1) == Stock(wood: 4, stone: 7))
         #expect(stock - Stock(stone: 5) == Stock(wood: 3, stone: 2))
         #expect(stock + Stock(meat: 4) - Stock(meat: 1) == Stock(wood: 3, stone: 7, meat: 3))
+        #expect(stock + Stock(root: 3) - Stock(root: 1) == Stock(wood: 3, stone: 7, root: 2))
         for supply in Supply.allCases {
             var one = Stock.none
             one[supply] += 1
@@ -37,6 +38,7 @@ struct SuppliesTests {
         #expect(Stock(wood: -2, stone: 3).atLeastNothing == Stock(wood: 0, stone: 3))
         #expect(Stock(wood: 1, stone: -1).atLeastNothing == Stock(wood: 1, stone: 0))
         #expect(Stock(wood: 1, meat: -1).atLeastNothing == Stock(wood: 1))
+        #expect(Stock(meat: 1, root: -2).atLeastNothing == Stock(meat: 1))
     }
 
     @Test func thereIsRoomForEightOfEach() {
@@ -45,6 +47,7 @@ struct SuppliesTests {
         #expect(PackRules.hasRoom(for: .stone, beside: Stock(wood: 8, stone: 7)))
         #expect(!PackRules.hasRoom(for: .stone, beside: Stock(wood: 0, stone: 8)))
         #expect(PackRules.hasRoom(for: .meat, beside: Stock(wood: 8, stone: 8, meat: 7)) && !PackRules.hasRoom(for: .meat, beside: Stock(meat: 8)))
+        #expect(PackRules.hasRoom(for: .root, beside: Stock(wood: 8, stone: 8, meat: 8, root: 7)) && !PackRules.hasRoom(for: .root, beside: Stock(root: 8)))
         // Two islands' worth of records can come together to more than that.
         #expect(!PackRules.hasRoom(for: .wood, beside: Stock(wood: 11)))
     }
@@ -52,7 +55,7 @@ struct SuppliesTests {
     /// **These words are in people's saved islands.** Another word for wood is a stock
     /// of nothing.
     @Test func theWordsInTheStoreAreForGood() {
-        #expect(Supply.allCases.map(\.rawValue) == ["wood", "stone", "meat"])
+        #expect(Supply.allCases.map(\.rawValue) == ["wood", "stone", "meat", "sweetpotato"])
     }
 
     // MARK: - What is theirs, and where it is
