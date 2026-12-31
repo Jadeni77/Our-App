@@ -50,6 +50,10 @@ enum FacingRules {
     static func turn(_ facing: Double, at speed: Double, to bearing: Double, _ haste: Haste, dt: Double) -> (facing: Double, speed: Double) {
         let sight = 2 * haste.most / haste.eager, off = min(max(-left(from: facing, to: bearing), -sight), sight)
         let push = speed + haste.eager * off, fade = exp(-haste.eager * dt)
-        return (facing - off + (off + push * dt) * fade, (speed - haste.eager * push * dt) * fade)
+        let next = facing - off + (off + push * dt) * fade, now = (speed - haste.eager * push * dt) * fade, last = left(from: next, to: bearing)
+        // By itself it would never quite be over.
+        return abs(last) < Self.over && abs(now) < Self.over * haste.eager * 2 ? (next + last, 0) : (next, now)
     }
+    /// What nobody sees of a turn: a millimetre at their toes.
+    private static let over = 0.002
 }

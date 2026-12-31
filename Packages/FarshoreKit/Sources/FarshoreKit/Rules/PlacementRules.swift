@@ -22,7 +22,7 @@ public struct FirePosition: Equatable, Sendable {
 public struct BuildSpot: Equatable, Sendable {
     /// Metres ahead of the player. They lay it from where they stand: any nearer they
     /// would have to step back from it first, and any farther off to go up to it.
-    public static let ahead: Double = 1.5
+    public static let ahead: Double = 1.42
     /// Rise over run. Steeper than this and the logs would roll out of it.
     public static let steepest: Double = 0.42
 

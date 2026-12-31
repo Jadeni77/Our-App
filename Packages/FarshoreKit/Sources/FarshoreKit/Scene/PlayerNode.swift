@@ -209,6 +209,8 @@ public final class PlayerNode: SCNNode {
     /// Down, and staying there until they are put somewhere else.
     func fall() {
         (errands, noises, log, seat) = ([], [], nil, nil)
+        // As far round as they get by themselves. Nobody who goes down goes on turning to where they wanted to go.
+        bearing = facing + turning / FacingRules.Haste.steered.eager
         person?.perform(.fall)
     }
 
@@ -424,11 +426,13 @@ public final class PlayerNode: SCNNode {
         return LocomotionRules.turned(way, by: -atan2(best.x, best.y) * near)
     }
 
-    /// Whether they have turned to what they are there for. Nobody swings a spade round with them.
-    private func looks(at errand: Errand) -> Bool {
+    /// Whether they have turned to what they are there for, with both of their feet. Nobody swings a spade round with them, and as long as somebody kneels or strikes
+    /// their boots stay where they are: with the rest of them turned round over those their legs were wrung.
+    private func looks(at errand: Errand, within: Double = 0.12) -> Bool {
+        guard person?.isWrung != true else { return false }
         var there = errand
         there.stand = nil
-        return abs(FacingRules.left(from: facing, to: FacingRules.bearing(of: look(to: there, from: SIMD2(worldX, worldZ))))) < 0.12
+        return abs(FacingRules.left(from: facing, to: FacingRules.bearing(of: look(to: there, from: SIMD2(worldX, worldZ))))) < within
     }
 
     /// Where their hands go for that.
@@ -528,15 +532,21 @@ public final class PlayerNode: SCNNode {
         // For less than a step nobody gets going, and nobody stops dead. Whatever is in their
         // way, they do not lean on it for long.
         let isSlow = speed < 0.5, on = speed * LocomotionRules.answering / nimble
-        // A tree has to be where the axe comes down.
-        let isTooNear = (isStone || isTree) && away < stand - (isSlow ? (isTree ? 0.06 : 0.1) : on)
-        let isTooFar = away > (isSlow ? (isTree ? stand + 0.06 : next.edge + Self.arm + 0.25) : stand + on)
+        // A tree has to be where the axe comes down once they have come to a stand, whichever way they are still going.
+        let rest = isTree ? simd_length(next.spot - halt) : away
+        // Whoever takes a step back takes all of it.
+        let isTooNear = isTree ? rest < stand - (simd_dot(velocity, way) < 0 ? 0 : 0.06) : isStone && away < stand - (isSlow ? 0.1 : on)
+        let isTooFar = isTree ? rest > stand + (isSlow ? 0.06 : 0) : away > stand + (isSlow ? 0.1 : on)
         guard isTooNear || isTooFar, errands[0].stuck < 0.5 else {
             if isTree {
                 // Somewhere else they would strike at the air. And whoever is down on one knee gets up first.
-                if abs(away - stand) > 0.2 { errands.removeFirst(); return .zero }
-                if person?.isBusy == true { return .zero }
+                if abs(rest - stand) > 0.2 { errands.removeFirst(); return .zero }
+                if person?.isBusy == true || !looks(at: next) { return .zero }
                 edge = nil
+            } else if away > 0.05, !looks(at: next, within: person?.isBusy == true ? 0.45 : 0.12) {
+                // **They turn to it first,** and get up for that if they are down. Right on top of it there is no turning to it.
+                person?.leave()
+                return .zero
             }
             begin(terrain)
             return .zero

@@ -77,6 +77,18 @@ struct FacingRulesTests {
         #expect(try time(for: 2.1, .laden) < 1.5)
     }
 
+    /// **And then it is over.** For seconds they went on turning by less than anybody could see, and whatever depends on where they look was never settled: how
+    /// a tree falls is worked out as soon as they strike it from the same side as in the picture before.
+    @Test(arguments: all) func itComesToAnEnd(_ haste: FacingRules.Haste) {
+        var (facing, speed) = (0.0, 0.0), before = 1.0, pictures = 0
+        while facing != before, pictures < 600 {
+            before = facing
+            (facing, speed) = FacingRules.turn(facing, at: speed, to: 2, haste, dt: 1.0 / 60)
+            pictures += 1
+        }
+        #expect(Double(pictures) / 60 < 1.6 && abs(facing - 2) < 1e-9 && speed == 0, "after \(Double(pictures) / 60) s they are at \(facing)")
+    }
+
     @Test(arguments: all) func itTakesAsLongHoweverManyPicturesThereAre(_ haste: FacingRules.Haste) throws {
         let (few, many) = (try time(for: 2.1, haste), try time(for: 2.1, haste, every: 1.0 / 120))
         #expect(abs(few - many) < 0.09, "\(few), \(many)")

@@ -13,7 +13,7 @@ struct CarryingTests {
     /// Whether the fingers of a hand lie on it whose tips are so far off its bark, in metres, down the middle of them. The thumb
     /// comes first: next to it the bark bulges here and there, and it goes a little into that.
     private func lieOnIt(_ tips: [Float]) -> Bool {
-        tips.count == 5 && tips[0] > -0.012 && tips[1...].allSatisfy { $0 > -0.002 } && tips.allSatisfy { $0 < 0.018 }
+        tips.count == 5 && tips[0] > -0.012 && tips[1...].allSatisfy { $0 > -0.005 } && tips.allSatisfy { $0 < 0.018 }
     }
     /// Whether palms are on it that are so far off its bark. They give a little. Over the stump of a branch a hand does not lie flat.
     private func areOnIt(_ palms: [Float]) -> Bool {

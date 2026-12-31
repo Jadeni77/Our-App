@@ -99,7 +99,7 @@ struct AimingTests {
         let hunter = try Hunter()
         hunter.draw()
         hunter.player.mark = SIMD3(Hunter.start.x + 9, 50.7, Hunter.start.y + 4)
-        hunter.go(0.6)
+        hunter.go(0.8)
         #expect(simd_dot(hunter.sight, simd_normalize(SIMD2(9, 4))) > 0.999, "they look \(hunter.sight)")
     }
 

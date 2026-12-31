@@ -225,6 +225,42 @@ struct PersonTests {
         #expect(zip(moved[0], moved[1]).map(min).max()! < 0.004, "both of them at once: \(zip(moved[0], moved[1]).map(min))")
     }
 
+    /// **Both feet of it are heard**, also if they get less far than they thought. The second one came down without a sound.
+    @Test(arguments: Person.Who.allCases, [0.6, 0.8, 1]) func bothFeetOfItAreHeard(who: Person.Who, much: Double) throws {
+        let person = try #require(Person(who, in: .module))
+        _ = try looks(person, [0])
+        person.stepBack(by: 0.4)
+        var gone = 0.0, feet = 0
+        for _ in 0..<90 {
+            let by = min(0.8 * Self.frame, 0.4 * much - gone)
+            gone += by
+            feet += person.live(travelled: -by, seconds: Self.frame, gaze: 0) { _ in 0 }.feet
+        }
+        // Stopped so early they stand there with one foot far behind the other, and bring that one up to it.
+        #expect(feet == 2 || much < 0.7 && feet == 3, "\(feet) feet were heard after \(much) of it")
+    }
+
+    /// **And one that they never begin is forgotten**, or given up as they walk off: it held both of their feet on the ground, and they dragged them along.
+    @Test(arguments: Person.Who.allCases, [0.0, 0.1]) func whoWalksOnFromAStepBackLiftsTheirFeet(who: Person.Who, gone: Double) throws {
+        /// How far from them their toes get, and how many feet are heard.
+        func walk(after back: Double?) throws -> (far: Float, feet: Int) {
+            let person = try #require(Person(who, in: .module)), toes = try ["L Toe0", "R Toe0"].map { person.bones[try #require(person.figure.bone($0))] }
+            _ = try looks(person, [0])
+            if let back {
+                person.stepBack(by: 0.4)
+                for _ in 0..<Int((back / 0.8 / Self.frame).rounded()) { person.live(travelled: -0.8 * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 } }
+            }
+            var far: Float = 0, feet = 0
+            for _ in 0..<120 {
+                feet += person.live(travelled: 1.4 * Self.frame, seconds: Self.frame, gaze: 0) { _ in 0 }.feet
+                far = max(far, toes.map { abs($0.simdWorldPosition.z) }.max()!)
+            }
+            return (far, feet)
+        }
+        let usual = try walk(after: nil), now = try walk(after: gone)
+        #expect(now.far < usual.far + 0.04 && abs(now.feet - usual.feet) <= 1, "\(now), and \(usual) without one")
+    }
+
     /// Kept from it in the middle of one, they soon have both feet under them again. Put somewhere
     /// else they have at once.
     @Test(arguments: Person.Who.allCases, [true, false]) func nobodyStaysInTheMiddleOfAStepBack(who: Person.Who, isPutBack: Bool) throws {

@@ -141,6 +141,57 @@ struct ErrandTests {
         #expect(someone.place == Someone.start)
     }
 
+    /// And for a step they do. From where they were they reached so far that they lay on their knees.
+    @Test(arguments: Person.Who.allCases, [0.82, 0.9, 1.0]) func whatIsAStepAwayTakesAStep(who: Person.Who, away: Double) throws {
+        let someone = try Someone(who)
+        someone.player.see(to: stick(away))
+        let done = try #require(someone.go(4).first)
+        let left = simd_distance(done.from, Someone.start + SIMD2(0, away))
+        #expect(left < 0.8, "they reached for it over \(left) m")
+    }
+
+    /// Which way each of their boots points, from how they stand.
+    private func boots(of someone: Someone) throws -> [Double] {
+        let person = try #require(someone.player.person)
+        return try ["L", "R"].map { side in
+            let (foot, toes) = (try #require(person.figure.bone("\(side) Foot")), try #require(person.figure.bone("\(side) Toe0")))
+            let way = person.bones[toes].simdWorldPosition - person.bones[foot].simdWorldPosition
+            return FacingRules.left(from: someone.player.facing, to: atan2(Double(way.x), Double(way.z)))
+        }
+    }
+
+    /// **They turn to it before they get down**, whichever side of them it is on, also from one thing to the next. Their boots stay where they are while they
+    /// kneel, and with the rest of them turned round over those their legs were wrung.
+    @Test(arguments: Person.Who.allCases, [false, true]) func theirLegsAreNotWrung(who: Person.Who, isTheNext: Bool) throws {
+        func boots(_ way: Double) throws -> (at: [Double], after: Double) {
+            let someone = try Someone(who)
+            someone.go(0.5)
+            if isTheNext { someone.player.see(to: stick(0.7, thing: 7)) }
+            someone.player.see(to: stick(0.7, way))
+            for i in 1...150 where someone.go(Someone.frame).contains(where: { $0.what.thing == 1 }) { return (try self.boots(of: someone), Double(i) * Someone.frame) }
+            Issue.record("they never got to it")
+            return ([0, 0], 0)
+        }
+        let ahead = try boots(0)
+        for way in [0.4, 0.8, 1.6, 2.4, .pi, -0.4, -0.8, -1.6, -2.4] {
+            let (at, after) = try boots(way), off = zip(at, ahead.at).map { abs(FacingRules.left(from: $1, to: $0)) }.max()!
+            #expect(off < 0.55, "\(off) with something \(way) to the side")
+            #expect(after < ahead.after + 1.9, "\(after) s for that")
+        }
+    }
+
+    /// Whoever goes down does not go on turning to where they wanted to go.
+    @Test func whoGoesDownDoesNotGoOnTurning() throws {
+        let someone = try Someone()
+        someone.go(1)
+        someone.go(0.1, input: SIMD2(0, -1))
+        let was = someone.player.facing
+        someone.player.fall()
+        someone.go(1.5)
+        let on = abs(FacingRules.left(from: was, to: someone.player.facing))
+        #expect(on > 0.05 && on < 0.8, "they went on turning by \(on)")
+    }
+
     /// Whatever is in the way, they do not lean on it for ever: they get down where they have
     /// got to. And nobody goes into a rock for a stick, or over a cliff.
     @Test func whoCannotGetThereGetsDownWhereTheyAre() throws {

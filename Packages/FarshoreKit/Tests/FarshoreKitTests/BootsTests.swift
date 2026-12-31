@@ -94,6 +94,25 @@ struct BootsTests {
         #expect(high / dt < 18, "\(high / dt)")
     }
 
+    /// **Whoever sets off in the middle of a turn is heard once with that foot.** It was on its way down from the turn, and the walk had it in the air already: it was
+    /// heard as if it had come down, and again when it did.
+    @Test(arguments: [0, 1]) func whoSetsOffInTheMiddleOfATurnIsHeardOnce(_ foot: Int) {
+        let dt = 1.0 / 60, side: Double = foot == 0 ? 1 : -1
+        var boots = Boots(), places = Self.stood, heard: [Int] = [], high: [Double] = []
+        _ = boots.go(.init(), to: places, on: dt)
+        for n in 0..<60 {
+            // They turn for a quarter of a second, and the walk has that foot in the air from soon after that until it is half over.
+            let turned = n < 15 ? 1.2 / 15 * side : 0, isUp = (6..<36).contains(n)
+            places[foot].up = isUp ? 1 : 0
+            let walk = n == 36 && boots.hear(foot) ? 1 : 0
+            heard.append(boots.go(.init(turned: turned, left: n < 15 ? (1.2 - 1.2 / 15 * Double(n + 1)) * side : 0), to: places, on: dt) + walk)
+            high.append(boots.all[foot].lift)
+        }
+        let first = heard.firstIndex { $0 > 0 }
+        #expect(heard.prefix(48).reduce(0, +) == 1 && first.map { $0 >= 36 } == true, "\(heard)")
+        #expect(high[8] > 0.1 && high[24] >= 0, "or that foot was never on its way: \(high)")
+    }
+
     /// Whoever stops with one foot ahead of the other brings them together again.
     @Test func whoStopsStandsOnBothFeet() throws {
         var boots = Boots()

@@ -266,8 +266,9 @@ struct HaulingTests {
         yard.go(0.9, input: SIMD2(0, 1))
         let place = yard.place
         #expect(!player.errands.isEmpty)
-        yard.go(1.5, input: SIMD2(0, 1))
-        #expect(player.errands.isEmpty && player.shouldered != nil && simd_distance(yard.place, place) > 0.8)
+        // They have to turn back again before they can walk on.
+        yard.go(2.2, input: SIMD2(0, 1))
+        #expect(player.errands.isEmpty && player.shouldered != nil && simd_distance(yard.place, place) > 0.8, "\(simd_distance(yard.place, place)) m from there")
     }
 
     /// **Onto a fire they throw it from beside the stones**: up to them, no nearer and no farther off, and no faster than they walk

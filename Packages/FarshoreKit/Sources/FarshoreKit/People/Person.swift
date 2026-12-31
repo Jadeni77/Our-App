@@ -216,6 +216,9 @@ final class Person {
         (act, actWeight) = ((.wake, down - seconds, down, false), 1)
     }
 
+    /// Whether their boots have not come round yet with the rest of them.
+    var isWrung: Bool { boots.isWrung }
+
     /// How much room their boots take up in front of where they stand, down on one knee.
     var room: Double { kneeling.map { Double($0.room) } ?? 0 }
 
@@ -302,24 +305,25 @@ final class Person {
             // Whoever stops has that foot in the air for longer than the walk does.
             if gait.moving > 0.1, travelled > pace * seconds / 2 { landed = feet.move(to: phase, landing: lands) } else { feet.stand() }
         }
-        let (ahead, isUp) = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
+        let (ahead, isUp, down) = steppingBack(&pose, max(-travelled, 0), seconds, &heard)
         if let news = hands?.go(on: seconds, to: aim) { (heard.isAtIt, heard.hasDrawn, heard.hasStruck, heard.hasThrown, heard.noise) = (news.isThere, news.hasDrawn, news.hasStruck, news.hasThrown, news.noise) }
         pose = doing(pose, seconds)
         for i in pose.ankles.indices { pose.ankles[i].z += ahead[i] }
         if let footing {
             var places = footing.places(in: pose)
-            // Of a step back they only have the heels in the air.
-            if back != nil { for i in places.indices { places[i].up = isUp[i] ? 1 : 0 } }
+            // Of a step back they only have the heels in the air. Whoever walks on in the middle of it does that as always.
+            let isGoingBack = back != nil && travelled <= 0
+            if isGoingBack { for i in places.indices { places[i].up = isUp[i] ? 1 : 0 } }
             // Going down on a knee has a step in it, and so has digging. Whoever is still stepping back takes that one first.
             let own = back == nil ? recorded.map { footing.places(in: $0) } : nil
             if let own, let recordedFeet { for i in places.indices { places[i].goes = simd_smoothstep(0.1, 0.5, simd_distance(own[i].at, recordedFeet[i]) / seconds) } }
             recordedFeet = own?.map(\.at)
             if act?.isUpright == true { for i in places.indices { places[i].isHeard = own != nil } }
             let isBusy = act.map { ($0.isUpright ? own != nil : $0.elapsed > 0.15) && back == nil && gait.moving < 0.5 } ?? false
-            // A step back is heard already, both feet of it.
-            if back != nil { landed = [0, 1] }
-            let down = boots.go(move ?? Boots.Move(by: SIMD2(0, travelled)), to: places, isBusy: isBusy, on: seconds), heels = landed.filter { boots.hear($0) }.count
-            heard.feet += down + (back == nil ? heels : 0)
+            // Of a step back they have heard that one already.
+            if isGoingBack { landed = down }
+            let heels = landed.filter { boots.hear($0) }.count, late = boots.go(move ?? Boots.Move(by: SIMD2(0, travelled)), to: places, isBusy: isBusy, on: seconds)
+            heard.feet += late + (isGoingBack ? 0 : heels)
             pose = footing.put(pose, at: boots.all, &stood, seconds: seconds)
         } else {
             heard.feet += landed.count
@@ -361,9 +365,11 @@ final class Person {
     /// First with the left foot and then with the right one, like half a stride the other way round.
     /// While one of them is on its way the other one stays where it is.
     ///
-    /// - Returns: how far each of them is in front of where it belongs.
-    private func steppingBack(_ pose: inout Figure.Pose, _ covered: Double, _ seconds: Double, _ heard: inout Sounds) -> (ahead: SIMD2<Float>, isUp: [Bool]) {
-        guard var step = back else { return (.zero, [false, false]) }
+    /// - Returns: how far each of them is in front of where it belongs, whether it is in the air, and which of them are down again and have been heard.
+    private func steppingBack(_ pose: inout Figure.Pose, _ covered: Double, _ seconds: Double, _ heard: inout Sounds) -> (ahead: SIMD2<Float>, isUp: [Bool], down: [Int]) {
+        // One that they have not begun is asked for again in the next picture, or it is not wanted any more. It held both of their feet on the ground for good.
+        if let back, back.gone == 0, covered == 0 { self.back = nil }
+        guard var step = back else { return (.zero, [false, false], []) }
         let was = step.gone / step.whole
         step.gone += covered
         // They are there, or something is in their way.
@@ -380,7 +386,7 @@ final class Person {
             (pose.ankles[i].x, pose.ankles[i].z) = (at.x, at.z)
         }
         let left = ways.map { step.gone - step.whole * simd_smoothstep($0.lifts, $0.lands, now) }
-        return (SIMD2(Float(left[0]), Float(left[1])) * step.part, ways.map { now > $0.lifts && now < $0.lands })
+        return (SIMD2(Float(left[0]), Float(left[1])) * step.part, ways.map { now > $0.lifts && now < $0.lands }, ways.indices.filter { now >= ways[$0].lands })
     }
 
     /// Down on one knee, busy for a moment, and up again. Or at a tree, or with their spear.

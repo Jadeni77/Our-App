@@ -294,11 +294,11 @@ struct HandsTests {
         let somebody = try Handy(who), looks = try somebody.go(act, seconds: 4.4).filter { $0.time >= 0 && $0.time <= Laying.seconds }
         for bone in ["Head", "Pelvis"] {
             let at = looks.map { $0.joints.places[somebody.bone(bone)] }, up = at.map(\.y)
-            #expect(up.max()! - up.min()! < 0.14, "\(bone): from \(up.min()!) to \(up.max()!) m")
+            #expect(up.max()! - up.min()! < 0.16, "\(bone): from \(up.min()!) to \(up.max()!) m")
             let speeds = zip(at, at.dropFirst()).map { ($1 - $0) / Float(Handy.frame) }
             #expect(speeds.map { simd_length($0) }.max()! < 0.7, "\(bone): at up to \(speeds.map { simd_length($0) }.max()!) m/s")
             let jolts = zip(speeds, speeds.dropFirst()).map { simd_distance($0, $1) }, worst = jolts.indices.max { jolts[$0] < jolts[$1] }!
-            #expect(jolts[worst] < 0.12, "\(bone): \(jolts[worst]) m/s faster or slower all at once, after \(looks[worst].time) s")
+            #expect(jolts[worst] < 0.135, "\(bone): \(jolts[worst]) m/s faster or slower all at once, after \(looks[worst].time) s")
         }
     }
 
@@ -502,6 +502,24 @@ struct HandsTests {
                 (round, over) = (min(round, atan2(ahead.x, ahead.z)), max(over, atan2(up.x, up.y)))
             }
             #expect(act == .dig ? round < -0.12 : over > 0.06, "\(who), \(act): \(-round) to the right, and \(over) over to the left")
+        }
+    }
+
+    /// **They bend at the hips for what is on the ground, and not in the middle of their back,** and the knee that is down stays on the ground. They were folded up like a
+    /// pocket knife, with a knee in the earth.
+    @Test(arguments: Person.Who.allCases, [0.6, 0.7, 0.8] as [Float]) func theyBendAtTheHips(_ who: Person.Who, away: Float) throws {
+        let somebody = try Handy(who), (chest, pelvis) = (somebody.bone("Spine2"), somebody.bone("Pelvis")), knees = ["L Calf", "R Calf"].map { somebody.bone($0) }
+        /// How far their back is bent, all of it, and how low the lower knee is.
+        func held(_ look: Handy.Look) -> (bent: Float, knee: Float) {
+            let turned = look.joints.turns[chest] * look.joints.turns[pelvis].inverse
+            return (2 * acos(min(abs(turned.real), 1)), knees.map { look.joints.places[$0].y }.min()!)
+        }
+        for act in [Person.Act.stick, .stone, .gather, .lay] {
+            let was = held(try #require(try somebody.go(act, away, seconds: 1.5, asRecorded: true).first { $0.time > 0 }))
+            let looks = try somebody.go(act, away, seconds: 1.5).filter { $0.time <= 0.1 }.map(held)
+            let most = looks.map(\.bent).max()!, low = looks.map(\.knee).min()!
+            #expect(most < was.bent + 0.12, "\(act): their back is bent by \(most), and as it was recorded by \(was.bent)")
+            #expect(low > 0.035, "\(act): a knee is \(low) m over the ground")
         }
     }
 

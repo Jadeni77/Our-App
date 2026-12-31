@@ -229,9 +229,11 @@ final class Hands {
     /// come along.
     private struct Lean {
         var turn = SIMD3<Float>.zero, hips = SIMD3<Float>.zero
+        /// How much of that turn is in their hips, 0 to 1. What is left of it is in their back.
+        var low: Float = 0.4
         func toward(_ other: Lean, _ t: Float) -> Lean {
             let part = SIMD3<Float>(repeating: t)
-            return Lean(turn: simd_mix(turn, other.turn, part), hips: simd_mix(hips, other.hips, part))
+            return Lean(turn: simd_mix(turn, other.turn, part), hips: simd_mix(hips, other.hips, part), low: low + (other.low - low) * t)
         }
     }
     /// How it all was in the last picture, the arms within the chest. And how it was when they
@@ -619,7 +621,8 @@ final class Hands {
         // On a slope the hips come down to where the lower foot can reach: see `Footing`.
         let low = min(pose.ankles.map { rise(SIMD2($0.x, $0.z)) }.min() ?? 0, 0)
         let goal = goals.reduce(.zero) { $0 + $1.at * share } - SIMD3(0, low, 0)
-        var lean = Lean(), axis: SIMD3<Float>?
+        // **They bend at the hips,** and hold their back as they held it. With most of that in the back they were folded up like a pocket knife.
+        var lean = Lean(low: 1), axis: SIMD3<Float>?
         /// Where the hips and the shoulders are then, and how far they are still off it.
         func now() -> (low: SIMD3<Float>, high: SIMD3<Float>, short: Float) {
             var leant = pose
@@ -633,11 +636,11 @@ final class Hands {
             let part = simd_clamp(0.5 + 0.5 * (1.2 - much) / 0.3, 0, 1)
             return max(simd_mix(1.2, much, part) - 0.3 * part * (1 - part), 0)
         }
-        // The hips come along a little, the back does what it can, and the hips the rest of it.
+        // The hips hardly come along, or the knee that is down goes into the ground. They turn as far as that goes, and only then they do the rest of it.
         let first = now()
         guard first.short > 0 else { return lean }
         let ahead = SIMD3(goal.x - first.high.x, 0, goal.z - first.high.z)
-        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * min(0.12, first.short * 0.3)
+        lean.hips = simd_normalize(ahead + SIMD3(0, 0, 1e-4)) * min(0.03, first.short * 0.3)
         for _ in 0..<5 {
             let (low, high, short) = now()
             // Off by as much as could be seen, it was a twitch whenever it took one turn more.
@@ -662,7 +665,7 @@ final class Hands {
         guard angle > 1e-4 else { return }
         let joints = figure.joints(of: pose), axis = lean.turn / angle, still = simd_quatf(ix: 0, iy: 0, iz: 0, r: 1)
         var above = still, done: Float = 0
-        for (bone, share) in zip(back, [0.40, 0.30, 0.30] as [Float]) {
+        for (bone, share) in zip(back, [lean.low, (1 - lean.low) / 2, (1 - lean.low) / 2]) {
             let parent = figure.bones[bone].parent, hung = parent >= 0 ? above * joints.turns[parent] : still
             done += share
             above = simd_quatf(angle: angle * done, axis: axis)

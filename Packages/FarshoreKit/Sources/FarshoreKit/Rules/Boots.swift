@@ -66,7 +66,13 @@ struct Boots: Sendable {
     private struct Step {
         let foot: Int
         var gone = 0.0, from: Boot, goal: Boot, wide = 0.0
+        /// Whether it is on the ground by now, and there is nothing more to be heard of it.
+        var isDown = false
     }
+
+    /// Whether one of them points somewhere else than the rest of them, too far for whoever is about to stay where they are: a leg that somebody kneels on is wrung
+    /// by that. One that is on its way counts as where it was until it is down.
+    var isWrung: Bool { all.indices.contains { abs(step?.foot == $0 ? step!.from.way : all[$0].way) > 0.5 } }
 
     /// So far out from the body a boot turns, and only that far in, before it comes down.
     private static let out = 0.6, into = 0.3
@@ -175,7 +181,6 @@ struct Boots: Sendable {
         let foot = now.foot, speed = move.turned / seconds
         // The faster they turn, or are going to, the shorter it takes.
         let long = max(0.5 - 0.06 * max(abs(speed), min(3 * abs(move.left), 4.4)) - 0.08 * simd_length(move.by) / seconds, 0.15)
-        let was = now.gone
         now.gone = min(now.gone + seconds / long, 1)
         now.from.lift *= exp(-14 * seconds)
         // **It comes down on a spot on the ground, and the body goes on until then.** Headed for where the body has it now, it came down going as fast as that turns.
@@ -190,9 +195,12 @@ struct Boots: Sendable {
         let quick = min(long / 0.4, 1)
         all[foot] = Boot(at: simd_mix(now.from.at, now.goal.at, SIMD2(repeating: part)), way: now.from.way + (now.goal.way - now.from.way) * part,
                          lift: high * (0.3 + 0.7 * now.wide) * quick + now.from.lift)
+        // For the last tenth of it, it is on the ground already. If they are off by then and the walk has that one in the air, it is not, and it is heard when it
+        // does come down: see `lift`.
+        let isNews = !now.isDown && now.gone >= 0.88 && places[foot].up <= 0.5
+        now.isDown = now.isDown || isNews
         step = now.gone < 1 ? now : nil
-        // For the last tenth of it, it is on the ground already.
-        return was < 0.88 && now.gone >= 0.88 && now.wide > 0.3
+        return isNews && now.wide > 0.3
     }
 
     /// The same spot after a turn to the left.
