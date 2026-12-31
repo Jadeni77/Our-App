@@ -64,6 +64,15 @@ import Testing
         } != nil, "they do not dig")
     }
 
+    /// The model of that shrub, for as long as there is one.
+    func model(of shrub: IslandThing) -> SCNNode? {
+        engine.scene.rootNode.childNodes { node, stop in
+            let foot = node.simdWorldTransform.columns.3, isIt = node.childNodes.count == 2 && hypot(Double(foot.x) - shrub.x, Double(foot.z) - shrub.z) < 0.01
+            stop.pointee = ObjCBool(isIt)
+            return isIt
+        }.first
+    }
+
     /// As whoever opens the island next will find it.
     func written() throws -> Earthwork { try WorldStore(context: ModelContext(camp.container)).earth(worldID: camp.worldID, within: Int(ground.extent)) }
 
@@ -438,6 +447,26 @@ struct IslandDiggingTests: DrivesAnIsland {
     /// Of all that is dug or filled up in that plan, how near to a spot it comes. Nothing at all is as far off as can be.
     private func nearest(_ dig: Dig, to spot: SIMD2<Double>) -> Double {
         dig.points.filter { $0.heights.last != $0.heights.first }.map { simd_distance($0.at, spot) }.min() ?? .infinity
+    }
+
+    /// A shrub does not keep its ground. It goes over while the earth goes from under it, and is not there in one picture and gone in the next.
+    @Test func aShrubGoesOverAsTheyDig() throws {
+        let worker = try worker(), place = SIMD2(259.8, 247.6)
+        worker.stand(at: place, 0.1)
+        let shrub = try #require(IslandThings.load(worker.ground.definition, from: .module).first { $0.kind == .shrub && hypot($0.x - place.x, $0.z - place.y) < 2 })
+        let stood = try #require(worker.model(of: shrub)).simdWorldTransform
+        func tip(_ stance: simd_float4x4) -> SIMD3<Float> { simd_make_float3(stance * SIMD4<Float>(0, 1, 0, 1)) }
+        var last = tip(stood), leap: Float = 0, going = 0
+        worker.engine.ask(.level)
+        try worker.work { _ in
+            guard let now = worker.model(of: shrub)?.simdWorldTransform else { return }
+            if now != stood { going += 1 }
+            leap = max(leap, simd_distance(tip(now), last))
+            last = tip(now)
+        }
+        #expect(worker.model(of: shrub) == nil)
+        #expect(going > 15, "\(going) pictures")
+        #expect(leap < 0.2, "\(leap) metres from one picture to the next")
     }
 
     /// **A berry bush and a spring keep the ground that they have.** Anybody can walk there, so they are in nobody's way otherwise.

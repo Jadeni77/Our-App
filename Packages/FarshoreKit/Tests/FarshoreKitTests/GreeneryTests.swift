@@ -128,7 +128,7 @@ struct GreeneryTests {
         }
 
         /// They are there now, and nobody takes a picture.
-        func walk(to eye: SIMD3<Float>) { greenery.apply(eye: eye, player: eye, fires: [], bare: []) }
+        func walk(to eye: SIMD3<Float>) { greenery.apply(eye: eye, player: eye, fires: [], bare: [], dt: 1) }
 
         /// Somebody does that to the ground.
         func dig(_ work: (inout Terrain) -> Void) {
@@ -154,7 +154,9 @@ struct GreeneryTests {
         /// - Parameters:
         ///   - wide: how many metres of it are to be seen, from side to side.
         ///   - somebody: where whoever is playing stands, if that is to be seen.
-        func look(_ view: View = .above, at spot: SIMD2<Float>, wide: Float = Field.wide, somebody: SIMD2<Float>? = nil, fires: [SIMD2<Float>] = [], shelters: [Shelter] = [], floors: [Floor] = []) throws -> Seen {
+        ///   - seconds: how long after the last one that is.
+        func look(_ view: View = .above, at spot: SIMD2<Float>, wide: Float = Field.wide, somebody: SIMD2<Float>? = nil, fires: [SIMD2<Float>] = [], shelters: [Shelter] = [], floors: [Floor] = [],
+                  after seconds: Double = 1) throws -> Seen {
             // As it was before anybody dug there, so that a picture is of the same place whatever they do.
             let ground = SIMD3(spot.x, Float(terrain.original(atX: Double(spot.x), z: Double(spot.y))), spot.y)
             // Leaves part for the camera, and between it and whoever is playing: so it
@@ -169,7 +171,7 @@ struct GreeneryTests {
             atmosphere.apply(timeOfDay: 0.36, seconds: 0, clouds: 0, camera: eye)
             props.apply(eye: eye.simdPosition, player: player, seconds: 0, sky: atmosphere.state)
             greenery.apply(eye: eye.simdPosition, player: player, fires: fires.map { FirePosition(id: UUID(), x: Double($0.x), z: Double($0.y)) },
-                           bare: fires.map { SIMD3($0.x, $0.y, FireKit.bare(1)) }, shelters: shelters, floors: floors)
+                           bare: fires.map { SIMD3($0.x, $0.y, FireKit.bare(1)) }, shelters: shelters, floors: floors, dt: seconds)
             atmosphere.light(by: Firelight(fires: [], seenFrom: eye.simdPosition, body: .zero))
             let with = try photograph()
             greenery.root.isHidden = true
@@ -493,6 +495,41 @@ struct GreeneryTests {
         let after = try covered()
         #expect(after[0] == 0 && after[1] == 0 && after[2] == 0, "\(after)")
         #expect(after[3] == before[3], "a step farther off it stays")
+    }
+
+    /// **What grows goes over as it makes way**, away from whoever is there, and it is gone before it has come to lie. It is never there in one
+    /// picture and not in the next.
+    @Test(arguments: [IslandThing.Kind.fern, .shrub], [false, true]) func whatGrowsGoesOver(_ kind: IslandThing.Kind, isForAFire: Bool) throws {
+        let spot = SIMD2<Float>(32, 31), away = SIMD2<Float>(-1, 0), things = [IslandThing(kind: kind, x: 32, z: 31, turn: 0.4, scale: 1, variant: 0)]
+        // On sand, where there is no grass to look for it in. Whoever is there stands far off to the right: see `look`.
+        let beach = try Field(things, high: 0.5), before = try beach.look(at: spot)
+        if !isForAFire { beach.dig { $0.dig(SIMD2<Double>(spot), deep: 0.5) } }
+        let seen = [before] + (try (1...26).map { _ in try beach.look(at: spot, fires: isForAFire ? [spot] : [], after: 1.0 / 30) })
+        let all = seen.map { $0.covered(0..<2.4) }, over = seen.map { $0.covered(0..<1.5, towards: away) - $0.covered(0..<1.5, towards: -away) }
+        #expect(all[0] > 0.01, "or there is nothing to clear")
+        #expect(all[1] > all[0] * 0.9, "\(all[1]) of \(all[0]) in the first picture")
+        let most = zip(all, all.dropFirst()).map { $0 - $1 }.max() ?? 1
+        #expect(most < all[0] * 0.25, "\(most) of \(all[0]) from one picture to the next")
+        #expect(all[24...].allSatisfy { $0 == 0 }, "\(all[24...]) after eight tenths of a second")
+        // Half way down. A fern is as flat as that anyway.
+        if kind == .shrub { #expect(over[11] > over[0] + 0.03, "\(over[11]), \(over[0]) before") }
+        guard !isForAFire else { return }
+        // Whoever comes the next day has never seen it.
+        let next = try Field(things, high: 0.5, earth: beach.terrain.earth).look(at: spot, after: 1.0 / 30)
+        #expect(next.covered(0..<2.4) == 0)
+    }
+
+    /// And its model is lent to the next one then, which stands as straight as any.
+    @Test func whateverGoesOverIsLentAgain() throws {
+        let places = [31.0, 100], things = places.map { IslandThing(kind: .shrub, x: 32, z: $0, turn: 0.4, scale: 1, variant: 0) }, beach = try Field(things, high: 0.5)
+        beach.walk(to: SIMD3(32, 2, 28))
+        let model = try #require(beach.model(of: things[0]))
+        beach.dig { $0.dig(SIMD2(32, 31), deep: 0.5) }
+        beach.walk(to: SIMD3(32, 2, 28))
+        #expect(beach.model(of: things[0]) == nil && model.parent == nil)
+        beach.walk(to: SIMD3(32, 2, 97))
+        #expect(beach.model(of: things[1]) === model)
+        #expect(model.simdTransform == things[1].stance(on: beach.terrain))
     }
 
     /// Nor is it there in the picture of it that stands for it from across the island. A tree is, however near somebody digs.

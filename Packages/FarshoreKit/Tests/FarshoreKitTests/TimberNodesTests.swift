@@ -59,7 +59,7 @@ struct TimberNodesTests {
                 _ = nodes.logs.step(nobody, Self.frame, eye: eye, among: &obstacles)
                 if isSo() { break }
             }
-            greenery.apply(eye: eye, player: eye, fires: [], bare: [])
+            greenery.apply(eye: eye, player: eye, fires: [], bare: [], dt: seconds)
         }
 
         /// What there is to see from there, without a wind and without anything in the air.

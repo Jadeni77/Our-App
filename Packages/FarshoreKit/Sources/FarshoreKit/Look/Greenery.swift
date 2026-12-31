@@ -53,11 +53,28 @@ final class Greenery: Grounded {
         }
     }
 
+    /// Something that grew where somebody digs or builds now. It goes over, away from them, and dwindles into the ground as it does.
+    private struct Going {
+        /// Seconds.
+        static let long = 0.75
+        let node: SCNNode, kind: IslandThing.Kind
+        /// How it stood, and what it turns about.
+        let stood: simd_float4x4, axis: SIMD3<Float>
+        var since = 0.0
+        var isOver: Bool { since >= Self.long }
+
+        func go() {
+            let t = Float(since / Self.long), turn = simd_float4x4(simd_quatf(angle: 1.4 * t * t, axis: axis)), size = 1 - simd_smoothstep(0.3, 1, t)
+            node.simdTransform = simd_float4x4(turn * stood.columns.0 * size, turn * stood.columns.1 * size, turn * stood.columns.2 * size, stood.columns.3)
+        }
+    }
+
     private var plants: [Standing] = []
+    private var going: [Going] = []
     private var pool: [IslandThing.Kind: [Model]] = [:]
     private var models: [IslandThing.Kind: (near: [SCNGeometry], mid: [SCNGeometry])] = [:]
     private var ferns: [SIMD2<Int32>: [Standing]] = [:]
-    private var fernNodes: [SIMD2<Int32>: (node: SCNNode, isNear: Bool, count: Int)] = [:]
+    private var fernNodes: [SIMD2<Int32>: (node: SCNNode, isNear: Bool, standing: [Int])] = [:]
     private var fernMeshes: [(near: MeshPack.Mesh, mid: MeshPack.Mesh)] = []
     private static let fernCell: Float = 9
 
@@ -146,17 +163,23 @@ final class Greenery: Grounded {
     /// `player` parts the grass; `eye` decides what is worth drawing; and nothing
     /// that can be walked through is left standing in one of the `fires` or in a shelter. There is
     /// no grass where it is `bare`: x, z, and how far from there. Nor on one of the `floors`.
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>], shelters: [Shelter] = [], floors: [Floor] = []) {
+    /// - Parameter dt: how long this picture lasts. What has to make way takes a moment for it.
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>], shelters: [Shelter] = [], floors: [Floor] = [], dt: Double) {
         meadow.apply(eye: eye, player: player, bare: bare, floors: floors)
         if fires != self.fires || shelters.map(\.place) != self.shelters.map(\.place) {
             (self.fires, self.shelters) = (fires, shelters)
             clear()
-        } else if simd_distance(eye, lastEye) < 0.8 {
-            return
         }
-        lastEye = eye
-        for i in plants.indices { settle(&plants[i], eye: eye) }
-        settleFerns(eye: eye)
+        if simd_distance(eye, lastEye) >= 0.8 {
+            lastEye = eye
+            for i in plants.indices { settle(&plants[i], eye: eye, player: player) }
+            settleFerns(eye: eye, player: player)
+        }
+        for i in going.indices {
+            going[i].since += dt
+            if going[i].isOver { away(with: going[i].node, going[i].kind) } else { going[i].go() }
+        }
+        going.removeAll(where: \.isOver)
     }
 
     /// Something is in the way now that was not, or the other way round.
@@ -190,8 +213,12 @@ final class Greenery: Grounded {
 
     // MARK: - Lending out models
 
-    private func settle(_ plant: inout Standing, eye: SIMD3<Float>) {
-        let away = isCleared(plant.thing) ? .infinity : simd_distance(plant.at, eye)
+    private func settle(_ plant: inout Standing, eye: SIMD3<Float>, player: SIMD3<Float>) {
+        if isCleared(plant.thing) {
+            if let node = plant.node { goOver(node, plant, from: player) }
+            return plant.node = nil
+        }
+        let away = simd_distance(plant.at, eye)
         guard away < Self.far + 1 else { return giveBack(&plant) }
         // A step of slack, so standing on the line does not flicker.
         let isNear = away < Self.near + (plant.isNear ? 1.5 : 0)
@@ -210,12 +237,21 @@ final class Greenery: Grounded {
 
     private func giveBack(_ plant: inout Standing) {
         guard let node = plant.node else { return }
-        node.removeFromParentNode()
-        pool[plant.thing.kind, default: []].append(node)
+        away(with: node, plant.thing.kind)
         plant.node = nil
     }
+    /// Whoever comes next may have it.
+    private func away(with node: SCNNode, _ kind: IslandThing.Kind) {
+        node.removeFromParentNode()
+        if let model = node as? Model { pool[kind, default: []].append(model) }
+    }
 
-    private func settleFerns(eye: SIMD3<Float>) {
+    private func goOver(_ node: SCNNode, _ plant: Standing, from player: SIMD3<Float>) {
+        let way = plant.at - player, long = simd_length(SIMD2(way.x, way.z))
+        going.append(Going(node: node, kind: plant.thing.kind, stood: plant.transform, axis: long > 0.01 ? SIMD3(way.z, 0, -way.x) / long : SIMD3(1, 0, 0)))
+    }
+
+    private func settleFerns(eye: SIMD3<Float>, player: SIMD3<Float>) {
         let here = Self.cell(eye), reach = Int32((Self.undergrowth / Self.fernCell).rounded(.up))
         for (cell, held) in fernNodes where abs(cell.x - here.x) > reach || abs(cell.y - here.y) > reach {
             held.node.removeFromParentNode()
@@ -225,23 +261,33 @@ final class Greenery: Grounded {
             for z in (here.y - reach)...(here.y + reach) {
                 let cell = SIMD2(x, z)
                 guard let all = ferns[cell], !fernMeshes.isEmpty else { continue }
-                let standing = all.filter { !isCleared($0.thing) }
+                let standing = all.indices.filter { !isCleared(all[$0].thing) }
                 let isNear = abs(x - here.x) <= 1 && abs(z - here.y) <= 1
-                if let held = fernNodes[cell], held.isNear == isNear, held.count == standing.count { continue }
-                var mesh = MeshPack.Mesh()
-                for fern in standing {
-                    let shape = fernMeshes[fern.thing.variant % fernMeshes.count]
-                    mesh.add(isNear ? shape.near : shape.mid, fern.transform)
+                let held = fernNodes[cell]
+                if let held, held.isNear == isNear, held.standing == standing { continue }
+                // They are one mesh as long as they stand. Whichever goes gets one of its own for that.
+                for i in held?.standing ?? [] where !standing.contains(i) {
+                    let node = SCNNode()
+                    show([all[i]], isNear: isNear, in: node, asTheyStand: false)
+                    goOver(node, all[i], from: player)
                 }
-                let geometry = standing.isEmpty ? nil : mesh.geometry()
-                geometry?.materials = [undergrowthLeaves]
-                let node = fernNodes[cell]?.node ?? SCNNode()
-                node.geometry = geometry
-                node.castsShadow = false
-                if node.parent == nil { root.addChildNode(node) }
-                fernNodes[cell] = (node, isNear, standing.count)
+                let node = held?.node ?? SCNNode()
+                show(standing.map { all[$0] }, isNear: isNear, in: node)
+                fernNodes[cell] = (node, isNear, standing)
             }
         }
+    }
+    /// - Parameter asTheyStand: each of them where it grows. Otherwise it is up to the node where that is.
+    private func show(_ ferns: [Standing], isNear: Bool, in node: SCNNode, asTheyStand: Bool = true) {
+        var mesh = MeshPack.Mesh()
+        for fern in ferns {
+            let shape = fernMeshes[fern.thing.variant % fernMeshes.count]
+            mesh.add(isNear ? shape.near : shape.mid, asTheyStand ? fern.transform : matrix_identity_float4x4)
+        }
+        node.geometry = ferns.isEmpty ? nil : mesh.geometry()
+        node.geometry?.materials = [undergrowthLeaves]
+        node.castsShadow = false
+        if node.parent == nil { root.addChildNode(node) }
     }
 
     // MARK: - Trees that are cut down
