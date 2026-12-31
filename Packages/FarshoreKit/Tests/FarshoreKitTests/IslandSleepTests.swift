@@ -70,7 +70,7 @@ struct IslandSleepTests: DrivesAnIsland {
         engine.reshape(to: ground.earth)
         try #require(site.isle.wait(1) { engine.spade.offer != .nothing } != nil, "there is nothing to be levelled")
         var offered = 0
-        func watch(_ seconds: Double, until isSo: () -> Bool) throws {
+        func watch(_ seconds: Double, until isSo: @MainActor () -> Bool) throws {
             let after = site.isle.wait(seconds) {
                 if isSo() { return true }
                 if engine.spade.offer != .nothing { offered += 1 }

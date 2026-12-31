@@ -14,9 +14,12 @@ enum Spade {
     private static let bent: Float = 0.26
     /// Which way the side looks that earth lies on, and where the middle of a load is on it.
     static let face = SIMD3<Float>(cos(bent), -sin(bent), 0)
-    static let load = SIMD3<Float>(0, head, 0) + SIMD3(sin(bent), cos(bent), 0) * 0.135 + face * 0.012
+    static let load: SIMD3<Float> = {
+        let down = SIMD3<Float>(sin(bent), cos(bent), 0), over: SIMD3<Float> = face * 0.012
+        return SIMD3<Float>(0, head, 0) + down * 0.135 + over
+    }()
     /// How that lies there: y away from the stone, and z on to its edge.
-    static let holds = simd_float4x4(SIMD4(0, 0, 1, 0), SIMD4(face, 0), SIMD4(sin(bent), cos(bent), 0, 0), SIMD4(load, 1))
+    static let holds = simd_float4x4(SIMD4<Float>(0, 0, 1, 0), SIMD4<Float>(face, 0), SIMD4<Float>(sin(bent), cos(bent), 0, 0), SIMD4<Float>(load, 1))
     /// Where the middle of its edge is.
     static let edge = SIMD3<Float>(tan(bent) * (long - head), long, 0)
 

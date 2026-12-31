@@ -131,7 +131,10 @@ final class Spadework {
                           long: (Load.long(dig.reach(of: n - 1, isCut: true)), Load.long(dig.reach(of: n - 1, isCut: false))), spot: blade.map(Self.middle) ?? SIMD3(into.x, 0, into.y)))
         return .strikes(into, isSand: isSand)
     }
-    private static func middle(on blade: simd_float4x4) -> SIMD3<Double> { SIMD3<Double>(simd_make_float3(blade * SIMD4(Spade.load, 1))) }
+    private static func middle(on blade: simd_float4x4) -> SIMD3<Double> {
+        let own = SIMD4<Float>(Spade.load, 1), at: SIMD4<Float> = blade * own
+        return SIMD3<Double>(simd_make_float3(at))
+    }
 
     /// All of it is down at once: another day.
     /// - Returns: how the ground is then, if any of it was under way.

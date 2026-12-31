@@ -11,7 +11,10 @@ struct Course {
 
     func at(_ u: Float) -> [SIMD3<Float>] {
         let count = stops.count, last = stops.lastIndex { $0.at <= u } ?? 0, i = isRound ? last : min(last, count - 2)
-        let near = (-1...2).map { stops[isRound ? (i + $0 + count) % count : min(max(i + $0, 0), count - 1)] }
+        let near = (-1...2).map { (n: Int) -> (at: Float, what: [SIMD3<Float>]) in
+            let next = i + n
+            return stops[isRound ? (next + count) % count : min(max(next, 0), count - 1)]
+        }
         let from = near[1].at, to = near[2].at > from ? near[2].at : 1, t = min(max((u - from) / (to - from), 0), 1)
         return near[1].what.indices.map { n in Self.through(near.map { $0.what[n] }, t) }
     }

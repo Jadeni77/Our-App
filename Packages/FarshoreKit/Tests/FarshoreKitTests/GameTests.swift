@@ -970,13 +970,15 @@ struct GameTests {
         #expect(asked.all == [.level])
     }
 
-    /// **Whoever leans on it where the ground is level already does not mean a hole.** They are told, as soon as it could not have been a tap any more.
+    /// **Whoever leans on it where the ground is level already does not mean a hole.** They are told, as soon as it could not have been a tap any more, and
+    /// the button does not fill up for nothing.
     @Test func whereItCannotBeMadeLevelTheyAreToldWhy() async {
         for why in DiggingRules.NotLevelled.allCases {
             let (game, asked) = digging(notLevelled: why)
             game.lean(on: Self.onSoil)
-            #expect(await eventually { game.reply != nil })
-            #expect(game.reply == .level(why) && !game.isHolding, "\(why)")
+            var hasCounted = false
+            let isTold = await eventually { hasCounted = hasCounted || game.isHolding; return game.reply != nil }
+            #expect(isTold && game.reply == .level(why) && !hasCounted, "\(why)")
             game.lift()
             #expect(game.reply == .level(why))
             try? await Task.sleep(for: .milliseconds(60))

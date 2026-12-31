@@ -39,7 +39,8 @@ final class Spadeful {
     func lie(on spade: simd_float4x4, _ much: Float) {
         (self.much, isInTheAir) = (much, false)
         node.isHidden = much == 0
-        node.simdWorldTransform = spade * Spade.holds
+        let lie: simd_float4x4 = spade * Spade.holds
+        node.simdWorldTransform = lie
         say(speed: .zero, after: 0)
     }
 
