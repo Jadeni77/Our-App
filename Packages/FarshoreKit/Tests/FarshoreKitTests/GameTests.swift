@@ -17,6 +17,12 @@ func eventually(_ isSo: () -> Bool) async -> Bool {
     return isSo()
 }
 
+/// Where there is only one finger there is no need to say which.
+@MainActor extension Game {
+    func lift() { if let finger { lift(finger) } }
+    func takeOff() { if let finger { takeOff(finger) } }
+}
+
 /// The game around the island, with no island: it is told what one would have
 /// said, and asked what would be on the screen.
 @MainActor
@@ -480,7 +486,7 @@ struct GameTests {
         #expect(taps { game.forgetLessons() } == 1)
         #expect(taps { game.press(.buildFire) } == 0)
         #expect(taps { game.lean(on: Offer(hold: .buildFire)) } == 0)
-        game.letGoOfTheButton()
+        game.takeOff()
         sound.rewind()
         await game.leave()
         #expect(sound.noises == [.tap])
@@ -1002,6 +1008,27 @@ struct GameTests {
         #expect(game.reply == .level(nil))
         #expect(ActionButton.note(for: Offer(hold: .buildFire), reply: .level(nil), isDown: false, carried: Self.plenty) == nil)
         #expect(await eventually { game.reply == nil }, "it goes on saying it")
+    }
+
+    /// **There can be a finger on each of them.** What the first one had begun is over when the second one comes, and it does not end that, however long
+    /// it stays: neither before that begins to count nor after.
+    @Test(arguments: [false, true]) func theFirstFingerDoesNotEndTheSecond(isTaken: Bool) async {
+        for (one, other, asks) in [(Self.atAFire, Self.onSoil, [IslandEngine.Request.level]), (Self.onSoil, Self.atAFire, [.putOut(Self.fire)])] {
+            for isCounting in [false, true] {
+                let (game, asked) = digging(pace: 0.2), first = game.lean(on: one), second = game.lean(on: other)
+                if isCounting { #expect(await eventually { game.isHolding }) }
+                isTaken ? game.takeOff(first) : game.lift(first)
+                #expect(asked.all.isEmpty && game.reply == nil && game.isHolding == isCounting)
+                #expect(await eventually { !asked.all.isEmpty }, "it was let go of for them")
+                game.lift(second)
+                #expect(asked.all == asks)
+            }
+        }
+        // It leaves before the other one comes, as it nearly always does.
+        let (game, asked) = digging(pace: 10)
+        game.lift(game.lean(on: Self.onSoil))
+        game.lift(game.lean(on: Self.atAFire))
+        #expect(asked.all == [.dig, .feed(Self.fire)])
     }
 
     /// Two buttons: what comes and goes on the one makes no difference to a finger on the other.

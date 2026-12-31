@@ -60,6 +60,11 @@ final class Game {
     var isHolding: Bool { heldFor != nil }
     /// Whether it is the button with that on it.
     func isHolding(_ offer: Offer) -> Bool { heldFor != nil && heldFor == offer.hold }
+    /// A finger on one of the buttons. There can be one on each of them, and only the one that came last counts: whatever the other one had begun is
+    /// over by then, and it has nothing to say about this one when it leaves.
+    struct Finger: Equatable { fileprivate let n: Int }
+    /// The last one.
+    @ObservationIgnored private(set) var finger: Finger?
     /// Whether a finger is on their spear: see `aim`.
     private(set) var isAiming = false
     /// What the button has to say for itself, for a moment after a press that did nothing.
@@ -490,12 +495,18 @@ final class Game {
     /// Where there is one of each, nobody can know yet which of them it is. The tap waits for
     /// the finger to leave, and nothing begins to count until it has been there for too long
     /// to have been one.
-    func lean(on offer: Offer) {
+    ///
+    /// - Returns: which finger that is, for when it leaves.
+    @discardableResult
+    func lean(on offer: Offer) -> Finger {
         letGoOfTheButton()
         reply = nil
-        guard offer.hold != nil || offer.tap?.waits == true else { offer.tap.map(press); return }
+        let finger = Finger(n: (self.finger?.n ?? 0) + 1)
+        self.finger = finger
+        guard offer.hold != nil || offer.tap?.waits == true else { offer.tap.map(press); return finger }
         tapped = offer.tap
         if let held = offer.hold { count(held) } else { haptics.play(.light) }
+        return finger
     }
 
     /// With the finger on it something else has come to be on the button. What is not there any more is not held for, and what can be held for only
@@ -537,17 +548,21 @@ final class Game {
 
     /// It leaves again. That was a tap, if it could have been one and was as short as one;
     /// if not, it was too soon for anything to have been done.
-    func lift() {
+    func lift(_ finger: Finger) {
         let tapped = tapped, held = held
-        guard letGoOfTheButton() else { return }
+        guard finger == self.finger, letGoOfTheButton() else { return }
         if let tapped { press(tapped) } else { answer(held == .level ? .level(nil) : .hold) }
     }
+    /// It was taken off the glass, or slid off the button. Whatever it had begun is not done.
+    func takeOff(_ finger: Finger) {
+        if finger == self.finger { letGoOfTheButton() }
+    }
 
-    /// Whatever it had begun is not done.
+    /// Whatever a finger had begun is not done, whichever it is.
     ///
     /// - Returns: whether there was anything.
     @discardableResult
-    func letGoOfTheButton() -> Bool {
+    private func letGoOfTheButton() -> Bool {
         guard holdTask != nil || tapped != nil else { return false }
         holdTask?.cancel()
         (holdTask, tapped, held) = (nil, nil, nil)

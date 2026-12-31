@@ -16,7 +16,8 @@ struct ActionButton: View {
     let offer: Offer
     let isLeftHanded: Bool
 
-    @State private var isDown = false
+    @State private var finger: Game.Finger?
+    private var isDown: Bool { finger != nil }
 
     /// Whether it is this one that they lean on. Their spade has another.
     private var isHolding: Bool { game.isHolding(offer) }
@@ -53,14 +54,14 @@ struct ActionButton: View {
             .opacity(isQuiet ? 0.72 : 1)
             .scaleEffect(isDown ? 0.92 : 1)
             .frame(width: Self.size, height: Self.size)
-            .overlay { PressPad(isDown: { isDown = true; game.lean(on: offer) }, isLifted: { isDown = false; game.lift() }, isTaken: letGo) }
+            .overlay { PressPad(isDown: { finger = game.lean(on: offer) }, isLifted: { finger.map(game.lift); finger = nil }, isTaken: letGo) }
             if isLeftHanded { words }
         }
         .animation(.spring(duration: 0.25), value: isDown)
         .animation(.easeInOut(duration: 0.5), value: isQuiet)
         .animation(.easeInOut(duration: 0.18), value: isHolding)
         // It takes a while to go, and by then they may be leaning on the next one.
-        .onDisappear { if isDown { letGo() } }
+        .onDisappear(perform: letGo)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(named: "farshore.action." + (offer.main?.name ?? "")))
         .accessibilityValue(Text(verbatim: offer.main.flatMap { StockRow(about: $0, carried: game.island.carried)?.said } ?? ""))
@@ -72,8 +73,8 @@ struct ActionButton: View {
     }
 
     private func letGo() {
-        isDown = false
-        game.letGoOfTheButton()
+        finger.map(game.takeOff)
+        finger = nil
     }
 
     private var words: some View {
@@ -215,7 +216,8 @@ struct ToolButtons: View {
     let game: Game
     let isLeftHanded: Bool
 
-    @State private var isOnTheSpade = false
+    @State private var onTheSpade: Game.Finger?
+    private var isOnTheSpade: Bool { onTheSpade != nil }
 
     var body: some View {
         HStack(spacing: Self.between) {
@@ -224,7 +226,7 @@ struct ToolButtons: View {
                 ZStack {
                     Color.clear
                     if tool == .spear, game.island.aim != .none { SpearButton(game: game).transition(.scale(scale: 0.7).combined(with: .opacity)) }
-                    if tool == .spade, game.island.spade != .nothing { SpadeButton(game: game, offer: game.island.spade, isDown: $isOnTheSpade).transition(.opacity) }
+                    if tool == .spade, game.island.spade != .nothing { SpadeButton(game: game, offer: game.island.spade, finger: $onTheSpade).transition(.opacity) }
                 }
                 .frame(width: Self.size, height: Self.size)
             }
@@ -278,7 +280,8 @@ struct SpearButton: View {
 struct SpadeButton: View {
     let game: Game
     let offer: Offer
-    @Binding var isDown: Bool
+    @Binding var finger: Game.Finger?
+    private var isDown: Bool { finger != nil }
 
     private var isHolding: Bool { game.isHolding(offer) }
 
@@ -293,10 +296,10 @@ struct SpadeButton: View {
         }
         .opacity(isDown ? 1 : 0.72)
         .scaleEffect(isDown ? 0.92 : 1)
-        .overlay { PressPad(isDown: { isDown = true; game.lean(on: offer) }, isLifted: { isDown = false; game.lift() }, isTaken: letGo) }
+        .overlay { PressPad(isDown: { finger = game.lean(on: offer) }, isLifted: { finger.map(game.lift); finger = nil }, isTaken: letGo) }
         .animation(.spring(duration: 0.25), value: isDown)
         .animation(.easeInOut(duration: 0.18), value: isHolding)
-        .onDisappear { if isDown { letGo() } }
+        .onDisappear(perform: letGo)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(named: "farshore.action." + (offer.main?.name ?? "")))
         .accessibilityAddTraits(.isButton)
@@ -307,8 +310,8 @@ struct SpadeButton: View {
     }
 
     private func letGo() {
-        isDown = false
-        game.letGoOfTheButton()
+        finger.map(game.takeOff)
+        finger = nil
     }
 }
 

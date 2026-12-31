@@ -293,6 +293,24 @@ struct ActionButtonTests {
         #expect(!glass.game.isHolding && glass.asked.isEmpty)
     }
 
+    /// **There can be a finger on each of them.** The one that came last counts, and whether the other one leaves or is taken away makes no difference to it.
+    @Test(arguments: [false, true]) func aFingerOnTheOtherButtonIsNotThisOne(isTaken: Bool) async throws {
+        for isTheSpadeFirst in [false, true] {
+            let glass = try Glass(atAFire, pace: 0.4)
+            glass.show(atAFire, spade: Offer(tap: .dig, hold: .level))
+            let pads = glass.pads.sorted { $0.bounds.width < $1.bounds.width }
+            try #require(pads.count == 2)
+            let (first, last) = isTheSpadeFirst ? (pads[0], pads[1]) : (pads[1], pads[0]), finger = Finger()
+            finger.at = CGPoint(x: first.bounds.midX, y: first.bounds.midY)
+            first.touchesBegan([finger], with: nil)
+            glass.press(last)
+            isTaken ? first.touchesCancelled([finger], with: nil) : first.touchesEnded([finger], with: nil)
+            #expect(glass.asked.isEmpty)
+            #expect(await eventually { !glass.asked.isEmpty }, "it was let go of for them")
+            #expect(glass.asked == [isTheSpadeFirst ? .putOut(fire) : .level])
+        }
+    }
+
     /// Beside their tools there is nothing to be read until there is a finger on one of them.
     @Test func whatIsSaidBesideTheirTools() {
         func note(_ reply: Game.Reply? = nil, isOnTheSpade: Bool = false) -> String? { ToolButtons.note(reply: reply, isOnTheSpade: isOnTheSpade) }
