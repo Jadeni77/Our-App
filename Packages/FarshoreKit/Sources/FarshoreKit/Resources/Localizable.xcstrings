@@ -610,6 +610,321 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "設定" } }
       }
     },
+    "farshore.menu.share" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Share island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "共享岛屿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "共享島嶼" } }
+      }
+    },
+    "farshore.share.about" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Invite someone to this island. Whatever either of you builds, digs or plants is there for both of you. You don't have to play at the same time." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "邀请一个人到这座岛上来。你们各自盖的、挖的、种的，对方都看得到，不必同时在线。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "邀請一個人到這座島上來。你們各自蓋的、挖的、種的，對方都看得到，不必同時在線上。" } }
+      }
+    },
+    "farshore.share.ended" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This island is no longer shared. What you do here stays on this phone. You can also invite someone to it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这座岛已不再共享，你在这里做的一切只留在这部手机上。你也可以邀请别人来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這座島已不再共享，你在這裡做的一切只留在這支手機上。你也可以邀請別人來。" } }
+      }
+    },
+    "farshore.share.name" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your name" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你的名字" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你的名字" } }
+      }
+    },
+    "farshore.share.name.none" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Enter a name" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "输入名字" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "輸入名字" } }
+      }
+    },
+    "farshore.share.invite" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send invitation" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "发送邀请" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "傳送邀請" } }
+      }
+    },
+    "farshore.share.again" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Send the link again" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "再次发送链接" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "再次傳送連結" } }
+      }
+    },
+    "farshore.share.invited" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Have you been invited?" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "收到邀请了？" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "收到邀請了？" } }
+      }
+    },
+    "farshore.share.paste" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Tap the link you were sent. If the game doesn't open, copy the link and paste it here." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "点开对方发来的链接。如果没有打开游戏，就复制链接，粘贴到这里。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "點開對方傳來的連結。如果沒有打開遊戲，就複製連結，貼到這裡。" } }
+      }
+    },
+    "farshore.share.from %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ has invited you" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%@ 邀请你上岛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "%@ 邀請你上島" } }
+      }
+    },
+    "farshore.share.from.about" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You'll play on their island together. Your own island stays on this phone as it is, and you can go back to it here at any time." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你们会在对方的岛上一起玩。你自己的岛原样留在这部手机上，随时可以在这里切换回去。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你們會在對方的島上一起玩。你自己的島原樣留在這支手機上，隨時可以在這裡切換回去。" } }
+      }
+    },
+    "farshore.share.join" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Go to the island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "上岛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "上島" } }
+      }
+    },
+    "farshore.share.notNow" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not now" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂不" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "暫不" } }
+      }
+    },
+    "farshore.share.people" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "On this island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "岛上的人" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "島上的人" } }
+      }
+    },
+    "farshore.share.nobody" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nobody else has come yet." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "还没有别人来。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "還沒有別人來。" } }
+      }
+    },
+    "farshore.share.now" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Here now" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在岛上" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在島上" } }
+      }
+    },
+    "farshore.share.behind" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Someone here has a newer version of the game. Update yours to see everything on the island." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "岛上有人用的是更新版本的游戏。更新后才能看到岛上的全部内容。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "島上有人用的是更新版本的遊戲。更新後才能看到島上的全部內容。" } }
+      }
+    },
+    "farshore.share.waiting" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nothing can be sent or received right now. It is tried again automatically." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂时无法收发，会自动重试。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "暫時無法收發，會自動重試。" } }
+      }
+    },
+    "farshore.share.stop" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop sharing" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "停止共享" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "停止共享" } }
+      }
+    },
+    "farshore.share.stop.ask" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nobody else will be able to come to this island. Everyone keeps it on their own phone as it is now." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "其他人将不能再来这座岛。每个人的手机上都会保留岛现在的样子。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "其他人將不能再來這座島。每個人的手機上都會保留島現在的樣子。" } }
+      }
+    },
+    "farshore.share.leave" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Leave the island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "离开这座岛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "離開這座島" } }
+      }
+    },
+    "farshore.share.leave.ask" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The island stays on this phone as it is now. After that you no longer see what the others do, and they no longer see what you do." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "岛会照现在的样子留在这部手机上。之后你和其他人不再看到彼此做的事。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "島會照現在的樣子留在這支手機上。之後你和其他人不再看到彼此做的事。" } }
+      }
+    },
+    "farshore.share.keep" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Cancel" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取消" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取消" } }
+      }
+    },
+    "farshore.share.islands" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your islands" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你的岛屿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你的島嶼" } }
+      }
+    },
+    "farshore.island.own" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your own island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你自己的岛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你自己的島" } }
+      }
+    },
+    "farshore.island.of %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%@'s island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%@ 的岛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "%@ 的島" } }
+      }
+    },
+    "farshore.island.other" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Another island" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "另一座岛" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "另一座島" } }
+      }
+    },
+    "farshore.island.ended" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "no longer shared" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "已不再共享" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "已不再共享" } }
+      }
+    },
+    "farshore.share.step.inviting" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Uploading the island to iCloud…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在把岛上传到 iCloud…" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在把島上傳到 iCloud…" } }
+      }
+    },
+    "farshore.share.step.looking" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Checking the link…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在检查链接…" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在檢查連結…" } }
+      }
+    },
+    "farshore.share.step.joining" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Downloading the island…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "正在下载这座岛…" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "正在下載這座島…" } }
+      }
+    },
+    "farshore.share.step.ending" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "One moment…" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请稍候…" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請稍候…" } }
+      }
+    },
+    "farshore.share.problem.noAccount" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Sign in to iCloud in the iPhone's Settings first." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "请先在 iPhone 的“设置”中登录 iCloud。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "請先在 iPhone 的「設定」中登入 iCloud。" } }
+      }
+    },
+    "farshore.share.problem.otherAccount" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This island was shared with a different Apple Account. Sign in to that one to continue." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这座岛是用另一个 Apple 账户共享的。请登录那个账户后再继续。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這座島是用另一個 Apple 帳號共享的。請登入那個帳號後再繼續。" } }
+      }
+    },
+    "farshore.share.problem.offline" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No internet connection. Try again when you're online." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "没有网络连接。连上网后再试一次。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "沒有網路連線。連上網路後再試一次。" } }
+      }
+    },
+    "farshore.share.problem.busy" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "iCloud is busy right now. Try again in a minute." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "iCloud 正忙，请过一分钟再试。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "iCloud 正忙，請過一分鐘再試。" } }
+      }
+    },
+    "farshore.share.problem.full" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Your iCloud storage is full." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "你的 iCloud 储存空间已满。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "你的 iCloud 儲存空間已滿。" } }
+      }
+    },
+    "farshore.share.problem.full.theirs" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The iCloud storage of the person who shares this island is full." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "共享这座岛的人，iCloud 储存空间已满。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "共享這座島的人，iCloud 儲存空間已滿。" } }
+      }
+    },
+    "farshore.share.problem.alreadyThere" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This link leads to the island you're on." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这个链接就是你现在所在的岛。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這個連結就是你現在所在的島。" } }
+      }
+    },
+    "farshore.share.problem.noInvitation" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This is not a valid invitation. Ask for a new link." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这不是有效的邀请。请对方重新发一个链接。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這不是有效的邀請。請對方重新傳一個連結。" } }
+      }
+    },
+    "farshore.share.problem.newerGame" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "This island needs a newer version of Farshore. Update the game first." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这座岛需要更新版本的远岸。请先更新游戏。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這座島需要更新版本的遠岸。請先更新遊戲。" } }
+      }
+    },
+    "farshore.share.problem.notKept" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "There isn't enough space on this phone." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "这部手机的储存空间不足。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "這支手機的儲存空間不足。" } }
+      }
+    },
+    "farshore.share.problem.other" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "That didn't work. Try again later." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "没有成功，请稍后再试。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "沒有成功，請稍後再試。" } }
+      }
+    },
+    "farshore.pause.company %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ is on the island too" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%@ 也在岛上" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "%@ 也在島上" } }
+      }
+    },
+    "farshore.pause.company.last %@ %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ was here %2$@" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ %2$@来过" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "%1$@ %2$@來過" } }
+      }
+    },
     "farshore.menu.guide" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "How to Play" } },

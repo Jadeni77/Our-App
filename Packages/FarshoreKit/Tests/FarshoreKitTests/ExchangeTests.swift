@@ -157,7 +157,8 @@ struct ExchangeTests {
         one.island.set(Self.log(2, x: 2, moved: isFirstLater ? 50 : 40))
         two.island.set(Self.log(2, x: 3, moved: isFirstLater ? 40 : 50))
         // Side by side.
-        async let first: () = one.round(), second: () = two.round()
+        let (here, there) = (one.exchange, two.exchange)
+        async let first: () = here.round(Self.here("Mei")), second: () = there.round(Self.here("Jade"))
         _ = try await (first, second)
         for end in [one, two] { try await end.round() }
         #expect(one.island.prints == two.island.prints && one.island.prints == [Self.log(2, x: isFirstLater ? 2 : 3, moved: 50).print])

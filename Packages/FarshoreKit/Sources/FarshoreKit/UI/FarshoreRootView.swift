@@ -1,23 +1,22 @@
-import SwiftData
 import SwiftUI
 
-/// The game's one view. The host gives it nothing, and it reads nothing from the
-/// host: no environment, no app state (P39) — only the container the world is
-/// kept in, which is passed because a package has no other way to reach it.
+/// The game's one view. The app gives it nothing, and it reads nothing from the
+/// app: no environment, no app state (P39).
 public struct FarshoreRootView: View {
     @State private var game: Game
     @Environment(\.accessibilityReduceMotion) private var isStill
 
-    /// `nil` is fine: the island can be walked but not built on, and nothing is
-    /// kept.
-    public init(container: ModelContainer?) { _game = State(initialValue: Self.game(keptIn: container)) }
+    public init() { _game = State(initialValue: Self.game()) }
 
-    static func game(keptIn container: ModelContainer?) -> Game {
+    static func game() -> Game {
         #if DEBUG
         // A script is taking pictures, and nobody asked to hear them.
-        if Stage.current != nil { return Game(container: container, sound: nil) }
+        if Stage.current != nil {
+            let home = UserDefaults.standard.string(forKey: "home").map { Islands(in: URL(fileURLWithPath: $0)) }
+            return Game(islands: home ?? .onThisPhone, account: PretendAccount.staged(), sound: nil)
+        }
         #endif
-        return Game(container: container, sound: Soundscape())
+        return Game(islands: .onThisPhone, account: ICloudAccount.ofThisGame(), sound: Soundscape())
     }
 
     public var body: some View {
@@ -25,6 +24,7 @@ public struct FarshoreRootView: View {
             Theme.ink.ignoresSafeArea()
             if let engine = game.engine {
                 IslandSceneView(engine: engine, isRunning: game.isRunning, picture: game.settings.picture, sharpness: game.island.sharpness)
+                    .id(ObjectIdentifier(engine))
                     .blur(radius: game.pages.first == .pause ? 7 : 0, opaque: true)
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
@@ -45,8 +45,28 @@ public struct FarshoreRootView: View {
                 .animation(.easeInOut(duration: Game.darkening), value: game.isDark)
         }
         .tint(Theme.ember)
-        .task { await game.load() }
+        .task {
+            game.finish = Self.finish
+            FarshoreInvitations.deliver { [game] in game.invited($0) }
+            await game.load()
+        }
         .onChange(of: isStill, initial: true) { game.isStill = isStill }
         .onChange(of: game.isKeptAwake, initial: true) { UIApplication.shared.isIdleTimerDisabled = game.isKeptAwake }
+    }
+
+    /// An app that is put away has a few seconds, unless it asks for more. The phone says when that is over as well.
+    private static func finish(_ work: @escaping @MainActor () async -> Void) {
+        let app = UIApplication.shared
+        var pass = UIBackgroundTaskIdentifier.invalid
+        func giveBack() {
+            guard pass != .invalid else { return }
+            app.endBackgroundTask(pass)
+            pass = .invalid
+        }
+        pass = app.beginBackgroundTask { giveBack() }
+        Task {
+            await work()
+            giveBack()
+        }
     }
 }

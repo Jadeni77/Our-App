@@ -13,6 +13,7 @@
 /* Begin PBXFileReference section */
 		FA0000000000000000000006 /* Farshore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Farshore.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		FA000000000000000000000A /* Farshore-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "Farshore-Info.plist"; sourceTree = "<group>"; };
+		FA0000000000000000000014 /* Farshore.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Farshore.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -40,6 +41,7 @@
 			children = (
 				FA0000000000000000000004 /* Farshore */,
 				FA000000000000000000000A /* Farshore-Info.plist */,
+				FA0000000000000000000014 /* Farshore.entitlements */,
 				FA0000000000000000000003 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -178,9 +180,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Farshore.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 2A7X7V7F6H;
 				ENABLE_PREVIEWS = YES;
+				FARSHORE_CLOUD = "$(FARSHORE_CLOUD_$(CODE_SIGNING_ALLOWED))";
+				FARSHORE_CLOUD_YES = iCloud.com.jadeni77.Farshore;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Farshore-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Farshore;
@@ -203,9 +208,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Farshore.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = 2A7X7V7F6H;
 				ENABLE_PREVIEWS = YES;
+				FARSHORE_CLOUD = "$(FARSHORE_CLOUD_$(CODE_SIGNING_ALLOWED))";
+				FARSHORE_CLOUD_YES = iCloud.com.jadeni77.Farshore;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "Farshore-Info.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Farshore;

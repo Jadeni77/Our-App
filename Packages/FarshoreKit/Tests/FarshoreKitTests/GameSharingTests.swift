@@ -1,0 +1,177 @@
+import Foundation
+import SceneKit
+import SwiftData
+import Testing
+import UIKit
+@testable import FarshoreKit
+
+/// The game and an island that is somebody else's: how they get there and back again, and what goes on between the two while they play.
+@MainActor
+@Suite(.fewAtATime)
+struct GameSharingTests {
+    private static let asset = IslandDefinition.farshore02.assetName
+
+    /// Somebody with an island of their own who has invited others to it. There is no game on that phone, only the island.
+    @MainActor private final class Host {
+        let server = PretendServer(), sharing: Sharing, stored: StoredIsland, link: URL
+        init(fires: [Double]) async throws {
+            let islands = Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent())
+            sharing = Sharing(islands, with: PretendAccount(server: server, name: "_Mei"), defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), asset: asset,
+                              Sharing.Rhythm(together: 0.05, alone: 0.05, soon: 0.02))
+            sharing.name = "Mei"
+            stored = try StoredIsland(at: islands.first.store, asset: asset)
+            sharing.open(stored)
+            for x in fires { _ = try WorldStore(context: ModelContext(stored.container)).place(kind: .campfire, x: x, z: 262, worldID: stored.worldID, now: Date(timeIntervalSinceNow: x - 1_000)) }
+            link = try #require(await sharing.invite())
+        }
+        func fires() throws -> [Double] { try WorldStore(context: ModelContext(stored.container)).livePlacements(worldID: stored.worldID, of: [.campfire]).map(\.x).sorted() }
+    }
+
+    /// The other phone, with all of the game on it.
+    @MainActor private final class Guest {
+        let islands: Islands, game: Game
+        private let renderer = SCNRenderer(device: nil, options: nil)
+        private var time = 100.0
+        init(_ server: PretendServer) throws {
+            islands = Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent())
+            let defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
+            var settings = Settings()
+            settings.who = .woman
+            settings.save(to: defaults)
+            game = Game(islands: islands, account: PretendAccount(server: server, name: "_Jade"), defaults: defaults, pace: 0.005)
+            game.sharing.name = "Jade"
+        }
+        /// So many seconds of the island, and everything it had to say about them.
+        func go(_ seconds: Double, _ engine: IslandEngine? = nil) async {
+            for _ in 0..<max(Int((seconds * 30).rounded()), 1) {
+                time += 1.0 / 30
+                (engine ?? game.engine)?.draw(renderer, at: time)
+            }
+            await landed()
+        }
+        func landed() async { await withCheckedContinuation { (landed: CheckedContinuation<Void, Never>) in DispatchQueue.main.async { landed.resume() } } }
+        func open() async {
+            await game.load()
+            await go(0.5)
+        }
+        func play() async {
+            game.begin()
+            await go(Cinema.arrival + 0.2)
+        }
+        var fires: [Double] { game.engine?.fires.map(\.x).sorted() ?? [] }
+    }
+
+    /// **There and back again.** Each of the islands is as it was left, and there is never more than one of them in the phone's memory: two are more than it has.
+    @Test func theyGoToAnotherIslandAndBack() async throws {
+        let host = try await Host(fires: [230, 236]), guest = try Guest(host.server), game = guest.game
+        await guest.open()
+        #expect(game.phase == .title && game.sharing.isPossible)
+        weak var own = game.engine
+        let camp = guest.fires
+        #expect(camp.count == 1)
+        game.turn(to: .sharing)
+        await game.sharing.look(at: host.link)
+        await game.join()
+        #expect(own == nil, "the other one is still there")
+        #expect(game.phase == .loading && game.pages.isEmpty && !game.isDark)
+        await guest.go(0.5)
+        #expect(game.phase == .title && game.sharing.share?.host == "Mei")
+        #expect(guest.fires == [230, 236])
+        weak var other = game.engine
+        await game.go(to: guest.islands.first)
+        #expect(other == nil)
+        await guest.go(0.5)
+        #expect(game.phase == .title && guest.fires == camp && game.sharing.island.isFirst)
+    }
+
+    /// The last pictures of an island are still on their way when the next one is being built.
+    @Test func whatTheLastIslandHasToSayIsOver() async throws {
+        let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game
+        await guest.open()
+        let own = try #require(game.engine)
+        await game.sharing.look(at: host.link)
+        let there = try #require(await game.sharing.join())
+        await game.go(to: there)
+        #expect(game.phase == .loading)
+        await guest.go(0.5, own)
+        #expect(game.phase == .loading, "there is nothing to be seen of this one yet")
+    }
+
+    /// What somebody builds is there for the other one a moment later, and the other way round. Nobody has to stop playing for it.
+    @Test func whatIsBuiltWhilePlayingIsThereForBoth() async throws {
+        let host = try await Host(fires: [240, 254]), guest = try Guest(host.server), game = guest.game
+        await guest.open()
+        await game.sharing.look(at: host.link)
+        await game.join()
+        await guest.go(0.5)
+        await guest.play()
+        #expect(game.phase == .playing)
+        #expect(await eventually { host.sharing.others.first?.isHere == true })
+        let engine = try #require(game.engine), fire = try #require(engine.fires.last)
+        engine.player.place(x: fire.x, z: fire.z - 1.6, facing: 0, on: engine.heap.terrain)
+        await guest.go(0.2)
+        engine.ask(.putOut(fire.id))
+        await guest.go(0.2)
+        #expect(await eventually { (try? host.fires()) == [240] })
+        _ = try WorldStore(context: ModelContext(host.stored.container)).place(kind: .campfire, x: 226, z: 262, worldID: host.stored.worldID, now: Date())
+        host.sharing.noticeChange()
+        // As soon as they have their hands free.
+        for _ in 0..<200 where guest.fires.count < 2 {
+            await guest.go(0.1)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(guest.fires == [226, 240])
+        await game.leave()
+        #expect(await eventually { host.sharing.others.first?.isHere == false })
+    }
+
+    /// The link is opened in some messenger, whatever the game is doing just then. It is answered on the title.
+    @Test func anInvitationIsWaitingForThemOnTheTitle() async throws {
+        let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game
+        let invitation = try await PretendAccount(server: host.server, name: "_Jade").invitation(at: host.link)
+        // The game was not even there.
+        game.invited(invitation)
+        await guest.open()
+        #expect(game.phase == .title && game.pages == [.sharing] && game.sharing.invitation != nil)
+        // They would rather go on with their own.
+        await guest.play()
+        #expect(game.phase == .playing && game.sharing.invitation == nil)
+        game.invited(invitation)
+        #expect(await eventually { game.phase == .title && !game.isDark })
+        #expect(game.pages == [.sharing] && game.sharing.invitation != nil)
+        game.putSheetAway()
+        #expect(game.sharing.invitation == nil)
+        await guest.go(0.2)
+        // On the way there it waits until they are.
+        game.begin()
+        game.invited(invitation)
+        #expect(game.phase == .arriving)
+        await guest.go(Cinema.arrival + 0.2)
+        #expect(await eventually { game.phase == .title && game.pages == [.sharing] })
+        // What is wrong with a link is said there as well, and once.
+        game.putSheetAway()
+        game.invited(Invitation(place: Place(zone: "farshore99-" + UUID().uuidString, owner: "_Mei"), link: host.link, host: "Mei", ticket: ""))
+        #expect(game.pages == [.sharing] && game.sharing.problem == .newerGame)
+        game.putSheetAway()
+        #expect(game.sharing.problem == nil)
+    }
+
+    /// The app is put away and comes back: the others are told that, and hear what was built last.
+    @Test func theGameIsPutAwayAndComesBack() async throws {
+        let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game, center = NotificationCenter()
+        game.heed(center)
+        await guest.open()
+        await game.sharing.look(at: host.link)
+        await game.join()
+        await guest.go(0.5)
+        await guest.play()
+        #expect(await eventually { host.sharing.others.first?.isHere == true })
+        var works = 0
+        game.finish = { work in works += 1; Task { await work() } }
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #expect(works == 1, "the phone has to be asked for the time that this takes")
+        #expect(await eventually { host.sharing.others.first?.isHere == false })
+        center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #expect(await eventually { host.sharing.others.first?.isHere == true })
+    }
+}

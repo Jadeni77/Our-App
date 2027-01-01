@@ -29,7 +29,7 @@ struct WordsTests {
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }
         let guide = [false, true].flatMap { GuideList.lines(isLeftHanded: $0) }.map { "farshore.guide." + $0.key }
-        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide + [false, true].map(Self.wakingUp)
+        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide + [false, true].map(Self.wakingUp) + Sharing.Step.allCases.map(\.line)
     }
     /// What somebody reads who has passed out.
     private static func wakingUp(atAShelter isHome: Bool) -> String {
@@ -67,14 +67,48 @@ struct WordsTests {
         #expect(files.count > 60)
         var named = Set(composed)
         for file in files {
-            for name in try String(contentsOf: file, encoding: .utf8).matches(of: /"(farshore\.[A-Za-z.]*[A-Za-z])"/).map({ String($0.1) }) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for name in Self.namesWithRoomForSomething(in: text) {
+                #expect(words[name] != nil, "\(name) in \(file.lastPathComponent)")
+                named.insert(name)
+            }
+            for name in text.matches(of: /"(farshore\.[A-Za-z.]*[A-Za-z])"/).map({ String($0.1) }) {
                 // How a picture is asked for, what the phone remembers, and queues.
-                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.timber", "farshore.yard", "farshore.sound"].contains(name) else { continue }
+                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.timber", "farshore.yard", "farshore.sound", "farshore.name", "farshore.island", "farshore.news"].contains(name) else { continue }
                 #expect(words[name] != nil, "\(name) in \(file.lastPathComponent)")
                 named.insert(name)
             }
         }
         #expect(Set(words.keys).subtracting(named).sorted() == [], "said nowhere")
+    }
+
+    /// Somebody's name is put into some of them. What the words are looked up by then has `%@` in every such place, and one too few or too many is as bad as another name.
+    private static func namesWithRoomForSomething(in code: String) -> [String] {
+        code.matches(of: /"farshore\.[A-Za-z.]*[A-Za-z] \\\(/).map { match in
+            var name = "", depth = 0, rest = code[match.range.lowerBound...].dropFirst()
+            while let letter = rest.first, depth > 0 || letter != "\"" {
+                if depth == 0, rest.hasPrefix("\\(") {
+                    name += "%@"
+                    (depth, rest) = (1, rest.dropFirst(2))
+                    continue
+                }
+                if depth == 0 { name.append(letter) } else if letter == "(" { depth += 1 } else if letter == ")" { depth -= 1 }
+                rest = rest.dropFirst()
+            }
+            return name
+        }
+    }
+
+    /// Who is on the island with them, and when somebody was there last. A name and a time are put into it, and it is one sentence all the same.
+    @Test(arguments: [("en", "Mei was here 5 minutes ago", "Mei was here yesterday"), ("zh-Hans", "Mei 5分钟前来过", "Mei 昨天来过"), ("zh-Hant", "Mei 5分鐘前來過", "Mei 昨天來過")])
+    func whenSomebodyWasThereIsASentence(_ language: String, minutes: String, yesterday: String) throws {
+        let words = try #require(try words(language)["farshore.pause.company.last %@ %@"]), now = Date(timeIntervalSinceReferenceDate: 800_000_000), locale = Locale(identifier: language)
+        func said(_ seconds: Double) -> String { String(format: words, "Mei", SharingList.ago(now - seconds, now: now, in: locale)) }
+        #expect(said(5 * 60 + 20) == minutes)
+        #expect(said(86_400) == yesterday)
+        // The other phone's clock may be ahead of this one, and nobody was there in a minute from now.
+        #expect(said(-30) == said(60))
+        #expect(said(2) == said(60))
     }
 
     /// The guide has numbers in it, and they are the rules' own.

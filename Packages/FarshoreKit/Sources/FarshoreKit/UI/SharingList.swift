@@ -1,0 +1,305 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Who else is on the island, how somebody gets there, and to which island they go themselves.
+struct SharingList: View {
+    let game: Game
+    /// Whether they were asked if they mean it.
+    @State private var isAsking = false
+    /// The link that is on its way to somebody.
+    @State private var letter: Letter?
+    @FocusState private var isNaming: Bool
+
+    private struct Letter: Identifiable { let link: URL; var id: URL { link } }
+    private var sharing: Sharing { game.sharing }
+    private var isShared: Bool { sharing.share?.isOn == true }
+    private var isHost: Bool { sharing.share?.place.owner == nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            if let invitation = sharing.invitation { invited(invitation) } else if isShared { together } else { alone }
+            if sharing.islands.count > 1 { islands }
+        }
+        .animation(.easeInOut(duration: 0.25), value: sharing.step)
+        .animation(.easeInOut(duration: 0.25), value: sharing.problem)
+        .animation(.easeInOut(duration: 0.25), value: isAsking)
+        .sheet(item: $letter) { Sending(link: $0.link).presentationDetents([.medium, .large]).ignoresSafeArea() }
+        #if DEBUG
+        .onAppear {
+            isAsking = Stage.current?["ask"] == 1
+            if Stage.current?["send"] == 1 { send() }
+        }
+        #endif
+    }
+
+    // MARK: - Nobody else is on it
+
+    @ViewBuilder private var alone: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            line(sharing.share?.endedAt == nil ? "farshore.share.about" : "farshore.share.ended")
+            nameRow
+            Button { if hasName() { send() } } label: { Text("farshore.share.invite", bundle: .module) }
+                .buttonStyle(OutlinePress()).disabled(sharing.step != nil).padding(.top, 4)
+            if sharing.step == .inviting { working } else if sharing.step == nil, !isAboutALink { problem }
+        }
+        VStack(alignment: .leading, spacing: 12) {
+            heading("farshore.share.invited")
+            line("farshore.share.paste")
+            PasteButton(supportedContentTypes: [.url, .plainText]) { take($0) }
+                .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(Theme.bone.opacity(0.22)).disabled(sharing.step != nil)
+            if sharing.step == .looking { working } else if isAboutALink { problem }
+        }
+    }
+
+    private var isAboutALink: Bool {
+        switch sharing.problem {
+        case .noInvitation, .alreadyThere, .newerGame: return true
+        default: return false
+        }
+    }
+
+    // MARK: - Somebody has invited them
+
+    private func invited(_ invitation: Invitation) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(.init("farshore.share.from \(invitation.host)"), bundle: .module).font(.title3.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            line("farshore.share.from.about")
+            nameRow
+            HStack(spacing: 8) {
+                Button { if hasName() { Task { await game.join() } } } label: { Text("farshore.share.join", bundle: .module) }.buttonStyle(OutlinePress())
+                quiet("farshore.share.notNow") {
+                    game.tap()
+                    sharing.turnAway()
+                }
+            }
+            .disabled(sharing.step != nil).padding(.top, 4)
+            if sharing.step == nil { problem } else { working }
+        }
+    }
+
+    // MARK: - Somebody else is on it
+
+    private var together: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 6) {
+                heading("farshore.share.people").padding(.bottom, 4)
+                if sharing.others.isEmpty { line("farshore.share.nobody") }
+                ForEach(sharing.others, id: \.author) { somebody($0) }
+                nameRow
+                if sharing.isBehind { line("farshore.share.behind").padding(.top, 8) }
+                if let trouble = sharing.trouble { warning(trouble.waiting(isHost: isHost)).padding(.top, 8) }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                if isAsking { question } else {
+                    Button { send() } label: { Text("farshore.share.again", bundle: .module) }.buttonStyle(OutlinePress()).disabled(sharing.step != nil)
+                    SheetRow(key: isHost ? "farshore.share.stop" : "farshore.share.leave", symbol: "chevron.right") {
+                        game.tap()
+                        isAsking = true
+                    }
+                    .disabled(sharing.step != nil)
+                    if sharing.step == nil { problem } else { working }
+                }
+            }
+        }
+    }
+
+    private func somebody(_ one: SharedRecord.Member) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(verbatim: one.name).font(.body.weight(.medium)).lineLimit(1)
+            Spacer(minLength: 8)
+            if Sharing.isThere(one, at: Date()) {
+                Text("farshore.share.now", bundle: .module).foregroundStyle(Theme.ember)
+            } else {
+                Text(verbatim: Self.ago(one.seenAt)).foregroundStyle(Theme.bone.opacity(0.62))
+            }
+        }
+        .font(.callout)
+        .frame(minHeight: 36)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Both of them keep the island, but they cannot take it back.
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            line(isHost ? "farshore.share.stop.ask" : "farshore.share.leave.ask")
+            HStack(spacing: 8) {
+                Button {
+                    game.tap(.done)
+                    isAsking = false
+                    Task { await sharing.end() }
+                } label: { Text(isHost ? "farshore.share.stop" : "farshore.share.leave", bundle: .module) }.buttonStyle(OutlinePress())
+                quiet("farshore.share.keep") {
+                    game.tap()
+                    isAsking = false
+                }
+            }
+        }
+    }
+
+    // MARK: - Where they can go
+
+    private var islands: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            heading("farshore.share.islands").padding(.bottom, 4)
+            ForEach(sharing.islands) { one in
+                let isHere = one.id == sharing.island.id
+                Button {
+                    game.tap()
+                    Task { await game.go(to: one) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        one.title.font(.body)
+                        if one.share?.endedAt != nil, !one.isFirst { Text("farshore.island.ended", bundle: .module).font(.footnote).foregroundStyle(Theme.bone.opacity(0.62)) }
+                        Spacer(minLength: 8)
+                        Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ember).opacity(isHere ? 1 : 0)
+                    }
+                    .frame(minHeight: 42).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isHere || sharing.step != nil)
+                .accessibilityAddTraits(isHere ? .isSelected : [])
+            }
+        }
+    }
+
+    // MARK: - What it is made of
+
+    private var nameRow: some View {
+        HStack(spacing: 18) {
+            Text("farshore.share.name", bundle: .module).font(.body).fixedSize()
+            TextField(text: Binding(get: { sharing.name }, set: { sharing.name = String($0.prefix(SharedRecord.Member.longestName)) }), prompt: Text("farshore.share.name.none", bundle: .module)) {
+                Text("farshore.share.name", bundle: .module)
+            }
+            .font(.body.weight(.medium)).multilineTextAlignment(.trailing).focused($isNaming)
+            .submitLabel(.done).textInputAutocapitalization(.words).autocorrectionDisabled()
+        }
+        .frame(minHeight: 42)
+        .contentShape(Rectangle())
+        .onTapGesture { isNaming = true }
+        .overlay(alignment: .bottom) { Rectangle().fill(isNaming ? Theme.ember : Theme.bone.opacity(0.24)).frame(height: 0.7) }
+    }
+
+    /// The others see it, so there has to be one. If there is none, that is where they are taken.
+    private func hasName() -> Bool {
+        isNaming = sharing.name.allSatisfy(\.isWhitespace)
+        return !isNaming
+    }
+
+    private func send() {
+        game.tap(.done)
+        Task { if let link = await sharing.invite() { letter = Letter(link: link) } }
+    }
+
+    /// Some apps copy the link as a link, and others as a piece of text with the link in it.
+    private func take(_ copied: [NSItemProvider]) {
+        guard let one = copied.first else { return }
+        let look: @Sendable (String) -> Void = { text in Task { @MainActor in await sharing.look(in: text) } }
+        if one.canLoadObject(ofClass: URL.self) {
+            _ = one.loadObject(ofClass: URL.self) { link, _ in look(link?.absoluteString ?? "") }
+        } else {
+            _ = one.loadObject(ofClass: String.self) { text, _ in look(text ?? "") }
+        }
+    }
+
+    private func heading(_ key: LocalizedStringKey) -> some View {
+        Text(key, bundle: .module).font(.footnote.weight(.semibold)).tracking(1).foregroundStyle(Theme.ember.opacity(0.95)).accessibilityAddTraits(.isHeader)
+    }
+
+    private func line(_ key: LocalizedStringKey) -> some View {
+        Text(key, bundle: .module).font(.body).foregroundStyle(Theme.bone.opacity(0.86)).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func quiet(_ key: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(key, bundle: .module).font(.body).padding(.horizontal, 16).frame(minHeight: Theme.touch).contentShape(Rectangle()) }
+            .buttonStyle(.plain).foregroundStyle(Theme.bone.opacity(0.8))
+    }
+
+    private var working: some View {
+        HStack(spacing: 10) {
+            ProgressView().controlSize(.small).tint(Theme.bone)
+            if let step = sharing.step { Text(named: step.line).font(.callout).foregroundStyle(Theme.bone.opacity(0.8)) }
+        }
+        .accessibilityElement(children: .combine)
+        .transition(.opacity)
+    }
+
+    @ViewBuilder private var problem: some View {
+        if let problem = sharing.problem { warning(problem.line(isHost: isHost && sharing.invitation?.place.owner == nil)).transition(.opacity) }
+    }
+
+    private func warning(_ name: String) -> some View {
+        Text(named: name).font(.callout).foregroundStyle(Theme.ember).fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: - In words
+
+    /// How long ago that was, in the language that the rest is in.
+    static func ago(_ then: Date, now: Date = Date(), in language: Locale = .ofTheGame) -> String {
+        let words = RelativeDateTimeFormatter()
+        words.locale = language
+        words.dateTimeStyle = .named
+        // Nobody is told of seconds, nor of a time that has not come yet by this phone's clock.
+        return words.localizedString(for: min(then, now - 60), relativeTo: now)
+    }
+}
+
+extension Locale {
+    /// The language that the rest of the game is in. The phone's own may be one that the game does not have.
+    static var ofTheGame: Locale { Bundle.module.preferredLocalizations.first.map(Locale.init(identifier:)) ?? .current }
+}
+
+extension KeptIsland {
+    /// What it is called where somebody can choose.
+    var title: Text {
+        if isFirst { return Text("farshore.island.own", bundle: .module) }
+        guard let host = share?.host, !host.isEmpty else { return Text("farshore.island.other", bundle: .module) }
+        return Text(.init("farshore.island.of \(host)"), bundle: .module)
+    }
+}
+
+// The names of the lines in which it is said what is going on.
+extension Sharing.Step {
+    var line: String { "farshore.share.step.\(self)" }
+}
+
+extension Sharing.Problem {
+    /// - Parameter isHost: whether it is in their own iCloud.
+    func line(isHost: Bool) -> String {
+        switch self {
+        case .trouble(let trouble): return trouble.line(isHost: isHost)
+        case .alreadyThere: return "farshore.share.problem.alreadyThere"
+        case .noInvitation: return "farshore.share.problem.noInvitation"
+        case .newerGame: return "farshore.share.problem.newerGame"
+        case .notKept: return "farshore.share.problem.notKept"
+        }
+    }
+}
+
+extension CloudTrouble {
+    func line(isHost: Bool) -> String {
+        switch self {
+        case .noAccount: return "farshore.share.problem.noAccount"
+        case .otherAccount: return "farshore.share.problem.otherAccount"
+        case .offline: return "farshore.share.problem.offline"
+        case .busy: return "farshore.share.problem.busy"
+        case .full: return isHost ? "farshore.share.problem.full" : "farshore.share.problem.full.theirs"
+        case .gone, .forgotten, .tooMany, .other: return "farshore.share.problem.other"
+        }
+    }
+
+    /// Nobody has asked for anything, and it is tried again.
+    func waiting(isHost: Bool) -> String {
+        switch self {
+        case .offline, .busy, .gone, .forgotten, .tooMany, .other: return "farshore.share.waiting"
+        case .noAccount, .otherAccount, .full: return line(isHost: isHost)
+        }
+    }
+}
+
+/// The phone's own page for sending something to somebody.
+private struct Sending: UIViewControllerRepresentable {
+    let link: URL
+    // Only the link. Some messengers take nothing that has a text with it.
+    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [link], applicationActivities: nil) }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}

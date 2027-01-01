@@ -50,7 +50,7 @@ struct SharedRecordTests {
         #expect(words["placement"] == #"{"createdAt":820000000.5,"deletedAt":820000007.5,"kind":"log","updatedAt":820000000.8333334,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":241.7000000000003,"yaw":-1.25,"z":0.30000000000000004}"#)
         #expect(words["ground"] == #"{"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
         #expect(words["crop"] == #"{"kind":"sweetpotato","plantedAt":820000000.5,"pulledAt":820130000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
-        #expect(words["member"] == #"{"author":"_8c1f","isHere":true,"isHost":true,"name":"小美 \"M\" 🌱","seenAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
+        #expect(words["member"] == #"{"author":"_8c1f","hasLeft":false,"isHere":true,"isHost":true,"name":"小美 \"M\" 🌱","seenAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
     }
 
     /// **What this version does not understand it leaves alone,** and what nobody can have written as well: a number that is far too big would end the game each time
@@ -72,7 +72,7 @@ struct SharedRecordTests {
         ("ground", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":1e30}"#),
         ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":-2,"kind":"sweetpotato","plantedAt":5}"#),
         ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"kind":"sweetpotato","plantedAt":-1e30}"#),
-        ("member", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","author":"a","name":"b","isHost":true,"isHere":true,"seenAt":1e30}"#),
+        ("member", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","author":"a","name":"b","isHost":true,"isHere":true,"hasLeft":false,"seenAt":1e30}"#),
         ("member", 1, "not even JSON"), ("member", 1, "")
     ]) func whatItCannotMakeSenseOfItLeavesAlone(_ kind: String, _ format: Int, _ body: String) throws {
         let good = try Self.one("placement").packed().body
@@ -107,13 +107,13 @@ struct SharedRecordTests {
             change(&other)
             try add(.crop(other))
         }
-        for change: (inout SharedRecord.Member) -> Void in [{ $0.author = "_9" }, { $0.name = "M" }, { $0.isHost = false }, { $0.isHere = false }, { $0.seenAt += 1 }] {
+        for change: (inout SharedRecord.Member) -> Void in [{ $0.author = "_9" }, { $0.name = "M" }, { $0.isHost = false }, { $0.isHere = false }, { $0.hasLeft = true }, { $0.seenAt += 1 }] {
             var other = member
             change(&other)
             try add(.member(other))
         }
         #expect(Set(all).count == all.count)
-        #expect(all.count == 26)
+        #expect(all.count == 27)
         // And it is the same one tomorrow, and after the game was closed.
         #expect(try Self.one("crop", at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().print == "14910a26a3aef367e8", "that is what Python's hashlib makes of it")
     }

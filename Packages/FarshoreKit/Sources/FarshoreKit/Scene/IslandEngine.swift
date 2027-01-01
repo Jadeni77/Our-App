@@ -56,6 +56,8 @@ struct IslandReport: Equatable, Sendable {
     var isDrawn = false
     /// How finely it can be drawn and still keep up — see `FrameGovernor`.
     var sharpness = 1.0
+    /// How often something was written down since the island was there.
+    var edition = 0
 
     /// What is on the button now that this is on. Their spade has one of its own.
     func offer(beside action: ContextualAction) -> Offer {
@@ -509,6 +511,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
     /// Held for as long as a picture takes: the store is for one at a time.
     private let picture = OSAllocatedUnfairLock()
+    /// Whether there is a file for it.
+    var isKept: Bool { kept != nil }
+    /// All that both of them have, as it is written down now. On any thread.
+    func shared() throws -> [SharedRecord] { try kept.map { try $0.store.beside().shared(worldID: $0.worldID) } ?? [] }
+
     /// Whether something is written down that is not to be seen yet.
     private(set) var isBehind = false
     /// How often something was written down since the island was opened, and how often it was when it was looked through last.
@@ -1934,7 +1941,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                           hour: (hour * 400).rounded(.down) / 400,
                           day: cinema.isPlaying ? clock.day(at: now) : 0,
                           isPlaying: cinema.isPlaying, isDrawn: framesDrawn > Self.framesUnseen,
-                          sharpness: governor.sharpness))
+                          sharpness: governor.sharpness, edition: edition))
     }
 
     /// Tells everything that is drawn what time it is and where it is seen from.

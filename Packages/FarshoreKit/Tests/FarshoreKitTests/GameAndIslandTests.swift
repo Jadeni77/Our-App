@@ -45,7 +45,7 @@ struct GameAndIslandTests {
             for (i, fire) in fires.enumerated() {
                 try store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: world.id, now: Date(timeIntervalSinceNow: Double(i) - 1000))
             }
-            let game = Game(container: nil, defaults: defaults, pace: 0.02)
+            let game = Game(islands: nil, defaults: defaults, pace: 0.02)
             let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
             engine = IslandEngine(terrain: terrain, store: store, worldID: world.id, isDressed: false, opening: .title) { [weak game] in game?.hear($0) }
             self.game = game
@@ -127,7 +127,7 @@ struct GameAndIslandTests {
 
     /// The one the player is shown is the one they hear, and from the first title on.
     @Test func theIslandIsHeardFromTheFirstTitleOn() async throws {
-        let sound = Recorder(), game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), sound: sound)
+        let sound = Recorder(), game = Game(islands: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), sound: sound)
         #expect(!sound.hasBegun, "SwiftUI makes more of these than it keeps")
         await game.load()
         #expect(sound.hasBegun)
@@ -139,7 +139,7 @@ struct GameAndIslandTests {
 
     /// The deer are not at the same places every time that the game is opened, but where they are on that day.
     @Test func theDeerAreWhereTheyAreToday() async throws {
-        let game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))), before = SessionClock.number(of: Date())
+        let game = Game(islands: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))), before = SessionClock.number(of: Date())
         await game.load()
         let engine = try #require(game.engine), places = engine.fauna.life.deer.map(\.place), after = SessionClock.number(of: Date())
         let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02)
@@ -511,7 +511,7 @@ struct GameAndIslandTests {
         var settings = Settings()
         settings.who = .man
         settings.save(to: defaults)
-        let game = Game(container: nil, defaults: defaults)
+        let game = Game(islands: nil, defaults: defaults)
         await game.load()
         let engine = try #require(game.engine), renderer = SCNRenderer(device: nil, options: nil)
         #expect(engine.player.person?.who == .man)

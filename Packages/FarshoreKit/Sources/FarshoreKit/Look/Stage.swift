@@ -34,6 +34,14 @@ import os
 /// camera — see `Staging` — and hour is what time it is there. clearing leaves
 /// out everything that grows within that many metres of the landing, and only
 /// works in the first pose, because that is when the island is planted.
+///
+/// Sharing takes two, and a file on the Mac that plays the part of iCloud:
+///
+///     -cloud <that file> -me <who this phone belongs to there> -home <a folder for the islands of this one>
+///
+/// name is what they want to be called, invite 1 has them invite somebody, link 1 open whatever link there is, join 1 say yes to it and end 1
+/// put an end to it. ask 1 is the question before that, and send 1 the phone's own page for sending the link: both only when the page comes up.
+/// slow is how many seconds iCloud takes for everything, and trouble what goes wrong there: offline, busy, noAccount, otherAccount or full.
 struct Stage: Sendable {
     /// 1 for the first pose, so that 0 can mean "none yet".
     let number: Int

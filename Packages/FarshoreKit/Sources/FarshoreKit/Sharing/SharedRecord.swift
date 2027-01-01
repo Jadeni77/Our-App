@@ -48,6 +48,8 @@ struct SharedRecord: Equatable, Sendable {
         /// Whether they are there now, or were when anybody last heard of them, and when that was.
         var isHere: Bool
         var seenAt: Date
+        /// Whether they do not want to be on it any more.
+        var hasLeft = false
 
         static let longestName = 24
         static func id(_ author: String, worldID: UUID) -> UUID {
@@ -110,7 +112,7 @@ struct SharedRecord: Equatable, Sendable {
         case .placement(let it): return Rest(numbers: [0, -seconds(it.updatedAt), -it.x, -it.z, -it.yaw], words: [it.kind, world])
         case .ground(let it): return Rest(numbers: [1, Double(it.x), Double(it.z)], words: [world], bytes: it.points)
         case .crop(let it): return Rest(numbers: [2, Double(it.x), Double(it.z)], words: [it.kind, world])
-        case .member(let it): return Rest(numbers: [3, it.isHost ? 1 : 0, it.isHere ? 1 : 0], words: [it.name, it.author, world])
+        case .member(let it): return Rest(numbers: [3, it.isHost ? 1 : 0, it.isHere ? 1 : 0, it.hasLeft ? 1 : 0], words: [it.name, it.author, world])
         }
     }
 }

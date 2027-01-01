@@ -8,6 +8,8 @@ import Foundation
 struct ExchangeNotes: Codable, Equatable {
     /// Which version of the game's records it could read: see `SharedRecord.format`.
     var format = SharedRecord.format
+    /// Where all of this is so. Of another place nothing is known by it.
+    var place: Place?
     /// What iCloud calls whoever has this phone.
     var account: String?
     var bookmark: Data?

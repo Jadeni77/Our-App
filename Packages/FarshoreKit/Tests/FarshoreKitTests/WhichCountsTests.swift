@@ -67,7 +67,7 @@ struct WhichCountsTests {
         case 0: return record(.placement(Placement(kind: ["campfire", "log", "built", "raft"].randomElement(using: &dice)!, x: place(), z: place(), yaw: place(), createdAt: moment(), updatedAt: moment(), deletedAt: Bool.random(using: &dice) ? moment() : nil)))
         case 1: return record(.ground(.init(x: 5, z: 7, points: Data((0..<32).map { _ in UInt8.random(in: 0...1, using: &dice) }), updatedAt: moment())))
         case 2: return record(.crop(.init(x: 5, z: 7, kind: ["sweetpotato", "taro"].randomElement(using: &dice)!, plantedAt: moment(), pulledAt: Bool.random(using: &dice) ? moment() : nil)))
-        default: return record(.member(.init(author: "a", name: ["", "M", "Mei"].randomElement(using: &dice)!, isHost: Bool.random(using: &dice), isHere: Bool.random(using: &dice), seenAt: moment())))
+        default: return record(.member(.init(author: "a", name: ["", "M", "Mei"].randomElement(using: &dice)!, isHost: Bool.random(using: &dice), isHere: Bool.random(using: &dice), seenAt: moment(), hasLeft: Bool.random(using: &dice))))
         }
     }
 
