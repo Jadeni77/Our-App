@@ -30,6 +30,13 @@ struct RackRulesTests {
         #expect(RackRules.comesOut(.wood, of: held, beside: Stock(wood: 11)) == 0)
     }
 
+    /// What it was made of is none the worse for it: nothing of it has burnt, as the wood of a fire has. They get back as much as they can carry.
+    @Test func whatItWasMadeOfComesBack() {
+        #expect(RackRules.comesBack(beside: .none) == RackRules.price)
+        #expect(RackRules.comesBack(beside: Stock(wood: 5, stone: 7, meat: 8)) == Stock(wood: 3, stone: 1))
+        #expect(RackRules.comesBack(beside: Stock(wood: 11, stone: 8)) == .none)
+    }
+
     /// There is room for what two people bring, and nobody can build one without having been round the island for it.
     @Test func thereIsRoomForMoreThanOneOfThemCanCarry() {
         for supply in Supply.allCases { #expect(RackRules.room[supply] >= 2 * PackRules.most, "\(supply)") }

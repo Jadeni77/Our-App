@@ -1385,7 +1385,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Or for the whole thing down again, once it is empty. That is for the store to say: somebody may have put something in.
     private func takeDown(_ tapped: UUID, now: Date) {
         guard let rack, rack.id == tapped, rack.holds == .none else { return }
-        let back = driver.comesBack(of: RackRules.price)
+        let back = RackRules.comesBack(beside: driver.belongings.carried)
         var isDown = false
         guard written("that a rack was taken down", { isDown = try $0.takeDown(rack: tapped, givingBack: back, worldID: $1, now: now) }) else { return }
         if isDown {

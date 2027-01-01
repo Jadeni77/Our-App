@@ -202,7 +202,7 @@ import Testing
 
     // MARK: - Taking it down
 
-    /// An empty one comes down again, and then there is nothing of it: the stones are theirs, one can walk where it stood, and another one can be built.
+    /// An empty one comes down again, and then there is nothing of it: what it was made of is theirs, one can walk where it stood, and another one can be built.
     @Test func anEmptyOneComesDown() async throws {
         let home = try home(having: .none, in: Stock(stone: 1)), rack = try home.rack, middle = SIMD2(rack.place.x, rack.place.z)
         await landed()
@@ -214,9 +214,9 @@ import Testing
         await landed()
         #expect(home.heard.last.offer == Offer(tap: .putIn(rack.id, Stock(stone: 1)), hold: .takeDown(rack.id)), "\(home.heard.last.offer)")
         home.ask(.takeDown(rack.id))
-        #expect(try home.written().racks.isEmpty && home.written().carried == Stock(stone: 5) && home.engine.racks.isEmpty && home.isOpen(middle))
+        #expect(try home.written().racks.isEmpty && home.written().carried == Stock(wood: 8, stone: 5) && home.engine.racks.isEmpty && home.isOpen(middle))
         try home.work()
         for _ in 0..<20 { home.isle.frame() }
-        #expect(home.isle.harness.shown == Stock(stone: 5) && home.engine.shelves.childNodes.allSatisfy(\.childNodes.isEmpty), "there is still something of it")
+        #expect(home.isle.harness.shown == Stock(wood: 8, stone: 5) && home.engine.shelves.childNodes.allSatisfy(\.childNodes.isEmpty), "there is still something of it")
     }
 }

@@ -78,6 +78,9 @@ public enum RackRules {
     /// As many of those as they can carry.
     static func comesOut(_ supply: Supply, of held: Stock, beside carried: Stock) -> Int { max(min(held[supply], PackRules.most - carried[supply]), 0) }
 
+    /// What they get of it when they take it down. Nothing of it has burnt, as the wood of a fire has.
+    static func comesBack(beside carried: Stock) -> Stock { Supply.allCases.reduce(into: .none) { $0[$1] = comesOut($1, of: price, beside: carried) } }
+
     /// What can be had from it, for each kind that there is some of.
     static func offers(at rack: Rack) -> [Supply: Offer] {
         Dictionary(uniqueKeysWithValues: Supply.allCases.filter { rack.holds[$0] > 0 }.map { ($0, Offer(tap: .takeOut(rack.id, $0), hold: .takeLots(rack.id, $0))) })
