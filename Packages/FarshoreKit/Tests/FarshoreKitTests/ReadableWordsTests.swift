@@ -125,4 +125,31 @@ struct ReadableWordsTests {
             #expect(rows == words.split(separator: "\n").count && rows <= 2, "\(rows) rows at \(size)")
         }
     }
+
+    /// **What the game stops for is there to its end,** on the smallest phone and with the largest letters as well: what to do about it is always the last of it.
+    @Test(arguments: ["en", "zh-Hans", "zh-Hant"]) func aCardIsThereToItsEnd(_ language: String) throws {
+        guard #available(iOS 18, *) else { return }
+        for size in [DynamicTypeSize.large, Theme.largestText] {
+            let cards = Lesson.allCases.filter { ![.walk, .look, .run].contains($0) }, seen = cards.map { Self.isCutOff(LessonCard(lesson: $0) {}, in: language, size: size) }
+            let cut = zip(cards, seen).filter { $1 != false }.map { "\($0): \($1.map(String.init) ?? "nothing there")" }
+            #expect(cards.count == 12 && cut.isEmpty, "at \(size): \(cut)")
+        }
+    }
+
+    private final class Seen: @unchecked Sendable { var isCut: Bool? }
+    /// Whether some of that text has had to be left out, on the smallest phone. `nil` if there is none at all.
+    @available(iOS 18, *) private static func isCutOff(_ words: some View, in language: String, size: DynamicTypeSize) -> Bool? {
+        Typeface.allCases.forEach { $0.register() }
+        // On some of them the bar at the lower edge takes 21 points of it.
+        let seen = Seen(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: wide, height: high - 21))
+        let host = UIHostingController(rootView: words.environment(\.locale, Locale(identifier: language)).environment(\.dynamicTypeSize, size).onPreferenceChange(Text.LayoutKey.self) { all in
+            seen.isCut = all.isEmpty ? nil : all.contains { $0.layout.isTruncated }
+        })
+        // Or what is free is what an upright phone has.
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        return seen.isCut
+    }
 }

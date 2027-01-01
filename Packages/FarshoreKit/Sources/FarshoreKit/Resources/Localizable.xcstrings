@@ -606,8 +606,8 @@
     "farshore.need.trap.first" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Hares live where the grass has been eaten short. A trap made from 6 sticks will catch one there while you're away. Tap the button to build it." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出没。\n用 6 根树枝搭一个捕兔笼，你不在的时候就会捉到一只。\n点一下按钮开始搭。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出沒。\n用 6 根樹枝搭一個捕兔籠，你不在的時候就會捉到一隻。\n點一下按鈕開始搭。" } }
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出没。\n用 6 根树枝搭一个捕兔笼，\n你不在的时候就会捉到一只。\n点一下按钮开始搭。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出沒。\n用 6 根樹枝搭一個捕兔籠，\n你不在的時候就會捉到一隻。\n點一下按鈕開始搭。" } }
       }
     },
     "farshore.action.sleep" : {

@@ -25,6 +25,7 @@ import os
 /// so. deer says how many of them are `away` metres ahead of them, and does what those are at: graze, look, walk, run,
 /// or lie there after a spear has hit them. gulls puts them so many metres away from the nearest gull that stands on a beach,
 /// looking at it, and crabs and hares do the same with one of those: with `beside` that is so many metres to the right of where they look.
+/// trap 0 stands a trap `away` metres in front of them, turned by `slant`, and trap 1 one with a hare in it.
 /// carve 1 has them take the meat of the deer within their reach, and catch 1 the crab, or the hare: give it a `wait`
 /// of 1 to 4. roast 1 has them roast a piece of it at the fire that they stand at: that takes 9. aim 1 has them aim their
 /// spear at whatever is in the middle of the picture, and 2 throw it as well: give it a `wait` of 3, or of 6. reply is what

@@ -221,6 +221,8 @@ struct LessonCard: View {
                     .lineSpacing(9)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.bone)
+                    // With the largest letters the longest of them has no room on a small phone, and what to do about it is its last line.
+                    .minimumScaleFactor(0.7)
                     .frame(maxWidth: 480)
                 Button(action: onDismiss) { Text("farshore.card.dismiss", bundle: .module) }
                     .buttonStyle(OutlinePress())

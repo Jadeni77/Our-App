@@ -19,6 +19,25 @@ import Testing
         #expect(TrapKit.sticks.count + 1 == 4 * TrapRules.price.wood && TrapRules.price == Stock(wood: 6))
     }
 
+    /// **The first one is drawn without a stutter,** because a rack has been drawn by then, and nothing about this is new to whatever draws it: it has the same things to say
+    /// about each of its points, and they are turned into a picture by the same lines.
+    @Test func itIsDrawnLikeARack() throws {
+        let kit = try #require(Self.kit), rack = RackKit(try #require(Handy.island), in: .module)
+        func form(_ shape: SCNGeometry) -> [String] {
+            shape.sources.map { "\($0.semantic.rawValue) \($0.componentsPerVector) of \($0.bytesPerComponent), \($0.usesFloatComponents)" }.sorted() + shape.elements.map { "\($0.primitiveType.rawValue) \($0.bytesPerIndex)" }.sorted()
+        }
+        func lines(_ shape: SCNGeometry) -> Set<String> {
+            Set(shape.materials.map { material in
+                let own = (material.shaderModifiers ?? [:]).map { "\($0.key.rawValue): \($0.value)" }.sorted().joined()
+                return "\(own) \(material.lightingModel.rawValue) \(material.isDoubleSided) \(material.blendMode.rawValue) \(material.transparencyMode.rawValue) \(material.diffuse.contents is SCNMaterialProperty)"
+            })
+        }
+        let known = lines(rack.frame)
+        for shape in [kit.cage, kit.prop, kit.cord] + kit.sticks {
+            #expect(Set(form(shape)).isSubset(of: form(rack.frame)) && lines(shape).isSubset(of: known), "\(form(shape)) and not \(form(rack.frame))")
+        }
+    }
+
     /// Each of them goes from where it begins to where it ends, and is as thick as it says. None of them is quite straight.
     @Test func eachOfThemIsWhereItSays() throws {
         let kit = try #require(Self.kit)

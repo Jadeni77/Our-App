@@ -142,12 +142,25 @@ struct TrapRulesTests {
     @Test func itStandsNeitherInTheSeaNorWhereItWouldRock() {
         #expect(place(on: Ground.drawn(seaLevel: 50.2) { _, _ in 50 }) == nil && place(on: Ground.drawn(seaLevel: 49) { _, _ in 50 }) != nil)
         #expect(place(on: Ground.drawn { x, _ in 20 + 0.3 * x }) != nil && place(on: Ground.drawn { x, _ in 20 + 0.6 * x }) == nil)
-        // A ridge right under it, that is as high at all four corners.
-        #expect(place(on: Ground.drawn { x, z in 20 + 0.4 * abs((x - 30) + (z - 30)) }) == nil)
         // Bare earth is no grass.
         var dug = Ground.flat()
         for x in 26...34 { for z in 26...34 { dug.dig(SIMD2(Double(x), Double(z)), deep: 0.02, flat: 0.6) } }
         #expect(place(on: dug) == nil)
+    }
+
+    /// **It has all of its corners on the ground,** also where there is a ridge right ahead of them: it stands on one side of that, or not at all. Across it, it would rock.
+    @Test func itDoesNotStandAcrossARidge() throws {
+        let ahead = try #require(place()).middle
+        var beside = 0
+        for turn in stride(from: 0.0, to: .pi, by: .pi / 6) {
+            let across = SIMD2(cos(turn), sin(turn)), ground = Ground.drawn { x, z in 20 - 0.28 * abs(simd_dot(SIMD2(x, z) - ahead, across)) }
+            guard let trap = place(on: ground) else { continue }
+            func height(_ x: Double, _ z: Double) -> Double { let at = trap.spot(x * Trap.half, z * Trap.half); return ground.height(atX: at.x, z: at.y) }
+            let off = [SIMD2(1.0, 1), SIMD2(1, -1), SIMD2(1, 0), SIMD2(0, 1)].map { abs((height($0.x, $0.y) + height(-$0.x, -$0.y)) / 2 - height(0, 0)) }.max() ?? 1
+            #expect(off < 0.07, "one corner of it is \(off) m off the ground, with the ridge turned by \(turn)")
+            beside += 1
+        }
+        #expect(beside > 0, "or there is nothing to be seen here")
     }
 
     /// They get to where they kneel before it.

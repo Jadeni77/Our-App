@@ -6,6 +6,8 @@ import simd
 ///
 /// They are told in every picture which there are. One that has shut since the last one comes down before whoever sees that, and one that is set again is up at once: nobody sees
 /// what it takes to get a hare out of there (`Blink`).
+///
+/// None of them is drawn once before anybody looks. It is drawn like a rack, and one of those has been by then: see `Racks.rehearse`.
 final class Traps: SCNNode, Grounded {
     /// One of them.
     private final class Standing {

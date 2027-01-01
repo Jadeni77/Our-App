@@ -1982,6 +1982,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if stage["aim"] == 2, player.isReady { ask(.letGo) }
         // Over and over, because nobody can say when the shutter will go.
         if let act = stage["act"], let person = player.person, !person.isBusy { person.perform(act == 1 ? .gather : .lay) }
+        if let down = stage["trap"] { snare(down == 1, stage) }
         if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }
         if stage["sleep"] == 1, player.errands.isEmpty, case .sleep(let shelter)? = offer.tap { ask(.sleep(shelter)) }
         if stage["make"] == 1, player.errands.isEmpty, case .make(let tool)? = offer.tap { ask(.make(tool)) }
@@ -2049,6 +2050,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func furnish(_ many: Int, _ stage: Stage) {
         let here = SIMD2(stage["x"] ?? player.worldX, stage["z"] ?? player.worldZ), way = stage["facing"] ?? stage["heading"] ?? 0, spot = here + SIMD2(sin(way), cos(way)) * (stage["away"] ?? 1.5)
         racks = [Rack(id: UUID(), place: Rack.Place(x: spot.x, z: spot.y, yaw: way + .pi + (stage["slant"] ?? 0)), holds: Supply.allCases.reduce(into: .none) { $0[$1] = min(many, RackRules.room[$1]) })]
+        standUp()
+    }
+
+    /// A trap in front of them, up or with a hare in it. It is only there to be looked at as well, and stays as it is also where a hare would go in overnight.
+    private func snare(_ isShut: Bool, _ stage: Stage) {
+        let here = SIMD2(stage["x"] ?? player.worldX, stage["z"] ?? player.worldZ), way = stage["heading"] ?? player.facing, spot = here + SIMD2(sin(way), cos(way)) * (stage["away"] ?? 1.5)
+        let place = Trap.Place(x: spot.x, z: spot.y, yaw: way + .pi + (stage["slant"] ?? 0))
+        guard traps.map(\.place) != [place] || traps.map(\.isShut) != [isShut] else { return }
+        traps = [Trap(id: UUID(), place: place, since: Date(), isShut: isShut)]
         standUp()
     }
 
