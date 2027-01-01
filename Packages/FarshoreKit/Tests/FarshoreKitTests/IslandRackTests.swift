@@ -253,17 +253,17 @@ import Testing
         let terrain = try island(), points = forage(on: terrain), camp = try camp(with: .none), things = IslandThings.load(terrain.definition, from: .module), solid = Obstacles(things.map(\.obstacle)), now = Date()
         let trees = FellingRules.trees(among: things, besides: points).filter { hypot($0.thing.x - terrain.landing.x, $0.thing.z - terrain.landing.z) < 90 }.sorted { $0.thing.scale < $1.thing.scale }
         func at(_ tree: Tree, _ x: Double, _ z: Double) -> SIMD2<Double> { SIMD2(tree.thing.x + x, tree.thing.z + z) }
-        // To the right of whoever stands in front of that tree there is a rack, and behind that a log of another one.
+        // To the left of whoever stands in front of that tree, which is where they look when they strike it, there is a rack, and behind that a log of another one.
         let tree = try #require(trees.first { tree in
-            [(1.6, 0.2), (0, 1.3), (3.1, 1.2), (3.1, -0.8), (3.9, 0.2)].map { at(tree, $0.0, $0.1) }.allSatisfy { spot in
+            [(-1.6, 0.2), (0, 1.3), (-3.1, 1.2), (-3.1, -0.8), (-3.9, 0.2)].map { at(tree, $0.0, $0.1) }.allSatisfy { spot in
                 solid.isClear(x: spot.x, z: spot.y, radius: 0.6) && !points.contains { hypot($0.x - spot.x, $0.z - spot.y) < 2 } && abs(terrain.height(atX: spot.x, z: spot.y) - terrain.height(atX: tree.thing.x, z: tree.thing.z)) < 0.6
             }
         })
-        let other = try #require(trees.first { hypot($0.thing.x - tree.thing.x, $0.thing.z - tree.thing.z) > 9 }), lies = at(tree, 3.1, 0.2), log = LogName(tree: other.name, n: 0), stands = at(tree, 1.6, 0.2)
+        let other = try #require(trees.first { hypot($0.thing.x - tree.thing.x, $0.thing.z - tree.thing.z) > 9 }), lies = at(tree, -3.1, 0.2), log = LogName(tree: other.name, n: 0), stands = at(tree, -1.6, 0.2)
         try camp.store.lightTheFirstFire(at: SIMD2(terrain.landing.x, terrain.landing.z), worldID: camp.worldID, now: now)
         try camp.store.fell(FelledTree(tree: other.name, mark: SIMD2(other.thing.x, other.thing.z + 1), way: 0, logs: [.init(x: lies.x, z: lies.y, yaw: 0)]), worldID: camp.worldID, now: now)
         try camp.store.gather(RackRules.price + Stock(wood: 3), worldID: camp.worldID, now: now)
-        try camp.store.put(Stock(wood: 3), into: try camp.store.build(rackAt: Rack.Place(x: stands.x, z: stands.y, yaw: -.pi / 2), worldID: camp.worldID, now: now), by: UUID(), worldID: camp.worldID, now: now)
+        try camp.store.put(Stock(wood: 3), into: try camp.store.build(rackAt: Rack.Place(x: stands.x, z: stands.y, yaw: .pi / 2), worldID: camp.worldID, now: now), by: UUID(), worldID: camp.worldID, now: now)
         let heard = Heard(), home = Home(try Isle(makeEngine(terrain, camp: camp, isDressed: true, heard: heard), terrain, points), camp, Recorder(), heard), player = home.player
         func isOffered() async -> Bool { await landed(); return !heard.last.shelf.isEmpty }
 
@@ -286,7 +286,7 @@ import Testing
         home.ask(.stop)
         try #require(home.isle.wait(8) { !player.isDigging && player.errands.isEmpty } != nil)
 
-        home.stand(at: lies + SIMD2(0.7, 0), facing: -.pi / 2)
+        home.stand(at: lies - SIMD2(0.7, 0), facing: .pi / 2)
         #expect(await isOffered())
         home.ask(.lift(log))
         try #require(home.isle.wait(8) { player.shouldered != nil } != nil, "it lies there still")

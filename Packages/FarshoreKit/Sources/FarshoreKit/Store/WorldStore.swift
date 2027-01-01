@@ -414,7 +414,6 @@ public final class WorldStore {
     /// - Returns: what they have got. There can be less of it than they believe: somebody has taken some on another phone, and that is not to be seen here yet.
     @discardableResult public func take(_ stock: Stock, outOf rack: UUID, by phone: UUID, worldID: UUID, now: Date) throws -> Stock {
         let held = try held(worldID)[rack] ?? .none, taken = Supply.allCases.reduce(into: Stock.none) { $0[$1] = min(stock[$1], max(held[$1], 0)) }
-        guard taken != .none else { return .none }
         for supply in Supply.allCases where taken[supply] > 0 { try tally(supply, rack, phone, worldID).took += taken[supply] }
         write(gathered: taken, worldID: worldID, now: now)
         try commit()

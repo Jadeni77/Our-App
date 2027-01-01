@@ -407,8 +407,9 @@ import Testing
         #expect(two.engine.racks.isEmpty && two.isOpen(spot))
     }
 
-    /// **Nobody takes out what is not there any more.** It was still to be seen, because they had their hands full, and they would have had it out of nowhere.
-    @Test func whatTheOtherOneHasTakenIsNotTakenHere() throws {
+    /// **Nobody takes out what is not there any more.** It was still to be seen, because they had their hands full, and they would have had it out of nowhere. They try it with what
+    /// there is less of than they see, and with what has gone altogether, and each of them first: once they have tried, they see what there is.
+    @Test(arguments: [[Supply.meat, .root], [.root, .meat]]) func whatTheOtherOneHasTakenIsNotTakenHere(kinds: [Supply]) throws {
         let two = try two(), spot = try open(two), there = two.other, now = Date()
         let rack = try there.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0), worldID: two.world, now: now)
         try there.store.put(Stock(meat: 6, root: 2), into: rack, by: there.name, worldID: two.world, now: now)
@@ -421,7 +422,7 @@ import Testing
         try two.hear()
         two.wait(0.3)
         try #require(two.engine.racks.map(\.holds) == [Stock(meat: 5, root: 2)] && !two.player.errands.isEmpty, "it is to be seen already")
-        for supply in [Supply.root, .meat] {
+        for supply in kinds {
             two.engine.ask(.takeOut(rack, supply, isAll: true))
             two.isle.frame()
         }
@@ -625,10 +626,11 @@ import Testing
         #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }
 
-    /// **And while they sleep.** What has come to be in the night is there in the morning. Nor is anybody told in their sleep what is new on the rack beside them.
+    /// **And while they sleep.** What has come to be in the night is there in the morning. Nor is anybody told in their sleep, or on their way to bed, what is new on the rack behind
+    /// their shelter, which they look at then.
     @Test func nothingChangesWhileTheySleep() throws {
-        let site = try done(), two = try Two(site.isle, site.camp), beside = site.bare.spot(1.9, 1.2)
-        let rack = try two.other.store.build(rackAt: Rack.Place(x: beside.x, z: beside.y, yaw: site.place.yaw), worldID: two.world, now: Date())
+        let site = try done(), two = try Two(site.isle, site.camp), behind = site.bare.spot(0, -2.2)
+        let rack = try two.other.store.build(rackAt: Rack.Place(x: behind.x, z: behind.y, yaw: site.place.yaw), worldID: two.world, now: Date())
         try two.other.store.put(.one(.meat), into: rack, by: two.other.name, worldID: two.world, now: Date())
         try two.listen()
         let fire = try two.fire(at: site.bare.spot(0, 6))
