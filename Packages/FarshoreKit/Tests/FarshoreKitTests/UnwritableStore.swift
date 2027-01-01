@@ -8,24 +8,28 @@ import SwiftData
 /// connection that is still open is reported by the system as an API
 /// violation, loudly, once per test — and SwiftData closes its connections in
 /// its own time, not when the container goes out of scope, so there is no
-/// point at which a test can be sure it is safe. Each new store instead clears
-/// out the leavings of earlier runs. It never takes one of its own run, however
-/// old it is: on a slow Mac a run takes a quarter of an hour. Another run may be
-/// going on in the same simulator, and so what is not a few hours old stays too.
+/// point at which a test can be sure it is safe. The first store of a run
+/// instead clears out the leavings of earlier ones, and only that one: after a
+/// day of tests there are twenty thousand to look through. It never takes one of
+/// its own run, however old it is: on a slow Mac a run takes a quarter of an hour.
+/// Another run may be going on in the same simulator, and so what is not a few
+/// hours old stays too.
 enum TemporaryStores {
     private static let prefix = "farshore-store-"
     private static let ours = "\(prefix)\(ProcessInfo.processInfo.processIdentifier)-"
 
     /// A fresh, empty directory's worth of store file URL.
     static func newStoreURL() throws -> URL {
-        sweepStale()
+        _ = swept
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("\(ours)\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("farshore.store")
     }
 
-    private static func sweepStale() {
+    private static let swept: Void = sweepStale()
+
+    static func sweepStale() {
         let manager = FileManager.default
         guard let entries = try? manager.contentsOfDirectory(
             at: manager.temporaryDirectory, includingPropertiesForKeys: [.contentModificationDateKey])
