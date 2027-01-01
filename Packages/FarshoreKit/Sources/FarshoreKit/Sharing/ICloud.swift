@@ -101,11 +101,13 @@ struct ICloud: Cloud {
 /// iCloud, and what whoever has this phone can do there with whole islands.
 struct ICloudAccount: CloudAccount {
     let container: CKContainer
+    /// What a messenger shows beside the link.
+    var picture: Data?
 
     /// `nil` if this build of the game has no storage in iCloud: to ask for that all the same is the end of the process. It is written into the app when it is built.
-    static func ofThisGame(_ bundle: Bundle = .main) -> ICloudAccount? {
+    static func ofThisGame(_ bundle: Bundle = .main, picture: Data? = nil) -> ICloudAccount? {
         guard let name = bundle.object(forInfoDictionaryKey: "FarshoreCloud") as? String, !name.isEmpty else { return nil }
-        return ICloudAccount(container: CKContainer(identifier: name))
+        return ICloudAccount(container: CKContainer(identifier: name), picture: picture)
     }
 
     func cloud(at place: Place) -> any Cloud { ICloud(container: container, place: place) }
@@ -122,6 +124,7 @@ struct ICloudAccount: CloudAccount {
             var share = CKShare(recordZoneID: place.zoneID)
             do { if let there = try await database.record(for: share.recordID) as? CKShare { share = there } } catch let error as CKError where error.code == .unknownItem {}
             share[CKShare.SystemFieldKey.title] = Self.title(for: host)
+            share[CKShare.SystemFieldKey.thumbnailImageData] = picture
             share.publicPermission = .readWrite
             let saved = try await database.modifyRecords(saving: [share], deleting: []).saveResults[share.recordID]?.get() as? CKShare
             guard let link = saved?.url ?? share.url else { throw CloudTrouble.other("no link") }

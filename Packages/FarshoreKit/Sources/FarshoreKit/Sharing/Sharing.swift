@@ -63,6 +63,8 @@ final class Sharing {
     private(set) var invitation: Invitation?
     private(set) var step: Step?
     private(set) var problem: Problem?
+    /// What they have asked for last. That is what `problem` is about, and where it is to be said.
+    private(set) var asked: Step?
 
     /// What they want to be called.
     var name: String {
@@ -254,7 +256,7 @@ final class Sharing {
     /// Somebody has copied something. There may be a link in it.
     func look(in text: String) async {
         guard step == nil else { return }
-        if let link = ICloudAccount.link(in: text) { await look(at: link) } else { problem = .noInvitation }
+        if let link = ICloudAccount.link(in: text) { await look(at: link) } else { (asked, problem) = (.looking, .noInvitation) }
     }
 
     /// Somebody has a link and wants to know where it leads.
@@ -267,7 +269,7 @@ final class Sharing {
 
     /// Somebody has opened a link.
     func receive(_ invitation: Invitation) {
-        (self.invitation, problem) = (nil, nil)
+        (self.invitation, asked, problem) = (nil, .looking, nil)
         if invitation.place.asset != asset { problem = .newerGame } else if known(invitation.place)?.id == island.id { problem = .alreadyThere } else { self.invitation = invitation }
     }
 
@@ -369,7 +371,7 @@ final class Sharing {
 
     private func begin(_ step: Step) -> Bool {
         guard self.step == nil else { return false }
-        (self.step, problem) = (step, nil)
+        (self.step, asked, problem) = (step, step, nil)
         return true
     }
 

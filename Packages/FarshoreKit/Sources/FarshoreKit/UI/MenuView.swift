@@ -55,7 +55,7 @@ struct TitleView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Lockup()
                     // Their own needs no name.
-                    if !game.sharing.island.isFirst { game.sharing.island.title.font(.callout.weight(.medium)).foregroundStyle(Theme.bone.opacity(0.9)).liftedOffTheScene() }
+                    if !game.sharing.island.isFirst { Text(verbatim: game.sharing.island.title).font(.callout.weight(.medium)).foregroundStyle(Theme.bone.opacity(0.9)).liftedOffTheScene() }
                 }
                 // A sheet comes in over the end of a long name.
                 .opacity(open == nil ? 1 : 0)
@@ -196,15 +196,13 @@ struct CompanyLine: View {
     let others: [SharedRecord.Member]
 
     var body: some View {
-        let there = others.filter { Sharing.isThere($0, at: Date()) }
-        Group {
-            if !there.isEmpty {
-                Text(.init("farshore.pause.company \(there.map(\.name).formatted(.list(type: .and).locale(.ofTheGame)))"), bundle: .module)
-            } else if let last = others.max(by: { $0.seenAt < $1.seenAt }) {
-                Text(.init("farshore.pause.company.last \(last.name) \(SharingList.ago(last.seenAt))"), bundle: .module)
-            }
-        }
-        .font(.callout.weight(.medium)).foregroundStyle(Theme.bone.opacity(0.8))
+        if let words = Self.words(others) { Text(verbatim: words).font(.callout.weight(.medium)).foregroundStyle(Theme.bone.opacity(0.8)) }
+    }
+
+    static func words(_ others: [SharedRecord.Member], now: Date = Date()) -> String? {
+        let there = others.filter { Sharing.isThere($0, at: now) }.map(\.name)
+        if !there.isEmpty { return SharingList.line("farshore.pause.company \(there.formatted(.list(type: .and).locale(.ofTheGame)))") }
+        return others.max { $0.seenAt < $1.seenAt }.map { SharingList.line("farshore.pause.company.last \($0.name) \(SharingList.ago($0.seenAt, now: now))") }
     }
 }
 

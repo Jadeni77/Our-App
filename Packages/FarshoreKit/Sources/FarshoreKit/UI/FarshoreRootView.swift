@@ -13,10 +13,10 @@ public struct FarshoreRootView: View {
         // A script is taking pictures, and nobody asked to hear them.
         if Stage.current != nil {
             let home = UserDefaults.standard.string(forKey: "home").map { Islands(in: URL(fileURLWithPath: $0)) }
-            return Game(islands: home ?? .onThisPhone, account: PretendAccount.staged(), sound: nil)
+            return Game(islands: home ?? .onThisPhone, account: PretendAccount.staged() ?? ICloudAccount.ofThisGame(), sound: nil)
         }
         #endif
-        return Game(islands: .onThisPhone, account: ICloudAccount.ofThisGame(), sound: Soundscape())
+        return Game(islands: .onThisPhone, account: ICloudAccount.ofThisGame(picture: UIImage.gameIcon?.pngData()), sound: Soundscape())
     }
 
     public var body: some View {

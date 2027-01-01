@@ -10,7 +10,6 @@ struct SharingList: View {
     @State private var letter: Letter?
     @FocusState private var isNaming: Bool
 
-    private struct Letter: Identifiable { let link: URL; var id: URL { link } }
     private var sharing: Sharing { game.sharing }
     private var isShared: Bool { sharing.share?.isOn == true }
     private var isHost: Bool { sharing.share?.place.owner == nil }
@@ -23,7 +22,7 @@ struct SharingList: View {
         .animation(.easeInOut(duration: 0.25), value: sharing.step)
         .animation(.easeInOut(duration: 0.25), value: sharing.problem)
         .animation(.easeInOut(duration: 0.25), value: isAsking)
-        .sheet(item: $letter) { Sending(link: $0.link).presentationDetents([.medium, .large]).ignoresSafeArea() }
+        .sheet(item: $letter) { Sending(letter: $0).presentationDetents([.medium, .large]).ignoresSafeArea() }
         #if DEBUG
         .onAppear {
             isAsking = Stage.current?["ask"] == 1
@@ -40,21 +39,15 @@ struct SharingList: View {
             nameRow
             Button { if hasName() { send() } } label: { Text("farshore.share.invite", bundle: .module) }
                 .buttonStyle(OutlinePress()).disabled(sharing.step != nil).padding(.top, 4)
-            if sharing.step == .inviting { working } else if sharing.step == nil, !isAboutALink { problem }
+            if sharing.step == .inviting { working } else if sharing.asked != .looking { problem }
         }
         VStack(alignment: .leading, spacing: 12) {
             heading("farshore.share.invited")
             line("farshore.share.paste")
             PasteButton(supportedContentTypes: [.url, .plainText]) { take($0) }
-                .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(Theme.bone.opacity(0.22)).disabled(sharing.step != nil)
-            if sharing.step == .looking { working } else if isAboutALink { problem }
-        }
-    }
-
-    private var isAboutALink: Bool {
-        switch sharing.problem {
-        case .noInvitation, .alreadyThere, .newerGame: return true
-        default: return false
+                // It is the phone's own button, white on whatever colour it gets. It has to be easy to read, or the phone asks once more whether they mean it.
+                .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(Color(red: 0.36, green: 0.33, blue: 0.3)).disabled(sharing.step != nil)
+            if sharing.step == .looking { working } else if sharing.asked == .looking { problem }
         }
     }
 
@@ -62,7 +55,7 @@ struct SharingList: View {
 
     private func invited(_ invitation: Invitation) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(.init("farshore.share.from \(invitation.host)"), bundle: .module).font(.title3.weight(.medium)).fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: Self.invited(by: invitation.host)).font(.title3.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             line("farshore.share.from.about")
             nameRow
             HStack(spacing: 8) {
@@ -120,7 +113,7 @@ struct SharingList: View {
 
     /// Both of them keep the island, but they cannot take it back.
     private var question: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 18) {
             line(isHost ? "farshore.share.stop.ask" : "farshore.share.leave.ask")
             HStack(spacing: 8) {
                 Button {
@@ -148,7 +141,7 @@ struct SharingList: View {
                     Task { await game.go(to: one) }
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        one.title.font(.body)
+                        Text(verbatim: one.title).font(.body)
                         if one.share?.endedAt != nil, !one.isFirst { Text("farshore.island.ended", bundle: .module).font(.footnote).foregroundStyle(Theme.bone.opacity(0.62)) }
                         Spacer(minLength: 8)
                         Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ember).opacity(isHere ? 1 : 0)
@@ -187,7 +180,7 @@ struct SharingList: View {
 
     private func send() {
         game.tap(.done)
-        Task { if let link = await sharing.invite() { letter = Letter(link: link) } }
+        Task { if let link = await sharing.invite() { letter = Letter(link, to: KeptIsland.title(of: sharing.share?.host ?? sharing.name)) } }
     }
 
     /// Some apps copy the link as a link, and others as a piece of text with the link in it.
@@ -233,6 +226,13 @@ struct SharingList: View {
 
     // MARK: - In words
 
+    /// A line that somebody's name is put into. The words have a space beside it, which is right for "Jade" in the middle of Chinese, and a hole beside a Chinese name.
+    static func line(_ words: String.LocalizationValue, from bundle: Bundle = .module) -> String {
+        String(localized: words, bundle: bundle).replacingOccurrences(of: "(?<=\\p{Han}) (?=\\p{Han})", with: "", options: .regularExpression)
+    }
+
+    static func invited(by host: String) -> String { line("farshore.share.from \(host)") }
+
     /// How long ago that was, in the language that the rest is in.
     static func ago(_ then: Date, now: Date = Date(), in language: Locale = .ofTheGame) -> String {
         let words = RelativeDateTimeFormatter()
@@ -250,11 +250,12 @@ extension Locale {
 
 extension KeptIsland {
     /// What it is called where somebody can choose.
-    var title: Text {
-        if isFirst { return Text("farshore.island.own", bundle: .module) }
-        guard let host = share?.host, !host.isEmpty else { return Text("farshore.island.other", bundle: .module) }
-        return Text(.init("farshore.island.of \(host)"), bundle: .module)
+    var title: String {
+        if isFirst { return String(localized: "farshore.island.own", bundle: .module) }
+        guard let host = share?.host, !host.isEmpty else { return String(localized: "farshore.island.other", bundle: .module) }
+        return Self.title(of: host)
     }
+    static func title(of host: String) -> String { SharingList.line("farshore.island.of \(host)") }
 }
 
 // The names of the lines in which it is said what is going on.
@@ -294,12 +295,4 @@ extension CloudTrouble {
         case .noAccount, .otherAccount, .full: return line(isHost: isHost)
         }
     }
-}
-
-/// The phone's own page for sending something to somebody.
-private struct Sending: UIViewControllerRepresentable {
-    let link: URL
-    // Only the link. Some messengers take nothing that has a text with it.
-    func makeUIViewController(context: Context) -> UIActivityViewController { UIActivityViewController(activityItems: [link], applicationActivities: nil) }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }

@@ -913,7 +913,7 @@
     },
     "farshore.pause.company %@" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "%@ is on the island too" } },
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Also on the island: %@" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "%@ 也在岛上" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "%@ 也在島上" } }
       }

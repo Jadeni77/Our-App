@@ -156,6 +156,15 @@ struct GameSharingTests {
         #expect(game.sharing.problem == nil)
     }
 
+    /// Whoever sends it sees whose island it is. What goes out is the link and nothing else, whatever it goes out with.
+    @Test func onlyTheLinkGoesOut() throws {
+        let link = try #require(URL(string: "https://www.icloud.com/share/abc")), letter = Letter(link, to: KeptIsland.title(of: "Mei")), page = UIActivityViewController(activityItems: [letter], applicationActivities: nil)
+        #expect(letter.activityViewControllerPlaceholderItem(page) as? URL == link)
+        for app in [nil, UIActivity.ActivityType.message, .copyToPasteboard] { #expect(letter.activityViewController(page, itemForActivityType: app) as? URL == link) }
+        let paper = try #require(letter.activityViewControllerLinkMetadata(page))
+        #expect(paper.title == "Mei's island" && paper.originalURL == link)
+    }
+
     /// The app is put away and comes back: the others are told that, and hear what was built last.
     @Test func theGameIsPutAwayAndComesBack() async throws {
         let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game, center = NotificationCenter()

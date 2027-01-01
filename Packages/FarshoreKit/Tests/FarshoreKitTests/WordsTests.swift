@@ -99,6 +99,36 @@ struct WordsTests {
         }
     }
 
+    /// **Somebody's name goes into the sentence, and not into what that is looked up by.** What would be there then is "farshore.share.from Mei".
+    @Test func aNameIsPartOfTheSentence() throws {
+        func somebody(_ name: String, isHere: Bool, minutes: Double) -> SharedRecord.Member { .init(author: name, name: name, isHost: false, isHere: isHere, seenAt: now - minutes * 60) }
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        #expect(SharingList.invited(by: "Mei") == "Mei has invited you")
+        #expect(CompanyLine.words([], now: now) == nil)
+        #expect(CompanyLine.words([somebody("Mei", isHere: true, minutes: 1), somebody("Kim", isHere: false, minutes: 2)], now: now) == "Also on the island: Mei")
+        #expect(CompanyLine.words([somebody("Mei", isHere: true, minutes: 1), somebody("Kim", isHere: true, minutes: 0)], now: now) == "Also on the island: Mei and Kim")
+        // That was the game of somebody whose phone has gone flat.
+        #expect(CompanyLine.words([somebody("Mei", isHere: true, minutes: 20), somebody("Kim", isHere: false, minutes: 30)], now: now) == "Mei was here 20 minutes ago")
+        // The ones to choose from.
+        let islands = Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent())
+        var other = try islands.new()
+        #expect(islands.first.title == "Your own island" && other.title == "Another island")
+        try other.keep(Share(place: .new(for: IslandDefinition.farshore02.assetName), host: "Mei"))
+        #expect(other.title == "Mei's island")
+    }
+
+    /// Nobody writes a Chinese name with a gap after it, and nobody writes any other one in Chinese without.
+    @Test(arguments: [("zh-Hans", "小梅的岛", "Jade 的岛", "小梅昨天来过", "小梅 5分钟前来过"), ("zh-Hant", "小梅的島", "Jade 的島", "小梅昨天來過", "小梅 5分鐘前來過")])
+    func thereIsNoHoleBesideAName(_ language: String, chinese: String, other: String, yesterday: String, minutes: String) throws {
+        let bundle = try #require(Bundle.module.url(forResource: language, withExtension: "lproj").flatMap(Bundle.init(url:))), locale = Locale(identifier: language), now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func island(_ name: String) -> String { SharingList.line("farshore.island.of \(name)", from: bundle) }
+        func last(_ seconds: Double) -> String { SharingList.line("farshore.pause.company.last \("小梅") \(SharingList.ago(now - seconds, now: now, in: locale))", from: bundle) }
+        #expect(island("小梅") == chinese)
+        #expect(island("Jade") == other)
+        #expect(last(86_400) == yesterday)
+        #expect(last(300) == minutes)
+    }
+
     /// Who is on the island with them, and when somebody was there last. A name and a time are put into it, and it is one sentence all the same.
     @Test(arguments: [("en", "Mei was here 5 minutes ago", "Mei was here yesterday"), ("zh-Hans", "Mei 5分钟前来过", "Mei 昨天来过"), ("zh-Hant", "Mei 5分鐘前來過", "Mei 昨天來過")])
     func whenSomebodyWasThereIsASentence(_ language: String, minutes: String, yesterday: String) throws {

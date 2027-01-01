@@ -211,6 +211,26 @@ struct SharingTests {
         #expect(guest.sharing.problem == .noInvitation)
     }
 
+    /// **What went wrong is said where they asked for it.** The button for an invitation and the one for a link are on the same page.
+    @Test func whatWentWrongIsAboutWhatTheyAskedFor() async throws {
+        let server = PretendServer(), phone = try Handset("Mei", server), nowhere = try #require(URL(string: "https://www.icloud.com/share/somebody-elses"))
+        func invite() async {
+            _ = await phone.sharing.invite()
+            #expect(phone.sharing.problem != nil && phone.sharing.asked == .inviting)
+        }
+        phone.weather.turn { _, _ in .offline }
+        await invite()
+        await phone.sharing.look(at: nowhere)
+        #expect(phone.sharing.problem != nil && phone.sharing.asked == .looking)
+        await invite()
+        await phone.sharing.look(in: "that is no link")
+        #expect(phone.sharing.problem != nil && phone.sharing.asked == .looking)
+        // They tap one, in some messenger.
+        await invite()
+        phone.sharing.receive(Invitation(place: .new(for: "farshore03"), link: nowhere, host: "Jade", ticket: ""))
+        #expect(phone.sharing.problem != nil && phone.sharing.asked == .looking)
+    }
+
     /// Whoever pastes it has maybe copied the whole message.
     @Test func theLinkCanBeInTheMiddleOfAMessage() async throws {
         let server = PretendServer(), host = try Handset("Mei", server), guest = try Handset("Jade", server), link = try #require(await host.sharing.invite())
