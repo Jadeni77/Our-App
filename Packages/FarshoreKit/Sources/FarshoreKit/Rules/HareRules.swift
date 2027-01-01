@@ -33,6 +33,9 @@ enum HareRules {
     /// Seconds after somebody has gone until it gets up, and until it goes home from where it has run to.
     static let hiding = 4.0, waiting = 12.0...25.0
 
+    /// Seconds that it looks at a trap before it goes in, and that it eats in there until it knocks against the stick. And metres a second that it leaps forward as that gives way.
+    static let looking = 1.2, bite = 1.4, leap = 3.0
+
     /// Seconds until one that has been hit lies there. As long as `fall` takes: see `Tools/farshore-assets/hare/moves.py`.
     static let falling = 0.7
     /// So many pieces of meat from one.

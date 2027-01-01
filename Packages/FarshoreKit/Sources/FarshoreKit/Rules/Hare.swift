@@ -18,6 +18,8 @@ struct Hare: Identifiable, Equatable, Sendable {
         case falls(Double)
         /// Somebody has it. There is one again in so many seconds.
         case isGone(Double)
+        /// It is in that trap. Flat on the ground, if somebody is near.
+        case isCaught(UUID, isFlat: Bool)
     }
 
     let id: Int
@@ -31,6 +33,8 @@ struct Hare: Identifiable, Equatable, Sendable {
     /// Whether it lies there for somebody to take it. By then it has come to a stop, however fast it was.
     var isDown: Bool { if case .falls(let long) = doing { long >= HareRules.falling } else { false } }
     var isGone: Bool { if case .isGone = doing { true } else { false } }
+    /// The trap that it is in.
+    var trap: UUID? { if case .isCaught(let id, _) = doing { id } else { nil } }
 
     var ahead: SIMD2<Double> { SIMD2(sin(heading), cos(heading)) }
 

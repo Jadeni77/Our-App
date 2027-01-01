@@ -8,7 +8,7 @@ struct Survey {
     let fires: [FirePosition]
     /// What somebody has done to the ground, without the heaps over what is planted.
     let earth: Earthwork
-    let crops: [Crop], felled: [FelledTree], built: [BuiltShelter], racks: [Rack]
+    let crops: [Crop], felled: [FelledTree], built: [BuiltShelter], racks: [Rack], traps: [Trap]
     /// The shelter that whoever plays on this phone sleeps in.
     let bed: UUID?
 
@@ -23,6 +23,7 @@ struct Survey {
         felled = try store.felled(among: trees, worldID: worldID)
         built = try store.shelters(among: trees, worldID: worldID)
         racks = try store.racks(worldID: worldID, for: phone)
+        traps = try store.traps(worldID: worldID)
         bed = try store.bed(worldID: worldID)
     }
 

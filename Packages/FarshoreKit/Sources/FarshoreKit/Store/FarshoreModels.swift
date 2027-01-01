@@ -12,6 +12,8 @@ public enum PlacementKind: String, Sendable, CaseIterable {
     case shelter, built
     /// Where they keep what neither of them carries. What is in it is written down in `FarshoreTally`.
     case rack
+    /// A trap for hares that is set, and one with a hare in it. That is the same row, and how it is since when is up to that: see `Trap`.
+    case trap, sprung
     /// Where whoever has this phone sleeps. It is nobody else's business: see `WorldStore.sleep`.
     case bed
     /// A placement written by a build that knew something this one does not.

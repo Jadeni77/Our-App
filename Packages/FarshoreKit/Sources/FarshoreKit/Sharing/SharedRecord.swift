@@ -75,6 +75,7 @@ struct SharedRecord: Equatable, Sendable {
     ///
     /// - What was taken down is down for good (P21), and it was at the first time that somebody did it.
     /// - A log is where somebody put it last. Nothing else goes from one place to another.
+    /// - A trap is set or shut, whichever it was last.
     /// - What both of them made, the first fire or the same stump, is as it was made first.
     /// - The ground is as it was dug last.
     /// - The plant that was planted last is the one that stands there, unless somebody has pulled up that one.
@@ -129,7 +130,7 @@ struct SharedRecord: Equatable, Sendable {
 }
 
 extension SharedRecord.Placement {
-    /// When somebody last put it somewhere else, if anybody has. That is a log then: nothing else is ever moved.
+    /// When something last became of it, if anything has: a log is somewhere else, or a trap is set again or has shut.
     fileprivate var movedAt: Date { updatedAt != createdAt ? updatedAt : .distantPast }
 }
 
@@ -149,13 +150,18 @@ extension SharedRecord {
     /// **To be raised with everything that is new in a record,** and with every new kind of one. A phone with the version before leaves all of those alone, instead of
     /// sending them back without what it has never heard of, and reads them when it has the new version: see `Exchange`. What is new has to be optional: whatever was
     /// written before that is without it.
-    static let format = 2
+    static let format = 3
 
     /// **Which version somebody needs to read it,** and not which one has written it: with that, a phone that has not had the next version of the game yet would not hear of
-    /// anything any more. What there was from the beginning is 1. A rack is 2, and what is in it.
+    /// anything any more. What there was from the beginning is 1. A rack is 2, and what is in it, and a trap is 3.
     var format: Int {
         switch content {
-        case .placement(let it): return it.kind == PlacementKind.rack.rawValue ? 2 : 1
+        case .placement(let it):
+            switch PlacementKind(storing: it.kind) {
+            case .rack: return 2
+            case .trap, .sprung: return 3
+            case .campfire, .felled, .log, .shelter, .built, .bed, .unknown: return 1
+            }
         case .tally: return 2
         case .ground, .crop, .member: return 1
         }

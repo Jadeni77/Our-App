@@ -52,7 +52,7 @@ extension Hare: Quarry {
         case .listens: return whole((-0.12, 0.16), (-0.06, 0.46))
         case .lies: return whole((-0.17, 0.10), (0.19, 0.10))
         case .flees: return whole((-0.15, 0.22), (0.19, 0.28))
-        case .falls, .isGone: return []
+        case .falls, .isGone, .isCaught: return []
         }
     }
 }
