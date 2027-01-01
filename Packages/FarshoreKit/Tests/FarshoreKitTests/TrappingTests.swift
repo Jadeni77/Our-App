@@ -155,6 +155,8 @@ import Testing
         }
         let left = SIMD2(-1.2, 0.1), right = SIMD2(1.2, 0.1)
         for side in [-0.2, 0.2] {
+            let way = try #require(Errand.emptying(trap, from: trap.spot(side, -1.3), on: ground.terrain, among: among([])).trap?.way?.way)
+            #expect(trap.own(way[0]).x * side > 0, "with nothing there they go the long way round")
             for stones in [[], [left], [right]] {
                 let own = try #require(Self.take(from: trap.spot(side, -1.3), trap, by: player, among: among(stones)))
                 #expect(abs(own.x) < 0.3 && own.y > Trap.half, "they are at \(own) with something at \(stones)")

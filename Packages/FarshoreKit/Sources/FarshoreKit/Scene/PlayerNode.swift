@@ -628,7 +628,6 @@ public final class PlayerNode: SCNNode {
                 // A hare they can take out from any side.
                 guard errands[0].trap?.what == .empties else { errands.removeFirst(); return .zero }
                 errands[0].trap!.way = nil
-                (errands[0].nearest, errands[0].stuck) = (.infinity, 0)
                 return .zero
             }
             if simd_dot(look, sight) > 0.995, simd_length(velocity) < 0.15 { begin(terrain) }

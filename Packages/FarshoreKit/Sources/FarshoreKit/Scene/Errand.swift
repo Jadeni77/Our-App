@@ -339,8 +339,7 @@ struct Errand {
         return errand
     }
     static func emptying(_ trap: Trap, from place: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Errand {
-        // Whatever they only brush against they get past.
-        var errand = there(.empties, trap, place, .gather, [(.wood, 0)]) { LocomotionRules.canStand(atX: $0.x, z: $0.y, on: terrain) && obstacles.isClear(x: $0.x, z: $0.y, radius: Obstacles.body - 0.1) }
+        var errand = there(.empties, trap, place, .gather, [(.wood, 0)]) { ShelterRules.canBe($0, on: terrain, among: obstacles) }
         errand.prey = .hare(inTrap: trap.id)
         return errand
     }

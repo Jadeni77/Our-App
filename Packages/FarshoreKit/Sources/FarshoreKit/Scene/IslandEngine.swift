@@ -1034,7 +1034,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let floors = shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.9) } }
         let feet = racks.flatMap { rack in [-0.4, 0.4].map { rack.spot($0, 0) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.7) } }
         let cages = traps.map { Obstacle(x: $0.place.x, z: $0.place.z, radius: 0.8) }
-        return food + floors + feet + cages + (woodcutting?.coming ?? [])
+        let falling = woodcutting?.coming ?? []
+        return [food, floors, feet, cages, falling].flatMap { $0 }
     }
     private func kind(_ x: Double, _ z: Double) -> GroundCover.Kind { cover?.kind(atX: x, z: z, on: terrain) ?? .water }
     /// What there is for them to dig where they stand and look now, and to make level.
