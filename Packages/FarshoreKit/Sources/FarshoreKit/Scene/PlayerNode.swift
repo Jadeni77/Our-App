@@ -624,7 +624,13 @@ public final class PlayerNode: SCNNode {
         let turned = max(simd_dot(isAtIt ? look : way / away, sight), 0), ahead = log == nil ? turned : simd_smoothstep(0.85, 0.99, turned)
         guard !hasGot(to: isLast ? away - 0.05 : away, ahead, dt) else {
             // Not from anywhere: they would put it next to where it goes. To bed they can go from there. Nobody sees how they get in.
-            if away > Self.near, errands[0].bed == nil { errands.removeFirst(); return .zero }
+            if away > Self.near, errands[0].bed == nil {
+                // A hare they can take out from any side.
+                guard errands[0].trap?.what == .empties else { errands.removeFirst(); return .zero }
+                errands[0].trap!.way = nil
+                (errands[0].nearest, errands[0].stuck) = (.infinity, 0)
+                return .zero
+            }
             if simd_dot(look, sight) > 0.995, simd_length(velocity) < 0.15 { begin(terrain) }
             return .zero
         }

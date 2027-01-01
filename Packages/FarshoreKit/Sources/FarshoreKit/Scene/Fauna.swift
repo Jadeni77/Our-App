@@ -41,10 +41,12 @@ final class Fauna: Grounded {
     }
 
     /// They are where they are at that hour, and nothing has frightened them yet. Those that somebody has taken lately are not there.
-    func settle(dawn: Date, hour: Double, among obstacles: Obstacles, camps: [SIMD2<Double>]) {
+    /// - Parameter isMorning: whether another day has begun. Every crab and every hare is there again then, and not before.
+    func settle(dawn: Date, hour: Double, isMorning: Bool = true, among obstacles: Obstacles, camps: [SIMD2<Double>]) {
         know(obstacles, camps)
         life.settle(day: SessionClock.number(of: dawn), hour: hour, without: DeerRules.missing(taken, at: dawn), on: ground)
         gulls.settle(day: SessionClock.number(of: dawn), hour: hour, on: shore)
+        guard isMorning else { return }
         crabs.settle(day: SessionClock.number(of: dawn), on: shore)
         hares.settle(day: SessionClock.number(of: dawn), on: ground.forAHare)
     }
@@ -56,12 +58,12 @@ final class Fauna: Grounded {
     }
 
     /// - Returns: the traps that have come down over a hare just now: see `Hares.step`.
-    func step(_ seconds: Double, hour: Double, near somebody: Wildlife.Somebody?, among obstacles: Obstacles, camps: [SIMD2<Double>], traps: [Trap], now: Date) -> [UUID] {
+    func step(_ seconds: Double, hour: Double, near somebody: Wildlife.Somebody?, among obstacles: Obstacles, camps: [SIMD2<Double>], traps: [Trap], late: Set<UUID> = [], now: Date) -> [UUID] {
         know(obstacles, camps)
         noises = life.step(seconds, hour: hour, near: somebody, on: ground).map { (.snort, $0) }
         noises += gulls.step(seconds, hour: hour, near: somebody, on: shore)
         crabs.step(seconds, near: somebody, on: shore)
-        return hares.step(seconds, near: somebody, traps: traps, now: now, on: ground.forAHare)
+        return hares.step(seconds, near: somebody, traps: traps, late: late, now: now, on: ground.forAHare)
     }
 
     #if DEBUG

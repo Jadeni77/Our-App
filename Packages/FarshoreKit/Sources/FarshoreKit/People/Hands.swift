@@ -596,9 +596,7 @@ final class Hands {
             return 1 - (1 - much.x) * (1 - much.y)
         }
         let way = plan.right
-        guard let first = way.firstIndex(where: { $0.place?.isDown == true }), var last = way.last(where: { $0.place?.isDown == true })?.at, first > 0 else { return 0 }
-        // For as long as either of them has something to do down there, if that is not the same for both.
-        if plan.isWide { last = max(last, plan.left.last { $0.place?.isDown == true }?.at ?? last) }
+        guard let first = way.firstIndex(where: { $0.place?.isDown == true }), let last = way.last(where: { $0.place?.isDown == true })?.at, first > 0 else { return 0 }
         func part(_ from: Double, _ to: Double) -> Float { simd_smoothstep(Float(from), Float(to), Float(now)) }
         return part(way[first - 1].at, way[first].at) * (1 - part(last, last + plan.rises))
     }
@@ -1166,7 +1164,7 @@ final class Hands {
             return by
         }
         if case .cage? = a.place, case .cage? = b.place, a.place != b.place {
-            // Over what stands there by then, and over what it lies on beside them.
+            // Over what lies there by then.
             var by = a.hold.toward(b.hold, 0.5)
             by.wrist.y += 0.14
             return by

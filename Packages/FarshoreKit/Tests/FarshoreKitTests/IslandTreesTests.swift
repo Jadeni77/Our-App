@@ -250,8 +250,12 @@ struct IslandTreesTests: DrivesAnIsland {
 
     /// **It does not come down on a fire, nor on what they left where they fell, nor on a rack or a trap.**
     @Test(arguments: [false, true]) func whatIsTheirsIsSpared(isATrap: Bool) throws {
-        // Where it would fall, and where it would then.
-        let bare = try wood(), foot = bare.foot, player = bare.isle.place, looking = bare.engine.player.facing
+        // Where it would fall, and where it would then. They step up to it first, and it falls as they look from there.
+        let bare = try wood(), foot = bare.foot, looking = bare.engine.player.facing
+        bare.engine.write { $0.isStill = true }
+        bare.engine.ask(.cutDown(bare.tree.name))
+        try #require(bare.isle.wait(10) { bare.engine.strokes > 0 } != nil)
+        let player = bare.isle.place
         func way(_ spared: [SIMD2<Double>], among solid: Obstacles? = nil) -> Double {
             FellingRules.way(of: bare.tree.thing, from: player, looking: looking, on: bare.isle.terrain, among: solid ?? bare.engine.obstacles, sparing: spared, rather: bare.isle.forage.map { SIMD2($0.x, $0.z) })
         }
@@ -276,7 +280,7 @@ struct IslandTreesTests: DrivesAnIsland {
         engine.ask(.cutDown(wood.tree.name))
         #expect(wood.isle.wait(30) { !wood.isStanding } != nil)
         let record = try #require(try wood.records().first)
-        #expect(abs(turned(record.way, fourth)) < 0.2, "\(record.way): \(first), \(second), \(third), \(fourth)")
+        #expect(abs(turned(record.way, fourth)) < 0.05, "\(record.way): \(first), \(second), \(third), \(fourth)")
     }
 
     /// **And nobody lays a fire where one is coming down.** It is in the air for seconds after the last stroke, and

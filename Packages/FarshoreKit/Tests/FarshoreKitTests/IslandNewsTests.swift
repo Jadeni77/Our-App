@@ -438,6 +438,78 @@ import Testing
         #expect(engine.traps.isEmpty && two.isOpen(middle))
     }
 
+    /// A trap of the other one's that is here as well, set so many seconds ago, and somebody who stands 22 m away from it and looks.
+    private func watched(set before: Double) throws -> (two: Two, trap: Trap) {
+        let two = try two(), homes = two.isle.terrain.definition.hares, hare = two.engine.fauna.hares.all[2].place
+        func far(_ place: Trap.Place) -> Double { simd_distance(SIMD2(place.x, place.z), hare) }
+        // As far from where the hare is as there is room for one there.
+        let places = (0..<12).compactMap { TrapRules.place(from: homes[2], facing: Double($0) / 2, on: HaresTests.island, homes: homes, traps: []) }
+        let place = try #require(places.max { far($0) < far($1) }), middle = SIMD2(place.x, place.z)
+        try #require(far(place) > 1.5)
+        let spots = (0..<36).map { middle + SIMD2(sin(Double($0)), cos(Double($0))) * 22 }
+        let spot = try #require(spots.first { ShelterRules.canBe($0, on: two.isle.terrain, among: two.engine.obstacles) }), way = middle - spot
+        two.stand(at: spot, facing: atan2(way.x, way.y))
+        _ = try two.other.store.set(trapAt: place, worldID: two.world, now: Date() - before)
+        try two.listen()
+        let trap = try #require(two.engine.traps.first)
+        try #require(!trap.isShut)
+        return (two, trap)
+    }
+    /// Until that one is shut here.
+    /// - Returns: how far the hare that lives there has come from one picture to the next, at most. `nil` if it is never shut.
+    private func far(_ two: Two, _ trap: Trap) -> Double? {
+        var most = 0.0, was = two.engine.fauna.hares.all[2].place
+        for _ in 0..<2_400 {
+            two.isle.frame()
+            let place = two.engine.fauna.hares.all[2].place
+            (most, was) = (max(most, simd_distance(place, was)), place)
+            if two.engine.isBehind { usleep(2_000) } else if two.engine.traps.contains(where: { $0.id == trap.id && $0.isShut }) { return most }
+        }
+        return nil
+    }
+
+    /// **Whoever is looking sees it go in,** also if it has done so on the other phone already, where nobody was near. Also if it was not time for that yet, and a night has gone by there.
+    @Test(arguments: [1_000.0, 60]) func whoeverIsLookingSeesItGoIn(set before: Double) throws {
+        let (two, trap) = try watched(set: before), engine = two.engine
+        try two.other.store.shut(trap: trap.id, since: Date(), worldID: two.world)
+        try two.hear()
+        let most = try #require(far(two, trap), "it is never shut")
+        #expect(most < 1.2 * HareRules.hop / 30, "from one picture to the next it is \(most) m farther on")
+        #expect(engine.traps.map(\.id) == [trap.id] && engine.fauna.hares.all[2].trap == trap.id)
+    }
+
+    enum Why: CaseIterable { case itIsGone, itIsTakenOnItsWay, somebodyLivesThere }
+    /// If there is none that would go in there, because somebody has just taken it or has lit a fire beside it, it is shut as soon as they hear of it. And so it is when they have taken
+    /// that one while it was on its way.
+    @Test(arguments: Why.allCases) func withoutOneThatWouldGoInItIsShut(_ why: Why) throws {
+        let (two, trap) = try watched(set: 1_000), engine = two.engine
+        if why == .itIsGone { engine.fauna.release(.hare(2), isTaken: true) }
+        try two.other.store.shut(trap: trap.id, since: Date(), worldID: two.world)
+        if why == .somebodyLivesThere {
+            let spots = (0..<36).map { trap.middle + SIMD2(sin(Double($0)), cos(Double($0))) * 8 }
+            _ = try two.fire(at: try #require(spots.first { engine.obstacles.isClear(x: $0.x, z: $0.y, radius: FireKit.radius + 0.1) }))
+        }
+        try two.listen()
+        if why == .itIsTakenOnItsWay {
+            #expect(engine.traps.map(\.isShut) == [false])
+            engine.fauna.release(.hare(2), isTaken: true)
+            two.isle.frame()
+        }
+        #expect(engine.traps.map(\.isShut) == [true] && engine.fauna.hares.all.contains { $0.trap == trap.id })
+    }
+
+    /// The other one has taken theirs out already, while it was still on its way here. So there is another one in it right after, **but not since a time that has not come yet.**
+    @Test func itIsNotShutInTheFuture() throws {
+        let (two, trap) = try watched(set: 1_000), engine = two.engine, there = two.other
+        try #require(two.isle.wait(60) { if case .hops = engine.fauna.hares.all[2].doing { simd_distance(engine.fauna.hares.all[2].place, trap.middle) < 2 } else { false } } != nil)
+        try there.store.shut(trap: trap.id, since: Date() - 5, worldID: two.world)
+        try there.store.empty(trap: trap.id, for: Stock(meat: 2), worldID: two.world, now: Date() - 1)
+        try two.hear()
+        _ = try #require(far(two, trap), "it is never shut")
+        let since = try #require(two.here.traps(worldID: two.world).first { $0.isShut }?.since)
+        #expect(since.timeIntervalSinceNow < 60, "since \(since.timeIntervalSinceNow) s from now")
+    }
+
     /// **Nobody takes out what is not there any more.** It was still to be seen, because they had their hands full, and they would have had it out of nowhere. They try it with what
     /// there is less of than they see, and with what has gone altogether, and each of them first: once they have tried, they see what there is.
     @Test(arguments: [[Supply.meat, .root], [.root, .meat]]) func whatTheOtherOneHasTakenIsNotTakenHere(kinds: [Supply]) throws {

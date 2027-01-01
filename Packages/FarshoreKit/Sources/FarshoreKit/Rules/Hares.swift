@@ -9,6 +9,8 @@ struct Hares: Sendable {
     private(set) var all: [Hare] = []
     let homes: [SIMD2<Double>]
     private var minds: [Mind] = []
+    /// What the real clock said in the last moment.
+    private var last: Date?
 
     /// What one of them has in mind, besides what can be seen.
     private struct Mind: Sendable {
@@ -104,17 +106,22 @@ struct Hares: Sendable {
     /// - Parameters:
     ///   - somebody: `nil` if there is nobody whom they could notice.
     ///   - traps: as they are just now.
-    ///   - now: what the real clock says. Traps go by that.
+    ///   - late: those that have come down on the other phone already. It is time for them, whatever they say themselves.
+    ///   - now: what the real clock says. Traps go by that, and so does how long one is gone that somebody has taken: also if there has been no picture for hours.
     /// - Returns: those that have come down over one of them just now. By the next moment they have to be shut.
     @discardableResult
-    mutating func step(_ seconds: Double, near somebody: Wildlife.Somebody?, traps: [Trap] = [], now: Date = .distantPast, on ground: DeerGround) -> [UUID] {
+    mutating func step(_ seconds: Double, near somebody: Wildlife.Somebody?, traps: [Trap] = [], late: Set<UUID> = [], now: Date = .distantPast, on ground: DeerGround) -> [UUID] {
         keep(to: traps, seconds)
-        let due = traps.filter { !$0.isShut && TrapRules.due($0) <= now && TrapRules.isWild($0, on: ground) }
-        // While nobody is there it does not have to go anywhere first.
-        for trap in due where isUnseen(trap.middle, by: somebody?.place) {
-            let who = all.indices.filter { isAbout($0) && lives($0, near: trap) }.min { far(from: trap, $0) < far(from: trap, $1) }
-            if let who, isUnseen(all[who].place, by: somebody?.place) { put(who, into: trap) }
+        let passed = max(last.map { now.timeIntervalSince($0) } ?? 0, seconds)
+        last = now
+        for i in all.indices {
+            guard case .isGone(let left) = all[i].doing else { continue }
+            all[i].doing = .isGone(max(left - passed, 0))
+            if left <= passed, isUnseen(homes[i], by: somebody?.place) { come(i, ground) }
         }
+        let due = traps.filter { !$0.isShut && (late.contains($0.id) || TrapRules.due($0) <= now) && TrapRules.isWild($0, on: ground) }
+        // While nobody is there it does not have to go anywhere first.
+        for trap in due where !isToBeSeen(goingInto: trap, by: somebody?.place) { next(into: trap).map { put($0, into: trap) } }
         for i in all.indices {
             minds[i].calm += seconds
             if let somebody { notice(i, somebody) }
@@ -188,10 +195,7 @@ struct Hares: Sendable {
         case .falls(let long):
             all[i].doing = .falls(long + seconds)
             stop(i, seconds, ground)
-        case .isGone(let left):
-            all[i].doing = .isGone(max(left - seconds, 0))
-            if left <= seconds, isUnseen(homes[i], by: somebody) { come(i, ground) }
-        case .isCaught: break
+        case .isGone, .isCaught: break
         }
     }
     private func isUnseen(_ spot: SIMD2<Double>, by somebody: SIMD2<Double>?) -> Bool { somebody.map { simd_distance($0, spot) > HareRules.unseen } ?? true }
@@ -214,6 +218,13 @@ struct Hares: Sendable {
         }
     }
 
+    /// Who goes into that one while nobody is there.
+    private func next(into trap: Trap) -> Int? { all.indices.filter { isAbout($0) && lives($0, near: trap) }.min { far(from: trap, $0) < far(from: trap, $1) } }
+    /// Whether somebody there sees how one of them gets into that. Not if there is none that could.
+    func isToBeSeen(goingInto trap: Trap, by somebody: SIMD2<Double>?) -> Bool {
+        next(into: trap).map { !isUnseen(trap.middle, by: somebody) || !isUnseen(all[$0].place, by: somebody) } ?? false
+    }
+
     private func isAbout(_ i: Int) -> Bool {
         switch all[i].doing {
         case .sits, .nibbles, .listens, .hops, .lies, .flees: true
@@ -232,7 +243,7 @@ struct Hares: Sendable {
 
     /// The next thing on its way into that one: round to the front of it, and a look. Then it goes in, and eats.
     private mutating func goOn(_ i: Int, into trap: Trap, _ ground: DeerGround) {
-        let place = all[i].place, front = trap.spot(0, Trap.half + 0.55), side = trap.own(place).x < 0 ? -1.3 : 1.3
+        let place = all[i].place, front = TrapRules.before(trap), side = trap.own(place).x < 0 ? -1.0 : 1
         if trap.covers(place) { return all[i].doing = .nibbles(HareRules.bite) }
         if simd_distance(place, front) < 0.2 { return listen(i, for: HareRules.looking) }
         minds[i].tries -= 1
@@ -241,12 +252,8 @@ struct Hares: Sendable {
             return arrive(i, ground)
         }
         // From behind it goes past one of its sides.
-        let beside = trap.spot(side, 0.35)
-        func isFree(_ goal: SIMD2<Double>) -> Bool {
-            let way = goal - place, far = simd_length(way)
-            return far > 0.2 && ground.room(from: place, along: atan2(way.x, way.y), upTo: far) == far
-        }
-        all[i].doing = .hops([front, beside, trap.spot(-side, 0.35)].first(where: isFree) ?? beside)
+        let beside = TrapRules.beside(trap, side)
+        all[i].doing = .hops([front, beside, TrapRules.beside(trap, -side)].first { simd_distance($0, place) > 0.2 && ground.isOpen(from: place, to: $0) } ?? beside)
     }
 
     /// Something has frightened it, and it does not go into a trap now. **Only under the cage there is no way back:** it jumps up, and the stick is gone.
@@ -287,7 +294,8 @@ struct Hares: Sendable {
 
     private mutating func hop(_ i: Int, to goal: SIMD2<Double>, _ seconds: Double, _ ground: DeerGround) {
         let way = goal - all[i].place, far = simd_length(way), was = all[i].place, trap = minds[i].bait.flatMap { $0.middle == goal ? $0 : nil }
-        guard far > (trap == nil ? 0.12 : 0.03) else { return arrive(i, ground) }
+        // In the middle of the cage it has to be more exact. But with few pictures it would step over that spot again and again.
+        guard far > (trap == nil ? 0.12 : max(0.03, 0.6 * HareRules.hop * seconds)) else { return arrive(i, ground) }
         var ground = ground
         // It goes in between the sticks of it.
         if let trap { ground.obstacles.built.removeAll(where: trap.obstacles.contains) }

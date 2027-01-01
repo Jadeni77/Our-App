@@ -170,6 +170,15 @@ struct TrapRulesTests {
         #expect(place(among: log) == nil)
     }
 
+    /// **Nor is there anything in the way of a hare,** on either side of it: it goes past the one that is nearer, and then to the front. Where something stands there it goes a little
+    /// farther over. What is farther off does not matter.
+    @Test(arguments: [-1.0, 1]) func aHareGetsPastEitherSideOfIt(side: Double) throws {
+        let first = try #require(place())
+        func among(_ out: Double) -> [Obstacle] { let at = first.spot(side * out, 0.75); return [Obstacle(x: at.x, z: at.y, radius: 0.15)] }
+        #expect(place(among: among(0.85)).map { $0.place != first.place } == true)
+        #expect(place(among: among(1.9))?.place == first.place)
+    }
+
     /// Small plants grow through between the sticks. Whatever is higher makes way, and so does what lies there.
     @Test func whatGrowsThereMakesWay() {
         let trap = trap(x: 9, z: 9, yaw: 0.6)

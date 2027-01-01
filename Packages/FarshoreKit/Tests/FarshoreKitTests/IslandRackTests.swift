@@ -308,13 +308,14 @@ import Testing
         #expect(await !isOffered())
     }
 
-    /// **What only lies on the ground makes way for it**, a stick as well as a shell.
-    @Test func whatLiesThereMakesWay() throws {
+    /// **What only lies on the ground makes way for it**, a stick as well as a shell. And so it does for a trap.
+    @Test(arguments: [PlacementKind.rack, .trap]) func whatLiesThereMakesWay(for what: PlacementKind) throws {
         let terrain = try island(), points = forage(on: terrain), camp = try camp(), middle = terrain.landing, stick = try aStick(on: terrain, points)
         let shells = IslandThings.load(terrain.definition, from: .module).filter { $0.kind == .shell && hypot($0.x - middle.x, $0.z - middle.z) < 80 }, shell = try #require(shells.first)
         for spot in [SIMD2(stick.x, stick.z), SIMD2(shell.x, shell.z)] {
-            try camp.store.gather(RackRules.price, worldID: camp.worldID, now: Date())
-            _ = try camp.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0), worldID: camp.worldID, now: Date())
+            let place = Shelter.Place(x: spot.x, z: spot.y, yaw: 0)
+            try camp.store.gather(what == .trap ? TrapRules.price : RackRules.price, worldID: camp.worldID, now: Date())
+            _ = what == .trap ? try camp.store.set(trapAt: place, worldID: camp.worldID, now: Date()) : try camp.store.build(rackAt: place, worldID: camp.worldID, now: Date())
         }
         let isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true), terrain, points), engine = isle.engine
         func isHidden(_ shell: IslandThing) -> Bool? {

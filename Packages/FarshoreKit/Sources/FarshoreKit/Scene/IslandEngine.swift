@@ -573,7 +573,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 && !survey.traps.contains(where: { trap in !traps.contains { $0.id == trap.id } && trap.away(from: here) < Obstacles.body }) else { return }
         found.withLockUnchecked { $0 = nil }
         isBehind = false
-        (crops, racks, traps) = (survey.crops, survey.racks, survey.traps)
+        // One that has come down on the other phone is still up here until somebody sees it come down, if there is anybody to see it: see `live`.
+        let up = Dictionary(traps.filter { !$0.isShut }.map { ($0.id, $0) }) { first, _ in first }
+        late = survey.traps.filter { $0.isShut && up[$0.id] != nil }
+        (crops, racks, traps) = (survey.crops, survey.racks, survey.traps.map { $0.isShut ? up[$0.id] ?? $0 : $0 })
         let dug = reshape(to: survey.ground)
         woodcutting?.catchUp(survey.felled, survey.built, with: fresh, dug: dug, for: player, among: &obstacles)
         burn(survey.fires)
@@ -677,10 +680,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// Where they are at this hour, and none of them has seen anybody yet. That is for when nobody can see them go there.
-    private func settleAnimals(_ now: Date) {
+    private func settleAnimals(_ now: Date, isMorning: Bool = true) {
         // What they were on their way to is theirs already.
         if driver.belongings.thrown == nil { spearing.take() } else { spearing.drop().map(driver.spearCameDown) }
-        fauna.settle(dawn: now, hour: cinema.hour ?? clock.timeOfDay(at: now), among: obstacles, camps: camps)
+        fauna.settle(dawn: now, hour: cinema.hour ?? clock.timeOfDay(at: now), isMorning: isMorning, among: obstacles, camps: camps)
     }
     /// Where somebody lives, as far as an animal can tell.
     private var camps: [SIMD2<Double>] { Self.camps(driver, woodcutting) }
@@ -1427,10 +1430,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private var meadow: DeerGround { DeerGround(terrain: terrain, cover: cover, obstacles: obstacles, camps: camps).forAHare }
     /// Where one would be if they set one up now: see `site`.
     private var den: Trap.Place? {
-        // Not while they are still taking one apart there.
-        guard isStanding, carried.covers(TrapRules.price), !player.errands.contains(where: { $0.trap?.what == .folds }) else { return nil }
+        // Not while they are still taking one apart there, and not if it cannot be written down.
+        guard isStanding, kept != nil, carried.covers(TrapRules.price), !player.errands.contains(where: { $0.trap?.what == .folds }) else { return nil }
         let here = SIMD3(player.worldX, player.worldZ, player.facing), others = standing
         if let denned, simd_distance(denned.from, here) < 0.005, denned.others == others { return denned.place }
+        // A fire that is out does not keep a hare away. But it burns again tomorrow, and then nothing would ever come to a trap beside it.
+        var meadow = meadow
+        meadow.camps += driver.hearths.filter(\.isOut).map { SIMD2($0.fire.x, $0.fire.z) }
         let place = TrapRules.place(from: SIMD2(player.worldX, player.worldZ), facing: player.facing, on: meadow, homes: terrain.definition.hares, traps: traps, clearOf: forage + sown) { [woodcutting] at in
             woodcutting?.comesDown(onX: at.x, z: at.y) != true
         }
@@ -2216,17 +2222,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard framesDrawn >= Self.framesUnseen else { return }
         let isAsleep = night?.isAsleep ?? false, isThere = cinema.isPlaying && !driver.state.isDead
         let now = lastSeen ?? wallClock()
-        if wasAsleep, !isAsleep {
-            fillTheTraps(now)
-            settleAnimals(now)
+        if let evening, !isAsleep {
+            // Whoever gets up in the middle of the night has not had one.
+            let isMorning = clock.day(at: now) > evening
+            if isMorning { fillTheTraps(now) }
+            settleAnimals(now, isMorning: isMorning)
         }
-        wasAsleep = isAsleep
+        evening = isAsleep ? night?.day : nil
         if !isAsleep {
             let somebody = isThere && !isBack ? Wildlife.Somebody(place: SIMD2(player.worldX, player.worldZ), speed: player.pace) : nil
             if somebody == nil { cages.isUnseen = true }
-            for id in fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps, traps: traps, now: now) {
-                // **Since when it was time for that,** and not since somebody has seen it: the other phone comes to the same by itself.
-                if let trap = traps.first(where: { $0.id == id }) { shut(trap, since: TrapRules.due(trap)) }
+            bringDown(near: somebody?.place)
+            for id in fauna.step(dt, hour: hour, near: somebody, among: obstacles, camps: camps, traps: traps, late: Set(late.map(\.id)), now: now) {
+                // **Since when it was time for that,** and not since somebody has seen it: the other phone comes to the same by itself. If the other one has emptied it while this one was
+                // on its way, it is not time for it again yet.
+                if let trap = traps.first(where: { $0.id == id }) { shut(trap, since: min(TrapRules.due(trap), now)) }
             }
         }
         let struck = hunt(dt)
@@ -2239,7 +2249,19 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if simd_distance(point, spot) > 0.1 { driver.spearCameDown(at: point) }
         }
     }
-    private var wasAsleep = false
+    /// Those that have come down on the other phone, as they are there, and that are still up here. **Whoever is looking sees a hare go in there first.**
+    private var late: [Trap] = []
+    /// Nobody is looking any more, or there is no hare that would go in there. So they are down here as well.
+    private func bringDown(near somebody: SIMD2<Double>?) {
+        late.removeAll { trap in
+            guard let i = traps.firstIndex(where: { $0.id == trap.id && !$0.isShut }) else { return true }
+            guard !TrapRules.isWild(trap, on: meadow) || !fauna.hares.isToBeSeen(goingInto: trap, by: somebody) else { return false }
+            traps[i] = trap
+            return true
+        }
+    }
+    /// The day on which they lay down, as long as they are asleep.
+    private var evening: Int?
     /// Whether this is the first picture after so many seconds without any. What the animals have been about in the meantime nobody has seen, wherever they stand.
     private var isBack = false
     private static let pocket = 20.0

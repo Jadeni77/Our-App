@@ -36,13 +36,15 @@ import Testing
         var cage: SCNNode? { node?.childNodes[0] }
         var prop: SCNNode? { node?.childNodes[1] }
         var seen: [SCNNode] { node?.childNodes.filter { !$0.isHidden && $0.geometry != nil } ?? [] }
-        /// Each of its sticks that can be seen by itself, and where the middle of that is in the space of the trap.
-        var sticks: [Int: SIMD3<Float>] {
-            var found: [Int: SIMD3<Float>] = [:]
+        /// Each of its sticks that can be seen by itself: where the middle of that is in the space of the trap.
+        var sticks: [Int: SIMD3<Float>] { lies.mapValues(\.middle) }
+        /// And which way it lies there.
+        var lies: [Int: (middle: SIMD3<Float>, way: SIMD3<Float>)] {
+            var found: [Int: (middle: SIMD3<Float>, way: SIMD3<Float>)] = [:]
             for node in seen {
                 for (n, shape) in kit.sticks.enumerated() where node.geometry?.sources.first === shape.sources.first {
-                    let stick = TrapKit.sticks[n]
-                    found[n] = simd_make_float3(node.simdTransform * SIMD4((stick.from + stick.to) / 2, 1))
+                    let stick = TrapKit.sticks[n], from = simd_make_float3(node.simdTransform * SIMD4(stick.from, 1)), to = simd_make_float3(node.simdTransform * SIMD4(stick.to, 1))
+                    found[n] = ((from + to) / 2, simd_normalize(to - from))
                 }
             }
             return found
@@ -205,6 +207,70 @@ import Testing
         if goesUp { #expect(stand.isWhole && stand.seen.count == 2 && abs(stand.angle - TrapKit.open) < 1e-4 && stand.ends[1].y > 0.4) } else { #expect(stand.node == nil) }
     }
 
+    /// **Beside their knee they lean, one next to the other, and on the way from there they come round to how they will lie:** none of them does that from one picture to the next.
+    @Test(arguments: [true, false]) func theyTurnOnTheirWay(goesUp: Bool) throws {
+        let stand = try Stand(), from = stand.trap.spot(0, Trap.front)
+        stand.errand = goesUp ? .setting(stand.trap, from: from, for: TrapRules.price) : .folding(stand.trap, from: from, for: TrapRules.price)
+        func angle(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { acos(min(max(simd_dot(a, b), -1), 1)) }
+        var last: [Int: SIMD3<Float>] = [:], leans: [Int: Float] = [:], fast: (turn: Float, n: Int) = (0, 0), near = Float.infinity
+        while stand.errand != nil {
+            let laid = goesUp ? stand.now : Trapping.seconds - stand.now, dt = 1.0 / 60
+            stand.show(dt, goesUp ? nil : [])
+            let lies = stand.lies
+            for (n, lie) in lies {
+                leans[n] = max(leans[n] ?? 0, abs(lie.way.y))
+                if let was = last[n], angle(was, lie.way) > fast.turn { fast = (angle(was, lie.way), n) }
+            }
+            for step in Trapping.steps where laid > step.has && laid < step.at {
+                for (a, b) in zip(step.sticks, step.sticks.dropFirst()) { if let a = lies[a], let b = lies[b] { near = min(near, simd_distance(a.middle, b.middle)) } }
+            }
+            last = lies.mapValues(\.way)
+        }
+        #expect(leans.count == TrapKit.sticks.count && leans.values.allSatisfy { $0 > 0.3 }, "one of them leans by \(leans.values.min() ?? 0) at the most")
+        #expect(fast.turn < 0.25, "stick \(fast.n) turns by \(fast.turn) in a picture")
+        #expect(near > 0.025 && near < 0.05, "two of them are \(near) m apart in one hand")
+    }
+
+    /// **Once it has left their hand it goes its own way.** That hand is off for the next one by then.
+    @Test func whatTheyHaveLetGoOfFlies() throws {
+        let still = try Stand(), off = try Stand(), first = Trapping.steps[0]
+        for stand in [still, off] { stand.errand = .setting(stand.trap, from: stand.trap.spot(0, Trap.front), for: TrapRules.price) }
+        var flies = 0, apart: Float = 0
+        while still.now < first.at + Trapping.fall {
+            if off.now > first.at { off.palms[first.hand] += SIMD3(0.03, -0.02, 0.04) }
+            for stand in [still, off] { stand.show(1.0 / 60) }
+            guard let a = still.sticks[first.sticks.lowerBound], let b = off.sticks[first.sticks.lowerBound] else { continue }
+            if off.now > first.at { flies += 1 }
+            apart = max(apart, simd_distance(a, b))
+        }
+        #expect(flies > 10 && apart < 1e-5, "it is \(apart) m from there")
+    }
+
+    /// **They lift it over what lies there by then,** so far that no bark of it scrapes along.
+    @Test func theyLiftItOverWhatLiesThere() throws {
+        let looks = try Handy(.man).go(.set, seconds: Trapping.seconds), stand = try Stand(), turn = Handy.trap.inverse
+        stand.errand = .setting(stand.trap, from: stand.trap.spot(0, Trap.front), for: TrapRules.price)
+        func half(_ n: Int) -> Float { simd_distance(TrapKit.sticks[n].from, TrapKit.sticks[n].to) / 2 }
+        var near = (off: Float.infinity, at: 0.0), times = 0
+        for look in looks where look.time >= 0 && stand.errand != nil {
+            stand.palms = look.palms.map { simd_make_float3(turn * SIMD4($0, 1)) }
+            let now = stand.now
+            stand.show(Handy.frame)
+            let lies = stand.lies, inHand = Trapping.steps.filter { $0.has <= now && now < $0.at - 0.06 }.flatMap(\.sticks), there = Trapping.steps.filter { $0.at + Trapping.fall + 0.1 < now }.flatMap(\.sticks)
+            for n in inHand {
+                let it = try #require(lies[n])
+                for m in there {
+                    let low = try #require(lies[m]), a = low.middle - low.way * half(m), b = low.middle + low.way * half(m)
+                    for part in stride(from: Float(-1), through: 1, by: 0.125) {
+                        let off = distance(it.middle + it.way * (part * half(n)), a, b)
+                        (near, times) = (off < near.off ? (off, now) : near, times + 1)
+                    }
+                }
+            }
+        }
+        #expect(times > 1_000 && near.off > 0.065, "\(near.off) m from one of them to another at \(near.at)")
+    }
+
     /// The last one comes out of their right hand as well, and stands there when that lets go of it.
     @Test func theLastOneGoesUnderIt() throws {
         let stand = try Stand()
@@ -227,7 +293,9 @@ import Testing
         let stand = try Stand()
         stand.show()
         #expect(stand.isWhole && abs(stand.angle - TrapKit.open) < 1e-4)
-        for _ in 0..<9 { stand.show(Stand.frame, []) }
+        stand.show(Stand.frame, [])
+        #expect(stand.node != nil, "but not from one picture to the next")
+        for _ in 0..<8 { stand.show(Stand.frame, []) }
         #expect(stand.node == nil)
 
         let other = try Stand()
@@ -235,7 +303,10 @@ import Testing
         while other.now < 1.7 { other.show() }
         #expect(!other.isWhole && other.sticks.count > 6)
         other.errand = nil
-        for _ in 0..<9 { other.show() }
+        var there: [Int] = []
+        for _ in 0..<2 { other.show(); there.append(other.sticks.count) }
+        #expect(!other.isWhole && there[0] < there[1], "one after the other, only faster: \(there)")
+        for _ in 0..<7 { other.show() }
         #expect(other.isWhole && other.seen.count == 2 && abs(other.angle - TrapKit.open) < 1e-4)
     }
 

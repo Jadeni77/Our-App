@@ -130,17 +130,23 @@ struct Errand {
     struct AtTrap {
         enum What { case sets, folds, empties }
         let what: What, trap: Trap
-        /// How they get round to there. `nil` if there is no room for anybody: then they do it from where they are.
-        let way: Site?
+        /// How they get round to there. `nil` if something stands in their way: then they do it from where they are.
+        var way: Site?
 
         /// How long they have been at it when so much of it is done.
         func now(_ done: Double?) -> Double { done.map { $0 * Trapping.seconds } ?? -.infinity }
 
-        init(_ what: What, _ trap: Trap, from place: SIMD2<Double>, hasRoom: Bool = true) {
+        init(_ what: What, _ trap: Trap, from place: SIMD2<Double>, where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) {
             (self.what, self.trap) = (what, trap)
-            // Past one of its corners, or past two of them.
-            let own = trap.own(place), side = own.x < 0 ? -1.1 : 1.1, corners = own.y < -0.3 ? [SIMD2(side, -0.3), SIMD2(side, 0.5)] : own.y < 0.5 ? [SIMD2(side, 0.5)] : []
-            way = hasRoom ? Site(shelter: nil, place: trap.place, way: (corners + [SIMD2(0, Trap.front)]).map { trap.spot($0.x, $0.y) }, ahead: trap.middle) : nil
+            let own = trap.own(place), near = own.x < 0 ? -1.1 : 1.1
+            /// Past one of its corners, or past two of them.
+            func round(_ side: Double) -> [SIMD2<Double>] {
+                let corners = own.y < -0.3 ? [SIMD2(side, -0.3), SIMD2(side, 0.5)] : own.y < 0.5 ? [SIMD2(side, 0.5)] : []
+                return (corners + [SIMD2(0, Trap.front)]).map { trap.spot($0.x, $0.y) }
+            }
+            // From behind it they can go past the other side as well. From anywhere else the cage itself is in the way there.
+            way = [near, -near].map(round).first { way in zip([place] + way, way).allSatisfy { Shelter.shut(from: $0, to: $1, where: isOpen) == 0 } }
+                .map { Site(shelter: nil, place: trap.place, way: $0, ahead: trap.middle) }
         }
     }
 
@@ -333,13 +339,13 @@ struct Errand {
         return errand
     }
     static func emptying(_ trap: Trap, from place: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Errand {
-        let front = trap.spot(0, Trap.front), hasRoom = LocomotionRules.canStand(atX: front.x, z: front.y, on: terrain) && obstacles.isClear(x: front.x, z: front.y, radius: Obstacles.body)
-        var errand = there(.empties, trap, place, .gather, [(.wood, 0)], hasRoom: hasRoom)
+        // Whatever they only brush against they get past.
+        var errand = there(.empties, trap, place, .gather, [(.wood, 0)]) { LocomotionRules.canStand(atX: $0.x, z: $0.y, on: terrain) && obstacles.isClear(x: $0.x, z: $0.y, radius: Obstacles.body - 0.1) }
         errand.prey = .hare(inTrap: trap.id)
         return errand
     }
-    private static func there(_ what: AtTrap.What, _ trap: Trap, _ place: SIMD2<Double>, _ act: Person.Act, _ noises: [(what: Noise, at: Double)], hasRoom: Bool = true) -> Errand {
-        Errand(act: act, spot: trap.middle, edge: Trap.half, reach: Reach(into: 0.02, above: 0.05, aside: 0.16), noises: noises.map { ($0.what, min($0.at / Trapping.seconds, 1)) }, trap: AtTrap(what, trap, from: place, hasRoom: hasRoom))
+    private static func there(_ what: AtTrap.What, _ trap: Trap, _ place: SIMD2<Double>, _ act: Person.Act, _ noises: [(what: Noise, at: Double)], where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> Errand {
+        Errand(act: act, spot: trap.middle, edge: Trap.half, reach: Reach(into: 0.02, above: 0.05, aside: 0.16), noises: noises.map { ($0.what, min($0.at / Trapping.seconds, 1)) }, trap: AtTrap(what, trap, from: place, where: isOpen))
     }
 
     /// Whatever else of that they want out of that rack they take with the rest of it, as long as they are still there. Whether they are.

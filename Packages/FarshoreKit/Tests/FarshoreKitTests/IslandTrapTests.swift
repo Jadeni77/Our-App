@@ -47,6 +47,24 @@ import Testing
             let store = WorldStore(context: ModelContext(camp.container))
             return (try store.traps(worldID: camp.worldID), try store.stock(worldID: camp.worldID))
         }
+        /// Until they are through with what they do to it: how far a hand is from where it has to be by that clock, at worst, and how often that was looked at.
+        func off(_ trap: Trap, goesUp: Bool) throws -> (most: Float, times: Int) {
+            let lie = Traps.lie(of: trap, on: isle.terrain)
+            var off = (most: Float(0), times: 0)
+            let isOver = isle.wait(15) {
+                guard let errand = player.errands.first, errand.isReached, let at = errand.trap, let grips = player.person?.hands?.grips else { return player.errands.isEmpty }
+                let now = at.now(errand.done), by = goesUp ? now : Trapping.seconds - now
+                for hand in 0...1 {
+                    for way in Trapping.ways[hand] where way.from <= by && by <= way.to {
+                        let there = lie * SIMD4(Trapping.palm(way.place, hand, at: by), 1)
+                        off = (max(off.most, simd_distance(simd_make_float3(grips[hand].columns.3), simd_make_float3(there))), off.times + 1)
+                    }
+                }
+                return false
+            }
+            try #require(isOver != nil, "they are still at it")
+            return off
+        }
         func isOpen(_ spot: SIMD2<Double>) -> Bool { engine.obstacles.isClear(x: spot.x, z: spot.y, radius: Obstacles.body - 0.02) }
         /// How far the front of the one that stands there is up, as it is to be seen.
         var front: Float { get throws { -asin(try #require(engine.cages.childNodes.first?.childNodes.first).simdTransform.columns.1.z) } }
@@ -63,13 +81,16 @@ import Testing
     /// - Parameters:
     ///   - before: how many seconds ago somebody has set one up there. There is none without that.
     ///   - due: in how many seconds, about, it is time for a hare to go in there.
+    ///   - place: where it is, if not at the home of the so many-eth hare.
     ///   - fire: somebody has lit one there since, as the trap sees it.
-    private func lawn(_ n: Int = 0, having carried: Stock = .none, set before: Double? = nil, due soon: Double? = nil, fire: SIMD2<Double>? = nil) throws -> Lawn {
+    ///   - old: or one before that, so far from where hares live.
+    private func lawn(_ n: Int = 0, having carried: Stock = .none, set before: Double? = nil, due soon: Double? = nil, at place: Trap.Place? = nil, fire: SIMD2<Double>? = nil, old: SIMD2<Double>? = nil) throws -> Lawn {
         let terrain = try island(), points = forage(on: terrain), camp = try camp(with: carried), home = terrain.definition.hares[n], now = Date()
         try camp.store.lightTheFirstFire(at: SIMD2(terrain.landing.x, terrain.landing.z), worldID: camp.worldID, now: now - 2_000)
+        if let old { try camp.store.place(kind: .campfire, x: home.x + old.x, z: home.y + old.y, worldID: camp.worldID, now: now - 1_950) }
         if before != nil || soon != nil {
             try camp.store.gather(TrapRules.price, worldID: camp.worldID, now: now - 2_000)
-            let place = try Self.place(at: home), id = try camp.store.set(trapAt: place, worldID: camp.worldID, now: now - (before ?? 1_900))
+            let place = try place ?? Self.place(at: home), id = try camp.store.set(trapAt: place, worldID: camp.worldID, now: now - (before ?? 1_900))
             if let fire {
                 let spot = Trap(id: id, place: place, since: now, isShut: false).spot(fire.x, fire.y)
                 try camp.store.place(kind: .campfire, x: spot.x, z: spot.y, worldID: camp.worldID, now: now - 50)
@@ -95,17 +116,18 @@ import Testing
         lawn.ask(.buildTrap)
         let trap = try lawn.trap, after = try lawn.written()
         #expect(after.traps == [trap] && after.carried == Stock(wood: 1, stone: 2) && !trap.isShut && abs(trap.since.timeIntervalSince(lawn.now)) < 1)
+        #expect(lawn.engine.driver.belongings.carried == after.carried, "they have \(lawn.engine.driver.belongings.carried)")
         #expect(simd_distance(trap.middle, lawn.home) < 2.2 && player.errands.count == 1 && !lawn.isOpen(trap.middle))
         // It comes out of their hands, stick by stick.
         let cage = try #require(lawn.engine.cages.childNodes.first)
         #expect(!cage.childNodes.contains { !$0.isHidden }, "nobody has touched it")
         try #require(lawn.isle.wait(8) { player.errands.first?.isReached == true } != nil)
         lawn.isle.wait(0.5) { false }
-        let some = cage.childNodes.filter { !$0.isHidden }, hands = try #require(player.person?.hands?.grips).map { simd_make_float3($0.columns.3) }
+        let some = cage.childNodes.filter { !$0.isHidden }
         #expect(some.count >= 4 && cage.childNodes[0].isHidden, "\(some.count) of them are there")
-        #expect(hands.allSatisfy { hand in simd_distance(hand, cage.simdWorldPosition) < 1.2 })
         #expect(player.errands.reduce(Stock.none) { $0 + $1.missing }.wood > -TrapRules.price.wood, "and they are not on their back any more")
-        try lawn.work()
+        let off = try lawn.off(trap, goesUp: true)
+        #expect(off.most < 0.06 && off.times > 50, "a hand is \(off.most) m from where it has to be")
         let built = try lawn.front
         #expect(!cage.childNodes[0].isHidden && abs(built - TrapKit.open) < 0.01, "then it stands")
         let own = trap.own(lawn.isle.place)
@@ -144,6 +166,29 @@ import Testing
         offered = await isOffered()
         lawn.ask(.buildTrap)
         #expect(!offered && lawn.engine.traps.count == 1)
+    }
+
+    /// **Nor beside a fire, also if that is out:** it burns again tomorrow, and nothing would ever come to a trap there. One that is farther off does not matter.
+    @Test(arguments: [true, false], [true, false]) func besideAFireTheyDoNot(isNear: Bool, isOut: Bool) async throws {
+        let lawn = try lawn(having: TrapRules.price, old: SIMD2(0, -(isNear ? 9 : HareRules.shy + 4))), driver = lawn.engine.driver
+        if isOut { driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: FireRules.full, isNight: false, now: lawn.now) }
+        #expect(driver.hearths.count == 2 && driver.hearths.allSatisfy { $0.isOut == isOut })
+        lawn.stand(at: lawn.home, facing: 0.8)
+        await landed()
+        let offered = lawn.heard.last.offer.tap == .buildTrap
+        lawn.ask(.buildTrap)
+        #expect(offered == !isNear && lawn.engine.traps.count == (isNear ? 0 : 1))
+    }
+
+    /// Nor where nothing can be written down: nobody is offered what they cannot have.
+    @Test func withoutAStoreThereIsNone() async throws {
+        let terrain = try island(), heard = Heard(), engine = IslandEngine(terrain: terrain, store: nil, worldID: nil) { heard.hear($0) }, isle = try Isle(engine, terrain, forage(on: terrain)), home = terrain.definition.hares[0]
+        engine.driver.gain(TrapRules.price)
+        engine.player.place(x: home.x, z: home.y, facing: 0.8, on: terrain)
+        engine.write { $0.heading = 0.8 }
+        for _ in 0..<15 { isle.frame() }
+        await landed()
+        #expect(engine.driver.belongings.carried == TrapRules.price && heard.last.offer == .nothing, "\(heard.last.offer)")
     }
 
     /// **Nothing else of theirs goes where it stands,** neither a fire nor a rack. A few steps farther back they can have either. And of the three only a fire is of stone: one can hear
@@ -249,6 +294,23 @@ import Testing
         #expect(lawn.falls.isEmpty)
     }
 
+    /// **And so does the next one,** as often as they take one out of there, also where only one of them lives.
+    @Test(arguments: [0, 2, 5]) func theNextOneGoesInAsWell(n: Int) throws {
+        let lawn = try lawn(n, set: 800), id = try lawn.trap.id
+        for _ in 0..<2 {
+            try #require(lawn.trap.isShut)
+            try lawn.stand()
+            lawn.ask(.takeFromTrap(id))
+            try lawn.work()
+            lawn.isle.wait(3) { false }
+            let heard = lawn.falls.count
+            #expect(try !lawn.trap.isShut)
+            lawn.later += 30 * 60
+            lawn.isle.wait(0.5) { false }
+            #expect(try lawn.trap.isShut && lawn.falls.count == heard && abs(lawn.front) < 1e-4, "at \(n)")
+        }
+    }
+
     /// **In the morning there is one in each of them,** however short the night was. Only where people live none has come.
     @Test func inTheMorningThereIsOneInEach() throws {
         let island = HaresTests.island, homes = island.terrain.definition.hares, other = try #require(homes.firstIndex { simd_distance($0, homes[0]) > 40 }), far = try Self.place(at: homes[other])
@@ -286,6 +348,33 @@ import Testing
         #expect(engine.traps.first { $0.id == near }?.isShut == false)
         let shut: [UUID] = try store.traps(worldID: phone.world).filter { $0.isShut }.map { $0.id }
         #expect(shut == [there])
+    }
+
+    /// **Whoever gets up in the middle of the night has not had one.** The trap is as it was, and whoever has been taken today is not there again. Or there would be no end of meat
+    /// for somebody who lies down and gets up, and lies down.
+    @Test func whoGetsUpAtNightHasNotHadOne() throws {
+        let site = try done(), engine = site.engine, isle = site.isle, phone = try Phone(world: site.camp.worldID), bed = try #require(site.shelters.all.first).id
+        try phone.store.take(in: site.camp.store.shared(worldID: site.camp.worldID))
+        _ = try phone.store.set(trapAt: try Self.place(at: HaresTests.island.terrain.definition.hares[2]), worldID: phone.world, now: isle.today)
+        try engine.hear(try phone.again().shared(worldID: phone.world))
+        try #require(isle.wait(20) { usleep(1_000); return engine.traps.count == 1 } != nil)
+        for what in [Catch.hare(0), .crab(0)] { engine.fauna.release(what, isTaken: true) }
+        func isHidden(_ crab: Crab) -> Bool { if case .hides = crab.doing { true } else { false } }
+        func sleep(until isEnough: () -> Bool) throws {
+            try site.stand(at: 0, 1.9)
+            engine.ask(.sleep(bed))
+            try #require(isle.wait(12) { engine.player.isAsleep } != nil, "they are not asleep")
+            try #require(isle.wait(25) { if isEnough() { engine.ask(.getUp) }; return !engine.player.isAsleep } != nil, "they are asleep still")
+            isle.wait(0.5) { false }
+        }
+        for _ in 0..<2 {
+            try sleep { true }
+            #expect(engine.clock.day(at: isle.today) == 0 && engine.traps.map(\.isShut) == [false])
+            #expect(engine.fauna.hares.all[0].isGone && isHidden(engine.fauna.crabs.all[0]))
+        }
+        try sleep { false }
+        #expect(engine.clock.day(at: isle.today) == 1 && engine.traps.map(\.isShut) == [true])
+        #expect(!engine.fauna.hares.all[0].isGone && !isHidden(engine.fauna.crabs.all[0]))
     }
 
     /// And so it is for somebody who has gone down, and comes round at dawn.
@@ -332,6 +421,30 @@ import Testing
         #expect(engine.traps == [trap])
     }
 
+    /// **And where something stands in their way to the mouth of it.** They go past the other side, or kneel down where they are.
+    @Test(arguments: [true, false]) func whateverStandsThereTheyGetIt(isShutOff: Bool) throws {
+        let ground = HaresTests.island
+        func isOne(_ place: Trap.Place, _ round: Double) -> Bool {
+            let trap = Trap(id: UUID(), place: place, since: .distantPast, isShut: true), at = trap.spot(sin(round) * 1.3, cos(round) * 1.3)
+            var solid = ground.obstacles
+            solid.built = trap.obstacles
+            guard ShelterRules.canBe(at, on: ground.terrain, among: solid) else { return false }
+            guard let way = Errand.emptying(trap, from: at, on: ground.terrain, among: solid).trap?.way?.way else { return isShutOff }
+            return !isShutOff && trap.own(way[0]).x * trap.own(at).x < 0
+        }
+        let rounds: [Double] = (2...10).map { Double($0) * .pi / 6 }, all = TrappingTests.places().flatMap { place in rounds.map { (place: place, round: $0) } }
+        // The last ones are so far from where they begin that there is one in it already.
+        let one = try #require(all.last { isOne($0.place, $0.round) }, "there is no such place on the island")
+        let lawn = try lawn(set: 800, at: one.place), trap = try lawn.trap
+        try #require(trap.isShut)
+        try lawn.stand(1.3, round: one.round)
+        lawn.ask(.takeFromTrap(trap.id))
+        #expect(lawn.isle.wait(12) { lawn.engine.driver.belongings.carried.meat > 0 } != nil)
+        let own = trap.own(lawn.isle.place)
+        #expect(isShutOff ? simd_length(own) < 1.6 : abs(own.x) < 0.35 && own.y > Trap.half, "they are at \(own)")
+        #expect(try lawn.engine.driver.belongings.carried == Stock(meat: HareRules.pieces) && !lawn.trap.isShut)
+    }
+
     /// Whoever walks off before it is dark has not got it.
     @Test func whoWalksOffHasNotGotIt() throws {
         let lawn = try lawn(set: 800), before = try lawn.trap
@@ -367,10 +480,11 @@ import Testing
 
     // MARK: - Taking it down
 
-    /// One without a hare comes down again. What it was made of is theirs, as far as they can carry it, and then there is nothing of it.
-    @Test func anEmptyOneComesDown() async throws {
-        let lawn = try lawn(having: Stock(wood: 5), set: 60), trap = try lawn.trap
-        try lawn.stand()
+    /// One without a hare comes down again. What it was made of is theirs, as far as they can carry it, and then there is nothing of it. They can set one up there again
+    /// at once, also if they have had the sticks for that before, and have not moved since.
+    @Test(arguments: [(5, 1.5), (PackRules.most, Trap.front)]) func anEmptyOneComesDown(wood: Int, away: Double) async throws {
+        let lawn = try lawn(having: Stock(wood: wood), set: 60), trap = try lawn.trap
+        try lawn.stand(away)
         await landed()
         #expect(lawn.heard.last.offer == Offer(hold: .takeTrapDown(trap.id)), "\(lawn.heard.last.offer)")
         lawn.ask(.takeTrapDown(trap.id))
@@ -383,7 +497,8 @@ import Testing
         lawn.isle.wait(1) { false }
         await landed()
         #expect(lawn.heard.last.offer.tap == nil && lawn.engine.marks.glint.opacity < 0.1, "\(lawn.heard.last.offer)")
-        try lawn.work()
+        let off = try lawn.off(trap, goesUp: false)
+        #expect(off.most < 0.06 && off.times > 50, "a hand is \(off.most) m from where it has to be")
         lawn.isle.wait(0.5) { false }
         #expect(lawn.isOpen(trap.middle) && lawn.engine.cages.childNodes.isEmpty)
         await landed()
@@ -423,7 +538,7 @@ import Testing
         #expect(!heard.last.isDim)
     }
 
-    /// **Nobody digs up what it stands on,** nobody builds a fire right over it, and what only lies there makes way for it.
+    /// **Nobody digs up what it stands on,** nor where a hare has to come along and somebody is on their knee, and nobody builds a fire right over it.
     @Test func whatItStandsOnIsTaken() async throws {
         let lawn = try lawn(having: Stock(wood: 8, stone: 8), set: 60), trap = try lawn.trap
         var worst = (under: 0, what: ""), near = Double.infinity, dug = 0
@@ -435,8 +550,8 @@ import Testing
                     lawn.isle.frame()
                     guard let dig = lawn.player.errands.first?.digs?.all else { continue }
                     dug += 1
-                    let under = dig.points.filter { $0.heights.last != $0.heights.first && trap.away(from: $0.at) < 0.2 }.count
-                    if under > worst.under { worst = (under, "\(under) spots under it, as they \(what) \(away) m away at \(round)") }
+                    let under = dig.points.filter { $0.heights.last != $0.heights.first && trap.away(from: $0.at) < 0.5 }.count
+                    if under > worst.under { worst = (under, "\(under) spots that it needs, as they \(what) \(away) m away at \(round)") }
                 }
                 try lawn.stand(away, round: round)
                 await landed()

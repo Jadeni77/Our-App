@@ -25,7 +25,7 @@ struct HareTrapTests {
     /// What goes on round those traps for so long, with somebody standing there or walking, and whatever comes down stays down. `nil` ends it.
     /// - Returns: which of them have come down, and after how many seconds.
     @discardableResult
-    private static func live(_ hares: inout Hares, _ traps: inout [Trap], seconds: Double, now: Date, on ground: DeerGround, somebody: (Hares, Double) -> Wildlife.Somebody?, each: (Hares) -> Bool = { _ in true }) -> [(trap: UUID, at: Double)] {
+    private static func live(_ hares: inout Hares, _ traps: inout [Trap], seconds: Double, picture: Double = picture, now: Date, on ground: DeerGround, somebody: (Hares, Double) -> Wildlife.Somebody?, each: (Hares) -> Bool = { _ in true }) -> [(trap: UUID, at: Double)] {
         var down: [(trap: UUID, at: Double)] = []
         for n in 0..<Int(seconds / picture) {
             let at = Double(n) * picture
@@ -49,6 +49,21 @@ struct HareTrapTests {
         #expect(Self.live(&hares, &traps, seconds: 30, now: due, on: ground) { _, _ in nil }.map(\.at) == [0])
         #expect(hares.all.filter { Self.isIn(traps[0], $0) }.count == 1)
         #expect(hares.all.contains { Self.isIn(traps[0], $0) && $0.place == Self.middle(of: traps[0]) && $0.speed == 0 })
+    }
+
+    /// **One that has been taken is back by the real clock,** because a trap goes by that: a day later, also if there has been no picture since. Then it can go in there itself, and at
+    /// once. Nobody gets it sooner by putting the clock back, and nobody waits longer for it.
+    @Test(arguments: [0, -5_000.0]) func oneThatWasTakenIsBackInTime(putBack: Double) {
+        var traps = [Self.trap()], begin = TrapRules.due(traps[0]) - 900
+        let ground = Self.ground(traps)
+        var hares = Hares([Self.middle], day: 1, on: ground)
+        func look(_ seconds: Double) -> Bool { !Self.live(&hares, &traps, seconds: 0.1, now: begin + seconds, on: ground) { _, _ in nil }.isEmpty }
+        #expect(!look(0))
+        hares.take(0)
+        #expect(!look(SessionClock.dayLength - 60) && hares.all[0].isGone, "it was time for that trap long ago, but there is none yet")
+        begin += putBack
+        #expect(!look(SessionClock.dayLength - 60) && hares.all[0].isGone)
+        #expect(look(SessionClock.dayLength + 1) == (putBack == 0) && !hares.all[0].isGone)
     }
 
     /// Somebody who is so far away sees nothing of it. Whoever is nearer would see it disappear from the grass.
@@ -120,6 +135,21 @@ struct HareTrapTests {
             let eats = trail[entry...].filter { if case .nibbles = $0.doing { simd_length($0.at) < 0.1 } else { false } }.count
             #expect((20...90).contains(eats), "it eats in there for \(eats) pictures")
         }
+    }
+
+    /// **However few pictures there are, it gets to the middle of it** and does not go round and round in there. The longest step is the longest one that the game takes.
+    @Test(arguments: [IslandEngine.maxFrameSeconds, 1 / 13.0, 1 / 30.0, 1 / 120.0]) func howeverFewPicturesThereAre(picture: Double) {
+        var long: [String] = []
+        for n in 0..<24 {
+            let trap = Self.trap(SIMD2(sin(Double(n)), cos(Double(n))) * 2.5, open: Double(n) * 0.9), ground = Self.ground([trap])
+            var traps = [trap], under = 0.0, hares = Hares([Self.middle], day: n, on: ground)
+            let down = Self.live(&hares, &traps, seconds: 120, picture: picture, now: TrapRules.due(trap), on: ground) { _, _ in .init(place: Self.middle + SIMD2(0, 22), speed: 0) } each: { hares in
+                if trap.covers(hares.all[0].place) { under += picture }
+                return !Self.isIn(trap, hares.all[0])
+            }
+            if down.isEmpty || under > 3 { long.append("\(n): \(under) s") }
+        }
+        #expect(long.isEmpty, "\(long.count) of 24: \(long.prefix(6))")
     }
 
     /// Whoever comes too near frightens it off, and the trap stays as it is. Once they have gone it goes in after all.
@@ -331,21 +361,18 @@ struct HareTrapTests {
 
     // MARK: - On the island
 
-    /// **Every one of them finds its way in,** wherever somebody has set one up at its place, and with somebody watching from where it does not mind them.
-    @Test(arguments: IslandDefinition.farshore02.hares.indices) func theyFindTheirWayInOnTheIsland(_ n: Int) {
-        let island = HaresTests.island, all = IslandDefinition.farshore02.hares, home = all[n]
-        var slow: [String] = [], tried = 0
-        for (k, off) in [SIMD2(0.0, 0.0), SIMD2(2, 1), SIMD2(-2, 0), SIMD2(1, -2)].enumerated() {
-            let stand = home + off
-            guard ShelterRules.canBe(stand, on: island.terrain, among: island.obstacles) else { continue }
-            guard let place = TrapRules.place(from: stand, facing: Double(k) * 1.7, on: island, homes: all, traps: []) else { continue }
-            tried += 1
-            let trap = Trap(id: UUID(uuidString: "00000000-0000-4000-8000-00000000000\(k)")!, place: place, since: Self.set, isShut: false), ground = Self.ground([trap], on: island)
-            var traps = [trap]
-            var hares = Hares([home], day: k, on: ground)
-            let down = Self.live(&hares, &traps, seconds: 120, now: TrapRules.due(trap), on: ground) { _, _ in .init(place: home + SIMD2(0, 21), speed: 0) } each: { !Self.isIn(trap, $0.all[0]) }
-            if down.isEmpty || down[0].at > 75 { slow.append("\(k): \(down.map(\.at))") }
+    /// **They find their way in wherever somebody can set one up,** and with somebody watching from where they do not mind them. Also where a rock stands beside it.
+    @MainActor @Test(arguments: [3, 6]) func theyFindTheirWayInOnTheIsland(day: Int) {
+        let island = HaresTests.island, homes = island.terrain.definition.hares, places = TrappingTests.places()
+        var slow: [String] = [], whose = Set<Int>()
+        for (k, place) in places.enumerated() {
+            let trap = Trap(id: UUID(uuidString: String(format: "00000000-0000-4000-8000-%012X", k + 1))!, place: place, since: Self.set, isShut: false), ground = Self.ground([trap], on: island)
+            let round = Double(k) * 2, from = Wildlife.Somebody(place: trap.middle + SIMD2(sin(round), cos(round)) * 30, speed: 0)
+            var traps = [trap], hares = Hares(homes, day: day * 11 + k, on: ground)
+            let down = Self.live(&hares, &traps, seconds: 75, now: TrapRules.due(trap), on: ground) { _, _ in from } each: { !$0.all.contains { Self.isIn(trap, $0) } }
+            if let who = hares.all.first(where: { Self.isIn(trap, $0) }) { whose.insert(who.id) }
+            if down.isEmpty { slow.append("\(place)") }
         }
-        #expect(tried >= 3 && slow.isEmpty, "\(slow) of \(tried)")
+        #expect(places.count > 150 && whose.count == homes.count && slow.isEmpty, "not at \(slow.count) of \(places.count), \(slow.prefix(3)), and who lives there: \(whose.sorted())")
     }
 }

@@ -36,10 +36,10 @@ import Testing
         #expect(Trapping.takes > Trapping.up && Trapping.prop > Trapping.takes)
     }
 
-    /// **Nothing hangs in the air:** the cord comes when all of it is there, nobody lifts it before both hands are at it, and one of them has it until it stands.
+    /// **Nothing hangs in the air:** the cord comes as soon as all of it is there, nobody lifts it before both hands are at it, and one of them has it until it stands.
     @Test func nothingHangsInTheAir() {
         let landed = Trapping.steps.map { $0.at + Trapping.fall + Trapping.apart * Double($0.sticks.count - 1) }.max()!
-        #expect(landed <= Trapping.cord && Trapping.cord <= Trapping.holds && Trapping.holds < Trapping.lifts)
+        #expect(landed <= Trapping.cord && Trapping.cord < landed + 0.1 && Trapping.cord <= Trapping.holds && Trapping.holds < Trapping.lifts)
         func edge(_ hand: Int) -> (from: Double, to: Double) { let all = Trapping.ways[hand].filter { $0.place == .edge }; return (all[0].from, all[0].to) }
         #expect([0, 1].allSatisfy { edge($0).from <= Trapping.lifts && edge($0).to >= Trapping.up } && edge(1).to >= Trapping.prop + Trapping.fall)
         #expect(Trapping.angle(at: Trapping.lifts) == 0 && abs(Trapping.angle(at: Trapping.seconds) - TrapKit.open) < 1e-5)
@@ -50,11 +50,16 @@ import Testing
         for now in stride(from: Trapping.up, through: Trapping.seconds, by: 0.01) { #expect(Trapping.angle(at: now) >= TrapKit.open - 1e-5) }
     }
 
-    /// What there is to hear of it comes when something lands, and when they lift it.
+    /// What there is to hear of it comes when something lands, and when they lift it. As it is taken apart, each of them is heard when it leaves its place.
     @Test func itIsHeardWhenItLands() {
         let noises = Trapping.noises, lands = Trapping.steps.map { $0.at + Trapping.fall } + [Trapping.prop + Trapping.fall]
         #expect(noises.allSatisfy { $0.at > 0 && $0.at <= Trapping.seconds } && noises.filter { $0.what == .feed }.map(\.at) == lands)
         #expect(noises.filter { $0.what == .cord }.count == 1 && noises.filter { $0.what == .wood }.count == 1 && noises.count == lands.count + 2)
+        var down = Errand.folding(Self.trap, from: Self.there, for: TrapRules.price), heard: [(what: Noise, at: Double)] = []
+        for now in stride(from: 0.0, through: Trapping.seconds, by: 0.01) { heard += down.go(on: now / Trapping.seconds).map { (what: $0, at: now) } }
+        let sticks = heard.filter { $0.what == .feed }.map(\.at), leaves = lands.map { Trapping.seconds - $0 }.sorted()
+        #expect(heard.map(\.what) == noises.map(\.what).reversed())
+        #expect(sticks.count == leaves.count && zip(sticks, leaves).allSatisfy { abs($0 - $1) < 0.011 }, "\(sticks), and not \(leaves)")
     }
 
     /// **What is on their back and what stands there is always the same together,** whether they set it up, or take it apart and get all of it back.
@@ -62,6 +67,8 @@ import Testing
         let price = TrapRules.price
         var up = Errand.setting(Self.trap, from: Self.there, for: price), down = Errand.folding(Self.trap, from: Self.there, for: price), most = 0
         #expect(up.missing == .none - price && down.missing == price, "nobody has touched it")
+        let first = Trapping.steps[0].has
+        #expect(Trapping.laid(by: first - 0.01) == .none && Trapping.laid(by: first) == .one(.wood), "what they have in their hand is not on their back")
         for now in stride(from: 0.0, through: Trapping.seconds, by: 0.05) {
             _ = (up.go(on: now / Trapping.seconds), down.go(on: now / Trapping.seconds))
             // By the book they have paid for it already, and have got back what they get of it.
@@ -83,6 +90,80 @@ import Testing
             last = has
         }
         #expect(last == 2)
+    }
+
+    // MARK: - The way there
+
+    /// Every place where one can stand on the island, as far as those look who try it from a few spots round where hares live.
+    static func places() -> [Trap.Place] {
+        let ground = HaresTests.island, homes = ground.terrain.definition.hares
+        var found: [Trap.Place] = []
+        for home in homes {
+            for x in [-2.5, 0, 2.5] {
+                for z in [-2.5, 0, 2.5] where ShelterRules.canBe(home + SIMD2(x, z), on: ground.terrain, among: ground.obstacles) {
+                    found += (0..<4).compactMap { TrapRules.place(from: home + SIMD2(x, z), facing: Double($0) * .pi / 2 + 0.3, on: ground, homes: homes, traps: []) }
+                }
+            }
+        }
+        return found
+    }
+    /// Somebody who is asked to take out what is in there, from that spot.
+    /// - Returns: where they are in its space when they get hold of it. `nil` if nothing comes of it.
+    private static func take(from at: SIMD2<Double>, _ trap: Trap, by player: PlayerNode, among obstacles: Obstacles, then later: Obstacles? = nil) -> SIMD2<Double>? {
+        let ground = HaresTests.island, way = trap.middle - at, facing = atan2(way.x, way.y)
+        player.place(x: at.x, z: at.y, facing: facing, on: ground.terrain)
+        player.see(to: .emptying(trap, from: at, on: ground.terrain, among: obstacles))
+        defer {
+            player.leavePrey()
+            for _ in 0..<40 { player.step(input: .zero, heading: facing, dt: 1.0 / 30, terrain: ground.terrain, obstacles: later ?? obstacles) }
+        }
+        for _ in 0..<300 where !player.errands.isEmpty {
+            player.step(input: .zero, heading: facing, dt: 1.0 / 30, terrain: ground.terrain, obstacles: later ?? obstacles)
+            if player.prey != nil { return trap.own(SIMD2(player.worldX, player.worldZ)) }
+        }
+        return nil
+    }
+
+    /// **From wherever they see it they get at what is in there,** on the whole island: before the mouth of it, or from where they are if something stands in their way to that.
+    @Test func whereverTheyComeFromTheyGetAtIt() throws {
+        let ground = HaresTests.island, player = PlayerNode()
+        var tried = 0, isAtTheMouth = 0, nothing: [String] = []
+        for place in Self.places() {
+            let trap = Trap(id: UUID(), place: place, since: .distantPast, isShut: true)
+            var solid = ground.obstacles
+            solid.built = trap.obstacles
+            // From in front of it they have nowhere to go.
+            for turn in stride(from: 60, through: 300, by: 30) {
+                let round = Double(turn) * .pi / 180, at = trap.spot(sin(round) * 1.3, cos(round) * 1.3)
+                guard ShelterRules.canBe(at, on: ground.terrain, among: solid) else { continue }
+                tried += 1
+                guard let own = Self.take(from: at, trap, by: player, among: solid) else { nothing.append("\(place) from \(turn)°"); continue }
+                if abs(own.x) < 0.35, own.y > Trap.half { isAtTheMouth += 1 }
+            }
+        }
+        #expect(tried > 1_000 && nothing.isEmpty, "\(nothing.count) of \(tried): \(nothing.prefix(3))")
+        #expect(Double(isAtTheMouth) > 0.97 * Double(tried), "\(isAtTheMouth) of \(tried) are at the mouth of it then")
+    }
+
+    /// Somebody who comes from behind goes past the side on which there is room. And if something only gets in their way as they go, they do it from there.
+    @Test func whatStandsInTheirWay() throws {
+        let ground = HaresTests.meadow, trap = Trap(id: UUID(), place: Trap.Place(x: 150, z: 150, yaw: 0.6), since: .distantPast, isShut: true), player = PlayerNode()
+        func among(_ stones: [SIMD2<Double>]) -> Obstacles {
+            var solid = ground.obstacles
+            solid.built = trap.obstacles + stones.map { let at = trap.spot($0.x, $0.y); return Obstacle(x: at.x, z: at.y, radius: 0.4, top: 1) }
+            return solid
+        }
+        let left = SIMD2(-1.2, 0.1), right = SIMD2(1.2, 0.1)
+        for side in [-0.2, 0.2] {
+            for stones in [[], [left], [right]] {
+                let own = try #require(Self.take(from: trap.spot(side, -1.3), trap, by: player, among: among(stones)))
+                #expect(abs(own.x) < 0.3 && own.y > Trap.half, "they are at \(own) with something at \(stones)")
+            }
+            for (before, after) in [([left, right], [left, right]), ([], [left, right])] {
+                let own = try #require(Self.take(from: trap.spot(side, -1.3), trap, by: player, among: among(before), then: among(after)))
+                #expect(own.y < 0 && simd_length(own) < 1.6, "they are at \(own)")
+            }
+        }
     }
 
     // MARK: - Their hands

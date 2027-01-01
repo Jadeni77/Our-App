@@ -73,6 +73,10 @@ public enum TrapRules {
     /// How far all of it is from the middle of a hare's place at the most: where the grass is short, and a little inside of that.
     private static let onTheLawn = HareRules.wide - 0.1
 
+    /// Where a hare goes on its way in there: past one of its sides, and then to the front of it.
+    static func beside(_ trap: Trap, _ side: Double) -> SIMD2<Double> { trap.spot(1.3 * side, 0.35) }
+    static func before(_ trap: Trap) -> SIMD2<Double> { trap.spot(0, Trap.half + 0.55) }
+
     /// Whether hares come to it: not where somebody lives.
     static func isWild(_ trap: Trap, on ground: DeerGround) -> Bool { ground.isWild(trap.middle, for: HareRules.shy) }
 
@@ -112,6 +116,8 @@ public enum TrapRules {
                   traps.allSatisfy({ simd_distance($0.middle, middle) > 2 * range }) else { return false }
             guard edge.allSatisfy({ ground.isDry($0) && ground.isGrass($0) && ground.isClear($0, space) && isOpen($0) }), ground.canStand(middle, steepest: steepest) else { return false }
             guard grows.allSatisfy({ trap.away(from: SIMD2($0.x, $0.z)) > $0.ground + space }) else { return false }
+            // Past either side of it, because a hare takes the one that is nearer.
+            guard [-1, 1].allSatisfy({ ground.isOpen(from: beside(trap, $0), to: before(trap)) }) else { return false }
             // Opposite sides of it are as high together as the two others, and as twice the middle. Or it would stand on one foot.
             func across(_ x: Double, _ z: Double) -> Double { (height(trap.spot(x, z)) + height(trap.spot(-x, -z))) / 2 }
             let level = height(middle), half = Trap.half
