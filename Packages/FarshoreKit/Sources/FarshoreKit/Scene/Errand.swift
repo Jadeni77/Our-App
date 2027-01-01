@@ -300,7 +300,7 @@ struct Errand {
 
     /// Whatever else of that they want out of that rack they take with the rest of it, as long as they are still there. Whether they are.
     mutating func take(_ more: Errand) -> Bool {
-        guard case .stows(let stowing)? = rack?.what, case .stows(let other)? = more.rack?.what, !other.isIn, rack!.rack.id == more.rack!.rack.id, !isLeft,
+        guard case .stows(let stowing)? = rack?.what, case .stows(let other)? = more.rack?.what, !other.isIn, rack!.rack.id == more.rack!.rack.id,
               let all = stowing.and(other.stock, at: rack!.now(done)) else { return false }
         (act, rack!.what) = (.stow(all), .stows(all))
         noises = all.noises.map { ($0.what, min($0.at / all.seconds, 1)) }

@@ -164,6 +164,21 @@ import Testing
         #expect(home.isle.harness.shown == Stock(stone: 3))
     }
 
+    /// **Whoever is down on their knees gets up first.** They would be on their feet from one picture to the next.
+    @Test func theyGetUpForIt() throws {
+        let home = try home(having: Stock(wood: 3), in: Stock.none), player = home.player, person = try #require(player.person)
+        // Where they would stand for it. Whoever has to walk there gets up anyway.
+        try home.stand(0, Rack.front)
+        let ahead = player.ahead(0.5)
+        player.see(to: Errand(act: .gather, spot: SIMD2(ahead.x, ahead.z), edge: 0))
+        home.ask(.putIn(try home.rack.id))
+        #expect(player.errands.count == 2)
+        var tall: [Float] = []
+        try home.work { tall.append(person.tall) }
+        let least = tall.min() ?? 0, most = tall.max() ?? 0, jump = zip(tall, tall.dropFirst()).map { abs($1 - $0) }.max() ?? 1
+        #expect(least < most - 0.4 && jump < 0.08, "from \(least) m to \(most) m, and by \(jump) m in one picture")
+    }
+
     /// **Whoever walks off in the middle of it has all of it done**, as it is written down: what they have not let go of is where it was going, and nothing is there twice.
     @Test(arguments: [false, true]) func whoWalksOffLeavesNothingHalfDone(isPutIn: Bool) throws {
         let home = try home(having: isPutIn ? Stock(wood: 6, stone: 4) : .none, in: isPutIn ? Stock.none : Stock(wood: 6, stone: 4)), rack = try home.rack

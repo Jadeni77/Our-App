@@ -38,6 +38,8 @@ import Testing
         /// What of it can be seen. The stones at its feet come right after the frame, and then what lies there of each kind.
         var seen: [SCNNode] { node?.childNodes.filter { !$0.isHidden && $0.geometry != nil } ?? [] }
         var feet: [SCNNode] { Array(node?.childNodes.dropFirst().prefix(4) ?? []) }
+        /// What they have in their right hand and in their left one.
+        var hands: [SCNNode] { Array(racks.childNodes.prefix(2)) }
         private var heaps: [SCNNode] { Array(node?.childNodes.dropFirst(5).prefix(4) ?? []) }
         static func triangles(_ shape: SCNGeometry?) -> Int { shape?.elements.map(\.primitiveCount).reduce(0, +) ?? 0 }
 
@@ -45,10 +47,14 @@ import Testing
         var things: (lying: Stock, flying: Stock) {
             var (lying, flying) = (Stock.none, Stock.none)
             for (supply, heap) in zip(Supply.allCases, heaps) where !heap.isHidden { lying[supply] = Self.piles[supply]?[Self.triangles(heap.geometry)] ?? 0 }
-            for node in node?.childNodes.dropFirst(9) ?? [] where !node.isHidden {
-                for supply in Supply.allCases where node.geometry?.firstMaterial === kit.piece(supply, 0)?.shape.firstMaterial { flying[supply] += 1 }
-            }
+            for flight in flights { flying[flight.supply] += 1 }
             return (lying, flying)
+        }
+        /// Each of those that are on their way, and how far it is from the hand that it comes from, or goes to.
+        var flights: [(node: SCNNode, supply: Supply, away: Float)] {
+            (node?.childNodes.dropFirst(9) ?? []).filter { !$0.isHidden }.flatMap { node in
+                Supply.allCases.filter { node.geometry?.firstMaterial === kit.piece($0, 0)?.shape.firstMaterial }.map { (node, $0, simd_distance(Self.middle(node), palms[Stowing.hand(for: $0)])) }
+            }
         }
         /// How many of its stones, its poles, its twigs and its cords are to be seen by themselves, and whether all of it is there in one.
         var parts: (stones: Int, poles: Int, twigs: Int, cords: Int, isWhole: Bool) {
@@ -85,7 +91,7 @@ import Testing
         #expect(stand.things.lying == RackRules.room)
     }
 
-    /// **By hand it comes one after the other,** and each of them is either there, or on its way.
+    /// **By hand it comes one after the other,** and each of them is either there, or on its way, or in the hand that brings it. Each of them goes that way once.
     @Test(arguments: [true, false], [true, false]) func oneAfterTheOther(isIn: Bool, isBehind: Bool) throws {
         let stand = try Stand(Self.few), load = Stock(wood: 4, stone: 3, meat: 3, root: 2), at = stand.rack.spot(0, isBehind ? -1 : 1), before = stand.rack.holds
         stand.show()
@@ -94,7 +100,7 @@ import Testing
         guard case .stows(let stowing)? = errand.rack?.what else { return #expect(Bool(false), "they do nothing there") }
         #expect(stowing.isBehind == isBehind)
         stand.errand = errand
-        var wrong: [String] = [], flew = Stock.none
+        var wrong: [String] = [], flew = Stock.none, ways: [SCNNode: [Float]] = [:]
         while stand.errand != nil {
             let now = stand.now
             stand.show()
@@ -104,10 +110,20 @@ import Testing
                 flew[supply] = max(flew[supply], there.flying[supply])
                 let seen = there.lying[supply] + (isIn ? there.flying[supply] : 0), should = before[supply] + (isIn ? done[supply] : -done[supply])
                 if seen != should { wrong.append("\(supply) at \(now): \(seen) and not \(should)") }
+                // A picture later at the most.
+                let landed = stowing.done(at: now - Stowing.fall - 0.04)[supply]
+                if isIn, there.lying[supply] < before[supply] + landed { wrong.append("\(supply) at \(now): \(there.lying[supply]) lie there, and \(landed) more have been on their way for long enough") }
+            }
+            for flight in stand.flights { ways[flight.node, default: []].append(flight.away) }
+            for (i, hand) in stand.hands.enumerated() {
+                let holds = stowing.inHand(i, at: now).flatMap { stand.kit.handful($0.supply, $0.many) }, off = stand.node.map { simd_distance($0.simdConvertPosition(hand.simdPosition, from: stand.racks), stand.palms[i]) } ?? 1
+                if hand.geometry !== holds || off > 0.001 { wrong.append("hand \(i) at \(now): \(off) m from where it is") }
             }
         }
         #expect(wrong.isEmpty, "\(wrong.count): \(wrong.prefix(3))")
         #expect(Supply.allCases.allSatisfy { flew[$0] > 1 }, "\(flew)")
+        let all = ways.values.filter { $0.count > 2 }, astray = all.filter { ($0.last! > $0.first!) != isIn }
+        #expect(all.count > 8 && astray.isEmpty, "\(astray.count) of \(all.count) go the wrong way")
         for _ in 0..<12 { stand.show() }
         #expect(stand.things.lying == stand.rack.holds && stand.seen.count == 1 + 4 + Supply.allCases.filter { stand.rack.holds[$0] > 0 }.count)
     }

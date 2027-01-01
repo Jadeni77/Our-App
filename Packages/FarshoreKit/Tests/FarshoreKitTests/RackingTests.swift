@@ -120,6 +120,20 @@ import Testing
         }
     }
 
+    /// **What they have on their back is there until a hand has been there for it,** and not before, whichever way it goes. It is written down as soon as they are asked.
+    @Test(arguments: [true, false]) func theirBackIsNotEmptyAtOnce(isIn: Bool) throws {
+        let all = Stock(wood: 3, meat: 2), rack = Rack(id: UUID(), place: Rack.Place(x: 20, z: 30, yaw: 0), holds: all)
+        var errand = Errand.stowing(all, isIn: isIn, at: rack, from: SIMD2(20, 31.5))
+        guard case .stows(let stowing)? = errand.rack?.what else { return #expect(Bool(false), "they do nothing there") }
+        #expect(errand.missing == (isIn ? .none - all : all))
+        for time in stride(from: 0, through: stowing.seconds, by: 0.05) {
+            _ = errand.go(on: time / stowing.seconds)
+            for trip in stowing.trips where abs(time - trip.pack) > 0.01 {
+                #expect(errand.missing[trip.supply] == (time > trip.pack ? 0 : isIn ? -trip.many : trip.many), "\(trip.supply) at \(time)")
+            }
+        }
+    }
+
     /// From behind it each hand stays on its own side all the same, and goes as far toward the middle as it can: what it is there for lies on the other one.
     @Test func neitherArmCrossesTheOther() {
         for isBehind in [true, false] {
@@ -203,6 +217,30 @@ import Testing
             let apart = zip(looks.last!.joints.places, plain.looks.last!.joints.places).map { simd_distance($0, $1) }.max()!
             #expect(apart < 0.002 && somebody.person.hands?.isAtWork == false && somebody.person.isBusy == false, "\(name): \(apart) m afterwards")
         }
+    }
+
+    /// **Between two things they bring their hand back toward themselves,** as if each of them came from their back. It would go through what stands there already otherwise.
+    @Test(arguments: Person.Who.allCases) func theyComeBackForTheNextOne(_ who: Person.Who) throws {
+        let looks = try Handy(who).go(.putUp, seconds: Racking.seconds), own = Handy.rack.inverse
+        for hand in 0...1 {
+            func near(_ look: Handy.Look) -> Float { (own * SIMD4(look.palms[hand], 1)).z }
+            let steps = Racking.steps.filter { ($0.hand ?? hand) == hand }
+            for (one, next) in zip(steps, steps.dropFirst()) {
+                let there = max(near(try at(one.at, looks)), near(try at(next.at, looks))), back = looks.filter { $0.time > one.at && $0.time < next.at }.map(near).max() ?? 0
+                #expect(back > there + 0.02, "\(who), hand \(hand), from \(one.what) to \(next.what): \(back - there) m nearer")
+            }
+        }
+    }
+
+    /// **Their hand stays there for one more,** and for all of those: see `Stowing.and`. It would be back at the sack before they are in it.
+    @Test(arguments: Person.Who.allCases) func theirHandWaitsForOneMore(_ who: Person.Who) throws {
+        let somebody = try Handy(who), one = Stowing(Stock(meat: 1), isIn: false), all = try #require(one.and(Stock(meat: 4), at: 0.2)), act = Person.Act.stow(one), last = all.trips[0].to
+        somebody.person.perform(act)
+        for _ in 0..<300 where (somebody.looks.last?.time ?? -1) < 0.2 { somebody.step(aim: somebody.there(for: act).aim) }
+        somebody.person.goOn(with: all)
+        for _ in 0..<300 where (somebody.looks.last?.time ?? 9) < last { somebody.step() }
+        let off = off(1, all.palm(for: .meat), try #require(somebody.looks.last))
+        #expect(off < 0.04, "\(who): \(off) m")
     }
 
     /// They bend down for the stones, and not for what is as high as a table.

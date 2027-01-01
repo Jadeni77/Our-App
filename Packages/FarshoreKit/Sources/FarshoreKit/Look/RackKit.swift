@@ -64,7 +64,7 @@ final class RackKit {
     /// So many of them in a hand. Of anything but sticks that is one: the others come after it.
     func handful(_ supply: Supply, _ many: Int) -> SCNGeometry? { handfuls[supply].flatMap { all in many > 0 ? all[min(many, all.count) - 1] : nil } }
 
-    /// So many of them as they lie there, as a shape of its own: see `SCNGeometry.toItself`. `nil` for none.
+    /// So many of them as they lie there, or all that there is room for, as a shape of its own: see `SCNGeometry.toItself`. `nil` for none.
     func geometry(_ supply: Supply, _ count: Int) -> SCNGeometry? {
         guard count > 0, let pile = piles[supply] else { return nil }
         let count = min(count, pile.pieces.count)
@@ -76,7 +76,7 @@ final class RackKit {
         return geometry.toItself()
     }
 
-    /// The so many-eth of them by itself, and how it lies there.
+    /// The so many-eth of them by itself, and how it lies there. No two of them share a shape.
     func piece(_ supply: Supply, _ n: Int) -> (shape: SCNGeometry, lie: simd_float4x4)? { piles[supply].flatMap { $0.pieces.indices.contains(n) ? $0.pieces[n] : nil } }
 
     // MARK: - What it is made of

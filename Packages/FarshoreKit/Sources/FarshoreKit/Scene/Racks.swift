@@ -225,7 +225,7 @@ final class Racks: SCNNode, Grounded {
         }
         one.flights.removeAll { $0.gone >= Stowing.fall }
         for supply in Supply.allCases {
-            let wanted = min(max(one.rack.holds[supply], 0), RackRules.room[supply])
+            let wanted = max(one.rack.holds[supply], 0)
             if let palm = palms[supply] {
                 var coming = one.flights.filter { $0.supply == supply && $0.isIn }.count
                 while one.lying[supply] + coming < wanted {
@@ -249,7 +249,7 @@ final class Racks: SCNNode, Grounded {
 
     private func fly(_ supply: Supply, _ n: Int, from palm: SIMD3<Float>, isIn: Bool, _ one: Standing) {
         guard let piece = kit?.piece(supply, n) else { return }
-        let node = SCNNode(geometry: piece.shape.toItself())
+        let node = SCNNode(geometry: piece.shape)
         one.node.addChildNode(node)
         one.flights.append(Flight(supply: supply, node: node, lie: piece.lie, palm: palm, isIn: isIn))
     }
