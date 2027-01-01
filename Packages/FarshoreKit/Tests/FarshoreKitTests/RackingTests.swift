@@ -27,6 +27,9 @@ import Testing
             let middle = turned.act((pole.from + pole.to) / 2), other = RackKit.poles.map { simd_distance(($0.from + $0.to) / 2, middle) }
             #expect(Racking.behind(.pole(n)) == .pole(other.indices.min { other[$0] < other[$1] }!))
         }
+        // And each handful of the twigs is as far out on the one side as that of the other one is on the other.
+        func x(_ piece: Racking.Piece) -> Float? { Racking.steps.first { $0.what == piece }?.palm.x }
+        for n in 0..<Racking.handfuls { #expect(x(Racking.behind(.twigs(n))) == x(.twigs(n)).map { -$0 }) }
     }
 
     /// Nothing lies on something that is not there yet: the poles stand on their stones, the one at the top lies on the legs, and the twigs lie on the two in the middle.
@@ -97,6 +100,7 @@ import Testing
         #expect(one.and(Stock(meat: 2), at: -.infinity) == three && one.and(Stock(meat: 1), at: from) == two)
         #expect(one.and(Stock(meat: 1), at: from + Stowing.apart) == nil && one.and(Stock(root: 1), at: 0) == nil)
         #expect(Stowing(Stock(meat: 1), isIn: true).and(Stock(meat: 1), at: 0) == nil)
+        #expect(Stowing(Stock(meat: 1), isIn: false, isBehind: true).and(Stock(meat: 2), at: 0) == Stowing(Stock(meat: 3), isIn: false, isBehind: true), "who stands behind it stays there")
         // What has left the rack by then has left it in both of them.
         let more = try #require(Stowing(Stock(stone: 2), isIn: false).and(Stock(stone: 3), at: from + 0.02))
         for now in stride(from: 0, through: from + 0.02, by: 0.01) { #expect(more.done(at: now) == Stowing(Stock(stone: 2), isIn: false).done(at: now)) }
@@ -116,12 +120,14 @@ import Testing
         }
     }
 
-    /// From behind it each hand stays on its own side all the same.
+    /// From behind it each hand stays on its own side all the same, and goes as far toward the middle as it can: what it is there for lies on the other one.
     @Test func neitherArmCrossesTheOther() {
         for isBehind in [true, false] {
             let stowing = Stowing(Self.loads[1], isIn: true, isBehind: isBehind)
             #expect(Supply.allCases.allSatisfy { (stowing.palm(for: $0).x > 0.05) == ($0 == .wood) })
         }
+        let (front, behind) = (Stowing(Self.loads[1], isIn: true), Stowing(Self.loads[1], isIn: true, isBehind: true))
+        #expect([Supply.wood, .meat, .root].allSatisfy { abs(behind.palm(for: $0).x) < abs(front.palm(for: $0).x) - 0.05 })
         #expect(Racking.steps.allSatisfy { ($0.palm.x > 0) == ($0.hand != 1) })
     }
 
