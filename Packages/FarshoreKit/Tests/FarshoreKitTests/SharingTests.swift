@@ -599,6 +599,23 @@ struct SharingTests {
         #expect(guest.sharing.share?.isOn == true)
     }
 
+    /// They have left, and have not heard that it has worked. The link leads to where they are then, and all the same they are not on that island any more. They can come in again.
+    @Test func whoeverIsOutWithoutKnowingItCanComeBackIn() async throws {
+        let server = PretendServer(), host = try Handset("Mei", server), guest = try Handset("Jade", server)
+        try host.build(5)
+        let before = try await bring(guest, to: host), link = try #require(host.sharing.share?.link)
+        guest.weather.turn { call, when in (call == .me || call == .news) && when == .before || call == .close && when == .after ? .offline : nil }
+        await guest.sharing.end()
+        #expect(guest.sharing.share?.isOn == true && guest.sharing.problem == .trouble(.offline))
+        guest.weather.turn(nil)
+        await guest.sharing.look(at: link)
+        #expect(guest.sharing.problem == nil && guest.sharing.invitation?.isIn == false)
+        let back = await guest.sharing.join()
+        #expect(back?.id == before.id && back?.share?.isOn == true)
+        await guest.sharing.look(at: link)
+        #expect(guest.sharing.problem == .alreadyThere)
+    }
+
     /// Whoever keeps it has cleared it out of their iCloud. They still have it here, and can share it again.
     @Test func itCanBeSharedAgain() async throws {
         let (host, guest) = try await both(), first = try #require(host.sharing.share?.link)

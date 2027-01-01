@@ -179,6 +179,18 @@ struct ExchangeTests {
         #expect(one.island.prints == two.island.prints && one.island.prints == [Self.log(2, x: isFirstLater ? 2 : 3, moved: 50).print])
     }
 
+    /// The island is going to be shared somewhere else, and a round that was still under way has written down once more what it saw where it was before. Nothing is known by that.
+    @Test func whatWasSeenElsewhereIsNotKnown() async throws {
+        let one = try End("Mei", PretendServer())
+        one.island.set(Self.fire(1))
+        try await one.round()
+        #expect(try await !one.exchange.isOwing())
+        let elsewhere = PretendServer(), next = Exchange(with: PretendCloud(server: elsewhere, name: "_Mei"), at: .new(for: "farshore"), worldID: Self.world, island: one.island, notes: one.notes)
+        #expect(try await next.isOwing())
+        try await next.round(Self.here())
+        #expect(elsewhere.with { $0.kept[Self.ids[1].uuidString] != nil })
+    }
+
     /// It does not remember how far somebody has read. Everything is read again, and that does no harm. Whatever is not there is sent again, even if it once was there.
     @Test(arguments: [false, true]) func whatIsForgottenIsReadFromTheBeginning(isEmptied: Bool) async throws {
         let server = PretendServer(page: 2), (one, two) = (try End("Mei", server), try End("Jade", server))
