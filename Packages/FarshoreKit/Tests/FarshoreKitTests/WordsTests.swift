@@ -99,6 +99,12 @@ struct WordsTests {
         }
     }
 
+    /// If something has to be done before an island goes on being kept the same, that is what is said. Everything else comes right by itself.
+    @Test(arguments: [(CloudTrouble, Bool)]([(.noAccount, true), (.otherAccount, true), (.full, true), (.offline, false), (.busy(3), false), (.gone, false), (.other("?"), false)]))
+    func whatOnlyTheyCanDoIsSaid(_ trouble: CloudTrouble, isTheirs: Bool) {
+        for isHost in [true, false] { #expect(trouble.waiting(isHost: isHost) == (isTheirs ? trouble.line(isHost: isHost) : "farshore.share.waiting")) }
+    }
+
     /// **Somebody's name goes into the sentence, and not into what that is looked up by.** What would be there then is "farshore.share.from Mei".
     @Test func aNameIsPartOfTheSentence() throws {
         func somebody(_ name: String, isHere: Bool, minutes: Double) -> SharedRecord.Member { .init(author: name, name: name, isHost: false, isHere: isHere, seenAt: now - minutes * 60) }

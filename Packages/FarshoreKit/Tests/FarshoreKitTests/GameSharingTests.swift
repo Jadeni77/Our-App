@@ -33,13 +33,13 @@ struct GameSharingTests {
         private let renderer = SCNRenderer(device: nil, options: nil)
         private var time = 100.0
         private let defaults: UserDefaults
-        init(_ server: PretendServer) throws {
+        init(_ server: PretendServer, pace: Double = 0.005) throws {
             islands = Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent())
             defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
             var settings = Settings()
             settings.who = .woman
             settings.save(to: defaults)
-            game = Game(islands: islands, account: PretendAccount(server: server, name: "_Jade"), defaults: defaults, pace: 0.005)
+            game = Game(islands: islands, account: PretendAccount(server: server, name: "_Jade"), defaults: defaults, pace: pace)
             game.sharing.name = "Jade"
         }
         /// The same phone another day.
@@ -77,20 +77,23 @@ struct GameSharingTests {
         #expect(camp.count == 1)
         game.turn(to: .sharing)
         await game.sharing.look(at: host.link)
-        await game.join()
-        #expect(own == nil, "the other one is still there")
+        let way = Task { await game.join() }
+        #expect(await eventually { game.phase == .loading })
+        #expect(own == nil, "the other one is still there while this one is being built")
+        await way.value
         #expect(game.phase == .loading && game.pages.isEmpty && !game.isDark)
         await guest.go(0.5)
         #expect(game.phase == .title && game.sharing.share?.host == "Mei")
         #expect(guest.fires == [230, 236])
+        #expect(await eventually { game.sharing.others.map(\.name) == ["Mei"] })
         weak var other = game.engine
         await game.go(to: guest.islands.first)
         #expect(other == nil)
         await guest.go(0.5)
-        #expect(game.phase == .title && guest.fires == camp && game.sharing.island.isFirst)
+        #expect(game.phase == .title && guest.fires == camp && game.sharing.island.isFirst && game.sharing.others.isEmpty)
     }
 
-    /// The last pictures of an island are still on their way when the next one is being built.
+    /// The last pictures of an island are still on their way when the next one is being built, and something that was on its way to it has just got there.
     @Test func whatTheLastIslandHasToSayIsOver() async throws {
         let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game
         await guest.open()
@@ -99,6 +102,8 @@ struct GameSharingTests {
         let there = try #require(await game.sharing.join())
         await game.go(to: there)
         #expect(game.phase == .loading)
+        let fire = SharedRecord.Placement(kind: "campfire", x: 232, z: 262, yaw: 0, createdAt: Date(), updatedAt: Date())
+        try own.hear([SharedRecord(id: UUID(), worldID: FarshoreWorld.derivedID(islandAsset: Self.asset), content: .placement(fire))])
         await guest.go(0.5, own)
         #expect(game.phase == .loading, "there is nothing to be seen of this one yet")
     }
@@ -148,9 +153,9 @@ struct GameSharingTests {
         #expect(game.pages == [.sharing] && game.sharing.problem == .alreadyThere)
     }
 
-    /// What somebody builds is there for the other one a moment later, and the other way round. Nobody has to stop playing for it.
-    @Test func whatIsBuiltWhilePlayingIsThereForBoth() async throws {
-        let host = try await Host(fires: [240, 254]), guest = try Guest(host.server), game = guest.game
+    /// Somebody plays on the island of somebody else, and the other one knows that. There are two fires, and they put one of them out.
+    private func playing(pace: Double = 0.005) async throws -> (host: Host, guest: Guest) {
+        let host = try await Host(fires: [240, 254]), guest = try Guest(host.server, pace: pace), game = guest.game
         await guest.open()
         await game.sharing.look(at: host.link)
         await game.join()
@@ -163,6 +168,12 @@ struct GameSharingTests {
         await guest.go(0.2)
         engine.ask(.putOut(fire.id))
         await guest.go(0.2)
+        return (host, guest)
+    }
+
+    /// What somebody does is there for the other one a moment later, and the other way round. Nobody has to stop playing for it.
+    @Test func whatIsBuiltWhilePlayingIsThereForBoth() async throws {
+        let (host, guest) = try await playing(), game = guest.game
         #expect(await eventually { (try? host.fires()) == [240] })
         _ = try WorldStore(context: ModelContext(host.stored.container)).place(kind: .campfire, x: 226, z: 262, worldID: host.stored.worldID, now: Date())
         host.sharing.noticeChange()
@@ -176,6 +187,13 @@ struct GameSharingTests {
         #expect(await eventually { host.sharing.others.first?.isHere == false })
     }
 
+    /// It goes there soon after that, and does not wait until it is time to ask again what is new: that is every nine seconds here, as the other one is not playing.
+    @Test func whatIsBuiltGoesThereSoon() async throws {
+        let (host, guest) = try await playing(pace: 0.2)
+        #expect(await eventually { (try? host.fires()) == [240] })
+        #expect(guest.game.phase == .playing)
+    }
+
     /// The link is opened in some messenger, whatever the game is doing just then. It is answered on the title.
     @Test func anInvitationIsWaitingForThemOnTheTitle() async throws {
         let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game
@@ -184,8 +202,9 @@ struct GameSharingTests {
         game.invited(invitation)
         await guest.open()
         #expect(game.phase == .title && game.pages == [.sharing] && game.sharing.invitation != nil)
-        // They would rather go on with their own.
+        // They would rather go on with their own, and are not asked again.
         await guest.play()
+        try await Task.sleep(for: .milliseconds(50))
         #expect(game.phase == .playing && game.sharing.invitation == nil)
         game.invited(invitation)
         #expect(await eventually { game.phase == .title && !game.isDark })
