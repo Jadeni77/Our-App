@@ -10,6 +10,9 @@
 # registers that too. It can never be deleted again, so this asks before it does.
 # ICLOUD=yes or ICLOUD=no is an answer. Without one, and with nobody there to
 # ask, the game is installed without sharing.
+#
+# An iPhone that is new to the developer account has to be put there first. That
+# takes one of its 100 places a year, so it is only done with NEWPHONE=yes.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/farshore-copy.sh
@@ -36,8 +39,9 @@ if [ -z "${ICLOUD:-}" ]; then
     case "$ANSWER" in [yY]*) ICLOUD=yes ;; esac
   fi
 fi
-WITHOUT=()
-[ "$ICLOUD" = yes ] || WITHOUT=(FARSHORE_CLOUD= CODE_SIGN_ENTITLEMENTS=)
+HOW=()
+[ "$ICLOUD" = yes ] || HOW+=(FARSHORE_CLOUD= CODE_SIGN_ENTITLEMENTS=)
+[ "${NEWPHONE:-}" != yes ] || HOW+=(-allowProvisioningDeviceRegistration)
 
 echo "Building…"
 copy_game
@@ -49,9 +53,13 @@ rm -rf "$APP"
 # that several times slower than the game anyone would judge.
 xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore -configuration Release \
   -destination "platform=iOS,id=$UDID" -allowProvisioningUpdates \
-  -derivedDataPath "$BUILD" -quiet ${WITHOUT[@]+"${WITHOUT[@]}"} >"$LOG" 2>&1 \
+  -derivedDataPath "$BUILD" -quiet ${HOW[@]+"${HOW[@]}"} >"$LOG" 2>&1 \
   || {
     echo "Build failed:"; errors_in "$LOG"
+    if grep -qE "registered in your developer account|include the currently selected device" "$LOG"; then
+      echo "This iPhone is not in your developer account yet. To put it there: NEWPHONE=yes ./scripts/farshore-on-phone.sh"
+      exit 1
+    fi
     [ "$ICLOUD" = yes ] && echo "If that is about iCloud: open Farshore/Farshore.xcodeproj, choose $AREA under Signing & Capabilities, and try again. ICLOUD=no installs the game without sharing."
     exit 1
   }
