@@ -5,6 +5,11 @@
 #
 # The phone has to be plugged in, unlocked, and trusting this Mac. The first
 # run registers com.jadeni77.Farshore with the developer team by itself.
+#
+# Sharing an island needs a storage area in iCloud, and the first build with it
+# registers that too. It can never be deleted again, so this asks before it does.
+# ICLOUD=yes or ICLOUD=no is an answer. Without one, and with nobody there to
+# ask, the game is installed without sharing.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . scripts/farshore-copy.sh
@@ -18,6 +23,22 @@ UDID=$(xcrun xctrace list devices 2>/dev/null \
   | grep -oE '\(00[0-9A-F]{6}-[0-9A-F]{16}\)' | head -1 | tr -d '()' || true)
 [ -n "${UDID:-}" ] || { echo "No iPhone found. Plug it in, unlock it, and trust this Mac."; exit 1; }
 
+AREA="iCloud.$BUNDLE"
+AGREED="$HOME/Library/Caches/farshore-build/icloud-agreed"
+if [ -z "${ICLOUD:-}" ]; then
+  ICLOUD=no
+  if [ -e "$AGREED" ]; then
+    ICLOUD=yes
+  elif [ -t 0 ]; then
+    echo "To share an island, the game needs the iCloud storage area $AREA in your Apple developer account."
+    echo "This build would create it, and it can never be deleted again."
+    read -r -p "Create it? If not, the game is installed all the same, but nobody can be invited. [y/n] " ANSWER
+    case "$ANSWER" in [yY]*) ICLOUD=yes ;; esac
+  fi
+fi
+WITHOUT=()
+[ "$ICLOUD" = yes ] || WITHOUT=(FARSHORE_CLOUD= CODE_SIGN_ENTITLEMENTS=)
+
 echo "Building…"
 copy_game
 # Put together anew every time. When only a picture or a word has changed, Xcode copies it
@@ -28,8 +49,13 @@ rm -rf "$APP"
 # that several times slower than the game anyone would judge.
 xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore -configuration Release \
   -destination "platform=iOS,id=$UDID" -allowProvisioningUpdates \
-  -derivedDataPath "$BUILD" -quiet >"$LOG" 2>&1 \
-  || { echo "Build failed:"; errors_in "$LOG"; exit 1; }
+  -derivedDataPath "$BUILD" -quiet ${WITHOUT[@]+"${WITHOUT[@]}"} >"$LOG" 2>&1 \
+  || {
+    echo "Build failed:"; errors_in "$LOG"
+    [ "$ICLOUD" = yes ] && echo "If that is about iCloud: open Farshore/Farshore.xcodeproj, choose $AREA under Signing & Capabilities, and try again. ICLOUD=no installs the game without sharing."
+    exit 1
+  }
+if [ "$ICLOUD" = yes ]; then touch "$AGREED"; else echo "This build cannot share an island."; fi
 
 xcrun devicectl device install app --device "$UDID" "$APP" >/dev/null
 echo "Installed."
