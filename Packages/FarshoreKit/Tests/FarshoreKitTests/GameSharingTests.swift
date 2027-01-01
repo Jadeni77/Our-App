@@ -1,6 +1,7 @@
 import Foundation
 import SceneKit
 import SwiftData
+import SwiftUI
 import Testing
 import UIKit
 @testable import FarshoreKit
@@ -269,5 +270,36 @@ struct GameSharingTests {
         #expect(await eventually { host.sharing.others.first?.isHere == false })
         center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         #expect(await eventually { host.sharing.others.first?.isHere == true })
+    }
+
+    /// **Whoever rubs out their name on the page and writes no other one has it again,** and that is what the others read. This is the line itself, with somebody at its keys.
+    @Test func theirNameComesBack() async throws {
+        let guest = try Guest(PretendServer()), sharing = guest.game.sharing, window = UIWindow(frame: CGRect(x: 0, y: 0, width: 844, height: 390))
+        sharing.open(try StoredIsland(at: guest.islands.first.store, asset: Self.asset))
+        window.rootViewController = UIHostingController(rootView: SharingList(game: guest.game))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        func line(in view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap(line).first }
+        let line = try #require(line(in: window))
+        /// The key that takes a letter away. There is no app here that would pass it on to whoever wants to know.
+        func rubOut() {
+            line.deleteBackward()
+            for target in line.allTargets { for action in line.actions(forTarget: target, forControlEvent: .editingChanged) ?? [] { (target as AnyObject).perform(Selector(action), with: line) } }
+        }
+        try #require(line.becomeFirstResponder())
+        try #require(await eventually { sharing.isNaming }, "nobody hears that they are at it")
+        for left in ["Jad", "Ja", "J", ""] {
+            rubOut()
+            try #require(await eventually { sharing.name == left })
+        }
+        line.resignFirstResponder()
+        #expect(await eventually { sharing.name == "Jade" && line.text == "Jade" }, "they are called \(sharing.name)")
+        // And if the page is closed meanwhile.
+        line.becomeFirstResponder()
+        try #require(await eventually { sharing.isNaming })
+        for _ in 0..<4 { rubOut() }
+        try #require(await eventually { sharing.name.isEmpty })
+        window.rootViewController = nil
+        #expect(await eventually { sharing.name == "Jade" }, "they are called \(sharing.name)")
     }
 }

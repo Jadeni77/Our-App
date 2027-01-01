@@ -399,27 +399,39 @@ struct SharingTests {
         #expect(await soon { host.sharing.others.first?.name == "Jade the 2nd" })
     }
 
-    /// **Nobody is called nothing.** Whoever empties the line to write another name is called what they were until there is one, and if they write none that is in it again.
+    /// **Nobody is called nothing,** nor by the last letter that is left of a name while they rub it out. Whoever empties the line to write another one is called what they were
+    /// when they came to it until there is one, and if they write none that is in it again.
     @Test func nobodyIsCalledNothing() async throws {
         let (host, _) = try await quiet(), server = host.account.server
         for blank in ["", "  "] {
-            host.sharing.name = blank
+            host.sharing.isNaming = true
+            for left in ["Me", "M", blank] { host.sharing.name = left }
             host.sharing.isHere.toggle()
             #expect(await soon { has(#""isHere":\#(host.sharing.isHere)"#, server) })
             #expect(has(#""name":"Mei""#, server) && host.sharing.keeper == "Mei" && host.sharing.name == blank)
+            host.sharing.isNaming = false
+            #expect(host.sharing.name == "Mei")
         }
-        host.sharing.finishNaming()
-        #expect(host.sharing.name == "Mei")
-        // Also when the game is opened again. What is there from an earlier version can have blanks round it.
-        host.sharing.name = ""
+        // Also when the game is opened again in the middle of it. What is there from an earlier version can have blanks round it.
         for stored in [nil, "  Mei "] {
+            host.sharing.isNaming = true
+            for left in ["M", ""] { host.sharing.name = left }
             if let stored { host.defaults.set(stored, forKey: "farshore.name") }
             try host.reopen()
             #expect(host.sharing.name == "Mei" && host.sharing.keeper == "Mei")
         }
         // What they write is left as it is while they write it.
+        host.sharing.isNaming = true
         host.sharing.name = " Mei Mei "
         #expect(host.sharing.name == " Mei Mei " && host.sharing.keeper == "Mei Mei")
+        host.sharing.isNaming = false
+        #expect(host.sharing.name == "Mei Mei")
+        // Whoever has never had a name has none afterwards.
+        let other = try Handset("", server)
+        other.sharing.isNaming = true
+        for left in ["J", ""] { other.sharing.name = left }
+        other.sharing.isNaming = false
+        #expect(other.sharing.name.isEmpty && other.sharing.keeper.isEmpty)
     }
 
     /// Who is known to be on it is known at once the next time, also without a connection.

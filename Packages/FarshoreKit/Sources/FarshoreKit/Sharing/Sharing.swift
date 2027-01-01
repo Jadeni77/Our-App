@@ -71,18 +71,22 @@ final class Sharing {
     /// What they want to be called, as they write it.
     var name: String {
         didSet {
-            let new = Self.trimmed(name)
-            guard !new.isEmpty, new != called else { return }
+            let written = Self.trimmed(name), new = written.isEmpty ? before : written
+            guard new != called else { return }
             called = new
             defaults.set(new, forKey: Self.nameKey)
             hurry(in: rhythm.soon)
         }
     }
-    /// And what the others call them. Whoever has emptied the line to write another name has this one until there is another.
+    /// Whether they are at the line in which they write it.
+    @ObservationIgnored var isNaming = false {
+        didSet { if isNaming { before = called } else { name = called } }
+    }
+    /// What the others call them.
     private var called: String
+    /// And what that was when they came to the line. **Whoever has emptied that is called what they were:** on the way there each letter that was left of their name was one.
+    @ObservationIgnored private var before: String
     private static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// They are done with it. If they have left it empty they are called what they were.
-    func finishNaming() { name = called }
     /// Whether they are walking about on it.
     @ObservationIgnored var isHere = false {
         didSet { if isHere != oldValue { hurry(in: 0) } }
@@ -113,7 +117,7 @@ final class Sharing {
         (self.kept, self.account, self.defaults, self.asset, self.rhythm) = (kept, account, defaults, asset, rhythm)
         (islands, island) = (kept.all(), kept.named(defaults.string(forKey: Self.islandKey)))
         let name = Self.trimmed(defaults.string(forKey: Self.nameKey) ?? "")
-        (self.name, called) = (name, name)
+        (self.name, called, before) = (name, name, name)
     }
 
     // MARK: - Where they are
