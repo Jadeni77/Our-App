@@ -138,8 +138,8 @@ final class Logs: SCNNode, Grounded {
         (theirs, source, goal, speed) = ((log, node), built, nil, .zero)
     }
 
-    /// None is on its way from somebody's shoulder to anywhere.
-    var isAtRest: Bool { goal == nil && falling == nil }
+    /// None is in the air. As long as somebody is still putting one somewhere they have something to do.
+    var isAtRest: Bool { falling == nil }
 
     /// Somebody else has put the one that they have there, or into that shelter: that is where it is if they do not get anywhere with it.
     func belongs(at place: FelledTree.Log) {

@@ -426,10 +426,13 @@ struct ExchangeTests {
         try await one.round(65, isHere: false)
         try await two.round(70)
         #expect(await two.exchange.others == [.init(author: "_Mei", name: "Mei", isHost: true, isHere: false, seenAt: Self.now + 65)])
-        // The clock is set back by an hour. What she says now is still what she has said last.
-        try await one.round(-3_600)
-        try await two.round(80)
-        #expect(await two.exchange.others.map(\.isHere) == [true])
+        // The clock is set back by an hour, and from then on that is what she goes by.
+        for (later, isHere) in [(-3_600.0, false), (-3_590, true), (-3_525, true)] {
+            try await one.round(later, isHere: isHere)
+            try await two.round(80)
+            let seen = await two.exchange.others
+            #expect(seen.map(\.seenAt) == [Self.now + later] && seen.map(\.isHere) == [isHere])
+        }
         // It is known the next time, before anybody has asked iCloud.
         two.reopen()
         #expect(await two.exchange.others.map(\.name) == ["Mei"])

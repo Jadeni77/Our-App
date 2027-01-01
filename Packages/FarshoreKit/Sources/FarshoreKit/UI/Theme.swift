@@ -165,15 +165,25 @@ private struct MenuPress: ButtonStyle {
 
 /// A button that stands on its own: an outline, filled by the press.
 struct OutlinePress: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.lettering(17, .medium, relativeTo: .body))
-            .tracking(1.5)
-            .foregroundStyle(configuration.isPressed ? Theme.ink : Theme.bone)
-            .padding(.horizontal, 30)
-            .frame(minWidth: 128, minHeight: Theme.touch)
-            .background(configuration.isPressed ? Theme.bone : .black.opacity(0.22), in: Capsule())
-            .overlay(Capsule().strokeBorder(Theme.bone.opacity(0.6), lineWidth: 1))
-            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    func makeBody(configuration: Configuration) -> some View { Outline(button: configuration) }
+
+    /// A view of its own, because only a view hears whether the button can be pressed at the moment.
+    private struct Outline: View {
+        let button: Configuration
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            button.label
+                .font(.lettering(17, .medium, relativeTo: .body))
+                .tracking(1.5)
+                .foregroundStyle(button.isPressed ? Theme.ink : Theme.bone)
+                .padding(.horizontal, 30)
+                .frame(minWidth: 128, minHeight: Theme.touch)
+                .background(button.isPressed ? Theme.bone : .black.opacity(0.22), in: Capsule())
+                .overlay(Capsule().strokeBorder(Theme.bone.opacity(0.6), lineWidth: 1))
+                .opacity(isEnabled ? 1 : 0.4)
+                .animation(.easeOut(duration: 0.15), value: button.isPressed)
+                .animation(.easeOut(duration: 0.15), value: isEnabled)
+        }
     }
 }

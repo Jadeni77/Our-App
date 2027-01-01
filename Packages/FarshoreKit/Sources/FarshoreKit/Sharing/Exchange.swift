@@ -176,15 +176,13 @@ actor Exchange {
         }
     }
 
-    /// Whoever has this phone. As long as nothing else is different it is enough to say that once in a while.
+    /// Whoever has this phone. As long as nothing else is different it is enough to say that once in a while, and after the clock was set back at once.
     private func member(_ me: String, _ presence: Presence) -> SharedRecord {
         var member = SharedRecord.Member(author: me, name: String(presence.name.prefix(SharedRecord.Member.longestName)), isHost: presence.isHost, isHere: presence.isHere, seenAt: presence.at,
                                          hasLeft: presence.hasLeft)
-        if let last = notes.members[me], presence.at < last.seenAt + Self.again {
-            let now = member.seenAt
+        if let last = notes.members[me], abs(presence.at.timeIntervalSince(last.seenAt)) < Self.again {
             member.seenAt = last.seenAt
-            // By a clock that was set back they would never be there again.
-            if member != last { member.seenAt = max(now, last.seenAt + 0.001) }
+            if member != last { member.seenAt = presence.at }
         }
         return SharedRecord(id: SharedRecord.Member.id(me, worldID: worldID), worldID: worldID, content: .member(member))
     }
