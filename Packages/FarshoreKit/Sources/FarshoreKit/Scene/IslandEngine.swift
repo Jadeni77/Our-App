@@ -1527,9 +1527,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             placementNodes.settle()
             shelves.forget()
         }
-        // No tree comes down on what is theirs. A shelter is too big to be one spot.
-        let theirs = fires.map { SIMD2($0.x, $0.z) } + (driver.belongings.dropped.map { [SIMD2($0.x, $0.z)] } ?? [])
-            + shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) } } + racks.flatMap { rack in [0.45, -0.45].map { rack.spot($0, 0) } }
+        // No tree comes down on what is theirs. A shelter is too big to be one spot, and so is a rack.
+        var theirs: [SIMD2<Double>] = fires.map { SIMD2($0.x, $0.z) }
+        if let dropped = driver.belongings.dropped { theirs.append(SIMD2(dropped.x, dropped.z)) }
+        for x in [0.6, -0.6] { theirs += shelters.map { $0.spot(x, -0.6) } }
+        for x in [0.45, -0.45] { theirs += racks.map { $0.spot(x, 0) } }
         let events = woodcutting.step(player, looking: look.heading, dt: dt, eye: camera.simdWorldPosition, sky: atmosphere.state, sparing: theirs, rather: yields + crops.map(\.spot), among: &obstacles) { tree in
             written("a tree that was cut down") { try $0.fell(tree, worldID: $1, now: now) }
         }
