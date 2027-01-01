@@ -40,6 +40,8 @@ final class Person {
         case fall
         /// Getting down in front of a shelter, and staying there until they lie in it. And getting up there again.
         case bed, wake
+        /// Setting up a trap, and taking one apart.
+        case set, fold
         /// Putting up a rack, and taking it apart. And putting things into one, or taking them out of it. All of that they do on their feet.
         case putUp, takeApart, stow(Stowing)
 
@@ -255,6 +257,7 @@ final class Person {
         case .stone: 0.4
         case .eat, .gather: 0.9
         case .lay, .clear: Laying.seconds
+        case .set, .fold: Trapping.seconds
         case .make: Making.seconds
         case .pull: Pulling.rises
         case .plant: Planting.seconds

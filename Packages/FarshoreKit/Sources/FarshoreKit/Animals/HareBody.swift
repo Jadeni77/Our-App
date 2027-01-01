@@ -89,6 +89,7 @@ final class HareBody {
         case .flees: return 5
         case .falls: return 6
         case .isGone: return 7
+        case .isCaught: return 4
         }
     }
 
@@ -118,7 +119,7 @@ final class HareBody {
         case .sits, .isGone: return (model.crouch.pose(at: 0), Self.settling)
         case .nibbles: return (model.nibble.pose(at: clock), 0.35)
         case .listens: return (model.listen.pose(at: clock), 0.35)
-        case .lies: return (model.lie.pose(at: clock), 0.30)
+        case .lies, .isCaught: return (model.lie.pose(at: clock), 0.30)
         case .falls(let long): return (model.fall.pose(at: long), 0.10)
         case .hops, .flees:
             // The faster it is, the longer are its leaps. And as it turns on the spot it hops round.

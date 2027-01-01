@@ -10,7 +10,7 @@ protocol SharedRow: PersistentModel {
 
 extension PlacementKind {
     /// Those that belong to both of them.
-    static let shared: [PlacementKind] = [.campfire, .felled, .log, .shelter, .built, .rack]
+    static let shared: [PlacementKind] = [.campfire, .felled, .log, .shelter, .built, .rack, .trap, .sprung]
 }
 
 extension SharedRecord {

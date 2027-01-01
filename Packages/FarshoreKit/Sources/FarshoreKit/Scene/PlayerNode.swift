@@ -140,7 +140,7 @@ public final class PlayerNode: SCNNode {
     private static let shallow = 0.3
 
     /// The deer that they have their hands on.
-    var prey: Int? { errands.first.flatMap { $0.isReached || $0.isBegun && person?.hands == nil ? $0.prey : nil } }
+    var prey: Kill? { errands.first.flatMap { $0.isReached || $0.isBegun && person?.hands == nil ? $0.prey : nil } }
     /// It is not there any more, or stays there after all.
     func leavePrey() { errands.removeAll { $0.prey != nil } }
 
@@ -465,6 +465,10 @@ public final class PlayerNode: SCNNode {
             let lie = person.node.simdWorldTransform.inverse * Racks.lie(of: rack.view, level: RackRules.level(of: rack.rack.place, on: terrain))
             return Hands.Aim(at: simd_make_float3(lie.columns.3), lie: lie)
         }
+        if let trap = errand.trap, trap.what != .empties {
+            let lie = person.node.simdWorldTransform.inverse * Traps.lie(of: trap.trap, on: terrain)
+            return Hands.Aim(at: simd_make_float3(lie.columns.3), lie: lie, isGoing: trap.what == .folds)
+        }
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
         if let spear = errand.fetches {
             var aim = spear.aim(for: person.node)
@@ -620,7 +624,12 @@ public final class PlayerNode: SCNNode {
         let turned = max(simd_dot(isAtIt ? look : way / away, sight), 0), ahead = log == nil ? turned : simd_smoothstep(0.85, 0.99, turned)
         guard !hasGot(to: isLast ? away - 0.05 : away, ahead, dt) else {
             // Not from anywhere: they would put it next to where it goes. To bed they can go from there. Nobody sees how they get in.
-            if away > Self.near, errands[0].bed == nil { errands.removeFirst(); return .zero }
+            if away > Self.near, errands[0].bed == nil {
+                // A hare they can take out from any side.
+                guard errands[0].trap?.what == .empties else { errands.removeFirst(); return .zero }
+                errands[0].trap!.way = nil
+                return .zero
+            }
             if simd_dot(look, sight) > 0.995, simd_length(velocity) < 0.15 { begin(terrain) }
             return .zero
         }

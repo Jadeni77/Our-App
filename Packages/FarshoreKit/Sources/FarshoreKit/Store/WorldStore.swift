@@ -106,7 +106,7 @@ public final class WorldStore {
         return try context.fetch(descriptor)
     }
 
-    /// **One row per id: the one that counts** (`SharedRecord.counts`), which is the oldest of anything but a log.
+    /// **One row per id: the one that counts** (`SharedRecord.counts`), which is the oldest of anything but a log or a trap.
     ///
     /// What sync does to a placement that two devices wrote before either had
     /// heard of the other — the spawn fire, whose id is derived so that they
@@ -461,6 +461,46 @@ public final class WorldStore {
         let row = FarshoreTally(id: id, worldID: worldID, rackID: rack, kind: supply.rawValue)
         context.insert(row)
         return row
+    }
+
+    // MARK: - Traps
+
+    /// They have set one up there, and it has cost what one costs.
+    public func set(trapAt place: Trap.Place, worldID: UUID, now: Date) throws -> UUID {
+        try self.place(kind: .trap, x: place.x, z: place.z, yaw: place.yaw, worldID: worldID, for: TrapRules.price, now: now).id
+    }
+
+    /// All of them, oldest first.
+    public func traps(worldID: UUID) throws -> [Trap] {
+        Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.trap, .sprung])).map { row in
+            Trap(id: row.id, place: Trap.Place(x: row.x, z: row.z, yaw: row.yaw), since: row.updatedAt, isShut: row.placementKind == .sprung)
+        }
+    }
+
+    /// There has been a hare in that one since then. **Both phones write that down,** each by itself, and the same. If somebody was at it later than that nothing is written: they
+    /// have taken that hare out on the other phone, and that is not to be seen here yet.
+    public func shut(trap id: UUID, since: Date, worldID: UUID) throws {
+        let rows = try standing(id)
+        guard let row = Self.collapsingDuplicates(rows).first, row.placementKind == .trap, row.updatedAt < since else { return }
+        for row in rows { (row.kind, row.updatedAt) = (PlacementKind.sprung.rawValue, since) }
+        try commit()
+    }
+
+    /// They have taken it out. That much meat is theirs, and the trap is set again, in one and the same save.
+    ///
+    /// **Whoever sees one in there gets it.** The other one may have had it already, out of touch or a moment ago. Then both of them have the meat.
+    public func empty(trap id: UUID, for meat: Stock, worldID: UUID, now: Date) throws {
+        let rows = try standing(id), since = Self.next(after: rows.map(\.updatedAt), now)
+        for row in rows { (row.kind, row.updatedAt) = (PlacementKind.trap.rawValue, since) }
+        write(gathered: meat, worldID: worldID, now: now)
+        try commit()
+    }
+
+    /// - Returns: whether it is down. It is not if there is a hare in it, also if that has come from the other phone and nobody has seen it here yet.
+    public func takeDown(trap id: UUID, givingBack stock: Stock, worldID: UUID, now: Date) throws -> Bool {
+        guard let row = Self.collapsingDuplicates(try standing(id)).first, row.placementKind == .trap else { return false }
+        try remove(row, givingBack: stock, now: now)
+        return true
     }
 
     // MARK: - Tools

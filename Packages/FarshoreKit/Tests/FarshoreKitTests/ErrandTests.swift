@@ -430,7 +430,7 @@ struct ErrandTests {
         #expect((errand.stand != nil) == isOnTheWay)
         someone.player.see(to: errand)
         for _ in 0..<200 where someone.player.prey == nil { someone.go(Someone.frame) }
-        #expect(someone.player.prey == 7, "they never have their hands on it")
+        #expect(someone.player.prey == .deer(7), "they never have their hands on it")
         #expect(simd_distance(someone.place, trunk.middle) < 2, "\(someone.place)")
     }
 

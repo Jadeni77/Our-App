@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import FarshoreKit
 
@@ -32,7 +33,7 @@ struct LessonRulesTests {
     /// amount of walking about may use one up before it has been seen.
     @Test func walkingAboutTeachesNobodyAboutThirst() {
         let hours = Practice(walked: 9_999, ran: 9_999, turned: 9_999)
-        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack] {
+        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack, .trap] {
             #expect(!LessonRules.isLearned(card, by: hours))
             #expect(!LessonRules.newlyLearned(hours, learned: []).contains(card))
         }
@@ -77,6 +78,15 @@ struct LessonRulesTests {
         #expect(card(enough) == .rack && card(enough, learned: [.rack]) == nil)
         #expect(card(enough - .one(.stone)) == nil && card(enough, offer: .nothing) == nil && card(enough, offer: Offer(hold: .buildFire)) == nil)
         #expect(card(enough, offer: Offer(tap: .make(.axe), hold: .buildRack)) == .axe)
+    }
+
+    /// What a trap is good for is said at the first place where there can be one. What the body needs comes before that.
+    @Test func aTrapIsSpokenOfWhereThereCanBeOne() {
+        func card(_ offer: Offer, needs: SurvivalState = .rested, learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: needs, isFireLow: false, offer: offer, carried: TrapRules.price, learned: learned) }
+        let offer = Offer(tap: .buildTrap, hold: .buildFire)
+        #expect(card(offer) == .trap && card(offer, learned: [.trap]) == nil)
+        #expect(card(offer, needs: SurvivalState(warmth: 1, water: 0.1, food: 1)) == .water)
+        for other in [Offer(hold: .buildFire), Offer(hold: .takeTrapDown(UUID())), Offer(tap: .takeFromTrap(UUID()))] { #expect(card(other) == nil, "\(other)") }
     }
 
     /// With a log on their shoulder and no room for a shelter there is nothing to say about one.

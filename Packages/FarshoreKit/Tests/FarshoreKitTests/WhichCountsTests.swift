@@ -39,6 +39,9 @@ struct WhichCountsTests {
         ("both have moved it", thing("log", x: 5, moved: 20), thing("log", x: 6, made: 3, moved: 9)),
         ("it lies somewhere and then it is part of a shelter", thing("built", moved: 20), thing("log", moved: 9)),
         ("it was part of one and then it lies there", thing("log", moved: 20), thing("built", moved: 9)),
+        ("a hare has gone into it since", thing("sprung", moved: 20), thing("trap")),
+        ("somebody has taken that out since", thing("trap", moved: 30), thing("sprung", moved: 20)),
+        ("and another one has gone in", thing("sprung", moved: 40), thing("trap", moved: 30)),
         ("the ground is as it was dug last", ground(20), ground(9, 200)),
         ("at the same moment", ground(9, 200), ground(9, 3)),
         ("the plant that was planted last", plant(20), plant(9)),
@@ -68,7 +71,7 @@ struct WhichCountsTests {
         func moment() -> Date { now + Double(Int.random(in: 0...3, using: &dice)) }
         func place() -> Double { [0, -0.0, 1, 2].randomElement(using: &dice)! }
         switch kind {
-        case 0: return record(.placement(Placement(kind: ["campfire", "log", "built", "raft"].randomElement(using: &dice)!, x: place(), z: place(), yaw: place(), createdAt: moment(), updatedAt: moment(), deletedAt: Bool.random(using: &dice) ? moment() : nil)))
+        case 0: return record(.placement(Placement(kind: ["campfire", "log", "built", "trap", "sprung", "raft"].randomElement(using: &dice)!, x: place(), z: place(), yaw: place(), createdAt: moment(), updatedAt: moment(), deletedAt: Bool.random(using: &dice) ? moment() : nil)))
         case 1: return record(.ground(.init(x: 5, z: 7, points: Data((0..<32).map { _ in UInt8.random(in: 0...1, using: &dice) }), updatedAt: moment())))
         case 3: return record(.tally(.init(rack: Bool.random(using: &dice) ? world : id, kind: ["wood", "taro"].randomElement(using: &dice)!, put: Int.random(in: 0...3, using: &dice), took: Int.random(in: 0...3, using: &dice), writtenOff: Int.random(in: 0...1, using: &dice))))
         case 2: return record(.crop(.init(x: 5, z: 7, kind: ["sweetpotato", "taro"].randomElement(using: &dice)!, plantedAt: moment(), updatedAt: moment(), pulledAt: Bool.random(using: &dice) ? moment() : nil)))

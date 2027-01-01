@@ -17,7 +17,7 @@ struct SpearOnTheIslandTests: DrivesAnIsland {
             let grown = IslandThings.load(island.definition, from: .module), food = ForageField.points(in: island, clearOf: Obstacles(grown.map(\.obstacle)))
             terrain = island.levelled(at: food.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
             var solid = Obstacles(ForageField.cleared(grown, for: food).map(\.obstacle))
-            solid.built = [Obstacle(x: terrain.landing.x, z: terrain.landing.z, radius: FireKit.radius, top: 0.3)]
+            solid.built = [Obstacle(x: terrain.landing.x, z: terrain.landing.z, radius: FireKit.radius, top: 0.3, isStone: true)]
             ground = SpearRules.Ground(terrain: terrain, obstacles: solid, skins: Skins(ForageField.dressed(grown, for: food), on: terrain, try #require(MeshPack(in: .module))),
                                        cover: GroundCover.load(for: terrain, from: .module))
             let start = SIMD2(Int((terrain.landing.x + 2) / Self.apart), Int((terrain.landing.z + 2) / Self.apart))

@@ -10,12 +10,15 @@ public struct Obstacle: Equatable, Sendable {
     /// never looks over one, and does not need to — leaves and bark thin out in
     /// front of it instead.
     public let top: Double
+    /// Whether that is what lies round a fire, and not of wood. One can hear that when a spear gets there.
+    public let isStone: Bool
 
-    public init(x: Double, z: Double, radius: Double, top: Double = .infinity) {
+    public init(x: Double, z: Double, radius: Double, top: Double = .infinity, isStone: Bool = false) {
         self.x = x
         self.z = z
         self.radius = radius
         self.top = top
+        self.isStone = isStone
     }
 }
 
@@ -29,7 +32,7 @@ public struct Obstacles: Sendable {
     /// into, so finding out what is near a spot is one look-up.
     private static let square = 4.0
     private var standing: [SIMD2<Int>: [Obstacle]] = [:]
-    /// What somebody has built and can take away again: the stones round a fire, and the feet of a rack. There are never more than three of either.
+    /// What somebody has built and can take away again: the stones round a fire, the feet of a rack, and a trap. There are never more than three of each.
     public var built: [Obstacle] = []
     /// Whoever else is about. For somebody those are the animals that are near, and for an animal it is them.
     public var others: [Obstacle] = []

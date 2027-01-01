@@ -1150,10 +1150,14 @@ struct IslandEngineTests: DrivesAnIsland {
     }
 
     /// Whatever the sky lights, the fires light. One plant that is left out is a
-    /// black hole in the grass beside them.
+    /// black hole in the grass beside them. And so is what they have set up themselves.
     @Test func nothingBesideAFireIsLeftInTheDark() throws {
-        let engine = makeEngine(try island(), camp: try camp(), isDressed: true)
+        let terrain = try island(), camp = try camp(), at = spots(on: terrain)
+        _ = try camp.store.build(rackAt: Rack.Place(x: at[1].x, z: at[1].z, yaw: 0), worldID: camp.worldID, now: Date())
+        _ = try camp.store.set(trapAt: Trap.Place(x: at[2].x, z: at[2].z, yaw: 0), worldID: camp.worldID, now: Date())
+        let engine = makeEngine(terrain, camp: camp, isDressed: true)
         engine.renderer(frames(), updateAtTime: 1)
+        for things in [engine.shelves, engine.cages] as [SCNNode] { #expect(things.childNodes.contains { !$0.childNodes.isEmpty }) }
         var materials: [ObjectIdentifier: SCNMaterial] = [:]
         engine.scene.rootNode.enumerateHierarchy { node, _ in
             let shapes = [node.geometry].compactMap { $0 }, all = shapes + shapes.flatMap { $0.levelsOfDetail ?? [] }.compactMap(\.geometry)

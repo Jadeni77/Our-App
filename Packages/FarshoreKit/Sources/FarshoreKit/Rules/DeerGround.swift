@@ -71,6 +71,11 @@ struct DeerGround {
         }
         return (far, level ?? far)
     }
+    /// Whether it gets from there to there in a straight line.
+    func isOpen(from start: SIMD2<Double>, to goal: SIMD2<Double>) -> Bool {
+        let way = goal - start, far = simd_length(way)
+        return room(from: start, along: atan2(way.x, way.y), upTo: far) == far
+    }
 
     /// Where a step really ends: beside whatever is in the way, or along the edge of where it can go.
     /// - Parameter ahead: which way it is looking. It does not go sideways: rather than that it stays where it is, and wheels round.

@@ -373,6 +373,31 @@ struct StorageRack: Shape {
     }
 }
 
+/// A trap for hares from its side: sticks on one another, and one more that keeps its front up. Or struck out.
+struct HareTrap: Shape {
+    var isGone = false
+
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height), corner = CGPoint(x: box.midX - side / 2, y: box.midY - side / 2)
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: corner.x + x * side, y: corner.y + y * side) }
+        func line(_ from: CGPoint, _ to: CGPoint, _ wide: CGFloat) -> Path {
+            var line = Path()
+            line.addLines([from, to])
+            return line.strokedPath(StrokeStyle(lineWidth: wide * side, lineCap: .round))
+        }
+        // It leans on the edge at its back: so far along its floor, and so far up from there.
+        let lean: CGFloat = 0.42, wide: CGFloat = 0.95
+        func cage(_ along: CGFloat, _ up: CGFloat) -> CGPoint { at(0.075 + along * cos(lean) - up * sin(lean), 0.90 - along * sin(lean) - up * cos(lean)) }
+        var all = line(at(0.90, 0.955), cage(wide * 0.84, 0), 0.072)
+        for (layer, thick) in [(0, 0.085), (1, 0.066), (2, 0.066), (3, 0.075)] as [(CGFloat, CGFloat)] {
+            all = all.union(line(cage(layer * 0.072, layer * 0.168), cage(wide - layer * 0.072, layer * 0.168), thick))
+        }
+        for isFront in [false, true] { all = all.union(line(cage(isFront ? wide : 0, 0), cage(isFront ? wide - 0.216 : 0.216, 0.504), 0.075)) }
+        if isGone { return all.subtracting(line(at(0.04, 0.98), at(0.96, 0.02), 0.27)).union(line(at(0.04, 0.98), at(0.96, 0.02), 0.085)) }
+        return all
+    }
+}
+
 /// The same with an arrow onto the floor of it.
 struct IntoTheRack: View {
     var body: some View {
@@ -638,7 +663,7 @@ struct StockRow: View {
     /// on it, or the one that is missing. For something to eat over it, or to go into the ground, all that there is of that. And what goes into a rack.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
-        case .buildFire, .make, .buildRack: (have, places) = (carried, action.price)
+        case .buildFire, .make, .buildRack, .buildTrap: (have, places) = (carried, action.price)
         case .putIn(_, let load):
             guard load != .none else { return nil }
             (have, places) = (load, load)
@@ -647,7 +672,7 @@ struct StockRow: View {
             have = carried
             places = Supply.allCases.reduce(into: .none) { $0[$1] = $1 == food ? min(carried[$1], PackRules.most) : 0 }
         case .plant: (have, places) = (carried, Stock(root: min(carried.root, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .takeOut, .takeLots, .takeDown, .sleep, .getUp, .dig, .level, .uproot: return nil
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .takeOut, .takeLots, .takeDown, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot: return nil
         }
     }
 

@@ -32,6 +32,8 @@ struct SharingStoreTests {
         let rack = try store.build(rackAt: Rack.Place(x: 242, z: 259, yaw: 0.6), worldID: world, now: Self.now + 15)
         try store.put(Stock(wood: 1, meat: 3), into: rack, by: phone.name, worldID: world, now: Self.now + 16)
         try store.take(Stock(meat: 1), outOf: rack, by: phone.name, worldID: world, now: Self.now + 17)
+        for (x, after) in [(284.0, 18.0), (224, 19)] { try store.shut(trap: try store.set(trapAt: Trap.Place(x: x, z: 266, yaw: 1.1), worldID: world, now: Self.now + after), since: Self.now + 620, worldID: world) }
+        try store.empty(trap: try #require(try store.traps(worldID: world).first { $0.place.x == 224 }).id, for: Stock(meat: 2), worldID: world, now: Self.now + 700)
         return phone
     }
 
@@ -47,7 +49,7 @@ struct SharingStoreTests {
             case .member: return "member"
             }
         }
-        #expect(kinds.sorted() == ["built", "built", "campfire", "campfire, gone", "felled", "ground", "log, gone", "meat: 3 in, 1 out", "rack", "shelter", "sweetpotato", "sweetpotato, gone", "wood: 1 in, 0 out"])
+        #expect(kinds.sorted() == ["built", "built", "campfire", "campfire, gone", "felled", "ground", "log, gone", "meat: 3 in, 1 out", "rack", "shelter", "sprung", "sweetpotato", "sweetpotato, gone", "trap", "wood: 1 in, 0 out"])
         #expect(Set(sent.map(\.id)).count == sent.count && sent.allSatisfy { $0.worldID == Self.world })
         #expect(try phone.store.shared(worldID: UUID()).isEmpty, "each island has its own")
     }
@@ -60,6 +62,7 @@ struct SharingStoreTests {
         #expect(try two.sees().shelters.map(\.logs) == [[Self.log(1), Self.log(0, isThinUp: true)]])
         #expect(try two.sees().fires.count == 1 && two.sees().crops.count == 1 && two.sees().felled.map(\.logs) == [[nil, nil, nil]])
         #expect(try two.sees().racks.map(\.holds) == [Stock(wood: 1, meat: 2)])
+        #expect(try two.sees().traps.map { $0.isShut ? Self.now + 620 == $0.since : Self.now + 700 == $0.since } == [true, true] && Set(two.sees().traps.map(\.isShut)).count == 2)
         #expect(try two.store.stock(worldID: Self.world) == .none && two.store.tools(worldID: Self.world).isEmpty && two.store.takenDeer(worldID: Self.world).isEmpty)
         #expect(try Set(two.store.shared(worldID: Self.world).map(\.print)) == Set(sent.map(\.print)), "to the last bit")
         // They have not slept there.
@@ -304,13 +307,13 @@ final class Phone {
 
     /// All that somebody can see there, as it comes out of the store when the island is opened.
     struct Seen: Equatable {
-        var fires: [FirePosition], felled: [FelledTree], shelters: [BuiltShelter], earth: Earthwork, crops: [Crop], racks: [Rack]
+        var fires: [FirePosition], felled: [FelledTree], shelters: [BuiltShelter], earth: Earthwork, crops: [Crop], racks: [Rack], traps: [Trap]
     }
     func sees() throws -> Seen {
         let store = again(), trees = 0..<1_000
         let fires = WorldStore.collapsingDuplicates(try store.livePlacements(worldID: world, of: [.campfire])).map { FirePosition(id: $0.id, x: $0.x, z: $0.z) }
         return Seen(fires: fires, felled: try store.felled(among: trees, worldID: world), shelters: try store.shelters(among: trees, worldID: world), earth: try store.earth(worldID: world, within: 512), crops: try store.crops(worldID: world, within: 512),
-                    racks: try store.racks(worldID: world))
+                    racks: try store.racks(worldID: world), traps: try store.traps(worldID: world))
     }
 
     func rows() throws -> Int {
@@ -345,11 +348,12 @@ final class Phone {
         var trees = [7, 40, 41, 90].map { (name: $0, at: SIMD2(Double($0), 30)) }, middle = SIMD2(250.0, 250), far = 150.0, cells = [CellIndex(x: 250, z: 260), CellIndex(x: 251, z: 260)]
     }
 
-    /// A tree that is down and a rack, to begin with. Where nobody happens to cut one down most of what follows has nothing to do anything with.
+    /// A tree that is down, a rack and a trap, to begin with. Where nobody happens to cut one down most of what follows has nothing to do anything with.
     func begin(at now: Date, within reach: Reach = Reach()) throws {
         let tree = reach.trees[0], at = reach.middle, logs = (0..<FelledTree.mostLogs).map { FelledTree.Log(x: at.x + Double($0), z: at.y, yaw: 0.4) }
         try store.fell(FelledTree(tree: tree.name, mark: tree.at + SIMD2(0, 1), way: 0.3, logs: logs), worldID: world, now: now)
         _ = try store.build(rackAt: Rack.Place(x: at.x, z: at.y + 4, yaw: 0.2), worldID: world, now: now)
+        _ = try store.set(trapAt: Trap.Place(x: at.x + 9, z: at.y, yaw: 0.2), worldID: world, now: now)
     }
 
     /// Whatever can be done there now, and what that was.
@@ -362,7 +366,7 @@ final class Phone {
         }
         let cell = reach.cells.randomElement(using: &chance)!, isThinUp = Bool.random(using: &chance)
         let load = Stock(wood: Int.random(in: 0...4, using: &chance), stone: Int.random(in: 0...2, using: &chance), meat: Int.random(in: 0...1, using: &chance))
-        switch Int.random(in: 0..<16, using: &chance) {
+        switch Int.random(in: 0..<20, using: &chance) {
         case 0: let place = anywhere(); try store.place(kind: .campfire, x: place.x, z: place.z, worldID: world, now: now); return "fire"
         case 1: guard let fire = try store.livePlacements(worldID: world, of: [.campfire]).randomElement(using: &chance) else { try store.lightTheFirstFire(at: SIMD2(240, 262), worldID: world, now: now); return "first fire" }
             try store.remove(fire, now: now); return "out"
@@ -388,6 +392,15 @@ final class Phone {
             try store.take(some, outOf: rack.id, by: name, worldID: world, now: now); return "take out"
         case 14: guard let rack = seen.racks.first(where: { $0.holds == .none }) else { return "nothing" }
             _ = try store.takeDown(rack: rack.id, givingBack: .none, worldID: world, now: now); return "take down"
+        case 15: let place = anywhere(); _ = try store.set(trapAt: Trap.Place(x: place.x, z: place.z, yaw: place.yaw), worldID: world, now: now); return "trap"
+        // By itself when it is due, or overnight.
+        case 16, 17: guard let trap = seen.traps.filter({ !$0.isShut }).randomElement(using: &chance) else { return "nothing" }
+            let due = TrapRules.due(trap)
+            try store.shut(trap: trap.id, since: due < now ? due : max(now, trap.since + 0.001), worldID: world); return "shut"
+        case 18: guard let trap = seen.traps.filter(\.isShut).randomElement(using: &chance) else { return "nothing" }
+            try store.empty(trap: trap.id, for: Stock(meat: 2), worldID: world, now: now); return "empty"
+        case 19: guard let trap = seen.traps.first(where: { !$0.isShut }), Bool.random(using: &chance) else { return "nothing" }
+            _ = try store.takeDown(trap: trap.id, givingBack: .none, worldID: world, now: now); return "trap down"
         default: guard let crop = seen.crops.first(where: { $0.cell == cell }) else { try store.plant(Crop(cell, plantedAt: now), worldID: world, now: now); return "plant" }
             try store.pullUp(crop, for: Stock(root: 1), worldID: world, now: now); return "pull up"
         }
