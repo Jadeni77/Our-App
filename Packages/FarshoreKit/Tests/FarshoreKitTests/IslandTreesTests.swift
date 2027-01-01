@@ -248,12 +248,20 @@ struct IslandTreesTests: DrivesAnIsland {
     @Test func whatIsTheirsIsSpared() throws {
         // Where it would fall, and where it would then.
         let bare = try wood(), foot = bare.foot, player = bare.isle.place, looking = bare.engine.player.facing
-        func way(_ spared: [SIMD2<Double>]) -> Double {
-            FellingRules.way(of: bare.tree.thing, from: player, looking: looking, on: bare.isle.terrain, among: bare.engine.obstacles, sparing: spared, rather: bare.isle.forage.map { SIMD2($0.x, $0.z) })
+        func way(_ spared: [SIMD2<Double>], among solid: Obstacles? = nil) -> Double {
+            FellingRules.way(of: bare.tree.thing, from: player, looking: looking, on: bare.isle.terrain, among: solid ?? bare.engine.obstacles, sparing: spared, rather: bare.isle.forage.map { SIMD2($0.x, $0.z) })
         }
-        func along(_ way: Double) -> SIMD2<Double> { foot + SIMD2(sin(way), cos(way)) * 3 }
-        let first = way([]), fire = along(first), second = way([fire]), bundle = along(second), third = way([fire, bundle]), rack = along(third), fourth = way([fire, bundle, rack])
-        #expect(abs(turned(first, second)) > 0.2 && abs(turned(second, third)) > 0.2 && abs(turned(third, fourth)) > 0.2)
+        func along(_ way: Double, _ far: Double = 3) -> SIMD2<Double> { foot + SIMD2(sin(way), cos(way)) * far }
+        let first = way([]), fire = along(first), second = way([fire]), bundle = along(second), third = way([fire, bundle])
+        #expect(abs(turned(first, second)) > 0.2 && abs(turned(second, third)) > 0.2)
+        // So far out that only leaves get there. Nobody walks through the feet of a rack and no trunk goes through them, but leaves would come down on it.
+        func fall(with rack: SIMD2<Double>, isSpared: Bool = true) -> Double {
+            var all = bare.engine.obstacles
+            all.built += IslandEngine.feet(of: [Rack(id: UUID(), place: Rack.Place(x: rack.x, z: rack.y, yaw: 0), holds: .none)])
+            return way([fire, bundle] + (isSpared ? [SIMD2(0.45, 0), SIMD2(-0.45, 0)].map { rack + $0 } : []), among: all)
+        }
+        let rack = try #require(stride(from: 3.0, through: 9, by: 0.25).map { along(third, $0) }.first { abs(turned(fall(with: $0), fall(with: $0, isSpared: false))) > 0.2 }, "there is no such place")
+        let fourth = fall(with: rack)
 
         let wood = try wood(with: Stock(wood: 3), fires: [bare.isle.terrain.landing].map { SIMD2($0.x, $0.z) } + [fire], rack: rack), engine = wood.engine
         engine.driver.goDown(atX: bundle.x, z: bundle.y)

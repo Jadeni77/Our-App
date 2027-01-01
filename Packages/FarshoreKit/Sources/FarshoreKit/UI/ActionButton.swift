@@ -55,7 +55,7 @@ struct ActionButton: View {
                         .foregroundStyle(isDown ? Theme.ember : Theme.bone)
                         .opacity(isWithinReach ? 1 : 0.5)
                         .frame(width: size * 0.42, height: size * 0.42)
-                        .id(action)
+                        .id(action.button)
                         .transition(.opacity)
                 }
             }
@@ -309,6 +309,8 @@ struct ShelfButtons: View {
 
     /// From the top down, and from the middle of the picture to the thumb.
     private static let places: [[Supply]] = [[.meat, .root], [.wood, .stone]]
+    /// Without the upper ones while there is no food, or the word over them would be far from the buttons that it belongs to.
+    private var rows: ArraySlice<[Supply]> { Self.places.suffix(Self.places[0].contains { game.island.shelf[$0] != nil } ? 2 : 1) }
     /// All of them together.
     static let size = CGSize(width: ToolButtons.size * 2 + ToolButtons.between, height: ToolButtons.size * 2 + ToolButtons.between)
 
@@ -317,7 +319,7 @@ struct ShelfButtons: View {
         VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 8) {
             note
             VStack(spacing: ToolButtons.between) {
-                ForEach(Self.places, id: \.self) { row in
+                ForEach(rows, id: \.self) { row in
                     HStack(spacing: ToolButtons.between) {
                         ForEach(isLeftHanded ? row.reversed() : row, id: \.self) { supply in
                             ZStack {

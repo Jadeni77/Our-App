@@ -399,6 +399,29 @@ struct SharingTests {
         #expect(await soon { host.sharing.others.first?.name == "Jade the 2nd" })
     }
 
+    /// **Nobody is called nothing.** Whoever empties the line to write another name is called what they were until there is one, and if they write none that is in it again.
+    @Test func nobodyIsCalledNothing() async throws {
+        let (host, _) = try await quiet(), server = host.account.server
+        for blank in ["", "  "] {
+            host.sharing.name = blank
+            host.sharing.isHere.toggle()
+            #expect(await soon { has(#""isHere":\#(host.sharing.isHere)"#, server) })
+            #expect(has(#""name":"Mei""#, server) && host.sharing.keeper == "Mei" && host.sharing.name == blank)
+        }
+        host.sharing.finishNaming()
+        #expect(host.sharing.name == "Mei")
+        // Also when the game is opened again. What is there from an earlier version can have blanks round it.
+        host.sharing.name = ""
+        for stored in [nil, "  Mei "] {
+            if let stored { host.defaults.set(stored, forKey: "farshore.name") }
+            try host.reopen()
+            #expect(host.sharing.name == "Mei" && host.sharing.keeper == "Mei")
+        }
+        // What they write is left as it is while they write it.
+        host.sharing.name = " Mei Mei "
+        #expect(host.sharing.name == " Mei Mei " && host.sharing.keeper == "Mei Mei")
+    }
+
     /// Who is known to be on it is known at once the next time, also without a connection.
     @Test func whoIsThereIsRemembered() async throws {
         let (_, guest) = try await both()

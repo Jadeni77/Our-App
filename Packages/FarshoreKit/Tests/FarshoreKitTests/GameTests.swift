@@ -1120,6 +1120,23 @@ struct GameTests {
         #expect(game.reply == nil)
     }
 
+    /// **One tap more than there was is no hole in the ground.** Where the last stick was their spade is now, and where the last stone was, their spear. Nobody means those for a
+    /// moment.
+    @Test func whoTapsOnceTooOftenDoesNotDig() async {
+        for isLater in [false, true] {
+            let (game, asked) = atTheRack(pace: isLater ? 0.02 : 10)
+            game.hear(news(offer: game.island.offer, carried: Self.plenty, spade: Self.onSoil, aim: .atHand, hour: 0))
+            if isLater { try? await Task.sleep(for: .milliseconds(100)) }
+            game.lift(game.lean(on: Self.onSoil))
+            game.aim()
+            game.throwIt()
+            #expect(asked.all == (isLater ? [.dig, .aim, .letGo] : []) && (isLater || game.reply == nil))
+            // The big one was there all the time.
+            game.lift(game.lean(on: game.island.offer))
+            #expect(asked.all.last == .putIn(Self.fire))
+        }
+    }
+
     /// **What somebody else has left there is shown for a moment.** Each time that there is something, also if it is as much as the last time.
     @Test func whatSomebodyHasLeftIsShown() async {
         let game = playing(), some = Stock(wood: 3, meat: 1)
@@ -1139,7 +1156,7 @@ struct GameTests {
         func said(_ names: String...) -> String {
             Game.Gift(.one(.meat), others: names.map { SharedRecord.Member(author: "_" + $0, name: $0, isHost: false, isHere: false, seenAt: Date()) }).said
         }
-        #expect(said("Alex").contains("Alex") && said("小王").contains("小王"))
+        for name in ["Alex", "小王"] { #expect(said(name).contains(name) && !said(name).contains("farshore"), "\(said(name))") }
         #expect(said("Alex", "Kim") == said() && !said().isEmpty && !said().contains("farshore"))
     }
 

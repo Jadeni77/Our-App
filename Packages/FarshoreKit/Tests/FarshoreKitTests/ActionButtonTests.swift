@@ -224,6 +224,17 @@ struct ActionButtonTests {
         }
     }
 
+    /// **How much goes in makes it no other button.** It would go out and come in again with every stick that they take, right beside the finger.
+    @Test func theButtonOfTheRackStaysWhileTheyTakeThingsOut() throws {
+        let rack = UUID(), glass = try Glass(Offer(tap: .putIn(rack, .none)), pace: 1), pad = try #require(glass.pads.first)
+        for n in 1...4 {
+            glass.show(Offer(tap: .putIn(rack, Stock(wood: n))), carried: Stock(wood: n))
+            #expect(glass.pads.count == 1 && glass.pads.first === pad)
+        }
+        glass.show(Offer(tap: .putIn(UUID(), Stock(wood: 4))), carried: Stock(wood: 4))
+        #expect(glass.pads.contains { $0 !== pad }, "that is another rack")
+    }
+
     /// **The last button takes half a second to go**, and does not take with it what they have
     /// begun on the next one by then. Whoever picks up the last stick for a fire goes straight on
     /// to lay it.
@@ -398,13 +409,24 @@ struct ActionButtonTests {
                 let two = await glass.places(2), alone = try #require(two.min { $0.width < $1.width }), there = try #require(own[kind])
                 #expect(simd_distance(SIMD2(alone.midX, alone.midY), SIMD2(there.midX, there.midY)) < 1, "\(kind): \(there), and alone \(alone)")
             }
-            // Nothing there to take: their tools are back.
+            // Nothing there to take: their tools are back, in the very same place. A finger that comes down there now was meant for the last stone.
             glass.show(store, .atHand, carried: .none)
-            _ = await glass.places(2)
-            let spear = try #require(glass.pads.min { $0.bounds.width < $1.bounds.width }), finger = glass.press(spear)
-            #expect(glass.asked.last == .aim)
-            spear.touchesCancelled([finger], with: nil)
+            let back = await glass.places(2), spear = try #require(back.min { $0.width < $1.width }), count = glass.asked.count
+            #expect(simd_distance(SIMD2(spear.midX, spear.midY), SIMD2(stone.midX, stone.midY)) < 1, "\(stone), and the spear \(spear)")
+            glass.press(try #require(glass.pads.min { $0.bounds.width < $1.bounds.width }))
+            #expect(glass.asked.count == count)
         }
+    }
+
+    /// **The word over them is right over those that there are,** and not where the food would be if there was any.
+    @Test func theWordIsWhereTheButtonsAre() throws {
+        let glass = try Glass(.nothing, pace: 5000)
+        func height(_ kinds: [Supply]) -> CGFloat {
+            glass.show(.nothing, shelf: shelf(kinds))
+            return UIHostingController(rootView: ShelfButtons(game: glass.game, isLeftHanded: false)).sizeThatFits(in: CGSize(width: 1_000, height: 1_000)).height
+        }
+        let (all, low, high) = (height(Supply.allCases), height([.wood, .stone]), height([.meat]))
+        #expect(abs(all - low - ToolButtons.size - ToolButtons.between) < 0.5 && high == all, "\(all), \(low), \(high)")
     }
 
     /// A tap takes one. A finger that stays takes as many as they can carry, and whoever walks off with a finger on it has taken nothing.

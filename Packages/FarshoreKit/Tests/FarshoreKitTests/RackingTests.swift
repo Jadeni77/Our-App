@@ -102,6 +102,20 @@ import Testing
         for now in stride(from: 0, through: from + 0.02, by: 0.01) { #expect(more.done(at: now) == Stowing(Stock(stone: 2), isIn: false).done(at: now)) }
     }
 
+    /// So it is for whoever is asked: one more out of the same rack is on the way to it already. Whatever is to go in, or is in another one, is not.
+    @Test func whatGoesInIsNotTakenOut() {
+        let rack = Rack(id: UUID(), place: Rack.Place(x: 20, z: 30, yaw: 0), holds: Stock(meat: 6)), other = Rack(id: UUID(), place: rack.place, holds: rack.holds), here = SIMD2(20.0, 31.5)
+        func asked(_ isIn: Bool, _ rack: Rack) -> Errand { .stowing(.one(.meat), isIn: isIn, at: rack, from: here) }
+        for isIn in [true, false] {
+            for next in [asked(true, rack), asked(false, rack), asked(false, other)] {
+                var errand = asked(isIn, rack)
+                let isWithTheRest = errand.take(next), isOneMore = !isIn && next.rack?.rack.id == rack.id && next.inRack == .one(.meat)
+                #expect(isWithTheRest == isOneMore)
+                #expect(errand.inRack == (isIn ? .none - .one(.meat) : isOneMore ? Stock(meat: 2) : .one(.meat)), "\(errand.inRack)")
+            }
+        }
+    }
+
     /// From behind it each hand stays on its own side all the same.
     @Test func neitherArmCrossesTheOther() {
         for isBehind in [true, false] {

@@ -399,18 +399,26 @@ public final class WorldStore {
 
     /// So much of what they carry is in there now. **It and what is gone from their back are one save,** and so it is when they take something out.
     ///
-    /// Two people can each have taken the last of something while they were out of touch, and then there is less than nothing of it. Whoever puts some in next makes up for
-    /// that, or they would put three sticks in and see two.
+    /// Two people can each have taken the last of something while they were out of touch, and then there is less than nothing of it. Whoever puts some in next writes that
+    /// off, or they would put three sticks in and see two.
     public func put(_ stock: Stock, into rack: UUID, by phone: UUID, worldID: UUID, now: Date) throws {
-        let held = try held(worldID)[rack] ?? .none
-        for supply in Supply.allCases where stock[supply] > 0 { try tally(supply, rack, phone, worldID).put += stock[supply] + max(-held[supply], 0) }
+        for supply in Supply.allCases where stock[supply] > 0 {
+            let row = try tally(supply, rack, phone, worldID), all = try tallies(worldID).filter { $0.rackID == rack && $0.kind == supply.rawValue }
+            if Self.left(all) < 0 { row.writtenOff = all.reduce(0) { $0 + $1.took - $1.put } }
+            row.put += stock[supply]
+            row.seen = row.put - row.took
+        }
         write(spent: stock, worldID: worldID, now: now)
         try commit()
     }
-    public func take(_ stock: Stock, outOf rack: UUID, by phone: UUID, worldID: UUID, now: Date) throws {
-        for supply in Supply.allCases where stock[supply] > 0 { try tally(supply, rack, phone, worldID).took += stock[supply] }
-        write(gathered: stock, worldID: worldID, now: now)
+    /// - Returns: what they have got. There can be less of it than they believe: somebody has taken some on another phone, and that is not to be seen here yet.
+    @discardableResult public func take(_ stock: Stock, outOf rack: UUID, by phone: UUID, worldID: UUID, now: Date) throws -> Stock {
+        let held = try held(worldID)[rack] ?? .none, taken = Supply.allCases.reduce(into: Stock.none) { $0[$1] = min(stock[$1], max(held[$1], 0)) }
+        guard taken != .none else { return .none }
+        for supply in Supply.allCases where taken[supply] > 0 { try tally(supply, rack, phone, worldID).took += taken[supply] }
+        write(gathered: taken, worldID: worldID, now: now)
         try commit()
+        return taken
     }
 
     /// - Returns: whether it is down. It is not if there is something in it, also if that has come from the other phone and nobody has seen it here yet.
@@ -432,8 +440,12 @@ public final class WorldStore {
 
     /// What everybody has put into each of them, less what everybody has taken out. That can be less than nothing.
     private func held(_ worldID: UUID) throws -> [UUID: Stock] {
-        try tallies(worldID).reduce(into: [:]) { held, row in if let supply = Supply(rawValue: row.kind) { held[row.rackID, default: .none][supply] += row.put - row.took } }
+        try Dictionary(grouping: tallies(worldID), by: \.rackID).mapValues { rows in
+            Supply.allCases.reduce(into: .none) { held, supply in held[supply] = Self.left(rows.filter { $0.kind == supply.rawValue }) }
+        }
     }
+    /// And that for one kind of thing in one of them.
+    private static func left(_ rows: [FarshoreTally]) -> Int { rows.reduce(rows.map(\.writtenOff).max() ?? 0) { $0 + $1.put - $1.took } }
 
     /// What everybody but that phone has put into each of them since somebody looked. Whoever has taken all of theirs out again has left nothing.
     private func unseen(on phone: UUID, _ worldID: UUID) throws -> [UUID: Stock] {

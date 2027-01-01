@@ -309,9 +309,17 @@ struct ShelterRulesTests {
 
     /// Nor in a rack, and somebody can stand between them.
     @Test func aRackAndAShelterKeepOffEachOther() throws {
-        let here = try #require(place()), at = here.spot(0.4, -0.3), rack = Rack(id: UUID(), place: Rack.Place(x: at.x, z: at.y, yaw: 0.3), holds: .none)
-        let other = place(racks: [rack])
-        #expect(other?.place != here.place && other.map { it in rack.away(from: it.nearest(to: at)) >= RackRules.toAShelter - 0.15 } != false)
+        let here = try #require(place()), at = here.spot(0.4, -0.3)
+        var moved = 0, least = Double.infinity
+        for x in stride(from: -3.5, through: 3.5, by: 0.5) {
+            for z in stride(from: -3.0, through: 1, by: 0.5) {
+                let spot = here.spot(x, z), rack = Rack(id: UUID(), place: Rack.Place(x: spot.x, z: spot.y, yaw: 0.3), holds: .none)
+                guard let other = place(racks: [rack]) else { continue }
+                if other.place != here.place { moved += 1 }
+                least = min(least, rack.away(from: other.nearest(to: spot)))
+            }
+        }
+        #expect(moved > 10 && least >= RackRules.toAShelter - 0.15, "\(moved) of 135 stand somewhere else, \(least) m from it")
         #expect(place(racks: [Rack(id: UUID(), place: Rack.Place(x: at.x + 9, z: at.y, yaw: 0), holds: .none)])?.place == here.place)
         #expect(RackRules.toAShelter > 2 * Obstacles.body + 0.2)
     }

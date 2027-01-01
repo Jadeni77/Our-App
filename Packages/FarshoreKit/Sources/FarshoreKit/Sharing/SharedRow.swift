@@ -48,10 +48,12 @@ extension FarshoreTerrainEdit: SharedRow {
 }
 
 extension FarshoreTally: SharedRow {
-    var shared: SharedRecord { SharedRecord(id: id, worldID: worldID, content: .tally(.init(rack: rackID, kind: kind, put: put, took: took))) }
+    var shared: SharedRecord { SharedRecord(id: id, worldID: worldID, content: .tally(.init(rack: rackID, kind: kind, put: put, took: took, writtenOff: writtenOff))) }
     func say(_ record: SharedRecord) {
         guard case .tally(let it) = record.content else { return }
-        (rackID, kind, put, took) = (it.rack, it.kind, it.put, it.took)
+        (rackID, kind, put, took, writtenOff) = (it.rack, it.kind, it.put, it.took, it.writtenOff)
+        // Whoever has taken out what was seen here, and brings something after that, has brought something new.
+        seen = min(seen, put - took)
     }
 }
 

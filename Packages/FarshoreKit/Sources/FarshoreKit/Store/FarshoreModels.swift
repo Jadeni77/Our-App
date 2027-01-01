@@ -383,7 +383,10 @@ public final class FarshoreTally {
     public var kind: String = ""
     public var put: Int = 0
     public var took: Int = 0
-    /// How much was left of that when somebody last looked into the rack on this phone. It stays here: nobody else hears of it.
+    /// So much more had been taken out by everybody than had been put in, when somebody last put some in here after that. It does not count any more. Two can have found the same
+    /// missing, so of all that there is of this in one rack only the largest counts.
+    public var writtenOff: Int = 0
+    /// How much was left of what was put in when somebody last looked into the rack on this phone. It stays here: nobody else hears of it.
     public var seen: Int = 0
 
     init(id: UUID, worldID: UUID, rackID: UUID, kind: String) { (self.id, self.worldID, self.rackID, self.kind) = (id, worldID, rackID, kind) }

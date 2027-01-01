@@ -333,6 +333,7 @@ final class Game {
         // What it says is about what is on it. Their tools have buttons of their own.
         if news.offer != before.offer, reply?.isBesideASmallOne != true, !isRehearsing { reply = nil }
         goOnHolding(for: news)
+        if !before.shelf.isEmpty, news.shelf.isEmpty { toolsFrom = .now + .seconds(0.6 * pace) }
         if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
         if news.isPlaying, let gift = news.gift, gift != before.gift { show(Gift(gift.what, others: sharing.others)) }
         listenToHeart()
@@ -567,8 +568,12 @@ final class Game {
 
     // MARK: - Their spear
 
+    /// From when on a finger on their tools is meant for them. They lie where the last of what was on the rack was, and whoever taps once more than there was does not want to dig.
+    @ObservationIgnored private var toolsFrom = ContinuousClock.now
+
     /// A finger comes down on it. As long as that stays on the glass they aim, and wherever it goes it turns the view.
     func aim() {
+        guard .now >= toolsFrom else { return }
         letGoOfTheButton()
         reply = nil
         isAiming = true
@@ -613,6 +618,7 @@ final class Game {
         reply = nil
         let finger = Finger(n: (self.finger?.n ?? 0) + 1)
         self.finger = finger
+        guard offer != island.spade || .now >= toolsFrom else { return finger }
         guard offer.hold != nil || offer.tap?.waits == true else { offer.tap.map(press); return finger }
         tapped = offer.tap
         if let held = offer.hold { count(held) } else { haptics.play(.light) }

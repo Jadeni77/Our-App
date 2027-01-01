@@ -407,6 +407,31 @@ import Testing
         #expect(two.engine.racks.isEmpty && two.isOpen(spot))
     }
 
+    /// **Nobody takes out what is not there any more.** It was still to be seen, because they had their hands full, and they would have had it out of nowhere.
+    @Test func whatTheOtherOneHasTakenIsNotTakenHere() throws {
+        let two = try two(), spot = try open(two), there = two.other, now = Date()
+        let rack = try there.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0), worldID: two.world, now: now)
+        try there.store.put(Stock(meat: 6, root: 2), into: rack, by: there.name, worldID: two.world, now: now)
+        two.stand(at: spot + SIMD2(0, 1.4), facing: .pi)
+        try two.listen()
+        two.engine.ask(.takeOut(rack, .meat, isAll: false))
+        two.isle.frame()
+        try two.tell(there)
+        try there.store.take(Stock(meat: 3, root: 2), outOf: rack, by: there.name, worldID: two.world, now: now + 1)
+        try two.hear()
+        two.wait(0.3)
+        try #require(two.engine.racks.map(\.holds) == [Stock(meat: 5, root: 2)] && !two.player.errands.isEmpty, "it is to be seen already")
+        for supply in [Supply.root, .meat] {
+            two.engine.ask(.takeOut(rack, supply, isAll: true))
+            two.isle.frame()
+        }
+        #expect(two.engine.driver.belongings.carried == Stock(wood: 40, stone: 40, meat: 3) && two.player.errands.count <= 2, "\(two.engine.driver.belongings.carried)")
+        try #require(two.isle.wait(15) { two.player.errands.isEmpty } != nil)
+        try two.settle()
+        let store = two.here, written = try store.stock(worldID: two.world)
+        #expect(two.engine.racks.map(\.holds) == [.none] && written == two.engine.driver.belongings.carried)
+    }
+
     /// **What the other one has left in the rack is told whoever comes to it, once.** Not from afar or with their back to it, not of what they have put in themselves, and not again
     /// tomorrow.
     @Test func whatTheOtherOneHasLeftIsToldOnce() throws {
@@ -431,10 +456,38 @@ import Testing
             two.isle.frame()
             #expect(two.engine.gift?.what == .one(.root) && two.engine.gift?.n == (first?.n ?? 0) + n)
         }
+        // They take out more than they have brought so far, which is nothing to be told, and come back with a little.
+        for (n, isTaken) in [true, false].enumerated() {
+            let what = isTaken ? Stock(stone: 3, root: 2) : Stock(stone: 1, root: 1), when = now + 10 + Double(n)
+            try two.tell(there)
+            if isTaken { try there.store.take(what, outOf: rack, by: there.name, worldID: two.world, now: when) } else { try there.store.put(what, into: rack, by: there.name, worldID: two.world, now: when) }
+            try two.listen()
+            two.isle.frame()
+            #expect(two.engine.gift?.what == (isTaken ? .one(.root) : what) && two.engine.gift?.n == (first?.n ?? 0) + (isTaken ? 2 : 3))
+        }
         let anew = try again(two)
         anew.engine.player.place(x: spot.x, z: spot.y + 1.4, facing: .pi, on: two.ground)
         for _ in 0..<10 { anew.frame() }
         #expect(anew.engine.racks == two.engine.racks && anew.engine.gift == nil)
+    }
+
+    /// **Nobody is told of it behind the title**, where it is not to be read, but once they play. By then it can have been there since yesterday.
+    @Test func nobodyIsToldBeforeTheyPlay() throws {
+        var spot = SIMD2<Double>.zero
+        let two = try two({ camp, terrain, _ in
+            spot = try clearing(on: terrain, IslandThings.load(terrain.definition, from: .module), forage(on: terrain))
+            let there = try Phone(world: camp.worldID), rack = try there.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0), worldID: camp.worldID, now: Date())
+            try there.store.put(Stock(wood: 3), into: rack, by: there.name, worldID: camp.worldID, now: Date())
+            try camp.store.take(in: there.store.shared(worldID: camp.worldID))
+        }, opening: .title)
+        two.stand(at: spot + SIMD2(0, 1.4), facing: .pi)
+        #expect(two.engine.gift == nil)
+        two.engine.ask(.wake)
+        two.engine.write { ($0.framing, $0.glide) = (.follow, Cinema.arrival) }
+        two.isle.frame()
+        two.stand(at: spot + SIMD2(0, 1.4), facing: .pi)
+        try #require(two.isle.wait(Cinema.arrival + 1) { two.engine.gift != nil } != nil, "nobody is told")
+        #expect(two.engine.gift?.what == Stock(wood: 3))
     }
 
     // MARK: - When there is something of it to be seen
@@ -572,14 +625,19 @@ import Testing
         #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }
 
-    /// **And while they sleep.** What has come to be in the night is there in the morning.
+    /// **And while they sleep.** What has come to be in the night is there in the morning. Nor is anybody told in their sleep what is new on the rack beside them.
     @Test func nothingChangesWhileTheySleep() throws {
-        let site = try done(), two = try Two(site.isle, site.camp), fire = try two.fire(at: site.bare.spot(0, 6))
+        let site = try done(), two = try Two(site.isle, site.camp), beside = site.bare.spot(1.9, 1.2)
+        let rack = try two.other.store.build(rackAt: Rack.Place(x: beside.x, z: beside.y, yaw: site.place.yaw), worldID: two.world, now: Date())
+        try two.other.store.put(.one(.meat), into: rack, by: two.other.name, worldID: two.world, now: Date())
+        try two.listen()
+        let fire = try two.fire(at: site.bare.spot(0, 6))
         two.engine.ask(.sleep(try #require(two.shelters.all.first).id))
         try #require(two.isle.wait(12) { two.player.isAsleep } != nil, "they are not asleep")
         try two.hear()
         two.wait(1)
         #expect(two.engine.isBehind && !two.engine.fires.contains { $0.id == fire } && two.player.isAsleep)
+        #expect(two.engine.racks.count == 1 && two.engine.gift == nil)
         try #require(two.isle.wait(40) { two.engine.night == nil } != nil, "they do not get up")
         try two.settle()
         #expect(two.engine.fires.contains { $0.id == fire })

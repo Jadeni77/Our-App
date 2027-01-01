@@ -165,10 +165,20 @@ struct RackRulesTests {
             }
         }
         #expect(found > 60 && found < 290, "\(found) of 300")
-        let here = try #require(place()), middle = SIMD2(here.place.x, here.place.z), shelter = Shelter(id: UUID(), place: .init(x: middle.x, z: middle.y, yaw: 0.3), logs: [])
-        let beside = place(shelters: [shelter])
-        #expect(beside != here && beside.map { it in away(it, shelter.nearest(to: it.nearest(to: middle))) > 0.6 } != false)
-        #expect(RackRules.hasRoom(shelterAt: shelter, beside: [here]) == false && RackRules.hasRoom(shelterAt: shelter, beside: []))
+        // And somebody can walk between it and a shelter.
+        let here = try #require(place()), edge = [(0.74, 0.46), (0, 0.46), (-0.74, 0.46), (-0.74, 0), (-0.74, -0.46), (0, -0.46), (0.74, -0.46), (0.74, 0)]
+        func shelter(_ x: Double, _ z: Double) -> Shelter { let at = here.spot(x, z); return Shelter(id: UUID(), place: .init(x: at.x, z: at.y, yaw: 0.3), logs: []) }
+        var moved = 0, least = Double.infinity
+        for x in stride(from: -4.0, through: 4, by: 0.5) {
+            for z in stride(from: -4.0, through: 0, by: 0.5) {
+                let shelter = shelter(x, z)
+                guard let beside = place(shelters: [shelter]) else { continue }
+                if beside.place != here.place { moved += 1 }
+                least = min(least, edge.map { shelter.away(from: beside.spot($0.0, $0.1)) }.min()!)
+            }
+        }
+        #expect(moved > 10 && least > 0.85, "\(moved) of 153 stand somewhere else, \(least) m from it")
+        #expect(RackRules.hasRoom(shelterAt: shelter(0, 0), beside: [here]) == false && RackRules.hasRoom(shelterAt: shelter(0, 0), beside: []))
     }
 
     /// Sticks and stones it may stand on, for as long as it is there. Not on a bush, not in a spring, and not on what somebody has planted.
@@ -176,12 +186,17 @@ struct RackRulesTests {
         let here = try #require(place()), under = here.spot(0.3, 0.1)
         #expect(place(food: [ForagePoint(id: 1, x: under.x, z: under.y, kind: .loose(.wood))])?.place == here.place)
         for kind in [ForagePoint.Kind.berries, .spring, .vine, .crop(isRipe: false)] {
-            let point = ForagePoint(id: 1, x: under.x, z: under.y, kind: kind)
-            guard let other = place(food: [point]) else { continue }
-            #expect(away(other, under) > point.edge && other.place != here.place, "\(kind)")
+            var moved = 0
+            for x in stride(from: -1.5, through: 1.5, by: 0.25) {
+                let grows = here.spot(x, 0.1), point = ForagePoint(id: 1, x: grows.x, z: grows.y, kind: kind)
+                guard let other = place(food: [point]) else { continue }
+                #expect(away(other, grows) > point.edge, "\(kind)")
+                if other.place != here.place { moved += 1 }
+            }
+            #expect(moved > 2, "\(kind): \(moved) of 13 stand somewhere else")
         }
-        let falls = here.spot(0.5, 0.2), other = place { simd_distance($0, falls) > 0.5 }
-        #expect(other?.place != here.place && other.map { away($0, falls) > 0.2 } != false, "where a tree is about to come down")
+        let falls = here.spot(0.5, 0.2), other = try #require(place { simd_distance($0, falls) > 0.5 })
+        #expect(other.place != here.place && away(other, falls) > 0.2, "where a tree is about to come down")
     }
 
     /// **All four of its feet are on the ground,** and whoever stands at it is about as high as it is.

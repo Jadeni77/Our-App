@@ -72,23 +72,58 @@ struct RackStoreTests {
         try two.store.put(Stock(wood: 2, stone: 1), into: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 90)
         try exchange(one, two)
         #expect(try new(one, to: Self.mine) == Stock(wood: 2, stone: 1))
+        // Whoever looks into one of them has not looked into the other.
+        try two.store.gather(RackRules.price, worldID: Self.world, now: Self.now + 95)
+        let other = try two.store.build(rackAt: Rack.Place(x: 100, z: 90, yaw: 0), worldID: Self.world, now: Self.now + 95)
+        try two.store.put(.one(.root), into: other, by: Self.theirs, worldID: Self.world, now: Self.now + 96)
+        try exchange(one, two)
+        try one.store.look(into: rack, worldID: Self.world)
+        #expect(try one.again().racks(worldID: Self.world, for: Self.mine).map(\.new) == [.none, .one(.root)])
     }
 
     /// What is not there any more is not new, whoever has taken it. And there is never more of it than is there.
     @Test func whatIsGoneAgainIsNotNew() throws {
         let (one, rack) = try phone(), two = try Phone(world: Self.world)
+        // With some of their own in there, so that more of it could be new than is.
+        try one.store.put(Stock(wood: 4), into: rack, by: Self.mine, worldID: Self.world, now: Self.now + 4)
         try exchange(one, two)
         try two.store.put(Stock(wood: 5, meat: 2), into: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 5)
         try two.store.take(Stock(wood: 2), outOf: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 6)
         try exchange(one, two)
         #expect(try new(one, to: Self.mine) == Stock(wood: 3, meat: 2))
-        try one.store.take(Stock(wood: 2, meat: 2), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 7)
+        try one.store.take(Stock(wood: 6, meat: 2), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 7)
         #expect(try new(one, to: Self.mine) == Stock(wood: 1))
-        // The other one takes out what they have looked at, and brings a little of it back.
+    }
+
+    /// **Whoever takes something out and comes back with more has brought that,** also if there was more in there before, and whosever it was that they took.
+    @Test(arguments: [1, 8, 12]) func whatTheyBringNextIsNewAgain(_ taken: Int) throws {
+        let (one, rack) = try phone(), two = try Phone(world: Self.world)
+        try one.store.put(Stock(wood: 8), into: rack, by: Self.mine, worldID: Self.world, now: Self.now + 5)
+        try two.store.take(in: one.store.shared(worldID: Self.world))
+        try two.store.put(Stock(wood: 8), into: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 6)
+        try exchange(one, two)
         try one.store.look(into: rack, worldID: Self.world)
-        try two.store.take(Stock(wood: 1), outOf: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 8)
+        try two.store.take(Stock(wood: taken), outOf: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 7)
         try exchange(one, two)
         #expect(try new(one, to: Self.mine) == Stock.none)
+        try two.store.put(Stock(wood: 3), into: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 8)
+        try exchange(one, two)
+        #expect(try new(one, to: Self.mine) == Stock(wood: 3) && holds(one) == Stock(wood: 19 - taken))
+    }
+
+    /// **Nobody is told of their own things,** also when they have come back from iCloud because the game was deleted in between, or when iOS calls the phone something else than
+    /// it did when they put them in.
+    @Test func whatTheyPutInThemselvesIsNeverNew() throws {
+        let (one, rack) = try phone(), two = try Phone(world: Self.world), three = try Phone(world: Self.world)
+        try one.store.put(Stock(wood: 6, stone: 2), into: rack, by: Self.mine, worldID: Self.world, now: Self.now + 5)
+        try one.store.take(Stock(wood: 2), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 6)
+        try one.store.put(Stock(wood: 1), into: rack, by: Self.mine, worldID: Self.world, now: Self.now + 7)
+        try two.store.take(in: one.store.shared(worldID: Self.world))
+        try two.store.put(Stock(meat: 2), into: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 8)
+        try exchange(one, two)
+        #expect(try new(one, to: UUID()) == Stock(meat: 2))
+        try three.store.take(in: two.store.shared(worldID: Self.world))
+        #expect(try new(three, to: Self.mine) == Stock(meat: 2))
     }
 
     /// **However often somebody goes to and fro, it is two numbers for each kind of thing.** Every record there is goes to iCloud, and stays there for good.
@@ -111,11 +146,12 @@ struct RackStoreTests {
         #expect(saved.count == 1)
         try phone.store.take(Stock(wood: 2), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 6)
         #expect(saved.count == 2)
-        let full = try UnwritableStore(fireAtX: 40, z: 40), before = try full.store.stock(worldID: full.worldID)
-        #expect(throws: (any Error).self) { try full.store.put(.one(.wood), into: rack, by: Self.mine, worldID: full.worldID, now: Self.now) }
-        #expect(throws: (any Error).self) { try full.store.take(.one(.wood), outOf: rack, by: Self.mine, worldID: full.worldID, now: Self.now) }
+        let full = try UnwritableStore(fireAtX: 40, z: 40, rack: (Self.place, .one(.wood))), before = try full.store.stock(worldID: full.worldID), racks = try full.store.racks(worldID: full.worldID)
+        let there = try #require(racks.first).id
+        #expect(throws: (any Error).self) { try full.store.put(.one(.wood), into: there, by: Self.mine, worldID: full.worldID, now: Self.now) }
+        #expect(throws: (any Error).self) { try full.store.take(.one(.wood), outOf: there, by: Self.mine, worldID: full.worldID, now: Self.now) }
         #expect(throws: (any Error).self) { _ = try full.store.build(rackAt: Self.place, worldID: full.worldID, now: Self.now) }
-        #expect(try full.store.stock(worldID: full.worldID) == before && full.store.racks(worldID: full.worldID).isEmpty)
+        #expect(try full.store.stock(worldID: full.worldID) == before && full.store.racks(worldID: full.worldID) == racks && racks.map(\.holds) == [.one(.wood)])
     }
 
     // MARK: - Two phones
@@ -144,6 +180,47 @@ struct RackStoreTests {
         #expect(try holds(two) == Stock(wood: 3, stone: 1))
         try exchange(one, two)
         #expect(try holds(one) == Stock(wood: 3, stone: 1))
+    }
+
+    /// And if each of them puts something in before they hear of the other again, there is what they have put in. What was missing is made up for once, however often that is, and
+    /// whoever does it.
+    @Test func whatIsMissingIsMadeUpForOnce() throws {
+        let (one, rack) = try phone(), two = try Phone(world: Self.world), both = [(one, Self.mine), (two, Self.theirs)]
+        try one.store.put(Stock(wood: 4), into: rack, by: Self.mine, worldID: Self.world, now: Self.now + 5)
+        for (n, (lie, whoBrings)) in [(4, 0..<2), (8, 0..<1), (4, 1..<2), (4, 0..<2)].enumerated() {
+            try exchange(one, two)
+            for (phone, name) in both {
+                #expect(try holds(phone) == Stock(wood: lie))
+                try phone.store.take(Stock(wood: lie), outOf: rack, by: name, worldID: Self.world, now: Self.now + Double(10 * n + 6))
+            }
+            try exchange(one, two)
+            #expect(try holds(one) == Stock.none)
+            for (phone, name) in both[whoBrings] {
+                try phone.store.put(Stock(wood: 1), into: rack, by: name, worldID: Self.world, now: Self.now + Double(10 * n + 8))
+                try phone.store.put(Stock(wood: 3), into: rack, by: name, worldID: Self.world, now: Self.now + Double(10 * n + 9))
+                #expect(try holds(phone) == Stock(wood: 4))
+            }
+        }
+        try exchange(one, two)
+        #expect(try holds(one) == Stock(wood: 8))
+    }
+
+    /// **Nobody takes more out than there is,** whatever they believe. They have on their back what the store says.
+    @Test func whatIsNotThereIsNotTaken() throws {
+        let (one, rack) = try phone(), two = try Phone(world: Self.world), saved = one.saves()
+        try one.store.put(Stock(wood: 4, meat: 1), into: rack, by: Self.mine, worldID: Self.world, now: Self.now + 5)
+        try exchange(one, two)
+        try two.store.take(Stock(wood: 3), outOf: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 6)
+        try exchange(one, two)
+        let before = try one.again().stock(worldID: Self.world), count = saved.count
+        #expect(try one.store.take(Stock(wood: 4, stone: 2), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 7) == Stock(wood: 1))
+        #expect(try one.again().stock(worldID: Self.world) == before + Stock(wood: 1) && holds(one) == .one(.meat) && saved.count == count + 1)
+        #expect(try one.store.take(Stock(wood: 4), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 8) == Stock.none)
+        // The other one has taken that as well, and then there is less than nothing.
+        try two.store.take(Stock(wood: 1), outOf: rack, by: Self.theirs, worldID: Self.world, now: Self.now + 8)
+        try one.store.take(in: two.store.shared(worldID: Self.world))
+        #expect(try one.store.take(Stock(wood: 4), outOf: rack, by: Self.mine, worldID: Self.world, now: Self.now + 9) == Stock.none)
+        #expect(try one.again().stock(worldID: Self.world) == before + Stock(wood: 1) && saved.count == count + 2)
     }
 
     /// **Nobody takes down what somebody has put something into,** also if that was on the other phone, and nobody here has seen it yet.

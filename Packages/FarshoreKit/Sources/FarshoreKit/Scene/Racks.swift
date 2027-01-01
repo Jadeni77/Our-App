@@ -75,12 +75,13 @@ final class Racks: SCNNode, Grounded {
             guard let at = errand.rack else { continue }
             let now = at.now(errand.done), id = at.rack.id
             if errand.isReached, work == nil, grips.count == 2 { work = (at, now) }
+            // It can be gone as it is written down. Until they are through with it, it is there.
+            if !racks.contains(where: { $0.id == id }) { racks.append(Rack(id: id, place: at.rack.place, holds: .none)) }
             switch at.what {
             case .builds: laid[id] = max(now, 0)
-            case .clears:
-                if !racks.contains(where: { $0.id == id }) { racks.append(at.rack) }
-                laid[id] = Racking.seconds - max(now, 0)
-            case .stows: if let i = racks.firstIndex(where: { $0.id == id }) { racks[i].holds = racks[i].holds + errand.inRack }
+            // Whoever is still building it goes on with that first.
+            case .clears: laid[id] = laid[id] ?? Racking.seconds - max(now, 0)
+            case .stows: for i in racks.indices where racks[i].id == id { racks[i].holds = racks[i].holds + errand.inRack }
             }
         }
         for old in standing where !racks.contains(where: { $0.id == old.rack.id }) {

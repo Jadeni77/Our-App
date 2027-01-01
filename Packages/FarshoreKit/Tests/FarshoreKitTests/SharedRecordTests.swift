@@ -14,7 +14,7 @@ struct SharedRecordTests {
         case "placement": content = .placement(.init(kind: "log", x: 241.700_000_000_000_3, z: 0.1 + 0.2, yaw: -1.25, createdAt: moment, updatedAt: moment + 1.0 / 3, deletedAt: moment + 7))
         case "ground": content = .ground(.init(x: 255, z: 262, points: Data((0..<32).map { UInt8($0 * 7) }), updatedAt: moment))
         case "crop": content = .crop(.init(x: 255, z: 262, kind: "sweetpotato", plantedAt: moment + 2, updatedAt: moment, pulledAt: moment + 130_000))
-        case "tally": content = .tally(.init(rack: id, kind: "wood", put: 37, took: 12))
+        case "tally": content = .tally(.init(rack: id, kind: "wood", put: 37, took: 12, writtenOff: 5))
         case "rack": content = .placement(.init(kind: "rack", x: 241.5, z: 262.25, yaw: 0.5, createdAt: moment, updatedAt: moment))
         default: content = .member(.init(author: "_8c1f", name: "小美 \"M\" 🌱", isHost: true, isHere: true, seenAt: moment))
         }
@@ -52,7 +52,7 @@ struct SharedRecordTests {
         #expect(words["placement"] == #"{"createdAt":820000000.5,"deletedAt":820000007.5,"kind":"log","updatedAt":820000000.8333334,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":241.7000000000003,"yaw":-1.25,"z":0.30000000000000004}"#)
         #expect(words["ground"] == #"{"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
         #expect(words["crop"] == #"{"kind":"sweetpotato","plantedAt":820000002.5,"pulledAt":820130000.5,"updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
-        #expect(words["tally"] == #"{"kind":"wood","put":37,"rack":"E7138DD5-D74E-523D-A6CB-525BE9D4382D","took":12,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
+        #expect(words["tally"] == #"{"kind":"wood","put":37,"rack":"E7138DD5-D74E-523D-A6CB-525BE9D4382D","took":12,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","writtenOff":5}"#)
         #expect(words["member"] == #"{"author":"_8c1f","hasLeft":false,"isHere":true,"isHost":true,"name":"小美 \"M\" 🌱","seenAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
     }
 
@@ -68,9 +68,10 @@ struct SharedRecordTests {
     @Test(arguments: [
         ("raft", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#),
         ("placement", 3, ""),
-        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":-1,"took":0}"#),
-        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":9000000000000000000}"#),
-        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":0}"#),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":-1,"took":0,"writtenOff":0}"#),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":9000000000000000000,"writtenOff":0}"#),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":0,"writtenOff":-3}"#),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":0,"writtenOff":0}"#),
         ("placement", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"raft","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
         ("placement", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"bed","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
         ("placement", 1, #"{"kind":"log","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
@@ -122,7 +123,7 @@ struct SharedRecordTests {
             try add(.crop(other))
         }
         guard case .tally(let sums) = Self.one("tally").content else { return }
-        for change: (inout SharedRecord.Tally) -> Void in [{ $0.rack = Self.world }, { $0.kind = "stone" }, { $0.put += 1 }, { $0.took += 1 }] {
+        for change: (inout SharedRecord.Tally) -> Void in [{ $0.rack = Self.world }, { $0.kind = "stone" }, { $0.put += 1 }, { $0.took += 1 }, { $0.writtenOff += 1 }] {
             var other = sums
             change(&other)
             try add(.tally(other))
@@ -133,7 +134,7 @@ struct SharedRecordTests {
             try add(.member(other))
         }
         #expect(Set(all).count == all.count)
-        #expect(all.count == 33)
+        #expect(all.count == 34)
         // And it is the same one tomorrow, and after the game was closed.
         #expect(try Self.one("crop", at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().print == "6c19f30b94fb5bcee5", "that is what Python's hashlib makes of it")
     }

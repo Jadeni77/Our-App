@@ -43,6 +43,7 @@ struct SharedRecord: Equatable, Sendable {
         var rack: UUID
         var kind: String
         var put: Int, took: Int
+        var writtenOff: Int
     }
 
     /// Somebody who is on the island. Everybody writes only their own (F7).
@@ -120,8 +121,8 @@ struct SharedRecord: Equatable, Sendable {
         case .placement(let it): return Rest(numbers: [0, -seconds(it.updatedAt), -it.x, -it.z, -it.yaw], words: [it.kind, world])
         case .ground(let it): return Rest(numbers: [1, Double(it.x), Double(it.z)], words: [world], bytes: it.points)
         case .crop(let it): return Rest(numbers: [2, Double(it.x), Double(it.z), seconds(it.updatedAt)], words: [it.kind, world])
-        // Neither of them ever gets less, so of two the later one is not behind in any.
-        case .tally(let it): return Rest(numbers: [4, Double(it.put), Double(it.took)], words: [it.kind, it.rack.uuidString, world])
+        // None of them ever gets less, so of two the later one is not behind in any.
+        case .tally(let it): return Rest(numbers: [4, Double(it.put), Double(it.took), Double(it.writtenOff)], words: [it.kind, it.rack.uuidString, world])
         case .member(let it): return Rest(numbers: [3, it.isHost ? 1 : 0, it.isHere ? 1 : 0, it.hasLeft ? 1 : 0], words: [it.name, it.author, world])
         }
     }
@@ -226,7 +227,7 @@ private extension SharedRecord.Content {
         case .placement(let it): return PlacementKind.shared.contains(.init(storing: it.kind)) && isNear(it.x, it.z, it.yaw) && isSometime(it.createdAt, it.updatedAt, it.deletedAt)
         case .ground(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && it.points.count == 32 && isSometime(it.updatedAt)
         case .crop(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && isSometime(it.plantedAt, it.updatedAt, it.pulledAt)
-        case .tally(let it): return [it.put, it.took].allSatisfy { (0..<1_000_000_000).contains($0) }
+        case .tally(let it): return [it.put, it.took, it.writtenOff].allSatisfy { (0..<1_000_000_000).contains($0) }
         case .member(let it): return isSometime(it.seenAt)
         }
     }

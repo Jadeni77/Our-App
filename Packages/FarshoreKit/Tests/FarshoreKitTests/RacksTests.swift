@@ -13,6 +13,8 @@ import Testing
         static let kit = Handy.island.map { RackKit($0, in: .module) }
         let kit: RackKit, racks: Racks, id = UUID(), place = Rack.Place(x: 20, z: 30, yaw: 0.7)
         var rack: Rack, errand: Errand?
+        /// What they have been asked for after that.
+        var next: [Errand] = []
         /// The palm of each hand, in the space of the rack.
         var palms = [SIMD3<Float>(0.35, 1.05, 0.5), SIMD3(-0.35, 1.0, 0.5)]
         private(set) var now = 0.0
@@ -27,10 +29,10 @@ import Testing
             if errand != nil, isThere {
                 _ = errand!.go(on: now / errand!.rack!.seconds)
                 now += dt
-                if now > errand!.rack!.seconds { (errand, now) = (nil, 0) }
+                if now > errand!.rack!.seconds { (errand, now) = (next.isEmpty ? nil : next.removeFirst(), 0) }
             }
             let lie = Racks.lie(of: place, level: RackRules.level(of: place, on: racks.terrain))
-            racks.show(all ?? [rack], with: errand.map { [$0] } ?? [], grips: errand == nil ? [] : palms.map { lie * simd_float4x4(translation: $0) }, dt)
+            racks.show(all ?? [rack], with: (errand.map { [$0] } ?? []) + next, grips: errand == nil ? [] : palms.map { lie * simd_float4x4(translation: $0) }, dt)
         }
         var node: SCNNode? { racks.childNodes.first { !$0.childNodes.isEmpty } }
         /// What of it can be seen. The stones at its feet come right after the frame, and then what lies there of each kind.
@@ -184,6 +186,42 @@ import Testing
         other.errand = nil
         for _ in 0..<9 { other.show() }
         #expect(other.parts == (4, 0, 0, 0, true), "\(other.parts)")
+    }
+
+    /// **It stands until they are through with it,** also if there is none any more as it is written down. Somebody else can have taken it down while there was still something in it, and
+    /// whoever takes the last thing out can have asked for the rack as well by then.
+    @Test(arguments: [false, true]) func itStandsUntilTheyAreThroughWithIt(comesDown: Bool) throws {
+        let stand = try Stand(.one(.stone)), at = stand.rack.spot(0, 1)
+        stand.show()
+        stand.errand = .stowing(.one(.stone), isIn: false, at: stand.rack, from: at)
+        if comesDown { stand.next = [.clearing(stand.rack, from: at, for: .none)] }
+        for _ in 0..<20 { stand.show(1.0 / 30, [], isThere: false) }
+        #expect(stand.things.lying == .one(.stone) && stand.parts.isWhole, "they are still on their way there")
+        var least = 1, gone = 0
+        while case .stows? = stand.errand?.rack?.what {
+            stand.show(1.0 / 30, [])
+            if case .stows? = stand.errand?.rack?.what, !stand.parts.isWhole { gone += 1 }
+            least = min(least, stand.things.lying.stone)
+        }
+        #expect(least == 0 && gone == 0, "it is not whole in \(gone) pictures")
+        for _ in 0..<12 { stand.show(1.0 / 30, []) }
+        #expect(comesDown ? stand.parts.poles > 0 : stand.node == nil, "\(stand.parts)")
+    }
+
+    /// And so it goes up to the last twig before it comes down again, if that is what they want by then.
+    @Test func itGoesUpBeforeItComesDown() throws {
+        let stand = try Stand(), at = stand.rack.spot(0, 1)
+        stand.errand = .raising(stand.rack, from: at, for: RackRules.price)
+        stand.next = [.clearing(stand.rack, from: at, for: .none)]
+        var poles: [Int] = []
+        while !stand.next.isEmpty {
+            stand.show(1.0 / 30, [])
+            if !stand.next.isEmpty, stand.now < Racking.seconds { poles.append(stand.parts.isWhole ? 99 : stand.parts.poles) }
+        }
+        #expect(poles.first == 0 && poles.last == stand.kit.poles.count && zip(poles, poles.dropFirst()).allSatisfy { $0 <= $1 }, "\(poles)")
+        while stand.errand != nil { stand.show(1.0 / 30, []) }
+        for _ in 0..<12 { stand.show(1.0 / 30, []) }
+        #expect(stand.node == nil)
     }
 
     // MARK: - Where it stands

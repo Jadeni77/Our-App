@@ -101,6 +101,12 @@ public enum ContextualAction: Hashable, Sendable {
         }
     }
 
+    /// What makes it one button and not another. How much would go into a rack changes with everything that they take out of it, and the button is the same.
+    var button: ContextualAction {
+        if case .putIn(let rack, _) = self { return .putIn(rack, .none) }
+        return self
+    }
+
     /// Whether a tap may turn out to be the beginning of a hold. With a log on their shoulder there is something to hold for as soon as they
     /// come to a stop, and by then there can be a finger on the button. And whoever leans on their spade means to make the ground level,
     /// also where it cannot be done.

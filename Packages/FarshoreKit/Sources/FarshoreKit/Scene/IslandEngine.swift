@@ -289,6 +289,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let cells = earth.changed(from: terrain.earth)
         guard !cells.isEmpty else { return [] }
         terrain.earth = earth
+        // Where there was room for something there can be a hole now.
+        (sited, racked) = (nil, nil)
         for one in grounded { one.terrain = terrain }
         for one in grounded { one.hasChanged(at: cells) }
         return cells
@@ -1011,7 +1013,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     // MARK: - Digging
 
     /// What nobody digs up although anybody can walk there: a berry bush, a spring, what somebody has planted, the floor of a shelter, also of one that is only
-    /// begun, what a rack stands on, and where a tree is coming down.
+    /// begun, where a rack stands and they stand at it, and where a tree is coming down.
     private var rooted: [Obstacle] { sown.map { Obstacle(x: $0.x, z: $0.z, radius: $0.ground) } + fixed }
     /// The same without what somebody has planted.
     private var fixed: [Obstacle] {
@@ -1304,7 +1306,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Where one would be if they built one now: see `site`.
     private var stall: Rack.Place? {
-        guard kept != nil, isStanding, !player.isHauling else { return nil }
+        guard isStanding else { return nil }
         let here = SIMD3(player.worldX, player.worldZ, player.facing), others = fires.count + shelters.count + racks.count + crops.count
         if let racked, simd_distance(racked.from, here) < 0.005, racked.others == others { return racked.place }
         let place = RackRules.place(from: SIMD2(player.worldX, player.worldZ), facing: player.facing, on: terrain, among: obstacles, fires: fires, shelters: shelters, racks: racks, clearOf: forage + sown) { [woodcutting] at in
@@ -1322,22 +1324,21 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
     /// What they can have out of that, and how much of it, each with a thumb of its own. Nothing with their hands full, or while somebody sleeps.
     private var shelf: [Supply: Offer] {
-        guard kept != nil, night == nil, !player.isHauling, !player.isFelling, !player.isDigging, player.errands.allSatisfy({ $0.bed == nil && $0.prey == nil && !$0.isThrow }), let rack else { return [:] }
+        guard night == nil, !player.isHauling, !player.isFelling, !player.isDigging, player.errands.allSatisfy({ $0.bed == nil && $0.prey == nil && !$0.isThrow }), let rack else { return [:] }
         return RackRules.offers(at: rack)
     }
 
-    /// What somebody else has put into the one that they stand at, since anybody looked at it on this phone. They are told once.
+    /// What somebody else has put into the one that they stand at, since anybody looked at it on this phone. They are told once, and when they can have it.
     private(set) var gift: IslandReport.Gift?
-    /// Not before all of it can be seen in there: see `catchUp`.
     private func lookIn() {
-        guard !isBehind, night == nil, let rack, rack.new != .none, let i = racks.firstIndex(where: { $0.id == rack.id }) else { return }
+        guard let rack, rack.new != .none, !shelf.isEmpty, let i = racks.firstIndex(where: { $0.id == rack.id }) else { return }
         written("that they have looked into a rack") { try $0.look(into: rack.id, worldID: $1) }
         gift = IslandReport.Gift(n: (gift?.n ?? 0) + 1, what: rack.new)
         racks[i].new = .none
     }
 
     /// The feet of one, and what is in it: nobody walks through between its legs. A spear that comes in under the floor of it falls down there.
-    private static func feet(of racks: [Rack]) -> [Obstacle] {
+    static func feet(of racks: [Rack]) -> [Obstacle] {
         racks.flatMap { rack in
             let middle = [-0.45, -0.15, 0.15, 0.45].map { (rack.spot($0, 0), 0.30) }, legs = [(0.69, 0.39), (-0.69, 0.39), (0.69, -0.39), (-0.69, -0.39)].map { (rack.spot($0.0, $0.1), 0.10) }
             return (middle + legs).map { Obstacle(x: $0.0.x, z: $0.0.y, radius: $0.1, top: 0.74) }
@@ -1371,14 +1372,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         count()
     }
 
-    /// Or for one of those out of it, or as many of them as they can carry.
+    /// Or for one of those out of it, or as many of them as they can carry. How many there are is for the store to say: somebody else can have taken some, and that is not to be
+    /// seen while these have their hands full.
     private func takeOut(_ supply: Supply, of tapped: UUID, isAll: Bool, now: Date) {
         guard let rack, rack.id == tapped, case let most = RackRules.comesOut(supply, of: rack.holds, beside: driver.belongings.carried), most > 0 else { return }
-        var stock = Stock.none
+        var stock = Stock.none, taken = Stock.none
         stock[supply] = isAll ? most : 1
-        guard written("what was taken out of a rack", { [phone, stock] in try $0.take(stock, outOf: tapped, by: phone, worldID: $1, now: now) }) else { return }
-        driver.gain(stock)
-        player.see(to: .stowing(stock, isIn: false, at: rack, from: SIMD2(player.worldX, player.worldZ)))
+        guard written("what was taken out of a rack", { [phone, stock] in taken = try $0.take(stock, outOf: tapped, by: phone, worldID: $1, now: now) }) else { return }
+        if taken != .none {
+            driver.gain(taken)
+            player.see(to: .stowing(taken, isIn: false, at: rack, from: SIMD2(player.worldX, player.worldZ)))
+        }
         count()
     }
 
