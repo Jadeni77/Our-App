@@ -121,10 +121,10 @@ struct PlacementRulesTests {
 
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe and a spear, and are not looking for either.
-    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, carried: Stock = Stock(wood: 8, stone: 8),
+    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, traps: [Trap] = [], hasRoomForATrap: Bool = false, carried: Stock = Stock(wood: 8, stone: 8),
                        tools: Set<Tool> = Set(Tool.allCases), thrown: Belongings.Thrown? = nil, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false, isHungry: Bool = false) -> Offer {
         PlacementRules.offer(point, bed: bed, young: young, dropped: dropped, prey: prey, whole: whole, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
-                             seaLevel: 0, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: hasRoomForARack, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
+                             seaLevel: 0, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: hasRoomForARack, traps: traps, hasRoomForATrap: hasRoomForATrap, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
     }
     private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
     private func hearth(_ x: Double, _ z: Double, id: UUID = UUID(), left: Double = FireRules.full) -> Hearth { Hearth(fire(x, z, id: id), left: left) }
@@ -253,6 +253,37 @@ struct PlacementRulesTests {
         #expect(offer(racks: [Rack(id: UUID(), place: Rack.Place(x: 2, z: 2.2, yaw: 0), holds: .none)], carried: .none).hold != .buildFire)
         let spot = BuildSpot(x: 0, z: 0, height: 10)
         #expect(!PlacementRules.canBuild(at: spot, seaLevel: 0, fires: [], racks: [self.rack(1.5)]) && PlacementRules.canBuild(at: spot, seaLevel: 0, fires: [], racks: [self.rack(4)]))
+    }
+
+    // MARK: - A trap
+
+    /// In front of somebody who stands at the origin and looks along z, so far off.
+    private func trap(_ far: Double = 1.2, isShut: Bool = false) -> Trap { Trap(id: UUID(), place: Trap.Place(x: 0, z: far, yaw: .pi), since: .distantPast, isShut: isShut) }
+
+    /// **Where hares live a tap sets up a trap,** and holding the button builds a fire there as anywhere else. What they could make for themselves they can make in any other place.
+    @Test func whereHaresLiveTheySetUpATrap() {
+        let price = TrapRules.price, here = berries(1)
+        #expect(offer(hasRoomForATrap: true, carried: price) == Offer(tap: .buildTrap, hold: .buildFire))
+        #expect(offer(hasRoomForATrap: true, carried: price + Stock(stone: 2), tools: []).tap == .buildTrap)
+        #expect(offer(hasRoomForATrap: false, carried: price).tap == nil && offer(hasRoomForATrap: true, carried: Stock(wood: price.wood - 1)).tap == nil)
+        #expect(offer(hasRoomForATrap: true, carried: price, isStanding: false).tap == nil, "they only walk past")
+        // What lies or grows there comes first.
+        #expect(offer(here, hasRoomForATrap: true, carried: price).tap == .take(here) && offer(tree: tree(1.5, 0), hasRoomForATrap: true, carried: price).tap == .cutDown(7))
+        #expect(!ContextualAction.buildTrap.isHeld && !ContextualAction.buildTrap.waits && ContextualAction.buildTrap.price == price)
+    }
+
+    /// **The hare comes out of it with a tap.** It can be taken down when there is none in it.
+    @Test func whatIsInATrapIsTakenOut() {
+        let shut = trap(isShut: true), open = trap(), full = Stock(meat: PackRules.most)
+        #expect(offer(traps: [shut]) == Offer(tap: .takeFromTrap(shut.id)) && offer(traps: [shut], isStanding: false) == Offer(tap: .takeFromTrap(shut.id)))
+        #expect(offer(traps: [open]) == Offer(hold: .takeTrapDown(open.id)))
+        #expect(offer(traps: [shut], carried: full).tap == nil && offer(traps: [shut], carried: full).hold != .takeTrapDown(shut.id), "there is no room for it, and it stays in there")
+        #expect(offer(traps: [shut], carried: Stock(meat: PackRules.most - 1)).tap == .takeFromTrap(shut.id))
+        // Not with their back to it, nor from farther off than they reach. Of two things the nearer one is meant.
+        #expect(offer(traps: [trap(-1.2, isShut: true), trap(ProximityRules.reachDistance + Trap.half + 0.1, isShut: true)]) == Offer(hold: .buildFire))
+        #expect(offer(berries(0.5), traps: [shut]).tap == .take(berries(0.5)) && offer(berries(1.2), traps: [shut]).tap == .takeFromTrap(shut.id))
+        #expect(!ContextualAction.takeFromTrap(shut.id).isHeld && ContextualAction.takeTrapDown(open.id).isHeld && !ContextualAction.takeTrapDown(open.id).waits)
+        #expect(ContextualAction.takeFromTrap(shut.id).price == .none && ContextualAction.takeTrapDown(open.id).price == .none)
     }
 
     // MARK: - What somebody has planted

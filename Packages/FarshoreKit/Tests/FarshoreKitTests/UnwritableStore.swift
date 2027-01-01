@@ -64,7 +64,7 @@ struct UnwritableStore {
     /// One that there may be in it.
     static let felled = FelledTree(tree: 7, mark: SIMD2(41, 40), way: 0.4, logs: [.init(x: 42, z: 42, yaw: 0.4)])
 
-    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5), tools: Set<Tool> = [], felled: FelledTree? = nil, dug earth: Earthwork = Earthwork(), crops: [Crop] = [], rack: (place: Rack.Place, holds: Stock)? = nil) throws {
+    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5), tools: Set<Tool> = [], felled: FelledTree? = nil, dug earth: Earthwork = Earthwork(), crops: [Crop] = [], rack: (place: Rack.Place, holds: Stock)? = nil, trap: (place: Trap.Place, isShut: Bool)? = nil) throws {
         let url = try TemporaryStores.newStoreURL()
         let schema = Schema(FarshoreStore.models)
 
@@ -86,6 +86,11 @@ struct UnwritableStore {
             if let rack {
                 try seeding.gather(RackRules.price + rack.holds, worldID: world.id, now: Date())
                 try seeding.put(rack.holds, into: try seeding.build(rackAt: rack.place, worldID: world.id, now: Date()), by: UUID(), worldID: world.id, now: Date())
+            }
+            if let trap {
+                try seeding.gather(TrapRules.price, worldID: world.id, now: Date())
+                let id = try seeding.set(trapAt: trap.place, worldID: world.id, now: Date(timeIntervalSinceNow: -60))
+                if trap.isShut { try seeding.shut(trap: id, since: Date(timeIntervalSinceNow: -30), worldID: world.id) }
             }
         }
 

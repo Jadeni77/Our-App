@@ -140,7 +140,7 @@ public final class PlayerNode: SCNNode {
     private static let shallow = 0.3
 
     /// The deer that they have their hands on.
-    var prey: Int? { errands.first.flatMap { $0.isReached || $0.isBegun && person?.hands == nil ? $0.prey : nil } }
+    var prey: Kill? { errands.first.flatMap { $0.isReached || $0.isBegun && person?.hands == nil ? $0.prey : nil } }
     /// It is not there any more, or stays there after all.
     func leavePrey() { errands.removeAll { $0.prey != nil } }
 

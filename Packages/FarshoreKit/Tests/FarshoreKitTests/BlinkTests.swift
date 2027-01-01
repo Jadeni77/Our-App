@@ -6,7 +6,7 @@ import Testing
 struct BlinkTests {
     /// Picture by picture until it is over: how dark it was in each, and in which of them it was done.
     private func look(_ picture: Double, leavingAfter: Double = .infinity) -> (dark: [Double], done: [Int]) {
-        var blink = Blink(4), dark: [Double] = [], done: [Int] = []
+        var blink = Blink(.deer(4)), dark: [Double] = [], done: [Int] = []
         for n in 0..<1_000 where !blink.isOver {
             if Double(n) * picture >= leavingAfter { blink.leave() }
             if blink.step(picture) { done.append(n) }

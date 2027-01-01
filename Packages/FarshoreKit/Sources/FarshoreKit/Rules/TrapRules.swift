@@ -17,6 +17,8 @@ public struct Trap: Equatable, Sendable {
     /// How far each of its four sides is from the middle.
     static let half = 0.42
     var middle: SIMD2<Double> { SIMD2(place.x, place.z) }
+    /// How far before the middle of it somebody is on their knee who does anything with it.
+    static let front = 0.95
 
     /// Whether that spot is under it.
     func covers(_ spot: SIMD2<Double>) -> Bool { let own = own(spot); return abs(own.x) < Self.half && abs(own.y) < Self.half }

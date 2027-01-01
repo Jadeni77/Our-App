@@ -244,6 +244,7 @@ struct LessonCard: View {
         case .root: RootWithLeaves().stroke(lineWidth: 1).frame(width: 50)
         case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)
         case .rack: StorageRack().stroke(lineWidth: 1).frame(width: 46)
+        case .trap: HareTrap().stroke(lineWidth: 1).frame(width: 50)
         default: symbol("drop")
         }
     }

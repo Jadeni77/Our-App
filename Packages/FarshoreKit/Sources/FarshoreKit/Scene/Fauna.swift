@@ -55,12 +55,13 @@ final class Fauna: Grounded {
         (shore.obstacles, shore.camps) = (obstacles, camps)
     }
 
-    func step(_ seconds: Double, hour: Double, near somebody: Wildlife.Somebody?, among obstacles: Obstacles, camps: [SIMD2<Double>]) {
+    /// - Returns: the traps that have come down over a hare just now: see `Hares.step`.
+    func step(_ seconds: Double, hour: Double, near somebody: Wildlife.Somebody?, among obstacles: Obstacles, camps: [SIMD2<Double>], traps: [Trap], now: Date) -> [UUID] {
         know(obstacles, camps)
         noises = life.step(seconds, hour: hour, near: somebody, on: ground).map { (.snort, $0) }
         noises += gulls.step(seconds, hour: hour, near: somebody, on: shore)
         crabs.step(seconds, near: somebody, on: shore)
-        hares.step(seconds, near: somebody, on: ground.forAHare)
+        return hares.step(seconds, near: somebody, traps: traps, now: now, on: ground.forAHare)
     }
 
     #if DEBUG

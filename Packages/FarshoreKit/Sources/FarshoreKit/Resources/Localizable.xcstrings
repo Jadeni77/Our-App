@@ -372,6 +372,34 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拆除儲物架" } }
       }
     },
+    "farshore.action.buildTrap" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build hare trap" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭捕兔笼" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭捕兔籠" } }
+      }
+    },
+    "farshore.action.takeFromTrap" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take hare" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取出野兔" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取出野兔" } }
+      }
+    },
+    "farshore.action.takeTrapDown" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove trap" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拆除捕兔笼" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拆除捕兔籠" } }
+      }
+    },
+    "farshore.action.takeTrapDown.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to remove the trap" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拆除捕兔笼" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拆除捕兔籠" } }
+      }
+    },
     "farshore.rack.full" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "No room for more" } },
@@ -573,6 +601,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can build a storage rack from 8 sticks and 4 stones. Hold the button to start. Anyone on the island can take what's stored on it." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "8 根树枝和 4 块石头能搭一个储物架。\n长按按钮开始搭。存上去的东西，大家都能取用。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "8 根樹枝和 4 塊石頭能搭一個儲物架。\n長按按鈕開始搭。存上去的東西，大家都能取用。" } }
+      }
+    },
+    "farshore.need.trap.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hares live where the grass has been eaten short. A trap made from 6 sticks will catch one there while you're away. Tap the button to build it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出没。\n用 6 根树枝搭一个捕兔笼，你不在的时候就会捉到一只。\n点一下按钮开始搭。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出沒。\n用 6 根樹枝搭一個捕兔籠，你不在的時候就會捉到一隻。\n點一下按鈕開始搭。" } }
       }
     },
     "farshore.action.sleep" : {
@@ -1483,6 +1518,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Hares live where the grass is nibbled short. When you get close, one lies flat, and a few steps later it runs away. Throw your spear while it lies still, then tap the button to take it." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出没。有人靠近时，它会先趴着一动不动，再近几步就会逃走。趁它趴着时投出长矛，然后点一下按钮把它捡起来。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "草被啃短的地方常有野兔出沒。有人靠近時，牠會先趴著一動不動，再近幾步就會逃走。趁牠趴著時投出長矛，然後點一下按鈕把牠撿起來。" } }
+      }
+    },
+    "farshore.guide.trap" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A hare trap takes 6 sticks. Build it where the grass has been eaten short, away from fires and shelters. Come back later, or the next morning, and take the hare. You get 2 pieces of meat, and the trap is set again right away. You can have one in each place where hares live, and up to 3 in all." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭一个捕兔笼需要 6 根树枝，要搭在草被啃短的地方，离火堆和木棚远一些。过一阵子，或者第二天早上，回来取出野兔，能得到 2 块肉，捕兔笼会马上重新支好。每处野兔出没的地方可以搭一个，最多可以有 3 个。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭一個捕兔籠需要 6 根樹枝，要搭在草被啃短的地方，離火堆和木棚遠一些。過一陣子，或者第二天早上，回來取出野兔，能得到 2 塊肉，捕兔籠會馬上重新支好。每處野兔出沒的地方可以搭一個，最多可以有 3 個。" } }
       }
     },
     "farshore.guide.crab" : {

@@ -32,7 +32,7 @@ struct SharingStoreTests {
         let rack = try store.build(rackAt: Rack.Place(x: 242, z: 259, yaw: 0.6), worldID: world, now: Self.now + 15)
         try store.put(Stock(wood: 1, meat: 3), into: rack, by: phone.name, worldID: world, now: Self.now + 16)
         try store.take(Stock(meat: 1), outOf: rack, by: phone.name, worldID: world, now: Self.now + 17)
-        for x in [284.0, 224] { try store.shut(trap: try store.set(trapAt: Trap.Place(x: x, z: 266, yaw: 1.1), worldID: world, now: Self.now + 18), since: Self.now + 620, worldID: world) }
+        for (x, after) in [(284.0, 18.0), (224, 19)] { try store.shut(trap: try store.set(trapAt: Trap.Place(x: x, z: 266, yaw: 1.1), worldID: world, now: Self.now + after), since: Self.now + 620, worldID: world) }
         try store.empty(trap: try #require(try store.traps(worldID: world).first { $0.place.x == 224 }).id, for: Stock(meat: 2), worldID: world, now: Self.now + 700)
         return phone
     }

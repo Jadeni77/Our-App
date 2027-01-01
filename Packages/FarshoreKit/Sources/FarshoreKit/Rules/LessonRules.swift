@@ -16,8 +16,8 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case axe, spear, spade
     /// That meat has to be roasted, and what a sweet potato is good for.
     case meat, root
-    /// That logs can be a shelter, and that there can be a rack beside the fire.
-    case shelter, rack
+    /// That logs can be a shelter, that there can be a rack beside the fire, and a trap where hares live.
+    case shelter, rack, trap
 
     init(_ need: Need) {
         switch need {
@@ -56,7 +56,7 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack: return false
+        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack, .trap: return false
         }
     }
 
@@ -71,6 +71,7 @@ enum LessonRules {
         if isAtADeer || carried.meat > 0, !learned.contains(.meat) { return .meat }
         if carried.root > 0, !learned.contains(.root) { return .root }
         if offer.hold == .buildShelter, !learned.contains(.shelter) { return .shelter }
+        if offer.tap == .buildTrap, !learned.contains(.trap) { return .trap }
         return offer.hold == .buildRack && carried.covers(RackRules.price) && !learned.contains(.rack) ? .rack : nil
     }
 

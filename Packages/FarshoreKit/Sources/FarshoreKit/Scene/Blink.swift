@@ -1,11 +1,14 @@
 import Foundation
 
+/// What they take the meat of: that deer (`Deer.id`), or the hare in that trap.
+enum Kill: Equatable { case deer(Int), hare(inTrap: UUID) }
+
 /// A moment that nobody sees: it gets dark before their eyes, and when there is something to be seen again it is done.
 ///
-/// **What it takes to get the meat off a deer is not shown.** They get down to it, and then it is on their back and the deer is not there any more.
+/// **What it takes to get the meat off a deer is not shown.** They get down to it, and then it is on their back and the deer is not there any more. The same goes for a hare that is
+/// in a trap.
 struct Blink {
-    /// Which one they are at.
-    let deer: Int
+    let kill: Kill
     /// How dark it is, 0 to 1. At 1 there is nothing to be seen at all.
     private(set) var dark = 0.0
     private(set) var isOver = false
@@ -15,7 +18,7 @@ struct Blink {
     /// Seconds until it is dark, that it stays so, and until it is light again.
     private static let closing = 0.35, still = 0.45, opening = 0.70
 
-    init(_ deer: Int) { self.deer = deer }
+    init(_ kill: Kill) { self.kill = kill }
 
     /// - Returns: whether it is dark from this picture on. That is when it is done.
     mutating func step(_ dt: Double) -> Bool {

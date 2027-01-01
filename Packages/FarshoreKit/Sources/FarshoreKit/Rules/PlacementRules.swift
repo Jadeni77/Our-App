@@ -82,6 +82,10 @@ public enum ContextualAction: Hashable, Sendable {
     case takeOut(UUID, Supply)
     case takeLots(UUID, Supply)
     case takeDown(UUID)
+    /// A trap ahead of them, where hares live. The hare out of that one, which is set again by then. And one without a hare down again.
+    case buildTrap
+    case takeFromTrap(UUID)
+    case takeTrapDown(UUID)
     /// Into that shelter for the night, and out of it again before that is over.
     case sleep(UUID)
     case getUp
@@ -96,8 +100,8 @@ public enum ContextualAction: Hashable, Sendable {
     /// stroke at a time, and they can stop after each.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .putIn, .takeOut, .sleep, .getUp, .dig, .plant: return false
-        case .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .takeLots, .takeDown, .level, .uproot: return true
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .putIn, .takeOut, .buildTrap, .takeFromTrap, .sleep, .getUp, .dig, .plant: return false
+        case .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .takeLots, .takeDown, .takeTrapDown, .level, .uproot: return true
         }
     }
 
@@ -113,7 +117,7 @@ public enum ContextualAction: Hashable, Sendable {
     public var waits: Bool {
         switch self {
         case .putDown, .burn, .dig: return true
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .sleep, .getUp, .level, .plant, .uproot: return false
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .buildTrap, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .level, .plant, .uproot: return false
         }
     }
 
@@ -126,7 +130,8 @@ public enum ContextualAction: Hashable, Sendable {
         case .plant: return CropRules.price
         case .make(let tool): return tool.price
         case .buildRack: return RackRules.price
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .putIn, .takeOut, .takeLots, .takeDown, .sleep, .getUp, .dig, .level, .uproot: return .none
+        case .buildTrap: return TrapRules.price
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .putIn, .takeOut, .takeLots, .takeDown, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot: return .none
         }
     }
 }
@@ -251,12 +256,12 @@ public enum PlacementRules {
         }, where: isMeant)
     }
 
-    /// The rack that they are at, and look at. Whoever has it at their back wants to build something in front of them, or warms their hands.
+    /// The rack or the trap that they are at, and look at. Whoever has it at their back wants to build something in front of them, or warms their hands.
     /// - Parameter ahead: a spot a step ahead of them.
-    static func rack(atX x: Double, z: Double, ahead: SIMD2<Double>, among racks: [Rack]) -> Rack? {
+    static func seen<Thing: Built>(fromX x: Double, z: Double, ahead: SIMD2<Double>, among all: [Thing]) -> Thing? {
         let here = SIMD2(x, z)
-        return ProximityRules.nearestInReach(from: (x: x, z: z), among: racks, at: { rack in
-            let near = rack.nearest(to: here)
+        return ProximityRules.nearestInReach(from: (x: x, z: z), among: all, at: { thing in
+            let near = thing.nearest(to: here)
             return (x: near.x, z: near.y)
         }, where: { $0.away(from: ahead) < $0.away(from: here) })
     }
@@ -278,7 +283,10 @@ public enum PlacementRules {
     /// **A shelter is slept in, or taken apart, by whoever looks at it.** Whoever has it at their back wants a fire in front of it.
     ///
     /// **And into a rack goes everything that they carry.** What they take out of it again is for other buttons: see `RackRules.offers`. It is taken down when there is
-    /// nothing in it. Somebody may have been looking forward to that.
+    /// nothing in it. Somebody may have been looking forward to that. So it is with a trap: what is in there comes out first.
+    ///
+    /// **Where hares live a tap sets up a trap,** for whoever has what it takes. Holding the button is for a fire there as well: that can be a matter of life and death, and nobody
+    /// should have to find out which of the two they get.
     ///
     /// **Whoever has something ripe in front of them pulls that up,** and plants in what is free then. Open earth is right at their feet: whoever looks at a
     /// fire that wants something, or that they can roast at, is there for that, since they get no nearer to it than to its stones. One that is not ripe comes
@@ -296,11 +304,11 @@ public enum PlacementRules {
     ///   - tree: the nearest in reach that can be cut down.
     ///   - log: the nearest in reach that they can get beside.
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
-    ///   - hasRoomForARack: whether there is any ahead of them for one.
+    ///   - hasRoomForARack: whether there is any ahead of them for one. The same for a trap.
     ///   - isCutting: whether they are cutting down a tree already.
     ///   - isHungry: hungry enough for something roasted.
     public static func offer(_ point: ForagePoint?, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>?, prey: Prey?, whole: (what: Catch, spot: SIMD2<Double>)?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
-                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
+                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, traps: [Trap] = [], hasRoomForATrap: Bool = false, carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
                              isHungry: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
@@ -337,10 +345,15 @@ public enum PlacementRules {
         } else if let hearth = fireToFeed(atX: playerX, z: playerZ, hearths: hearths, carried: carried) {
             tend(hearth.fire, .feed(hearth.fire.id, isOut: hearth.isOut))
         }
-        let rack = rack(atX: playerX, z: playerZ, ahead: ahead, among: racks), load = rack.map { RackRules.goesIn(carried, beside: $0.holds) } ?? .none
+        let rack = seen(fromX: playerX, z: playerZ, ahead: ahead, among: racks), load = rack.map { RackRules.goesIn(carried, beside: $0.holds) } ?? .none
         if let rack {
             let offer = Offer(tap: load == .none ? nil : .putIn(rack.id, load), hold: rack.holds == .none ? .takeDown(rack.id) : nil)
             if offer != .nothing { near.append((offer, rack.away(from: here))) }
+        }
+        // One with a hare in it stays as it is, also if they have no room for that.
+        if let trap = seen(fromX: playerX, z: playerZ, ahead: ahead, among: traps) {
+            let offer = trap.isShut ? Offer(tap: PackRules.hasRoom(for: .meat, beside: carried) ? .takeFromTrap(trap.id) : nil) : Offer(hold: .takeTrapDown(trap.id))
+            if offer != .nothing { near.append((offer, trap.away(from: here))) }
         }
         // One without a log is still being worked out: see `Shelters`.
         if let shelter = shelter(atX: playerX, z: playerZ, among: shelters, where: { !$0.logs.isEmpty && $0.away(from: ahead) < $0.away(from: here) }) {
@@ -359,6 +372,8 @@ public enum PlacementRules {
         // Nothing of what they have goes in there any more. Without a word about that they would only wonder.
         if let rack, carried != .none { return Offer(tap: .putIn(rack.id, .none), hold: held) }
         guard isStanding, !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else { return Offer(hold: held) }
+        // There are few places for that, and what they make for themselves they can make anywhere.
+        if hasRoomForATrap, carried.covers(TrapRules.price) { return Offer(tap: .buildTrap, hold: held) }
         let made = isLeftBehind ? tools.subtracting([.spear]) : tools
         return Offer(tap: Tool.allCases.first { !made.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)
     }

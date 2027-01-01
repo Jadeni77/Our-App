@@ -98,7 +98,7 @@ final class Marks: SCNNode {
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
         case .takeSpear: about = lying.map { (SIMD2($0.x, $0.z), $0.y - ground($0.x, $0.z) + Self.overASpear.glint) }
         // And of a shelter there is more to be seen than a light: see `Outlines`.
-        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .sleep, .getUp, .dig, .level, .uproot, nil: break
+        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .buildTrap, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot, nil: break
         }
         // One that is not ripe comes out for whoever means it, and it is good to know which one that is. As long as a tap is about something else, that is what is shown.
         if case .uproot(let point)? = offer.hold, isHolding || offer.tap == nil { about = (SIMD2(point.x, point.z), Self.height(over: point.kind)) }

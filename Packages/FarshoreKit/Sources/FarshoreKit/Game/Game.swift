@@ -765,6 +765,15 @@ final class Game {
         case .takeDown(let rack):
             haptics.play(.heavy)
             ask(.takeDown(rack))
+        case .buildTrap:
+            haptics.play(.heavy)
+            ask(.buildTrap)
+        case .takeFromTrap(let trap):
+            haptics.play(.done)
+            ask(.takeFromTrap(trap))
+        case .takeTrapDown(let trap):
+            haptics.play(.heavy)
+            ask(.takeTrapDown(trap))
         case .sleep(let shelter):
             haptics.play(.done)
             ask(.sleep(shelter))
@@ -1058,6 +1067,7 @@ final class Game {
             case "spade": card = .spade
             case "shelter": card = .shelter
             case "rack": card = .rack
+            case "trap": card = .trap
             case "out": isOut = true
             default: break
             }

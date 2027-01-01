@@ -28,6 +28,7 @@ struct ActionButtonTests {
         // What a rack is built from. And what goes into it, which need not be all that they carry.
         #expect(row(.buildRack, 3, 7) == [Stock(wood: 3, stone: 7), RackRules.price])
         #expect(row(.putIn(fire, Stock(wood: 2, meat: 1)), 5, 7) == [Stock(wood: 2, meat: 1), Stock(wood: 2, meat: 1)])
+        #expect(row(.buildTrap, 7, 2) == [Stock(wood: 7, stone: 2), TrapRules.price] && row(.takeFromTrap(fire), 5, 7) == nil && row(.takeTrapDown(fire), 5, 7) == nil)
         #expect(row(.putIn(fire, .none), 5, 7) == nil && row(.takeOut(fire, .wood), 5, 7) == nil && row(.takeDown(fire), 5, 7) == nil)
     }
 

@@ -113,6 +113,7 @@ import Testing
         for crop in there.crops { compare("the leaves at \(crop.cell)", here.forageNodes.isHidden(id: CropRules.name(of: crop.cell)), there.forageNodes.isHidden(id: CropRules.name(of: crop.cell))) }
         compare("what nobody gets at", here.driver.covered, there.driver.covered)
         compare("the racks", here.racks.sorted { $0.id.uuidString < $1.id.uuidString }, there.racks.sorted { $0.id.uuidString < $1.id.uuidString })
+        compare("the traps", here.traps.sorted { $0.id.uuidString < $1.id.uuidString }, there.traps.sorted { $0.id.uuidString < $1.id.uuidString })
         /// Where each part of them is, to a centimetre, and how much there is to it.
         func parts(_ node: SCNNode) -> [String] {
             guard !node.isHidden else { return [] }
@@ -160,7 +161,7 @@ import Testing
         }
         var spots = gone.map { ("the stump of \($0.name)", SIMD2($0.thing.x, $0.thing.z)) } + there.fires.map { ("the fire", SIMD2($0.x, $0.z)) }
         spots += other.nodes.logs.lying.map { ("\($0.name)", $0.middle) } + other.nodes.shelters.all.map { ("a shelter", $0.spot(0, -0.6)) }
-        spots += there.racks.map { ("a rack", $0.spot(0, 0)) }
+        spots += there.racks.map { ("a rack", $0.spot(0, 0)) } + there.traps.map { ("a trap", $0.middle) }
         for (name, spot) in spots { compare("how much of the way is not free or is at \(name)", walls(spot), 0) }
         return found
     }
@@ -405,6 +406,36 @@ import Testing
         _ = try there.store.takeDown(rack: rack, givingBack: .none, worldID: two.world, now: now + 3)
         try two.listen()
         #expect(two.engine.racks.isEmpty && two.isOpen(spot))
+    }
+
+    /// **A trap is there for both of them,** and so is the hare that is in it. If both of them take that before they have heard of each other, both of them have the meat.
+    @Test func theirTrapIsForBothOfThem() throws {
+        let two = try two(), there = two.other, homes = two.isle.terrain.definition.hares, now = Date(), engine = two.engine
+        let place = try #require(TrapRules.place(from: homes[2], facing: 1, on: HaresTests.island, homes: homes, traps: []))
+        let id = try there.store.set(trapAt: place, worldID: two.world, now: now - 50), middle = SIMD2(place.x, place.z)
+        try two.listen()
+        #expect(engine.traps.map(\.id) == [id] && engine.traps.allSatisfy { !$0.isShut } && !two.isOpen(middle))
+        // There is a hare in it there, and so there is one here.
+        try there.store.shut(trap: id, since: now - 1, worldID: two.world)
+        try two.listen()
+        #expect(engine.traps.map(\.isShut) == [true] && engine.fauna.hares.all[2].trap == id)
+        // They kneel before it already when the other one has taken that.
+        two.stand(at: try #require(engine.traps.first).spot(0, 1.3), facing: place.yaw + .pi)
+        engine.ask(.takeFromTrap(id))
+        two.isle.frame()
+        try there.store.empty(trap: id, for: Stock(meat: 2), worldID: two.world, now: now + 1)
+        try two.hear()
+        two.wait(0.2)
+        #expect(engine.traps.map(\.isShut) == [true] && !two.player.errands.isEmpty)
+        try #require(two.isle.wait(12) { engine.driver.belongings.carried.meat == 2 } != nil)
+        try two.settle()
+        #expect(engine.traps.map(\.isShut) == [false] && engine.fauna.hares.all[2].isGone)
+        #expect(try there.sees().traps.map(\.isShut) == [false])
+        // And when it is taken down it is down.
+        try two.tell(there)
+        #expect(try there.store.takeDown(trap: id, givingBack: .none, worldID: two.world, now: now + 60))
+        try two.listen()
+        #expect(engine.traps.isEmpty && two.isOpen(middle))
     }
 
     /// **Nobody takes out what is not there any more.** It was still to be seen, because they had their hands full, and they would have had it out of nowhere. They try it with what
@@ -688,11 +719,16 @@ import Testing
         #expect(fires.allSatisfy { id in two.engine.fires.contains { $0.id == id } })
     }
 
-    /// Whoever stands where there is a fire now, or a rack, is not thrown out of it. They have to go on first.
-    @Test(arguments: [false, true]) func nobodyIsThrownOutOfWhatTheyHaveBuilt(isARack: Bool) throws {
+    /// Whoever stands where there is a fire now, or a rack or a trap, is not thrown out of it. They have to go on first.
+    @Test(arguments: [PlacementKind.campfire, .rack, .trap]) func nobodyIsThrownOutOfWhatTheyHaveBuilt(what: PlacementKind) throws {
         let two = try two(), spot = try open(two)
-        let new = isARack ? try two.other.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0.6), worldID: two.world, now: Date()) : try two.fire(at: spot)
-        func isHere() -> Bool { two.engine.fires.contains { $0.id == new } || two.engine.racks.contains { $0.id == new } }
+        let place = Rack.Place(x: spot.x, z: spot.y, yaw: 0.6), there = two.other.store, now = Date()
+        let new = switch what {
+        case .rack: try there.build(rackAt: place, worldID: two.world, now: now)
+        case .trap: try there.set(trapAt: place, worldID: two.world, now: now)
+        default: try two.fire(at: spot)
+        }
+        func isHere() -> Bool { two.engine.fires.contains { $0.id == new } || two.engine.racks.contains { $0.id == new } || two.engine.traps.contains { $0.id == new } }
         two.stand(at: spot)
         try two.hear()
         two.wait(1)

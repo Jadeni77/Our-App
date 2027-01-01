@@ -127,7 +127,7 @@ struct SpearRulesTests {
         #expect(into?.what == (isHit ? .deer(4) : .ground))
     }
 
-    /// A trunk that stands in the way has it, and so has what is left of one, if it is high enough. A fire has stones round it.
+    /// A trunk that stands in the way has it, and so has what is left of one, if it is high enough. A fire has stones round it, and what else they build is of wood.
     @Test func whatIsInTheWayHasIt() {
         let trunk = Obstacle(x: 32, z: 20, radius: 0.25), low = Obstacle(x: 32, z: 20, radius: 0.5, top: 0.4), high = Obstacle(x: 32, z: 20, radius: 0.5, top: 2.4)
         let deer = Self.deer(at: 10, facing: .pi / 2)
@@ -139,8 +139,10 @@ struct SpearRulesTests {
         #expect(hit(high) == .wood)
         #expect(hit(low) == .deer(4))
         var ground = Self.ground()
-        ground.obstacles.built = [Obstacle(x: 32, z: 20, radius: 0.6, top: 0.3)]
-        #expect(Self.thrown(at: SIMD3(32, 20.05, 19.9), on: ground).hit == .stone)
+        for isStone in [true, false] {
+            ground.obstacles.built = [Obstacle(x: 32, z: 20, radius: 0.6, top: 0.3, isStone: isStone)]
+            #expect(Self.thrown(at: SIMD3(32, 20.05, 19.9), on: ground).hit == (isStone ? .stone : .wood))
+        }
     }
 
     /// From above it comes down on top of a stump, and level it gets into the side of it.

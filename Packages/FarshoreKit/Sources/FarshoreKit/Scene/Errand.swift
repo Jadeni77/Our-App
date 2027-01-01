@@ -122,8 +122,24 @@ struct Errand {
         return stowing.isIn ? .none - left : left
     }
 
-    /// The deer (`Deer.id`) whose meat they take. Nothing is theirs before they are at it, and what comes of it then is up to somebody else: see `Blink`.
-    var prey: Int?
+    /// What they take the meat of. Nothing is theirs before they are at it, and what comes of it then is up to somebody else: see `Blink`.
+    var prey: Kill?
+
+    /// What they do at a trap, on one knee before the mouth of it: they set it up, take it apart, or take out what is in there.
+    var trap: AtTrap?
+    struct AtTrap {
+        enum What { case sets, folds, empties }
+        let what: What, trap: Trap
+        /// How they get round to there. `nil` if there is no room for anybody: then they do it from where they are.
+        let way: Site?
+
+        init(_ what: What, _ trap: Trap, from place: SIMD2<Double>, hasRoom: Bool = true) {
+            (self.what, self.trap) = (what, trap)
+            // Past one of its corners, or past two of them.
+            let own = trap.own(place), side = own.x < 0 ? -1.1 : 1.1, corners = own.y < -0.3 ? [SIMD2(side, -0.3), SIMD2(side, 0.5)] : own.y < 0.5 ? [SIMD2(side, 0.5)] : []
+            way = hasRoom ? Site(shelter: nil, place: trap.place, way: (corners + [SIMD2(0, Trap.front)]).map { trap.spot($0.x, $0.y) }, ahead: trap.middle) : nil
+        }
+    }
 
     /// What they carry off whole. It is theirs when they are done with it, and not before: see `IslandEngine.land`.
     var whole: Catch?
@@ -132,10 +148,10 @@ struct Errand {
 
     /// They go to bed in that shelter. What comes of it is up to somebody else: see `Night`.
     var bed: Site?
-    /// The shelter that they go round to the front of, whatever it is that they do there.
-    var site: Site? { haul?.site ?? bed }
+    /// The shelter or the trap that they go round to the front of, whatever it is that they do there.
+    var site: Site? { haul?.site ?? bed ?? trap?.way }
 
-    /// Where they build, or sleep: which shelter, or none if it begins with this log, and how they get there. It is a walk round it, from one
+    /// Where they build, or sleep: which shelter, or none if it begins with this log or is a trap, and how they get there. It is a walk round it, from one
     /// of those spots to the next, and at the last one they stand to do it, and look that way.
     struct Site {
         let shelter: UUID?, place: Shelter.Place, way: [SIMD2<Double>], ahead: SIMD2<Double>
@@ -246,7 +262,7 @@ struct Errand {
         let spot = trunk.middle + trunk.along * min(max(simd_dot(off, trunk.along), -knees), knees)
         let stand = simd_dot(off, beside) < 0 ? spot - beside : spot + beside
         let hasRoom = LocomotionRules.canStand(atX: stand.x, z: stand.y, on: terrain) && obstacles.isClear(x: stand.x, z: stand.y, radius: Obstacles.body)
-        return Errand(act: .gather, spot: spot, edge: Deer.Trunk.thick, stand: hasRoom ? stand : nil, reach: Reach(into: 0.08, above: 0.26, aside: 0.12), noises: [(.cord, 0)], prey: deer.id)
+        return Errand(act: .gather, spot: spot, edge: Deer.Trunk.thick, stand: hasRoom ? stand : nil, reach: Reach(into: 0.08, above: 0.26, aside: 0.12), noises: [(.cord, 0)], prey: .deer(deer.id))
     }
     /// How far from the middle of it that is at most, in metres.
     private static let knees = 0.08
@@ -296,6 +312,27 @@ struct Errand {
     private static func there(_ what: AtRack.What, _ rack: Rack, _ place: SIMD2<Double>, _ act: Person.Act, _ noises: [(what: Noise, at: Double)]) -> Errand {
         let stand = rack.stand(for: place), there = AtRack(what, rack, from: stand)
         return Errand(act: act, spot: SIMD2(rack.place.x, rack.place.z), edge: 0, stand: stand.at, noises: noises.map { ($0.what, min($0.at / there.seconds, 1)) }, rack: there)
+    }
+
+    /// Setting that trap up, for so much, and taking it apart for what comes back of it. And taking the hare out of it: that is as with a deer.
+    static func setting(_ trap: Trap, from place: SIMD2<Double>, for price: Stock) -> Errand {
+        var errand = there(.sets, trap, place)
+        errand.uses = price
+        return errand
+    }
+    static func folding(_ trap: Trap, from place: SIMD2<Double>, for back: Stock) -> Errand {
+        var errand = there(.folds, trap, place)
+        errand.brings = back
+        return errand
+    }
+    static func emptying(_ trap: Trap, from place: SIMD2<Double>, on terrain: Terrain, among obstacles: Obstacles) -> Errand {
+        let front = trap.spot(0, Trap.front), hasRoom = LocomotionRules.canStand(atX: front.x, z: front.y, on: terrain) && obstacles.isClear(x: front.x, z: front.y, radius: Obstacles.body)
+        var errand = there(.empties, trap, place, hasRoom: hasRoom)
+        errand.prey = .hare(inTrap: trap.id)
+        return errand
+    }
+    private static func there(_ what: AtTrap.What, _ trap: Trap, _ place: SIMD2<Double>, hasRoom: Bool = true) -> Errand {
+        Errand(act: .gather, spot: trap.middle, edge: Trap.half, reach: Reach(into: 0.08, above: 0.12, aside: 0.16), noises: [(.wood, 0)], trap: AtTrap(what, trap, from: place, hasRoom: hasRoom))
     }
 
     /// Whatever else of that they want out of that rack they take with the rest of it, as long as they are still there. Whether they are.

@@ -1197,7 +1197,7 @@ struct GameTests {
 
     /// The first time that they have what it takes, wherever that is. After that the button says it. And what to do with meat, at the first deer.
     @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .make(.spade), hold: .buildFire), .spade), (Offer(tap: .takeMeat(2)), .meat),
-                      (Offer(tap: .putDown, hold: .buildShelter), .shelter), (Offer(hold: .buildRack), .rack)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
+                      (Offer(tap: .putDown, hold: .buildShelter), .shelter), (Offer(hold: .buildRack), .rack), (Offer(tap: .buildTrap, hold: .buildFire), .trap)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
         #expect(game.card == nil)

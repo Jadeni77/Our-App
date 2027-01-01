@@ -185,6 +185,9 @@ extension ContextualAction {
         case .takeOut(_, let supply): return "takeOut." + supply.rawValue
         case .takeLots: return "takeLots"
         case .takeDown: return "takeDown"
+        case .buildTrap: return "buildTrap"
+        case .takeFromTrap: return "takeFromTrap"
+        case .takeTrapDown: return "takeTrapDown"
         case .sleep: return "sleep"
         case .getUp: return "getUp"
         case .dig: return "dig"
@@ -457,6 +460,9 @@ struct ActionGlyph: View {
         case .takeOut(_, let supply): FromTheRack(supply: supply, isAll: false)
         case .takeLots(_, let supply): FromTheRack(supply: supply, isAll: true)
         case .takeDown: StorageRack(look: .gone)
+        case .buildTrap: HareTrap()
+        case .takeTrapDown: HareTrap(isGone: true)
+        case .takeFromTrap: Image(systemName: "hare.fill").resizable().scaledToFit()
         case .sleep: Image(systemName: "moon.zzz.fill").resizable().scaledToFit()
         case .getUp: Image(systemName: "sun.horizon.fill").resizable().scaledToFit()
         }
