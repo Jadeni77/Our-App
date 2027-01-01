@@ -140,11 +140,18 @@ struct MomentLine: View {
 struct GiftView: View {
     let gift: Game.Gift
 
+    /// What it is, larger than beside the buttons, but not so large that it gets under them on the smallest phone.
+    static func row(_ what: Stock) -> (row: StockRow, scale: CGFloat) {
+        let row = StockRow(what).inTwo(from: .center)
+        return (row, row.isLong ? 1.1 : 1.3)
+    }
+
     var body: some View {
+        let (row, scale) = Self.row(gift.what)
         VStack(spacing: 12) {
             // A name can be in any letters, and the font of the game has only those that the game itself needs.
             Text(verbatim: gift.said).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-            StockRow(gift.what).scaleEffect(1.3)
+            row.scaleEffect(scale, anchor: .top)
         }
         .dynamicTypeSize(...DynamicTypeSize.large)
         .foregroundStyle(Theme.bone)
@@ -152,7 +159,7 @@ struct GiftView: View {
         .padding(.horizontal, 72)
         .padding(.top, 50)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .onAppear { AccessibilityNotification.Announcement(gift.said + ". " + StockRow(gift.what).said).post() }
+        .onAppear { AccessibilityNotification.Announcement(gift.said + ". " + row.said).post() }
     }
 }
 

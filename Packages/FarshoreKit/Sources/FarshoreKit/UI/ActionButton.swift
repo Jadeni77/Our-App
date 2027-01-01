@@ -91,7 +91,7 @@ struct ActionButton: View {
             Text(named: "farshore.action." + (action?.name ?? "")).lettering(18, .medium, relativeTo: .headline).tracking(1)
                 .contentTransition(.opacity)
             // It keeps its place while something else is said, or the words would jump.
-            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.opacity(isHolding && offer.tap != nil ? 0 : 1) }
+            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.inTwo(from: isLeftHanded ? .leading : .trailing).opacity(isHolding && offer.tap != nil ? 0 : 1) }
             if let note = Self.note(for: offer, reply: game.reply, isDown: isDown, carried: game.island.carried) {
                 ButtonNote(name: note.name, isLoud: note.isLoud).id(note.name).transition(.opacity)
             }

@@ -624,6 +624,8 @@ struct StockRow: View {
     let have: Stock
     /// How many there are places for.
     let places: Stock
+    /// The side from which the lines begin, where there may be two of them.
+    private var side: HorizontalAlignment?
 
     /// Everything they have, and no more than could be carried.
     init(_ carried: Stock) {
@@ -649,12 +651,29 @@ struct StockRow: View {
         }
     }
 
+    /// The same in two lines if there are many of them: what one builds with, and what one eats. All that somebody can carry is as wide in one line as the smallest phone.
+    func inTwo(from side: HorizontalAlignment) -> StockRow {
+        var row = self
+        row.side = side
+        return row
+    }
+
+    var isLong: Bool { Supply.allCases.reduce(0) { $0 + places[$1] } > 10 }
+    var lines: [[Supply]] {
+        let all = Supply.allCases.filter { places[$0] > 0 }, food = all.filter { $0 == .meat || $0 == .root }
+        return side == nil || !isLong || food.isEmpty || food == all ? [all] : [all.filter { !food.contains($0) }, food]
+    }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ForEach(Supply.allCases.filter { places[$0] > 0 }, id: \.self) { supply in
-                HStack(alignment: .bottom, spacing: supply == .wood ? 2.5 : 3) {
-                    ForEach(0..<places[supply], id: \.self) { i in
-                        SupplyMark(supply: supply, isThere: i < have[supply]).transition(.scale(scale: 0.3).combined(with: .opacity))
+        VStack(alignment: side ?? .center, spacing: 7) {
+            ForEach(lines, id: \.self) { line in
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(line, id: \.self) { supply in
+                        HStack(alignment: .bottom, spacing: supply == .wood ? 2.5 : 3) {
+                            ForEach(0..<places[supply], id: \.self) { i in
+                                SupplyMark(supply: supply, isThere: i < have[supply]).transition(.scale(scale: 0.3).combined(with: .opacity))
+                            }
+                        }
                     }
                 }
             }

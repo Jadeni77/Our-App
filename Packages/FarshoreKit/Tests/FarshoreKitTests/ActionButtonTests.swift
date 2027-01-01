@@ -31,6 +31,22 @@ struct ActionButtonTests {
         #expect(row(.putIn(fire, .none), 5, 7) == nil && row(.takeOut(fire, .wood), 5, 7) == nil && row(.takeDown(fire), 5, 7) == nil)
     }
 
+    /// **However much it is, there is room for it on the smallest phone:** what somebody has left does not get under the small buttons, and what goes in stays on the side of the button.
+    @Test(arguments: [Stock(wood: 3, meat: 2), Stock(stone: 2, meat: 8), Stock(wood: 1, stone: 2, meat: 8), Stock(meat: 16, root: 16), RackRules.room]) func howeverMuchItIsThereIsRoomForIt(what: Stock) throws {
+        func width(_ row: StockRow) -> CGFloat { UIHostingController(rootView: row.fixedSize()).sizeThatFits(in: CGSize(width: 2_000, height: 400)).width }
+        let phone: CGFloat = 667, buttons = 22 + (ActionButton.size - ToolButtons.size) / 2 + ShelfButtons.size.width, (gift, scale) = GiftView.row(what)
+        #expect(width(gift) * scale < phone - 2 * buttons, "\(width(gift)) times \(scale)")
+        #expect(scale > 1)
+        let all = Supply.allCases.reduce(into: Stock.none) { $0[$1] = min(what[$1], PackRules.most) }, load = try #require(StockRow(about: .putIn(fire, all), carried: all)).inTwo(from: .trailing)
+        #expect(width(load) < phone / 2 - 30, "\(width(load))")
+        for row in [gift, load] {
+            #expect(row.lines.flatMap { $0 } == Supply.allCases.filter { what[$0] > 0 }, "something is left out, or is there twice")
+            // What is not much is in one.
+            #expect(row.lines.count == (what.wood + what.stone > 2 && what.meat > 2 ? 2 : 1), "\(row.lines)")
+        }
+        #expect(StockRow(what).lines.count == 1)
+    }
+
     /// For whoever has the screen read to them there is no way round a number.
     @Test func theRowCanBeReadOut() {
         #expect(StockRow(about: .buildFire, carried: Stock(wood: 2, stone: 5))?.said == "Sticks: 2 of 4, Stones: 5")

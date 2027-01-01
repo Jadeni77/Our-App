@@ -1060,7 +1060,7 @@ final class Game {
             }
             hint = stage.word("hint").flatMap(Lesson.init)
             moment = stage.word("moment").flatMap(Moment.init)
-            gift = stage.word("gift").map { Gift(Stock(wood: 3, meat: 2), others: [.init(author: "", name: $0, isHost: false, isHere: false, seenAt: Date())]) }
+            gift = stage.word("gift").map { Gift(stage["much"] == 1 ? RackRules.room : Stock(wood: 3, meat: 2), others: [.init(author: "", name: $0, isHost: false, isHere: false, seenAt: Date())]) }
         }
     }
     #endif
