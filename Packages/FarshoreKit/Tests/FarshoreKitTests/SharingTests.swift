@@ -743,4 +743,18 @@ struct SharingTests {
             #expect(try guest.fires() == [5, 99] && guest.sharing.share?.isOn == false)
         }
     }
+
+    /// Somebody has two phones, has left on one of them and come back on the other. For iCloud they are on the island then. On the first phone it is over all the same, until they come back there as well.
+    @Test func whoeverIsBackOnTheirOtherPhoneIsNotBackOnThisOne() async throws {
+        let server = PretendServer(), host = try Handset("Mei", server), one = try Handset("Jade", server, Self.brisk), other = try Handset("Jade", server)
+        try await bring(one, to: host)
+        await one.sharing.end()
+        try await bring(other, to: host)
+        #expect(one.sharing.share?.isOn == false)
+        try await bring(one, to: host)
+        #expect(one.sharing.share?.isOn == true)
+        try other.build(12)
+        await other.sharing.goAway()
+        #expect(try await soon { try one.fires() == [12] })
+    }
 }

@@ -540,6 +540,24 @@ import Testing
         #expect(two.engine.fires.contains { $0.id == own } && two.engine.fires.contains { $0.id == theirs })
     }
 
+    /// There is more news once the last has been looked through, and before the next picture. What was found is not all of it any more.
+    @Test func whatComesRightAfterIsThereAsWell() throws {
+        let two = try two(), fires = try spots(on: two.isle.terrain).prefix(2).map { try two.fire(at: SIMD2($0.x, $0.z)) }
+        // With a whole field it takes longer than one picture to look through it.
+        let field = Set((0..<400).map { CellIndex(x: 330 + $0 % 20, z: 260 + $0 / 20) })
+        var earth = Earthwork()
+        for cell in field { for i in 0..<16 { earth[4 * cell.x + i % 4, 4 * cell.z + i / 4] = -0.2 } }
+        try two.other.store.dig(earth, at: field, worldID: two.world, now: Date())
+        let news = try two.other.store.shared(worldID: two.world)
+        try two.engine.hear(news.filter { $0.id != fires[1] })
+        two.isle.frame()
+        Thread.sleep(forTimeInterval: 0.5)
+        try two.engine.hear(news)
+        two.wait(0.1)
+        try two.settle()
+        #expect(fires.allSatisfy { id in two.engine.fires.contains { $0.id == id } })
+    }
+
     /// Whoever stands where there is a fire now is not thrown out of it. They have to go on first.
     @Test func nobodyIsThrownOutOfAFire() throws {
         let two = try two(), spot = try open(two), fire = try two.fire(at: spot)
