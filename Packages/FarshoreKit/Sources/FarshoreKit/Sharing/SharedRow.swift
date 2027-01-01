@@ -10,7 +10,7 @@ protocol SharedRow: PersistentModel {
 
 extension PlacementKind {
     /// Those that belong to both of them.
-    static let shared: [PlacementKind] = [.campfire, .felled, .log, .shelter, .built]
+    static let shared: [PlacementKind] = [.campfire, .felled, .log, .shelter, .built, .rack]
 }
 
 extension SharedRecord {
@@ -21,6 +21,7 @@ extension SharedRecord {
         case .placement(let it): row = FarshorePlacement(id: id, worldID: worldID, kind: .init(storing: it.kind), x: it.x, z: it.z, createdAt: it.createdAt)
         case .ground(let it): row = FarshoreTerrainEdit(worldID: worldID, cell: CellIndex(x: it.x, z: it.z), plot: Earthwork.Plot(), updatedAt: it.updatedAt)
         case .crop(let it): row = FarshoreCrop(worldID: worldID, crop: Crop(CellIndex(x: it.x, z: it.z), plantedAt: it.plantedAt))
+        case .tally(let it): row = FarshoreTally(id: id, worldID: worldID, rackID: it.rack, kind: it.kind)
         case .member: return nil
         }
         row.say(self)
@@ -43,6 +44,14 @@ extension FarshoreTerrainEdit: SharedRow {
     func say(_ record: SharedRecord) {
         guard case .ground(let it) = record.content else { return }
         (id, cellX, cellZ, points, updatedAt) = (record.id, it.x, it.z, it.points, it.updatedAt)
+    }
+}
+
+extension FarshoreTally: SharedRow {
+    var shared: SharedRecord { SharedRecord(id: id, worldID: worldID, content: .tally(.init(rack: rackID, kind: kind, put: put, took: took))) }
+    func say(_ record: SharedRecord) {
+        guard case .tally(let it) = record.content else { return }
+        (rackID, kind, put, took) = (it.rack, it.kind, it.put, it.took)
     }
 }
 

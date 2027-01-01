@@ -124,13 +124,13 @@ public final class WorldStore {
     /// it was handed, so the oldest-first guarantee of `livePlacements` — the
     /// thing that makes `PlacementRules.homeFire` mean "your own camp" —
     /// still holds for the result.
-    static func collapsingDuplicates(_ rows: [FarshorePlacement]) -> [FarshorePlacement] {
-        var kept: [UUID: FarshorePlacement] = [:]
-        for row in rows {
-            if let held = kept[row.id], !row.shared.counts(over: held.shared) { continue }
-            kept[row.id] = row
-        }
-        return rows.filter { kept[$0.id] === $0 }
+    static func collapsingDuplicates<Row: SharedRow>(_ rows: [Row]) -> [Row] {
+        var kept: [UUID: (row: Row, says: SharedRecord)] = [:]
+        return rows.map { row in (row, says: row.shared) }.filter { row, says in
+            if let held = kept[says.id], !says.counts(over: held.says) { return false }
+            kept[says.id] = (row, says)
+            return true
+        }.filter { kept[$1.id]?.row === $0 }.map(\.0)
     }
 
     /// What there is of everything: gathered, less used (F5).
@@ -192,9 +192,9 @@ public final class WorldStore {
     /// which the phone can go flat, and then there is a fire for nothing, or no fire
     /// and the wood gone.
     @discardableResult
-    public func place(kind: PlacementKind, x: Double, z: Double,
+    public func place(kind: PlacementKind, x: Double, z: Double, yaw: Double = 0,
                       worldID: UUID, id: UUID = UUID(), for price: Stock = .none, now: Date) throws -> FarshorePlacement {
-        let placement = FarshorePlacement(id: id, worldID: worldID, kind: kind, x: x, z: z,
+        let placement = FarshorePlacement(id: id, worldID: worldID, kind: kind, x: x, z: z, yaw: yaw,
                                           createdAt: now)
         context.insert(placement)
         write(spent: price, worldID: worldID, now: now)
@@ -373,6 +373,85 @@ public final class WorldStore {
         return try livePlacements(worldID: worldID, of: [.shelter]).first { $0.spot == bed.spot }?.id
     }
 
+    // MARK: - Racks
+
+    /// They have built one there, and it has cost what one costs.
+    public func build(rackAt place: Rack.Place, worldID: UUID, now: Date) throws -> UUID {
+        try self.place(kind: .rack, x: place.x, z: place.z, yaw: place.yaw, worldID: worldID, for: RackRules.price, now: now).id
+    }
+
+    /// All of them, oldest first, and what is in them. One that somebody has taken down while somebody else was putting something into it stands for as long as there is
+    /// anything in it.
+    ///
+    /// - Parameter phone: whoever asks. What others have put in is new there until they have looked: see `look`.
+    public func racks(worldID: UUID, for phone: UUID? = nil) throws -> [Rack] {
+        let word = PlacementKind.rack.rawValue, rows = Self.collapsingDuplicates(try context.fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.worldID == worldID && $0.kind == word })))
+        guard !rows.isEmpty else { return [] }
+        let held = try held(worldID), new = try phone.map { try unseen(on: $0, worldID) } ?? [:]
+        return rows.sorted { ($0.createdAt, $0.id.uuidString) < ($1.createdAt, $1.id.uuidString) }.compactMap { row -> Rack? in
+            let holds = (held[row.id] ?? .none).atLeastNothing
+            guard row.deletedAt == nil || holds != .none else { return nil }
+            var rack = Rack(id: row.id, place: Rack.Place(x: row.x, z: row.z, yaw: row.yaw), holds: holds)
+            for supply in Supply.allCases { rack.new[supply] = min((new[row.id] ?? .none)[supply], holds[supply]) }
+            return rack
+        }
+    }
+
+    /// So much of what they carry is in there now. **It and what is gone from their back are one save,** and so it is when they take something out.
+    ///
+    /// Two people can each have taken the last of something while they were out of touch, and then there is less than nothing of it. Whoever puts some in next makes up for
+    /// that, or they would put three sticks in and see two.
+    public func put(_ stock: Stock, into rack: UUID, by phone: UUID, worldID: UUID, now: Date) throws {
+        let held = try held(worldID)[rack] ?? .none
+        for supply in Supply.allCases where stock[supply] > 0 { try tally(supply, rack, phone, worldID).put += stock[supply] + max(-held[supply], 0) }
+        write(spent: stock, worldID: worldID, now: now)
+        try commit()
+    }
+    public func take(_ stock: Stock, outOf rack: UUID, by phone: UUID, worldID: UUID, now: Date) throws {
+        for supply in Supply.allCases where stock[supply] > 0 { try tally(supply, rack, phone, worldID).took += stock[supply] }
+        write(gathered: stock, worldID: worldID, now: now)
+        try commit()
+    }
+
+    /// - Returns: whether it is down. It is not if there is something in it, also if that has come from the other phone and nobody has seen it here yet.
+    public func takeDown(rack: UUID, givingBack stock: Stock, worldID: UUID, now: Date) throws -> Bool {
+        guard try racks(worldID: worldID).first(where: { $0.id == rack })?.holds == Stock.none, let row = try standing(rack).first else { return false }
+        try remove(row, givingBack: stock, now: now)
+        return true
+    }
+
+    /// Somebody has looked into that one on this phone. Nothing that is in there now is new to them any more.
+    public func look(into rack: UUID, worldID: UUID) throws {
+        for row in try context.fetch(FetchDescriptor<FarshoreTally>(predicate: #Predicate { $0.worldID == worldID && $0.rackID == rack })) { row.seen = row.put - row.took }
+        try commit()
+    }
+
+    private func tallies(_ worldID: UUID) throws -> [FarshoreTally] {
+        Self.collapsingDuplicates(try context.fetch(FetchDescriptor<FarshoreTally>(predicate: #Predicate { $0.worldID == worldID })))
+    }
+
+    /// What everybody has put into each of them, less what everybody has taken out. That can be less than nothing.
+    private func held(_ worldID: UUID) throws -> [UUID: Stock] {
+        try tallies(worldID).reduce(into: [:]) { held, row in if let supply = Supply(rawValue: row.kind) { held[row.rackID, default: .none][supply] += row.put - row.took } }
+    }
+
+    /// What everybody but that phone has put into each of them since somebody looked. Whoever has taken all of theirs out again has left nothing.
+    private func unseen(on phone: UUID, _ worldID: UUID) throws -> [UUID: Stock] {
+        try tallies(worldID).reduce(into: [:]) { unseen, row in
+            guard let supply = Supply(rawValue: row.kind), row.id != FarshoreTally.derivedID(rack: row.rackID, phone: phone, supply) else { return }
+            unseen[row.rackID, default: .none][supply] += max(row.put - row.took - row.seen, 0)
+        }
+    }
+
+    /// Where that phone writes down what it does with that. Not saved yet.
+    private func tally(_ supply: Supply, _ rack: UUID, _ phone: UUID, _ worldID: UUID) throws -> FarshoreTally {
+        let id = FarshoreTally.derivedID(rack: rack, phone: phone, supply)
+        if let row = Self.collapsingDuplicates(try context.fetch(FetchDescriptor<FarshoreTally>(predicate: #Predicate { $0.id == id }))).first { return row }
+        let row = FarshoreTally(id: id, worldID: worldID, rackID: rack, kind: supply.rawValue)
+        context.insert(row)
+        return row
+    }
+
     // MARK: - Tools
 
     /// They have made one of those, of that much. One save, like everything that costs something.
@@ -485,7 +564,8 @@ public final class WorldStore {
 
     // MARK: - What both of them have
 
-    /// Everything on the island that both of them have, each thing once: what was put down, what was taken down, what somebody has done to the ground, and what is planted.
+    /// Everything on the island that both of them have, each thing once: what was put down, what was taken down, what somebody has done to the ground, what is planted, and
+    /// what is in the racks.
     ///
     /// **What somebody carries is not in that,** nor what they have made, or eaten, or where they sleep. With one sack for two the sticks would be gone from somebody's back.
     func shared(worldID: UUID) throws -> [SharedRecord] {
@@ -495,6 +575,7 @@ public final class WorldStore {
         for row in try context.fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.worldID == worldID && words.contains($0.kind) })) { add(row.shared) }
         for row in try context.fetch(FetchDescriptor<FarshoreTerrainEdit>(predicate: #Predicate { $0.worldID == worldID })) { add(row.shared) }
         for row in try context.fetch(FetchDescriptor<FarshoreCrop>(predicate: #Predicate { $0.worldID == worldID })) { add(row.shared) }
+        for row in try context.fetch(FetchDescriptor<FarshoreTally>(predicate: #Predicate { $0.worldID == worldID })) { add(row.shared) }
         return counting.values.sorted { $0.id.uuidString < $1.id.uuidString }
     }
 
@@ -511,15 +592,16 @@ public final class WorldStore {
     @discardableResult
     private func note(_ records: [SharedRecord]) throws -> Bool {
         let ids = records.map(\.id)
-        let placements = Dictionary(grouping: try context.fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { ids.contains($0.id) })), by: \.id)
-        let edits = Dictionary(grouping: try context.fetch(FetchDescriptor<FarshoreTerrainEdit>(predicate: #Predicate { ids.contains($0.id) })), by: \.id)
-        let crops = Dictionary(grouping: try context.fetch(FetchDescriptor<FarshoreCrop>(predicate: #Predicate { ids.contains($0.id) })), by: \.id)
+        var known: [UUID: [any SharedRow]] = [:]
+        for row in try context.fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { ids.contains($0.id) })) { known[row.id, default: []].append(row) }
+        for row in try context.fetch(FetchDescriptor<FarshoreTerrainEdit>(predicate: #Predicate { ids.contains($0.id) })) { known[row.id, default: []].append(row) }
+        for row in try context.fetch(FetchDescriptor<FarshoreCrop>(predicate: #Predicate { ids.contains($0.id) })) { known[row.id, default: []].append(row) }
+        for row in try context.fetch(FetchDescriptor<FarshoreTally>(predicate: #Predicate { ids.contains($0.id) })) { known[row.id, default: []].append(row) }
         // The same thing twice among the news is one thing.
         var counting: [UUID: SharedRecord] = [:], isNew = false
         for record in records where counting[record.id].map(record.counts) != false { counting[record.id] = record }
         for record in counting.values {
-            let rows: [any SharedRow] = (placements[record.id] ?? []) + (edits[record.id] ?? []) + (crops[record.id] ?? [])
-            guard !rows.isEmpty else {
+            guard let rows = known[record.id] else {
                 guard let row = record.row else { continue }
                 context.insert(row)
                 isNew = true

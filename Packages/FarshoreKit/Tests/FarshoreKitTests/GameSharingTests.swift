@@ -187,6 +187,23 @@ struct GameSharingTests {
         #expect(await eventually { host.sharing.others.first?.isHere == false })
     }
 
+    /// **What the other one has left in a rack is from them,** all the way from their phone to the line on this one.
+    @Test func whatTheyHaveLeftIsFromThem() async throws {
+        let (host, guest) = try await playing(pace: 0.2), engine = try #require(guest.game.engine), player = engine.player
+        // Beside the one fire that still burns there, and in front of whoever plays here.
+        let place = Rack.Place(x: 240, z: 258.6, yaw: .pi), world = host.stored.worldID, store = WorldStore(context: ModelContext(host.stored.container))
+        player.place(x: place.x, z: place.z - 1.4, facing: 0, on: engine.heap.terrain)
+        try store.put(Stock(wood: 3, meat: 1), into: try store.build(rackAt: place, worldID: world, now: Date()), by: UUID(), worldID: world, now: Date())
+        host.sharing.noticeChange()
+        for _ in 0..<200 where guest.game.gift == nil {
+            await guest.go(0.1)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(guest.game.gift == Game.Gift(Stock(wood: 3, meat: 1), others: host.sharing.others.map { _ in .init(author: "", name: "Mei", isHost: true, isHere: true, seenAt: Date()) }))
+        #expect(guest.game.gift?.from == "Mei")
+        await guest.game.leave()
+    }
+
     /// It goes there soon after that, and does not wait until it is time to ask again what is new: that is every nine seconds here, as the other one is not playing.
     @Test func whatIsBuiltGoesThereSoon() async throws {
         let (host, guest) = try await playing(pace: 0.2)

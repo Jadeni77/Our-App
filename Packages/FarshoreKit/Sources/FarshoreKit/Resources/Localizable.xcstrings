@@ -288,6 +288,111 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按取下木頭" } }
       }
     },
+    "farshore.action.buildRack" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Build storage rack" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭储物架" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭儲物架" } }
+      }
+    },
+    "farshore.action.buildRack.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to build a storage rack" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按搭储物架" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按搭儲物架" } }
+      }
+    },
+    "farshore.action.putIn" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Store everything" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "全部存入" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "全部存入" } }
+      }
+    },
+    "farshore.action.takeOut" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取出" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取出" } }
+      }
+    },
+    "farshore.action.takeOut.wood" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take a stick" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取一根树枝" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取一根樹枝" } }
+      }
+    },
+    "farshore.action.takeOut.stone" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take a stone" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取一块石头" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取一塊石頭" } }
+      }
+    },
+    "farshore.action.takeOut.meat" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take a piece of meat" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取一块肉" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取一塊肉" } }
+      }
+    },
+    "farshore.action.takeOut.sweetpotato" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take a sweet potato" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取一个红薯" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取一個番薯" } }
+      }
+    },
+    "farshore.action.takeLots" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take all you can carry" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "一次拿满" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "一次拿滿" } }
+      }
+    },
+    "farshore.action.takeLots.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to take all you can carry" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按一次拿满" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按一次拿滿" } }
+      }
+    },
+    "farshore.action.takeDown" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Remove rack" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拆除储物架" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拆除儲物架" } }
+      }
+    },
+    "farshore.action.takeDown.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold to remove the rack" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "长按拆除储物架" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "長按拆除儲物架" } }
+      }
+    },
+    "farshore.rack.full" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "No room for more" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "放不下了" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "放不下了" } }
+      }
+    },
+    "farshore.gift.from %@" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "From %@" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "来自 %@" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "來自 %@" } }
+      }
+    },
+    "farshore.gift.new" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "New on the rack" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "新存入" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "新存入" } }
+      }
+    },
     "farshore.missing.wood" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You need more sticks" } },
@@ -461,6 +566,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can build a shelter from about 9 logs. Hold the button to start." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "大约 9 段木头能搭一个木棚。\n长按按钮，从肩上这段搭起。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "大約 9 段木頭能搭一個木棚。\n長按按鈕，從肩上這段搭起。" } }
+      }
+    },
+    "farshore.need.rack.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can build a storage rack from 8 sticks and 4 stones. Hold the button to start. Anyone on the island can take what's stored on it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "8 根树枝和 4 块石头能搭一个储物架。\n长按按钮开始搭。存上去的东西，大家都能取用。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "8 根樹枝和 4 塊石頭能搭一個儲物架。\n長按按鈕開始搭。存上去的東西，大家都能取用。" } }
       }
     },
     "farshore.action.sleep" : {
@@ -1399,6 +1511,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Fires burn down. Tap the button next to one to add a stick. Hold it to put the fire out." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "火会慢慢烧完。在火旁点一下按钮可以添柴，长按可以灭火。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "火會慢慢燒完。在火旁點一下按鈕可以添柴，長按可以滅火。" } }
+      }
+    },
+    "farshore.guide.rack" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A storage rack takes 8 sticks and 4 stones. Hold the button next to a fire to build one. Tap the button to store everything you carry. Tap a small button to take one thing, and hold it to take all you can carry. Anyone on the island can use it." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "搭一个储物架需要 8 根树枝和 4 块石头，在火旁长按按钮就能搭。点一下按钮，把身上的东西全部存进去；点小按钮取出一个，长按一次拿满。岛上的人都可以用。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "搭一個儲物架需要 8 根樹枝和 4 塊石頭，在火旁長按按鈕就能搭。點一下按鈕，把身上的東西全部存進去；點小按鈕取出一個，長按一次拿滿。島上的人都可以用。" } }
       }
     },
     "farshore.guide.axe" : {

@@ -29,6 +29,9 @@ struct SharingStoreTests {
         for (n, x) in [250, 251].enumerated() { try store.plant(Crop(CellIndex(x: x, z: 260), plantedAt: Self.now + 11 + Double(n)), worldID: world, now: Self.now + 11 + Double(n)) }
         try store.pullUp(Crop(CellIndex(x: 250, z: 260), plantedAt: Self.now + 11), for: Stock(root: 3), worldID: world, now: Self.now + 200_000)
         try store.take(Stock(meat: 4), ofDeer: 3, worldID: world, now: Self.now + 14)
+        let rack = try store.build(rackAt: Rack.Place(x: 242, z: 259, yaw: 0.6), worldID: world, now: Self.now + 15)
+        try store.put(Stock(wood: 1, meat: 3), into: rack, by: phone.name, worldID: world, now: Self.now + 16)
+        try store.take(Stock(meat: 1), outOf: rack, by: phone.name, worldID: world, now: Self.now + 17)
         return phone
     }
 
@@ -40,10 +43,11 @@ struct SharingStoreTests {
             case .placement(let it): return it.kind + (it.deletedAt == nil ? "" : ", gone")
             case .ground: return "ground"
             case .crop(let it): return it.kind + (it.pulledAt == nil ? "" : ", gone")
+            case .tally(let it): return "\(it.kind): \(it.put) in, \(it.took) out"
             case .member: return "member"
             }
         }
-        #expect(kinds.sorted() == ["built", "built", "campfire", "campfire, gone", "felled", "ground", "log, gone", "shelter", "sweetpotato", "sweetpotato, gone"])
+        #expect(kinds.sorted() == ["built", "built", "campfire", "campfire, gone", "felled", "ground", "log, gone", "meat: 3 in, 1 out", "rack", "shelter", "sweetpotato", "sweetpotato, gone", "wood: 1 in, 0 out"])
         #expect(Set(sent.map(\.id)).count == sent.count && sent.allSatisfy { $0.worldID == Self.world })
         #expect(try phone.store.shared(worldID: UUID()).isEmpty, "each island has its own")
     }
@@ -55,6 +59,7 @@ struct SharingStoreTests {
         #expect(try two.sees() == one.sees())
         #expect(try two.sees().shelters.map(\.logs) == [[Self.log(1), Self.log(0, isThinUp: true)]])
         #expect(try two.sees().fires.count == 1 && two.sees().crops.count == 1 && two.sees().felled.map(\.logs) == [[nil, nil, nil]])
+        #expect(try two.sees().racks.map(\.holds) == [Stock(wood: 1, meat: 2)])
         #expect(try two.store.stock(worldID: Self.world) == .none && two.store.tools(worldID: Self.world).isEmpty && two.store.takenDeer(worldID: Self.world).isEmpty)
         #expect(try Set(two.store.shared(worldID: Self.world).map(\.print)) == Set(sent.map(\.print)), "to the last bit")
         // They have not slept there.
@@ -255,6 +260,8 @@ struct SharingStoreTests {
         var chance = Chance(seed: seed + 900)
         let phones = try (0..<3).map { _ in try phone() }, ahead = (0..<3).map { _ in Double.random(in: -300...300, using: &chance) }
         var clock = Self.now, down: Set<UUID> = [], done: [String: Int] = [:]
+        try phones[0].begin(at: clock)
+        for i in 1...2 { try phones[i].store.take(in: phones[0].store.shared(worldID: Self.world)) }
         for _ in 0..<70 {
             clock += Double.random(in: 0.2...40, using: &chance)
             let i = Int.random(in: 0..<3, using: &chance)
@@ -272,7 +279,8 @@ struct SharingStoreTests {
         #expect(last[0] == last[1] && last[1] == last[2])
         #expect(try Set(phones.map { try Set($0.store.shared(worldID: Self.world).map(\.print)) }).count == 1)
         #expect(try phones[0].store.livePlacements(worldID: Self.world).allSatisfy { !down.contains($0.id) })
-        #expect(done.count > 6, "\(done)")
+        #expect(last[0].racks.allSatisfy { !down.contains($0.id) || $0.holds != .none })
+        #expect(done.count > 7, "\(done)")
     }
 }
 
@@ -284,6 +292,8 @@ extension SharedRecord {
 /// A phone with an island on it.
 final class Phone {
     let container: ModelContainer, store: WorldStore, world: UUID
+    /// What it is called where every phone writes down something of its own.
+    let name = UUID()
 
     init(world: UUID) throws {
         container = try oneAtATime { try ModelContainer(for: Schema(FarshoreStore.models), configurations: [ModelConfiguration(isStoredInMemoryOnly: true)]) }
@@ -294,17 +304,18 @@ final class Phone {
 
     /// All that somebody can see there, as it comes out of the store when the island is opened.
     struct Seen: Equatable {
-        var fires: [FirePosition], felled: [FelledTree], shelters: [BuiltShelter], earth: Earthwork, crops: [Crop]
+        var fires: [FirePosition], felled: [FelledTree], shelters: [BuiltShelter], earth: Earthwork, crops: [Crop], racks: [Rack]
     }
     func sees() throws -> Seen {
         let store = again(), trees = 0..<1_000
         let fires = WorldStore.collapsingDuplicates(try store.livePlacements(worldID: world, of: [.campfire])).map { FirePosition(id: $0.id, x: $0.x, z: $0.z) }
-        return Seen(fires: fires, felled: try store.felled(among: trees, worldID: world), shelters: try store.shelters(among: trees, worldID: world), earth: try store.earth(worldID: world, within: 512), crops: try store.crops(worldID: world, within: 512))
+        return Seen(fires: fires, felled: try store.felled(among: trees, worldID: world), shelters: try store.shelters(among: trees, worldID: world), earth: try store.earth(worldID: world, within: 512), crops: try store.crops(worldID: world, within: 512),
+                    racks: try store.racks(worldID: world))
     }
 
     func rows() throws -> Int {
         let context = ModelContext(container)
-        return try context.fetchCount(FetchDescriptor<FarshorePlacement>()) + context.fetchCount(FetchDescriptor<FarshoreTerrainEdit>()) + context.fetchCount(FetchDescriptor<FarshoreCrop>())
+        return try context.fetchCount(FetchDescriptor<FarshorePlacement>()) + context.fetchCount(FetchDescriptor<FarshoreTerrainEdit>()) + context.fetchCount(FetchDescriptor<FarshoreCrop>()) + context.fetchCount(FetchDescriptor<FarshoreTally>())
     }
 
     /// Whether everything that is written down more than once says the same each time about whether it is there. The store asks for what is there, and would find the one copy.
@@ -334,6 +345,13 @@ final class Phone {
         var trees = [7, 40, 41, 90].map { (name: $0, at: SIMD2(Double($0), 30)) }, middle = SIMD2(250.0, 250), far = 150.0, cells = [CellIndex(x: 250, z: 260), CellIndex(x: 251, z: 260)]
     }
 
+    /// A tree that is down and a rack, to begin with. Where nobody happens to cut one down most of what follows has nothing to do anything with.
+    func begin(at now: Date, within reach: Reach = Reach()) throws {
+        let tree = reach.trees[0], at = reach.middle, logs = (0..<FelledTree.mostLogs).map { FelledTree.Log(x: at.x + Double($0), z: at.y, yaw: 0.4) }
+        try store.fell(FelledTree(tree: tree.name, mark: tree.at + SIMD2(0, 1), way: 0.3, logs: logs), worldID: world, now: now)
+        _ = try store.build(rackAt: Rack.Place(x: at.x, z: at.y + 4, yaw: 0.2), worldID: world, now: now)
+    }
+
     /// Whatever can be done there now, and what that was.
     func doSomething(at now: Date, within reach: Reach = Reach(), _ chance: inout Chance) throws -> String {
         let seen = try sees(), standing = reach.trees.filter { tree in !seen.felled.contains { $0.tree == tree.name } }
@@ -343,7 +361,8 @@ final class Phone {
             return .init(x: reach.middle.x + off(), z: reach.middle.y + off(), yaw: Double.random(in: -3...3, using: &chance))
         }
         let cell = reach.cells.randomElement(using: &chance)!, isThinUp = Bool.random(using: &chance)
-        switch Int.random(in: 0..<11, using: &chance) {
+        let load = Stock(wood: Int.random(in: 0...4, using: &chance), stone: Int.random(in: 0...2, using: &chance), meat: Int.random(in: 0...1, using: &chance))
+        switch Int.random(in: 0..<16, using: &chance) {
         case 0: let place = anywhere(); try store.place(kind: .campfire, x: place.x, z: place.z, worldID: world, now: now); return "fire"
         case 1: guard let fire = try store.livePlacements(worldID: world, of: [.campfire]).randomElement(using: &chance) else { try store.lightTheFirstFire(at: SIMD2(240, 262), worldID: world, now: now); return "first fire" }
             try store.remove(fire, now: now); return "out"
@@ -361,6 +380,14 @@ final class Phone {
         case 8: guard let log = seen.shelters.randomElement(using: &chance)?.logs.last?.name else { return "nothing" }
             try store.move(log, to: anywhere(), worldID: world, now: now); return "take apart"
         case 9: try store.dig(hole(Double(Int.random(in: 0...9, using: &chance)) / 10, at: cell), at: [cell], worldID: world, now: now); return "dig"
+        case 10: let place = anywhere(); _ = try store.build(rackAt: Rack.Place(x: place.x, z: place.z, yaw: place.yaw), worldID: world, now: now); return "rack"
+        case 11, 12: guard let rack = seen.racks.randomElement(using: &chance) else { return "nothing" }
+            try store.put(load, into: rack.id, by: name, worldID: world, now: now); return "put in"
+        case 13: guard let rack = seen.racks.randomElement(using: &chance) else { return "nothing" }
+            let some = Supply.allCases.reduce(into: Stock.none) { $0[$1] = min(load[$1], rack.holds[$1]) }
+            try store.take(some, outOf: rack.id, by: name, worldID: world, now: now); return "take out"
+        case 14: guard let rack = seen.racks.first(where: { $0.holds == .none }) else { return "nothing" }
+            _ = try store.takeDown(rack: rack.id, givingBack: .none, worldID: world, now: now); return "take down"
         default: guard let crop = seen.crops.first(where: { $0.cell == cell }) else { try store.plant(Crop(cell, plantedAt: now), worldID: world, now: now); return "plant" }
             try store.pullUp(crop, for: Stock(root: 1), worldID: world, now: now); return "pull up"
         }

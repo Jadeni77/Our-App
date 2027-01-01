@@ -89,7 +89,7 @@ final class Greenery: Grounded {
     private let distance = SCNNode()
     private let outlines: [String: MeshPack.Entry]
     private var fires: [FirePosition] = []
-    private var shelters: [Shelter] = []
+    private var built: [any Built] = []
     /// Where everything stands, by the square metre, and where something has been dug up.
     private let rooted: [CellIndex: [SIMD2<Double>]]
     private var uprooted: Set<SIMD2<Double>> = []
@@ -164,10 +164,10 @@ final class Greenery: Grounded {
     /// that can be walked through is left standing in one of the `fires` or in a shelter. There is
     /// no grass where it is `bare`: x, z, and how far from there. Nor on one of the `floors`.
     /// - Parameter dt: how long this picture lasts. What has to make way takes a moment for it.
-    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>], shelters: [Shelter] = [], floors: [Floor] = [], dt: Double) {
+    func apply(eye: SIMD3<Float>, player: SIMD3<Float>, fires: [FirePosition], bare: [SIMD3<Float>], built: [any Built] = [], floors: [Floor] = [], dt: Double) {
         meadow.apply(eye: eye, player: player, bare: bare, floors: floors)
-        if fires != self.fires || shelters.map(\.place) != self.shelters.map(\.place) {
-            (self.fires, self.shelters) = (fires, shelters)
+        if fires != self.fires || built.map(\.place) != self.built.map(\.place) {
+            (self.fires, self.built) = (fires, built)
             clear()
         }
         if simd_distance(eye, lastEye) >= 0.8 {
@@ -192,7 +192,7 @@ final class Greenery: Grounded {
     /// Whether that was in the way of a fire or of a shelter, or is dug up. What cannot be walked through never is,
     /// however near it stands: neither is there on it. Nor on a bush with berries on it.
     private func isCleared(_ thing: IslandThing) -> Bool {
-        thing.girth == 0 && (uprooted.contains(SIMD2(thing.x, thing.z)) || fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) } || shelters.contains { $0.covers(thing) })
+        thing.girth == 0 && (uprooted.contains(SIMD2(thing.x, thing.z)) || fires.contains { FireKit.covers(thing, x: $0.x, z: $0.z) } || built.contains { $0.covers(thing) })
     }
 
     func hasChanged(at cells: Set<CellIndex>) {

@@ -10,7 +10,7 @@ import simd
 /// or take it back. All of that is read off one list of these, so that no two of them can disagree.
 struct Errand {
     /// `nil` for what they do on their feet, with a log on their shoulder.
-    let act: Person.Act?
+    var act: Person.Act?
     var spot: SIMD2<Double>
     /// How far its edge is from the middle of it.
     let edge: Double
@@ -95,6 +95,33 @@ struct Errand {
         var site: Site? { switch self { case .builds(let site), .takes(let site, _, _, _, _): site; case .lifts, .puts, .burns: nil } }
     }
 
+    /// What they do at a rack, on their feet in front of it or behind it.
+    var rack: AtRack?
+    struct AtRack {
+        enum What { case builds, clears, stows(Stowing) }
+        var what: What
+        let rack: Rack
+        /// How it stands there as they see it: the other way round for somebody behind it.
+        let view: Rack.Place
+        var isBehind: Bool { view != rack.place }
+
+        init(_ what: What, _ rack: Rack, from stand: (at: SIMD2<Double>, facing: Double)) {
+            (self.what, self.rack) = (what, rack)
+            view = rack.own(stand.at).y >= 0 ? rack.place : Rack.Place(x: rack.place.x, z: rack.place.z, yaw: rack.place.yaw + .pi)
+        }
+
+        /// How long all of it takes, and how long they have been at it when so much of it is done.
+        var seconds: Double { if case .stows(let stowing) = what { stowing.seconds } else { Racking.seconds } }
+        func now(_ done: Double?) -> Double { done.map { $0 * seconds } ?? -.infinity }
+    }
+
+    /// How much more there is to be seen in that rack than there is in it, or how much less: what they have not got to yet.
+    var inRack: Stock {
+        guard let rack, case .stows(let stowing) = rack.what else { return .none }
+        let left = stowing.stock - stowing.done(at: rack.now(done))
+        return stowing.isIn ? .none - left : left
+    }
+
     /// The deer (`Deer.id`) whose meat they take. Nothing is theirs before they are at it, and what comes of it then is up to somebody else: see `Blink`.
     var prey: Int?
 
@@ -143,6 +170,14 @@ struct Errand {
     var missing: Stock {
         /// As much of the one as there is of the other.
         func most(_ a: Stock, _ b: Stock) -> Stock { Stock(wood: min(a.wood, b.wood), stone: min(a.stone, b.stone)) }
+        if let rack {
+            let now = rack.now(done)
+            switch rack.what {
+            case .builds: return most(uses, Racking.laid(by: now)) - uses
+            case .clears: return brings - most(brings, Racking.laid(by: Racking.seconds) - Racking.laid(by: Racking.seconds - now))
+            case .stows(let stowing): return stowing.isOffTheirBack(at: now) - (stowing.isIn ? stowing.stock : .none)
+            }
+        }
         switch fire {
         case .lays?: return most(uses, Laying.laid(by: done ?? -1)) - uses
         case .clears?: return brings - most(brings, Laying.laid(by: 1) - Laying.laid(by: 1 - (done ?? 0)))
@@ -240,6 +275,36 @@ struct Errand {
     static func planting(_ crop: Crop, isSand: Bool) -> Errand {
         let point = crop.point(at: crop.since), noises = Planting.noises.map { (what: Noise.earth(isSand: isSand), at: $0 / Planting.seconds) }
         return Errand(act: .plant, spot: crop.spot, edge: point.edge, reach: point.reach, noises: noises, uses: CropRules.price, plants: crop.cell)
+    }
+
+    /// Putting up that rack, for so much, and taking it apart for what comes back of it. And putting things into it, or taking them out.
+    static func raising(_ rack: Rack, from place: SIMD2<Double>, for price: Stock) -> Errand {
+        var errand = there(.builds, rack, place, .putUp, Racking.noises)
+        errand.uses = price
+        return errand
+    }
+    static func clearing(_ rack: Rack, from place: SIMD2<Double>, for back: Stock) -> Errand {
+        // What lands there on the way up leaves from there on the way down.
+        var errand = there(.clears, rack, place, .takeApart, Racking.noises.reversed().map { ($0.what, Racking.seconds - $0.at) })
+        errand.brings = back
+        return errand
+    }
+    static func stowing(_ stock: Stock, isIn: Bool, at rack: Rack, from place: SIMD2<Double>) -> Errand {
+        let stowing = Stowing(stock, isIn: isIn, isBehind: rack.own(rack.stand(for: place).at).y < 0)
+        return there(.stows(stowing), rack, place, .stow(stowing), stowing.noises)
+    }
+    private static func there(_ what: AtRack.What, _ rack: Rack, _ place: SIMD2<Double>, _ act: Person.Act, _ noises: [(what: Noise, at: Double)]) -> Errand {
+        let stand = rack.stand(for: place), there = AtRack(what, rack, from: stand)
+        return Errand(act: act, spot: SIMD2(rack.place.x, rack.place.z), edge: 0, stand: stand.at, noises: noises.map { ($0.what, min($0.at / there.seconds, 1)) }, rack: there)
+    }
+
+    /// Whatever else of that they want out of that rack they take with the rest of it, as long as they are still there. Whether they are.
+    mutating func take(_ more: Errand) -> Bool {
+        guard case .stows(let stowing)? = rack?.what, case .stows(let other)? = more.rack?.what, rack!.rack.id == more.rack!.rack.id, !isLeft,
+              let all = stowing.and(other.stock, at: rack!.now(done)) else { return false }
+        (act, rack!.what) = (.stow(all), .stows(all))
+        noises = all.noises.map { ($0.what, min($0.at / all.seconds, 1)) }
+        return true
     }
 
     /// Laying a fire there, for so much.

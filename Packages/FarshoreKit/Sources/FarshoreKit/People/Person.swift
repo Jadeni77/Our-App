@@ -40,6 +40,10 @@ final class Person {
         case fall
         /// Getting down in front of a shelter, and staying there until they lie in it. And getting up there again.
         case bed, wake
+        /// Putting up a rack, and taking it apart. And putting things into one, or taking them out of it. All of that they do on their feet.
+        case putUp, takeApart, stow(Stowing)
+
+        var isAtRack: Bool { switch self { case .putUp, .takeApart, .stow: true; default: false } }
     }
 
     /// What there was to hear of them in one frame.
@@ -150,6 +154,11 @@ final class Person {
             hands?.begin(what, in: 0)
             return
         }
+        guard !what.isAtRack else {
+            act = (what, 0, 0, true)
+            hands?.begin(what, in: Hands.least(for: what) + 0.05)
+            return
+        }
         defer { if let act, let down = times(of: what)?.down { hands?.begin(what, in: down - act.elapsed) } }
         guard actWeight > 0, let body, let down = kneeling?.down else { return act = (what, 0, 0, isUpright) }
         // The way they are held now fades into going down, from the moment at which that is as low
@@ -166,6 +175,12 @@ final class Person {
         self.act = nil
         interrupted = nil
         hands?.leave()
+    }
+
+    /// More of the same that they are at: see `Stowing.and`.
+    func goOn(with stowing: Stowing) {
+        act?.what = .stow(stowing)
+        hands?.goOn(with: stowing)
     }
 
     /// That was the last stroke: the axe goes back to where it was. When a tree goes over they watch it
@@ -246,7 +261,7 @@ final class Person {
         case .roast: Roasting.seconds
         case .lift: 0.15
         case .wake: 0.5
-        case .chop, .dig, .aim, .fetch, .fall, .bed: .infinity
+        case .chop, .dig, .aim, .fetch, .fall, .bed, .putUp, .takeApart, .stow: .infinity
         }
     }
 
@@ -411,6 +426,9 @@ final class Person {
         } else if act?.what == .aim || act?.what == .fetch {
             // They stand on both feet again.
             act = nil
+        } else if act?.what.isAtRack == true {
+            // They stand there as they stand anywhere. Only their hands know how long that takes.
+            if hands?.isAtWork != true { act = nil }
         } else if var going = act, let (down, busy, up) = times(of: going.what) {
             going.elapsed += seconds
             if going.elapsed > down + busy + up {

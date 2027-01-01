@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// How a fire is laid: one thing after the other, now with the one hand and now with the other,
 /// first the stones and then the wood, and in the end it is lit. It is taken apart the other way
@@ -23,6 +24,20 @@ enum Laying {
     static func reach(_ time: Int) -> SIMD3<Float> {
         if time < stones.count { return SIMD3(0.07, 0.02, 0.13) * Float(time / 2) }
         return time < stones.count + wood.count ? SIMD3(-0.08, 0.12, 0.26) + SIMD3(0, 0.05, 0.04) * Float((time - stones.count) / 2) : .zero
+    }
+
+    /// How something lies that is so much of the way from their hand to where it belongs, as anything goes that is let go of: from how it lies there.
+    ///
+    /// - Parameters:
+    ///   - middle: of it, where it belongs.
+    ///   - away: how far from there that palm was when it let go of it. If nobody did it comes down there.
+    ///   - most: how far it may be turned in their hand.
+    static func flight(_ part: Float, to middle: SIMD3<Float>, from away: SIMD3<Float>?, turned most: Float) -> simd_float4x4 {
+        guard part < 1 else { return matrix_identity_float4x4 }
+        let up = SIMD3<Float>(0, 1, 0), away = away ?? up * 0.1
+        let left = 1 - part, high = min(simd_length(away) * 0.15, 0.08) * 4 * part * left, axis = simd_cross(up, away), much = simd_length(axis)
+        let turn = simd_quatf(angle: min(much, most) * left, axis: much > 1e-3 ? axis / much : up)
+        return simd_float4x4(translation: middle + away * left + up * high) * simd_float4x4(turn) * simd_float4x4(translation: -middle)
     }
 
     /// So many stones and so many sticks have left their hands when that much of it is done, 0 to 1.

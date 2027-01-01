@@ -25,6 +25,10 @@ struct ActionButtonTests {
         let roots = StockRow(about: .plant, carried: Stock(wood: 5, root: 3))
         #expect(roots?.have.root == 3 && roots?.places == Stock(root: 3))
         #expect(StockRow(Stock(wood: 3, stone: 40)).places == Stock(wood: 3, stone: PackRules.most))
+        // What a rack is built from. And what goes into it, which need not be all that they carry.
+        #expect(row(.buildRack, 3, 7) == [Stock(wood: 3, stone: 7), RackRules.price])
+        #expect(row(.putIn(fire, Stock(wood: 2, meat: 1)), 5, 7) == [Stock(wood: 2, meat: 1), Stock(wood: 2, meat: 1)])
+        #expect(row(.putIn(fire, .none), 5, 7) == nil && row(.takeOut(fire, .wood), 5, 7) == nil && row(.takeDown(fire), 5, 7) == nil)
     }
 
     /// For whoever has the screen read to them there is no way round a number.
@@ -57,16 +61,26 @@ struct ActionButtonTests {
         let both = Offer(tap: .make(.axe), hold: .buildFire)
         #expect(note(both, carried: FireRules.price) == "farshore.action.buildFire.hold" && note(both, isDown: true, carried: FireRules.price) == "!farshore.action.buildFire.hold")
         #expect(note(both, carried: Tool.axe.price) == nil && note(both, isDown: true, carried: Tool.axe.price) == nil)
+        // A rack that has no room for what they carry says so, and aloud to whoever tries.
+        let full = Offer(tap: .putIn(fire, .none)), store = Offer(tap: .putIn(fire, Stock(wood: 1)), hold: .takeDown(fire))
+        #expect(note(full) == "farshore.rack.full" && note(full, isDown: true) == "!farshore.rack.full" && note(full, .full) == "!farshore.rack.full")
+        #expect(note(store) == "farshore.action.takeDown.hold" && note(Offer(tap: store.tap)) == nil)
+        // What is said beside the small buttons is not said here too.
+        #expect(note(store, .noRoom) == "farshore.action.takeDown.hold" && note(store, .lots) == "farshore.action.takeDown.hold" && note(build, .noRoom) == nil)
     }
 
     /// A fire can go down almost anywhere. By day the offer is only there, and what one of their tools has to say for itself is no reason to say more.
     @Test func aFireIsOfferedWithoutAWord() throws {
-        func isQuiet(_ reply: Game.Reply?, hour: Double = 0.3, warmth: Double = 1, isDown: Bool = false, _ offer: Offer = Offer(hold: .buildFire)) -> Bool {
-            ActionButton.isQuiet(offer, IslandReport(needs: SurvivalState(warmth: warmth, water: 1, food: 1), hour: hour), reply: reply, isDown: isDown)
+        func isQuiet(_ reply: Game.Reply?, hour: Double = 0.3, warmth: Double = 1, isDown: Bool = false, carried: Stock = .none, _ offer: Offer = Offer(hold: .buildFire)) -> Bool {
+            ActionButton.isQuiet(offer, IslandReport(needs: SurvivalState(warmth: warmth, water: 1, food: 1), carried: carried, hour: hour), reply: reply, isDown: isDown)
         }
         #expect(isQuiet(nil) && isQuiet(.aim) && isQuiet(.level(nil)) && isQuiet(.level(.already)))
         #expect(!isQuiet(.hold) && !isQuiet(.missing(.wood)))
         #expect(!isQuiet(nil, hour: 0.8) && !isQuiet(nil, warmth: 0.5) && !isQuiet(nil, isDown: true) && !isQuiet(nil, Offer(tap: .takeBack, hold: .buildFire)))
+        // Nor does a rack at every fire that has none, as long as they could not build it. At any hour.
+        let rack = Offer(hold: .buildRack)
+        #expect(isQuiet(nil, rack) && isQuiet(nil, hour: 0.8, warmth: 0.5, rack) && isQuiet(.noRoom, rack) && isQuiet(.lots, rack))
+        #expect(!isQuiet(nil, carried: RackRules.price, rack) && !isQuiet(.missing(.wood), rack) && !isQuiet(nil, isDown: true, rack))
     }
 
     // MARK: - A finger on it
@@ -132,11 +146,12 @@ struct ActionButtonTests {
     @MainActor private final class Glass {
         let game: Game
         private(set) var asked: [IslandEngine.Request] = []
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 844, height: 390))
+        let window: UIWindow
 
         /// - Parameter pace: how many times as long as in the game whatever has to be held has to
         ///   be held. It has to be for longer than a button takes to go.
-        init(_ offer: Offer, pace: Double) throws {
+        init(_ offer: Offer, pace: Double, size: CGSize = CGSize(width: 844, height: 390)) throws {
+            window = UIWindow(frame: CGRect(origin: .zero, size: size))
             game = Game(islands: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: pace)
             (game.settings.who, game.settings.learned) = (.woman, Set(Lesson.allCases))
             // There is a picture, they go to the island, and they are there.
@@ -151,8 +166,8 @@ struct ActionButtonTests {
 
         /// It is there at once. Whoever waited for the next picture would let all the other tests
         /// go first that are waiting for the main thread, and the button before it would be gone.
-        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none, spade: Offer = .nothing) {
-            game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), spade: spade, aim: aim, isPlaying: true, isDrawn: true))
+        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none, spade: Offer = .nothing, shelf: [Supply: Offer] = [:], carried: Stock = Stock(wood: 8, stone: 8)) {
+            game.hear(IslandReport(offer: offer, carried: carried, spade: spade, shelf: shelf, aim: aim, isPlaying: true, isDrawn: true))
             window.rootViewController?.view.setNeedsLayout()
             window.layoutIfNeeded()
         }
@@ -163,10 +178,33 @@ struct ActionButtonTests {
             return find(window)
         }
 
-        func press(_ pad: PressPad.Pad) {
+        @discardableResult func press(_ pad: PressPad.Pad) -> Finger {
             let finger = Finger()
             finger.at = CGPoint(x: pad.bounds.midX, y: pad.bounds.midY)
             pad.touchesBegan([finger], with: nil)
+            return finger
+        }
+
+        func place(_ pad: PressPad.Pad) -> CGRect { pad.convert(pad.bounds, to: window) }
+
+        /// Where they are when nothing moves any more, from left to right.
+        func places(_ many: Int) async -> [CGRect] {
+            var last: [CGRect] = []
+            for _ in 0..<80 {
+                let now = pads.map(place).sorted { ($0.midX, $0.midY) < ($1.midX, $1.midY) }
+                // They come in smaller than they are.
+                if now.count == many, now == last, now.allSatisfy({ $0.width >= Theme.touch }) { break }
+                last = now
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return last
+        }
+
+        /// Whether all of them can be seen, can be hit, and are not taken for another one.
+        func areApart(_ places: [CGRect]) -> Bool {
+            places.enumerated().allSatisfy { n, place in
+                window.bounds.contains(place) && place.width >= Theme.touch && places.dropFirst(n + 1).allSatisfy { !place.insetBy(dx: -8, dy: -8).intersects($0) }
+            }
         }
     }
 
@@ -252,28 +290,13 @@ struct ActionButtonTests {
         for isLeftHanded in [false, true] {
             let glass = try Glass(Offer(hold: .buildFire), pace: 5000)
             glass.game.settings.isLeftHanded = isLeftHanded
-            /// Where they are when nothing moves any more, from left to right.
-            func places(_ many: Int) async -> [CGRect] {
-                var last: [CGRect] = []
-                for _ in 0..<80 {
-                    let now = glass.pads.map { $0.convert($0.bounds, to: glass.window) }.sorted { $0.midX < $1.midX }
-                    // They come in smaller than they are.
-                    if now.count == many, now == last, now.allSatisfy({ $0.width >= Theme.touch }) { break }
-                    last = now
-                    try? await Task.sleep(for: .milliseconds(50))
-                }
-                return last
-            }
             glass.show(Offer(hold: .buildFire), .atHand, spade: onSoil)
-            let all = await places(3)
+            let all = await glass.places(3)
             try #require(all.count == 3, "\(all)")
-            for (n, place) in all.enumerated() {
-                #expect(glass.window.bounds.contains(place) && place.width >= Theme.touch, "\(place)")
-                for other in all.dropFirst(n + 1) { #expect(!place.insetBy(dx: -8, dy: -8).intersects(other), "\(place) and \(other)") }
-            }
+            #expect(glass.areApart(all), "\(all)")
             let spade = try #require(isLeftHanded ? all.last : all.first)
             glass.show(Offer(hold: .buildFire), spade: onSoil)
-            let two = await places(2), alone = try #require(isLeftHanded ? two.last : two.first)
+            let two = await glass.places(2), alone = try #require(isLeftHanded ? two.last : two.first)
             #expect(simd_distance(SIMD2(alone.midX, alone.midY), SIMD2(spade.midX, spade.midY)) < 1, "\(spade), and without a spear \(alone)")
         }
     }
@@ -326,6 +349,83 @@ struct ActionButtonTests {
         #expect(note(.aim) == "farshore.action.hold" && note(.level(nil)) == "farshore.action.hold")
         #expect(note(isOnTheSpade: true) == "farshore.action.level.hold")
         #expect(note(.level(.already), isOnTheSpade: true) == "farshore.level.already" && note(.level(.impossible)) == "farshore.level.impossible")
+    }
+
+    // MARK: - What is on the rack
+
+    private func shelf(_ kinds: [Supply] = Supply.allCases) -> [Supply: Offer] {
+        Dictionary(uniqueKeysWithValues: kinds.map { ($0, Offer(tap: .takeOut(fire, $0), hold: .takeLots(fire, $0))) })
+    }
+
+    /// **Every kind has its own place**, whether the others are there or not: nobody has to look for the button that they have just pressed. They are beside the big one and in
+    /// the place of their tools, on the smallest phone too.
+    @Test(arguments: [CGSize(width: 844, height: 390), CGSize(width: 667, height: 375)]) func everyKindHasItsPlace(size: CGSize) async throws {
+        let store = Offer(tap: .putIn(fire, Stock(wood: 1)), hold: .takeDown(fire))
+        for isLeftHanded in [false, true] {
+            let glass = try Glass(store, pace: 5000, size: size)
+            glass.game.settings.isLeftHanded = isLeftHanded
+            glass.show(store, .atHand, spade: Offer(tap: .dig, hold: .level), shelf: shelf(), carried: .none)
+            let all = await glass.places(5)
+            try #require(all.count == 5, "\(all)")
+            #expect(glass.areApart(all), "\(all)")
+            /// By what a tap on it asks for.
+            var own: [Supply: CGRect] = [:]
+            for pad in glass.pads {
+                pad.touchesEnded([glass.press(pad)], with: nil)
+                if case .takeOut(fire, let supply, isAll: false)? = glass.asked.last { own[supply] = glass.place(pad) }
+            }
+            let (wood, stone, meat, root) = (try #require(own[.wood]), try #require(own[.stone]), try #require(own[.meat]), try #require(own[.root]))
+            #expect(wood.midY == stone.midY && meat.midY == root.midY && meat.maxY < wood.minY && wood.midX == meat.midX && stone.midX == root.midX)
+            #expect((wood.midX < stone.midX) != isLeftHanded)
+            for kind in Supply.allCases {
+                glass.show(store, .atHand, shelf: shelf([kind]), carried: .none)
+                let two = await glass.places(2), alone = try #require(two.min { $0.width < $1.width }), there = try #require(own[kind])
+                #expect(simd_distance(SIMD2(alone.midX, alone.midY), SIMD2(there.midX, there.midY)) < 1, "\(kind): \(there), and alone \(alone)")
+            }
+            // Nothing there to take: their tools are back.
+            glass.show(store, .atHand, carried: .none)
+            _ = await glass.places(2)
+            let spear = try #require(glass.pads.min { $0.bounds.width < $1.bounds.width }), finger = glass.press(spear)
+            #expect(glass.asked.last == .aim)
+            spear.touchesCancelled([finger], with: nil)
+        }
+    }
+
+    /// A tap takes one. A finger that stays takes as many as they can carry, and whoever walks off with a finger on it has taken nothing.
+    @Test func aFingerOnWhatIsOnTheRack() async throws {
+        let glass = try Glass(.nothing, pace: 5000)
+        glass.show(.nothing, shelf: shelf([.meat]))
+        let pad = try #require(glass.pads.first), finger = glass.press(pad)
+        #expect(glass.asked.isEmpty)
+        pad.touchesEnded([finger], with: nil)
+        #expect(glass.asked == [.takeOut(fire, .meat, isAll: false)])
+
+        for isGone in [false, true] {
+            let glass = try Glass(.nothing, pace: 0.2)
+            glass.show(.nothing, shelf: shelf([.meat]))
+            glass.press(try #require(glass.pads.first))
+            #expect(await eventually { glass.game.isHolding })
+            if isGone {
+                glass.show(.nothing)
+                #expect(await eventually { glass.pads.isEmpty })
+                #expect(!glass.game.isHolding && glass.asked.isEmpty)
+            } else {
+                #expect(await eventually { !glass.asked.isEmpty })
+                #expect(glass.asked == [.takeOut(fire, .meat, isAll: true)])
+            }
+        }
+    }
+
+    /// Beside them it says what they are for. With a finger on one of them, what it has to stay there for.
+    @Test func whatIsSaidBesideTheRack() {
+        func note(_ reply: Game.Reply? = nil, isDown: Bool = false) -> String {
+            let note = ShelfButtons.note(reply: reply, isDown: isDown)
+            return (note.isLoud ? "!" : "") + note.name
+        }
+        #expect(note() == "farshore.action.takeOut" && note(isDown: true) == "!farshore.action.takeLots.hold" && note(.lots) == "!farshore.action.takeLots.hold")
+        #expect(note(.noRoom) == "!farshore.pack.full" && note(.noRoom, isDown: true) == "!farshore.pack.full")
+        // What the big button has to say is said beside that one.
+        for reply in [Game.Reply.hold, .full, .missing(.wood), .awake(.early)] where !reply.isBesideASmallOne { #expect(note(reply) == "farshore.action.takeOut") }
     }
 
     /// A button that goes while they lean on it lets go. What they had begun is not done after it

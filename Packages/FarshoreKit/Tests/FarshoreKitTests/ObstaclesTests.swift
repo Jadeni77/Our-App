@@ -68,9 +68,9 @@ struct ObstaclesTests {
 
     @Test func aFireStopsYouTooAndStopsStoppingYouWhenItIsOut() {
         var obstacles = Obstacles.none
-        obstacles.fires = [Obstacle(x: 5, z: 5, radius: 0.8)]
+        obstacles.built = [Obstacle(x: 5, z: 5, radius: 0.8)]
         #expect(walk(obstacles, from: SIMD2(5, 2), by: SIMD2(0, 0.1), times: 100).y < 5)
-        obstacles.fires = []
+        obstacles.built = []
         #expect(walk(obstacles, from: SIMD2(5, 2), by: SIMD2(0, 0.1), times: 100).y > 11)
     }
 
@@ -79,7 +79,7 @@ struct ObstaclesTests {
     @Test func whatIsNearASpotIsFoundOnce() {
         let big = Obstacle(x: 8.1, z: 11.9, radius: 2.6), small = Obstacle(x: 12.5, z: 9.5, radius: 0.3), fire = Obstacle(x: 12, z: 14.5, radius: 0.8)
         var obstacles = Obstacles([big, small, Obstacle(x: 12, z: 16.5, radius: 0.3), Obstacle(x: 3.9, z: 3.9, radius: 0.7)])
-        obstacles.fires = [fire, Obstacle(x: 40, z: 40, radius: 0.8)]
+        obstacles.built = [fire, Obstacle(x: 40, z: 40, radius: 0.8)]
         obstacles.others = [Obstacle(x: 12, z: 12, radius: 0.4)]
         let near = obstacles.near(SIMD2(12, 12), within: 3)
         #expect(near.count == 3 && [big, small, fire].allSatisfy(near.contains), "\(near)")

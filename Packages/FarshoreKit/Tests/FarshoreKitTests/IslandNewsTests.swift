@@ -112,6 +112,14 @@ import Testing
         compare("what is planted", inOrder(here.crops), inOrder(there.crops))
         for crop in there.crops { compare("the leaves at \(crop.cell)", here.forageNodes.isHidden(id: CropRules.name(of: crop.cell)), there.forageNodes.isHidden(id: CropRules.name(of: crop.cell))) }
         compare("what nobody gets at", here.driver.covered, there.driver.covered)
+        compare("the racks", here.racks.sorted { $0.id.uuidString < $1.id.uuidString }, there.racks.sorted { $0.id.uuidString < $1.id.uuidString })
+        /// Where each part of them is, to a centimetre, and how much there is to it.
+        func parts(_ node: SCNNode) -> [String] {
+            guard !node.isHidden else { return [] }
+            let at = (node.simdWorldPosition * 100).rounded(.toNearestOrEven)
+            return (node.geometry.map { ["\(at.x), \(at.y), \(at.z): \($0.sources(for: .vertex).first?.vectorCount ?? 0)"] } ?? []) + node.childNodes.flatMap(parts)
+        }
+        compare("what there is to be seen of them", parts(here.shelves).sorted(), parts(there.shelves).sorted())
 
         let standing = Set(other.trees.map(\.name)), gone = trees(two).filter { !standing.contains($0.name) }
         compare("the trees that stand", Set(wood.trees.map(\.name)), standing)
@@ -152,6 +160,7 @@ import Testing
         }
         var spots = gone.map { ("the stump of \($0.name)", SIMD2($0.thing.x, $0.thing.z)) } + there.fires.map { ("the fire", SIMD2($0.x, $0.z)) }
         spots += other.nodes.logs.lying.map { ("\($0.name)", $0.middle) } + other.nodes.shelters.all.map { ("a shelter", $0.spot(0, -0.6)) }
+        spots += there.racks.map { ("a rack", $0.spot(0, 0)) }
         for (name, spot) in spots { compare("how much of the way is not free or is at \(name)", walls(spot), 0) }
         return found
     }
@@ -165,6 +174,8 @@ import Testing
         let reach = Phone.Reach(trees: all.shuffled(using: &chance).prefix(5).map { ($0.name, SIMD2($0.thing.x, $0.thing.z)) }, middle: middle, far: 9, cells: [cell, CellIndex(x: cell.x + 1, z: cell.z), CellIndex(x: cell.x, z: cell.z + 2)])
         // Not where all of that comes to be.
         two.stand(at: SIMD2(landing.x + 2, landing.z))
+        try two.other.begin(at: clock, within: reach)
+        try third.store.take(in: two.other.store.shared(worldID: two.world))
         for round in 1...4 {
             for _ in 0..<12 {
                 clock += Double.random(in: 1...20, using: &chance)
@@ -367,6 +378,65 @@ import Testing
         #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }
 
+    /// **Their rack is a rack here as well,** with everything that they have put into it. Whatever is taken out of it here is gone there, and the other way round, and what both
+    /// of them do at the same time adds up.
+    @Test func theirRackIsForBothOfThem() throws {
+        let two = try two(), spot = try open(two), there = two.other, now = Date()
+        let rack = try there.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0), worldID: two.world, now: now)
+        try there.store.put(Stock(wood: 1, meat: 5), into: rack, by: there.name, worldID: two.world, now: now)
+        two.stand(at: spot + SIMD2(0, 1.4), facing: .pi)
+        try two.listen()
+        #expect(two.engine.racks.map(\.holds) == [Stock(wood: 1, meat: 5)] && !two.isOpen(spot))
+
+        two.engine.ask(.takeOut(rack, .meat, isAll: true))
+        two.isle.frame()
+        try there.store.put(Stock(meat: 2), into: rack, by: there.name, worldID: two.world, now: now + 1)
+        try two.tell(there)
+        #expect(try there.sees().racks.map(\.holds) == [Stock(wood: 1, meat: 2)])
+        // They have their hands full of it here. What the other one has brought is there when they are done.
+        try two.hear()
+        two.wait(0.5)
+        #expect(!two.player.errands.isEmpty && two.engine.racks.map(\.holds) == [Stock(wood: 1)], "\(two.engine.racks)")
+        try #require(two.isle.wait(15) { two.player.errands.isEmpty } != nil)
+        try two.settle()
+        #expect(two.engine.racks.map(\.holds) == [Stock(wood: 1, meat: 2)] && two.engine.driver.belongings.carried.meat == 5)
+
+        try there.store.take(Stock(wood: 1, meat: 2), outOf: rack, by: there.name, worldID: two.world, now: now + 2)
+        _ = try there.store.takeDown(rack: rack, givingBack: .none, worldID: two.world, now: now + 3)
+        try two.listen()
+        #expect(two.engine.racks.isEmpty && two.isOpen(spot))
+    }
+
+    /// **What the other one has left in the rack is told whoever comes to it, once.** Not from afar or with their back to it, not of what they have put in themselves, and not again
+    /// tomorrow.
+    @Test func whatTheOtherOneHasLeftIsToldOnce() throws {
+        let two = try two(), spot = try open(two), there = two.other, now = Date(), place = Rack.Place(x: spot.x, z: spot.y, yaw: 0)
+        let rack = try there.store.build(rackAt: place, worldID: two.world, now: now)
+        try there.store.put(Stock(wood: 3, meat: 2), into: rack, by: there.name, worldID: two.world, now: now)
+        two.stand(at: spot + SIMD2(0, 5), facing: .pi)
+        try two.listen()
+        two.stand(at: spot + SIMD2(0, 1.4))
+        #expect(two.engine.racks.count == 1 && two.engine.gift == nil)
+        two.stand(at: spot + SIMD2(0, 1.4), facing: .pi)
+        let first = two.engine.gift
+        #expect(first?.what == Stock(wood: 3, meat: 2))
+        two.engine.ask(.putIn(rack))
+        try #require(two.isle.wait(15) { two.player.errands.isEmpty } != nil)
+        two.wait(0.3)
+        #expect(two.engine.gift == first && two.engine.racks.allSatisfy { $0.holds.stone > 0 })
+        // And while they stand there, something more, and the same once again.
+        for n in 1...2 {
+            try there.store.put(.one(.root), into: rack, by: there.name, worldID: two.world, now: now + Double(n))
+            try two.listen()
+            two.isle.frame()
+            #expect(two.engine.gift?.what == .one(.root) && two.engine.gift?.n == (first?.n ?? 0) + n)
+        }
+        let anew = try again(two)
+        anew.engine.player.place(x: spot.x, z: spot.y + 1.4, facing: .pi, on: two.ground)
+        for _ in 0..<10 { anew.frame() }
+        #expect(anew.engine.racks == two.engine.racks && anew.engine.gift == nil)
+    }
+
     // MARK: - When there is something of it to be seen
 
     /// **Under their hands nothing changes.** Whoever is at a tree is through with that first, or leaves it.
@@ -558,13 +628,15 @@ import Testing
         #expect(fires.allSatisfy { id in two.engine.fires.contains { $0.id == id } })
     }
 
-    /// Whoever stands where there is a fire now is not thrown out of it. They have to go on first.
-    @Test func nobodyIsThrownOutOfAFire() throws {
-        let two = try two(), spot = try open(two), fire = try two.fire(at: spot)
+    /// Whoever stands where there is a fire now, or a rack, is not thrown out of it. They have to go on first.
+    @Test(arguments: [false, true]) func nobodyIsThrownOutOfWhatTheyHaveBuilt(isARack: Bool) throws {
+        let two = try two(), spot = try open(two)
+        let new = isARack ? try two.other.store.build(rackAt: Rack.Place(x: spot.x, z: spot.y, yaw: 0.6), worldID: two.world, now: Date()) : try two.fire(at: spot)
+        func isHere() -> Bool { two.engine.fires.contains { $0.id == new } || two.engine.racks.contains { $0.id == new } }
         two.stand(at: spot)
         try two.hear()
         two.wait(1)
-        #expect(two.isle.place == spot && !two.engine.fires.contains { $0.id == fire })
+        #expect(two.isle.place == spot && !isHere())
         two.engine.write { $0.input = SIMD2(0, 1) }
         var before = two.isle.place, most = 0.0
         two.isle.wait(2) {
@@ -574,7 +646,7 @@ import Testing
             return false
         }
         #expect(most < 0.11, "\(most) m from one picture to the next")
-        #expect(two.engine.fires.contains { $0.id == fire } && simd_distance(two.isle.place, spot) > 2)
+        #expect(isHere() && simd_distance(two.isle.place, spot) > 2)
     }
 
     /// What is known here already is no news, and nothing is worked out for it.

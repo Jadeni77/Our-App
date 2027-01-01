@@ -28,6 +28,11 @@ struct IslandReport: Equatable, Sendable {
     var strokes = 0, digs = 0, falls = 0, thuds = 0
     /// What their spade is good for where they stand, on a button of its own. And why the ground is not made level there, if it is not.
     var spade = Offer.nothing, notLevelled: DiggingRules.NotLevelled?
+    /// What can be had out of the rack that they stand at, on a button for each kind of it. Empty where there is none.
+    var shelf: [Supply: Offer] = [:]
+    /// What somebody else has left in it for them, and how many times there was something since the island was there.
+    var gift: Gift?
+    struct Gift: Equatable, Sendable { let n: Int, what: Stock }
     /// What there is to be done with their spear, and how many animals it has hit since the island was there.
     var aim = Aim.none, hits = 0
     enum Aim: Equatable, Sendable {
@@ -59,10 +64,11 @@ struct IslandReport: Equatable, Sendable {
     /// How often something was written down since the island was there.
     var edition = 0
 
-    /// What is on the button now that this is on. Their spade has one of its own.
+    /// What is on the button now that this is on. Their spade has one of its own, and so has each kind of thing in a rack.
     func offer(beside action: ContextualAction) -> Offer {
         switch action {
         case .dig, .level: return spade
+        case .takeOut(_, let supply), .takeLots(_, let supply): return shelf[supply] ?? .nothing
         default: return offer
         }
     }
@@ -135,6 +141,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case buildShelter
         case placeLog(UUID)
         case takeLog(UUID)
+        /// A rack in front of them, everything into that one that they carry, one of those out of it or as many as they can carry, and the rack down again.
+        case buildRack
+        case putIn(UUID)
+        case takeOut(UUID, Supply, isAll: Bool)
+        case takeDown(UUID)
         /// To sleep in that shelter, and enough of that.
         case sleep(UUID)
         case getUp
@@ -145,7 +156,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .plant, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .dig, .level, .cutDown, .stop, .lift, .takeLog, .sleep, .getUp, .wake: return false
+            case .take, .plant, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .dig, .level, .cutDown, .stop, .lift, .takeLog, .buildRack, .putIn, .takeOut, .takeDown, .sleep, .getUp, .wake: return false
             }
         }
     }
@@ -251,6 +262,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private let breath = Breath()
     /// Not `private`, for the same reason as the fires. And what lies beside them while they sleep.
     let heap: Heap, beside: Heap
+    /// What they keep their things in, as it is drawn.
+    let shelves: Racks
 
     /// The one that they are sleeping through.
     private(set) var night: Night?
@@ -267,7 +280,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// **Everybody who keeps the ground.** They go by the one that they have been given, and see nothing of what somebody does to it until they are given another.
     private var grounded: [any Grounded] {
-        let all: [(any Grounded)?] = [ground, greenery, woodcutting, fauna, spearing, heap, beside, placementNodes, forageNodes, heard?.from]
+        let all: [(any Grounded)?] = [ground, greenery, woodcutting, fauna, spearing, heap, beside, shelves, placementNodes, forageNodes, heard?.from]
         return all.compactMap { $0 }
     }
     /// The ground is like that from now on, for all of them. Only in the loop: they are all drawn from there.
@@ -351,13 +364,15 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// at — ground, woods, people — and all of the rules in. It is how a test
     /// can drive thirty of these in the time one takes to load.
     ///
-    /// - Parameter dawn: when the day begins, for the animals. They are somewhere else every day, and some may be gone.
-    init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, isDressed: Bool = true,
+    /// - Parameters:
+    ///   - phone: which phone that is, the same every time: see `FarshoreTally`.
+    ///   - dawn: when the day begins, for the animals. They are somewhere else every day, and some may be gone.
+    init(terrain island: Terrain, store: WorldStore?, worldID: UUID?, phone: UUID = UUID(), isDressed: Bool = true,
          who: Person.Who = .woman, opening framing: Cinema.Framing = .follow, dawn: Date = Date(timeIntervalSinceReferenceDate: 0), sound: Loudspeaker? = nil,
          report: @escaping @MainActor (IslandReport) -> Void = { _ in }) {
         self.report = report
         let kept = store.flatMap { store in worldID.map { (store: store, worldID: $0) } }
-        self.kept = kept
+        (self.kept, self.phone) = (kept, phone)
         cinema = Cinema(framing)
 
         let grown = IslandThings.load(island.definition, from: .module)
@@ -366,7 +381,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let forage = food + loose.map(\.point) + wild, trees = FellingRules.trees(among: grown, besides: food)
         self.forage = forage
         yields = forage.map { SIMD2($0.x, $0.z) }
-        let survey = Self.survey(kept, among: trees, on: island)
+        let survey = Self.survey(kept, among: trees, on: island, for: phone)
         crops = survey?.crops ?? []
         // All of that is worked out from the island as it always was. From here on it is as somebody has left it.
         var changed = island.levelled(at: forage.filter { $0.kind == .spring }.map { SIMD2($0.x, $0.z) })
@@ -425,9 +440,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         pulled = props.flatMap { Pulled($0, in: .module) }
         let left = props.map { PackKit($0, in: .module) }, asleep = props.map { PackKit($0, in: .module) }
         (heap, beside) = (Heap(left, on: terrain), Heap(asleep, on: terrain))
+        racks = survey?.racks ?? []
+        shelves = Racks(props.map { RackKit($0, in: .module) }, on: terrain)
         spearing = Spearing(asleep?.whole(.spear), on: terrain, growing, props?.pack, cover: cover)
         spadework = Spadework(isDressed ? paint : nil, cover: cover)
-        obstacles.fires = Self.stones(of: fires)
+        obstacles.built = Self.stones(of: fires) + Self.feet(of: racks)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
         fauna = Fauna(on: terrain, cover: cover, among: obstacles, camps: Self.camps(driver, woodcutting), dawn: dawn, hour: cinema.hour ?? 0, taken: Self.taken(kept), isDressed: isDressed, in: .module)
         outlook = terrain.definition.outlook
@@ -437,6 +454,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         #if DEBUG
         if let stage = Stage.current, let logs = stage["shelter"] { raise(Int(logs), stage) }
         if let stage = Stage.current, let many = stage["crops"] { sow(Int(many), stage) }
+        if let stage = Stage.current, let many = stage["rack"] { furnish(Int(many), stage) }
         #endif
         ground.map(scene.rootNode.addChildNode)
         if let greenery {
@@ -466,7 +484,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
-        (heap.outdoors + beside.outdoors).forEach(atmosphere.dress)
+        (heap.outdoors + beside.outdoors + shelves.outdoors).forEach(atmosphere.dress)
         forageNodes.water.map(atmosphere.lightPool)
         scene.rootNode.addChildNode(placementNodes)
         scene.rootNode.addChildNode(forageNodes)
@@ -476,6 +494,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         scene.rootNode.addChildNode(heap)
         scene.rootNode.addChildNode(beside)
+        scene.rootNode.addChildNode(shelves)
         scene.rootNode.addChildNode(spearing.thrown)
         for load in spadework.spadefuls {
             atmosphere.dress(load.paint)
@@ -538,15 +557,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard let (_, survey, fresh) = found.withLockUnchecked({ $0?.edition == edition ? $0 : nil }) else { return }
         // Nobody begins on an island without a fire: see `openingFires`.
         if survey.fires.isEmpty, !cinema.isPlaying, written("the spawn fire", { try $0.lightTheFirstFire(at: SIMD2(terrain.landing.x, terrain.landing.z), worldID: $1, now: now) }) { return }
-        // Whoever stands where there is a fire now has to go on first. They would be thrown out of it.
-        guard !cinema.isPlaying || !survey.fires.contains(where: { fire in !fires.contains(fire) && hypot(fire.x - player.worldX, fire.z - player.worldZ) < FireKit.radius + Obstacles.body }) else { return }
+        // Whoever stands where there is a fire now, or a rack, has to go on first. They would be thrown out of it.
+        let here = SIMD2(player.worldX, player.worldZ)
+        guard !cinema.isPlaying || !survey.fires.contains(where: { fire in !fires.contains(fire) && hypot(fire.x - here.x, fire.z - here.y) < FireKit.radius + Obstacles.body })
+                && !survey.racks.contains(where: { rack in !racks.contains { $0.id == rack.id } && rack.away(from: here) < Obstacles.body }) else { return }
         found.withLockUnchecked { $0 = nil }
         isBehind = false
-        crops = survey.crops
+        (crops, racks) = (survey.crops, survey.racks)
         let dug = reshape(to: survey.ground)
         woodcutting?.catchUp(survey.felled, survey.built, with: fresh, dug: dug, for: player, among: &obstacles)
         burn(survey.fires)
-        (used, sleepsIn, sited) = (survey.used, survey.bed, nil)
+        (used, sleepsIn, sited, racked) = (survey.used, survey.bed, nil, nil)
         let was = home
         findHome()
         guard !cinema.isPlaying else { return }
@@ -564,7 +585,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let known = woodcutting?.known
         desk.async { [self, terrain, edition] in
             do {
-                let survey = try Survey(kept.store.beside(), kept.worldID, among: woodcutting.map { Array($0.grown.keys) } ?? [], within: Int(terrain.extent))
+                let survey = try Survey(kept.store.beside(), kept.worldID, among: woodcutting.map { Array($0.grown.keys) } ?? [], within: Int(terrain.extent), for: phone)
                 var ground = terrain
                 ground.earth = survey.ground
                 let fresh = known.flatMap { woodcutting?.remains(of: survey.felled, survey.built, besides: $0, on: ground) } ?? []
@@ -629,6 +650,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// What is solid about a fire.
+    private func standUp() { obstacles.built = Self.stones(of: fires) + Self.feet(of: racks) }
     private static func stones(of fires: [FirePosition]) -> [Obstacle] {
         fires.map { Obstacle(x: $0.x, z: $0.z, radius: FireKit.radius, top: 0.3) }
     }
@@ -728,9 +750,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
 
     /// All that somebody has changed, as it is written down. If it cannot be read it is as if nobody ever had, **for now**: nothing is lost by that.
-    private static func survey(_ kept: (store: WorldStore, worldID: UUID)?, among trees: [Tree], on island: Terrain) -> Survey? {
+    private static func survey(_ kept: (store: WorldStore, worldID: UUID)?, among trees: [Tree], on island: Terrain, for phone: UUID) -> Survey? {
         guard let kept else { return nil }
-        do { return try Survey(kept.store, kept.worldID, among: trees.map(\.name), within: Int(island.extent)) } catch {
+        do { return try Survey(kept.store, kept.worldID, among: trees.map(\.name), within: Int(island.extent), for: phone) } catch {
             log.error("could not read what there is on the island: \(error.localizedDescription)")
             return nil
         }
@@ -812,7 +834,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     }
     private func burn(_ live: [FirePosition]) {
         fires = live
-        obstacles.fires = Self.stones(of: fires)
+        standUp()
         driver.setFires(fires)
     }
 
@@ -844,7 +866,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func build(now: Date) {
         let spot = buildSpot, price = FireRules.price
         guard kept != nil, driver.belongings.carried.covers(price),
-              PlacementRules.canBuild(at: spot, seaLevel: terrain.definition.seaLevel, fires: fires, shelters: shelters) else { return }
+              PlacementRules.canBuild(at: spot, seaLevel: terrain.definition.seaLevel, fires: fires, shelters: shelters, racks: racks) else { return }
         // No `id:` — on purpose. A built fire gets a fresh random id
         // because building is a choice, and two fires built by two
         // hands are two fires: deriving this id would make them one.
@@ -989,13 +1011,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     // MARK: - Digging
 
     /// What nobody digs up although anybody can walk there: a berry bush, a spring, what somebody has planted, the floor of a shelter, also of one that is only
-    /// begun, and where a tree is coming down.
+    /// begun, what a rack stands on, and where a tree is coming down.
     private var rooted: [Obstacle] { sown.map { Obstacle(x: $0.x, z: $0.z, radius: $0.ground) } + fixed }
     /// The same without what somebody has planted.
     private var fixed: [Obstacle] {
         let food = forage.filter { !$0.makesWay }.map { Obstacle(x: $0.x, z: $0.z, radius: $0.kind == .spring ? ForageField.bank : $0.ground) }
         let floors = shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.9) } }
-        return food + floors + (woodcutting?.coming ?? [])
+        let feet = racks.flatMap { rack in [-0.4, 0.4].map { rack.spot($0, 0) }.map { Obstacle(x: $0.x, z: $0.y, radius: 0.7) } }
+        return food + floors + feet + (woodcutting?.coming ?? [])
     }
     private func kind(_ x: Double, _ z: Double) -> GroundCover.Kind { cover?.kind(atX: x, z: z, on: terrain) ?? .water }
     /// What there is for them to dig where they stand and look now, and to make level.
@@ -1243,9 +1266,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// long as they stand still, and what is to be seen of it does not move about.
     private var site: Shelter.Place? {
         guard kept != nil, isStanding, player.shouldered != nil else { return nil }
-        let here = SIMD3(player.worldX, player.worldZ, player.facing), others = fires.count + shelters.count
+        let here = SIMD3(player.worldX, player.worldZ, player.facing), others = fires.count + shelters.count + racks.count
         if let sited, simd_distance(sited.from, here) < 0.005, sited.others == others { return sited.place }
-        let place = ShelterRules.place(from: SIMD2(player.worldX, player.worldZ), facing: player.facing, on: terrain, among: obstacles, fires: fires, shelters: shelters, clearOf: forage + sown) { [woodcutting] at in
+        let place = ShelterRules.place(from: SIMD2(player.worldX, player.worldZ), facing: player.facing, on: terrain, among: obstacles, fires: fires, shelters: shelters, racks: racks, clearOf: forage + sown) { [woodcutting] at in
             woodcutting?.comesDown(onX: at.x, z: at.y) != true
         }
         sited = (here, others, place)
@@ -1270,6 +1293,106 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func takeLog(_ tapped: UUID) {
         guard offer.hold == .takeLog(tapped) else { return }
         woodcutting?.take(from: tapped, by: player, among: obstacles)
+    }
+
+    // MARK: - Racks
+
+    /// Every one that stands there, and what is in it as it is written down.
+    private(set) var racks: [Rack]
+    /// Who writes down what goes into them from here: see `FarshoreTally`.
+    private let phone: UUID
+
+    /// Where one would be if they built one now: see `site`.
+    private var stall: Rack.Place? {
+        guard kept != nil, isStanding, !player.isHauling else { return nil }
+        let here = SIMD3(player.worldX, player.worldZ, player.facing), others = fires.count + shelters.count + racks.count + crops.count
+        if let racked, simd_distance(racked.from, here) < 0.005, racked.others == others { return racked.place }
+        let place = RackRules.place(from: SIMD2(player.worldX, player.worldZ), facing: player.facing, on: terrain, among: obstacles, fires: fires, shelters: shelters, racks: racks, clearOf: forage + sown) { [woodcutting] at in
+            woodcutting?.comesDown(onX: at.x, z: at.y) != true
+        }
+        racked = (here, others, place)
+        return place
+    }
+    private var racked: (from: SIMD3<Double>, others: Int, place: Rack.Place?)?
+
+    /// The one that they stand at and look at.
+    private var rack: Rack? {
+        let ahead = buildSpot
+        return PlacementRules.rack(atX: player.worldX, z: player.worldZ, ahead: SIMD2(ahead.x, ahead.z), among: racks)
+    }
+    /// What they can have out of that, and how much of it, each with a thumb of its own. Nothing with their hands full, or while somebody sleeps.
+    private var shelf: [Supply: Offer] {
+        guard kept != nil, night == nil, !player.isHauling, !player.isFelling, !player.isDigging, player.errands.allSatisfy({ $0.bed == nil && $0.prey == nil && !$0.isThrow }), let rack else { return [:] }
+        return RackRules.offers(at: rack)
+    }
+
+    /// What somebody else has put into the one that they stand at, since anybody looked at it on this phone. They are told once.
+    private(set) var gift: IslandReport.Gift?
+    /// Not before all of it can be seen in there: see `catchUp`.
+    private func lookIn() {
+        guard !isBehind, night == nil, let rack, rack.new != .none, let i = racks.firstIndex(where: { $0.id == rack.id }) else { return }
+        written("that they have looked into a rack") { try $0.look(into: rack.id, worldID: $1) }
+        gift = IslandReport.Gift(n: (gift?.n ?? 0) + 1, what: rack.new)
+        racks[i].new = .none
+    }
+
+    /// The feet of one, and what is in it: nobody walks through between its legs. A spear that comes in under the floor of it falls down there.
+    private static func feet(of racks: [Rack]) -> [Obstacle] {
+        racks.flatMap { rack in
+            let middle = [-0.45, -0.15, 0.15, 0.45].map { (rack.spot($0, 0), 0.30) }, legs = [(0.69, 0.39), (-0.69, 0.39), (0.69, -0.39), (-0.69, -0.39)].map { (rack.spot($0.0, $0.1), 0.10) }
+            return (middle + legs).map { Obstacle(x: $0.0.x, z: $0.0.y, radius: $0.1, top: 0.74) }
+        }
+    }
+
+    /// Those that there are now, and what is in them, from the store: see `refresh`.
+    private func count() {
+        guard let kept else { return }
+        do { racks = try kept.store.racks(worldID: kept.worldID, for: phone) } catch { Self.log.error("could not read what is in the racks: \(error.localizedDescription)") }
+        standUp()
+    }
+
+    /// The player asked for one beside the fire. It costs what it costs, and it is there when the store says so: see `build`.
+    private func buildRack(now: Date) {
+        let price = RackRules.price
+        guard let place = stall, driver.belongings.carried.covers(price) else { return }
+        var new: UUID?
+        guard written("a rack", { new = try $0.build(rackAt: place, worldID: $1, now: now) }), let new else { return }
+        driver.use(price)
+        player.see(to: .raising(Rack(id: new, place: place, holds: .none), from: SIMD2(player.worldX, player.worldZ), for: price))
+        count()
+    }
+
+    /// Or for all that they carry to go in there, as far as there is room for it.
+    private func putIn(_ tapped: UUID, now: Date) {
+        guard let rack, rack.id == tapped, case let load = RackRules.goesIn(driver.belongings.carried, beside: rack.holds), load != .none,
+              written("what was put into a rack", { [phone] in try $0.put(load, into: tapped, by: phone, worldID: $1, now: now) }) else { return }
+        driver.use(load)
+        player.see(to: .stowing(load, isIn: true, at: rack, from: SIMD2(player.worldX, player.worldZ)))
+        count()
+    }
+
+    /// Or for one of those out of it, or as many of them as they can carry.
+    private func takeOut(_ supply: Supply, of tapped: UUID, isAll: Bool, now: Date) {
+        guard let rack, rack.id == tapped, case let most = RackRules.comesOut(supply, of: rack.holds, beside: driver.belongings.carried), most > 0 else { return }
+        var stock = Stock.none
+        stock[supply] = isAll ? most : 1
+        guard written("what was taken out of a rack", { [phone, stock] in try $0.take(stock, outOf: tapped, by: phone, worldID: $1, now: now) }) else { return }
+        driver.gain(stock)
+        player.see(to: .stowing(stock, isIn: false, at: rack, from: SIMD2(player.worldX, player.worldZ)))
+        count()
+    }
+
+    /// Or for the whole thing down again, once it is empty. That is for the store to say: somebody may have put something in.
+    private func takeDown(_ tapped: UUID, now: Date) {
+        guard let rack, rack.id == tapped, rack.holds == .none else { return }
+        let back = driver.comesBack(of: RackRules.price)
+        var isDown = false
+        guard written("that a rack was taken down", { isDown = try $0.takeDown(rack: tapped, givingBack: back, worldID: $1, now: now) }) else { return }
+        if isDown {
+            driver.gain(back)
+            player.see(to: .clearing(rack, from: SIMD2(player.worldX, player.worldZ), for: back))
+        }
+        count()
     }
 
     // MARK: - Sleeping
@@ -1398,10 +1521,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if framesDrawn == Self.framesUnseen {
             woodcutting.settle(among: &obstacles)
             placementNodes.settle()
+            shelves.forget()
         }
         // No tree comes down on what is theirs. A shelter is too big to be one spot.
         let theirs = fires.map { SIMD2($0.x, $0.z) } + (driver.belongings.dropped.map { [SIMD2($0.x, $0.z)] } ?? [])
-            + shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) } }
+            + shelters.flatMap { shelter in [0.6, -0.6].map { shelter.spot($0, -0.6) } } + racks.flatMap { rack in [0.45, -0.45].map { rack.spot($0, 0) } }
         let events = woodcutting.step(player, looking: look.heading, dt: dt, eye: camera.simdWorldPosition, sky: atmosphere.state, sparing: theirs, rather: yields + crops.map(\.spot), among: &obstacles) { tree in
             written("a tree that was cut down") { try $0.fell(tree, worldID: $1, now: now) }
         }
@@ -1433,17 +1557,17 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
     }
 
-    /// Works out what nobody gets at any more, whenever there is a log or a shelter somewhere else, or something else is planted.
+    /// Works out what nobody gets at any more, whenever there is a log, a shelter or a rack somewhere else, or something else is planted.
     private func uncover() {
-        let lying = woodcutting?.nodes.logs.lying ?? [], shelters = shelters, sites = shelters.map(\.place), beds = crops.map(\.spot)
+        let lying = woodcutting?.nodes.logs.lying ?? [], built: [any Built] = shelters + racks, sites = built.map(\.place), beds = crops.map(\.spot)
         guard lying != covering.logs || sites != covering.sites || beds != covering.beds else { return }
         covering = (lying, sites, beds)
         func found(_ isIt: (ForagePoint) -> Bool) -> Set<Int> { Set((forage + sown).filter(isIt).map(\.id)) }
         // Nothing comes to lie where something is planted, either.
-        cleared = found { point in shelters.contains { $0.covers(point) } || point.makesWay && beds.contains { simd_distance($0, SIMD2(point.x, point.z)) < 0.4 } }
+        cleared = found { point in built.contains { $0.covers(point) } || point.makesWay && beds.contains { simd_distance($0, SIMD2(point.x, point.z)) < 0.4 } }
         driver.covered = cleared.union(found { point in lying.contains { $0.covers(point) } })
     }
-    /// The logs that lay there, where the shelters were and where something was planted when that was last worked out.
+    /// The logs that lay there, where the shelters and the racks were and where something was planted when that was last worked out.
     private var covering: (logs: [LyingLog], sites: [Shelter.Place], beds: [SIMD2<Double>]) = ([], [], [])
     /// What has made way for one of those, by `ForagePoint.id`: it is not to be seen as long as that stands. What lies under a log is.
     private var cleared: Set<Int> = []
@@ -1517,7 +1641,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let point = driver.offer.flatMap { point in point.makesWay && seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
         var offer = PlacementRules.offer(point, bed: bed.map(CropRules.spot), young: driver.young, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, whole: whole, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
-                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling || player.isDigging,
+                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: stall != nil, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling || player.isDigging,
                                          isHungry: RoastRules.isHungry(needs))
         if kept == nil { offer.hold = nil }
         return offer
@@ -1697,6 +1821,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             let place = SIMD3<Float>(eye + (aim - eye) * 3)
             woodcutting?.nodes.rehearse(at: place)
             placementNodes.rehearse(at: place)
+            shelves.rehearse(at: place)
             fauna.nodes?.rehearse(at: place)
             fauna.birds?.rehearse(at: place)
             fauna.shells?.rehearse(at: place)
@@ -1815,6 +1940,13 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         reshape(to: earth)
     }
 
+    /// A rack in front of them with so many of each in it. It is only there to be looked at: the store knows nothing of it.
+    private func furnish(_ many: Int, _ stage: Stage) {
+        let here = SIMD2(stage["x"] ?? player.worldX, stage["z"] ?? player.worldZ), way = stage["facing"] ?? stage["heading"] ?? 0, spot = here + SIMD2(sin(way), cos(way)) * (stage["away"] ?? 1.5)
+        racks = [Rack(id: UUID(), place: Rack.Place(x: spot.x, z: spot.y, yaw: way + .pi + (stage["slant"] ?? 0)), holds: Supply.allCases.reduce(into: .none) { $0[$1] = min(many, RackRules.room[$1]) })]
+        standUp()
+    }
+
     /// A shelter in front of them that so many logs are in already, and one more beside them if it is for them. They are from the trees
     /// that are the farthest from there.
     private func raise(_ many: Int, _ stage: Stage) {
@@ -1892,6 +2024,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         throwIt()
         land(now)
         carry()
+        if isPlaying { lookIn() }
 
         // After what was asked for, so that whatever has been picked waits for their hands from
         // this very frame on, and is not gone for one.
@@ -1899,6 +2032,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         raise(seen)
         forageNodes.reconcile(pickedAt: driver.pickedAt, under: seen.map(\.fire), besides: cleared, now: now, unreached: Set(unreached.compactMap(\.thing)))
         tend(now)
+        shelves.show(racks, with: player.errands, grips: player.person?.hands?.grips ?? [], dt)
         pull(dt)
 
         var hour = cinema.hour ?? clock.timeOfDay(at: now)
@@ -1912,7 +2046,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing, isHolding = inbox.held != nil && inbox.held == offer.hold
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
-                   prey: prey, whole: whole?.spot, bed: offer.tap == .plant ? bed.map(CropRules.spot) : nil, spear: lostSpear, isHolding: isHolding, level: isPlaying && inbox.held == .level ? SIMD2(player.worldX, player.worldZ) : nil,
+                   prey: prey, whole: whole?.spot, bed: offer.tap == .plant ? bed.map(CropRules.spot) : nil, spear: lostSpear, isHolding: isHolding,
+                   rack: (offer.hold == .buildRack ? stall : rack?.place).map { SIMD2($0.x, $0.z) }, level: isPlaying && inbox.held == .level ? SIMD2(player.worldX, player.worldZ) : nil,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
             let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: isHolding, at: site) : []
@@ -1932,7 +2067,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                           offer: offer,
                           carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor ?? (hasNoRoomForMeat ? .meat : nil) : nil, isFireLow: isPlaying && isFireLow,
                           hasDropped: dropped != nil, strokes: strokes, digs: digs, falls: falls, thuds: thuds,
-                          spade: isPlaying ? spade.offer : .nothing, notLevelled: isPlaying ? spade.notLevelled : nil, aim: isPlaying ? aim : .none, hits: hits,
+                          spade: isPlaying ? spade.offer : .nothing, notLevelled: isPlaying ? spade.notLevelled : nil, shelf: isPlaying ? shelf : [:], gift: gift, aim: isPlaying ? aim : .none, hits: hits,
                           awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: dark > 0,
                           isHomeAShelter: { if case .shelter = home { true } else { false } }(),
                           hour: (hour * 400).rounded(.down) / 400,
@@ -1948,7 +2083,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         props?.apply(eye: eye, player: feet, seconds: seconds, sky: atmosphere.state)
         placementNodes.burn(seen, work: underway, seconds: seconds, dt: dt, spent: spent, eye: eye, sky: atmosphere.state)
         let floors = woodcutting?.nodes.shelters.floors ?? []
-        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare, shelters: shelters, floors: floors, dt: dt)
+        greenery?.apply(eye: eye, player: feet, fires: seen.map(\.fire), bare: placementNodes.bare, built: shelters + racks, floors: floors, dt: dt)
         atmosphere.lay(floors, seenFrom: eye)
         forageNodes.shade(around: SIMD2(player.worldX, player.worldZ))
         atmosphere.light(by: Firelight(fires: placementNodes.lights, seenFrom: eye, body: SIMD4(feet, player.person?.tall ?? 0), facing: player.facing))
@@ -2052,6 +2187,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .placeLog(let shelter): placeLog(shelter)
             case .takeLog(let shelter): takeLog(shelter)
             case .sleep(let shelter): sleep(in: shelter, now: now)
+            case .buildRack: buildRack(now: now)
+            case .putIn(let rack): putIn(rack, now: now)
+            case .takeOut(let rack, let supply, let isAll): takeOut(supply, of: rack, isAll: isAll, now: now)
+            case .takeDown(let rack): takeDown(rack, now: now)
             case .getUp, .wake: break
             }
         }

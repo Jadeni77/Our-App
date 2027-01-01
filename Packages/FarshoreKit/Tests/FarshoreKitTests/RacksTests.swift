@@ -1,0 +1,220 @@
+import Foundation
+import SceneKit
+import simd
+import Testing
+@testable import FarshoreKit
+
+/// What there is to be seen of a rack: while somebody puts it up, and while things go into it and come out of it.
+///
+/// When something leaves a hand is in `RackingTests`, and who is asked for it in `IslandRackTests`.
+@MainActor @Suite struct RacksTests {
+    /// One that stands on level ground, or on that, and somebody in front of it, or behind it, with their hands somewhere.
+    @MainActor private final class Stand {
+        static let kit = Handy.island.map { RackKit($0, in: .module) }
+        let kit: RackKit, racks: Racks, id = UUID(), place = Rack.Place(x: 20, z: 30, yaw: 0.7)
+        var rack: Rack, errand: Errand?
+        /// The palm of each hand, in the space of the rack.
+        var palms = [SIMD3<Float>(0.35, 1.05, 0.5), SIMD3(-0.35, 1.0, 0.5)]
+        private(set) var now = 0.0
+
+        init(_ holds: Stock = .none, on ground: Terrain = Ground.flat()) throws {
+            kit = try #require(Self.kit)
+            racks = Racks(kit, on: ground)
+            rack = Rack(id: id, place: place, holds: holds)
+        }
+        /// One picture. Whoever is at it has got on with it by so much, unless they are still on their way there.
+        func show(_ dt: Double = 1.0 / 30, _ all: [Rack]? = nil, isThere: Bool = true) {
+            if errand != nil, isThere {
+                _ = errand!.go(on: now / errand!.rack!.seconds)
+                now += dt
+                if now > errand!.rack!.seconds { (errand, now) = (nil, 0) }
+            }
+            let lie = Racks.lie(of: place, level: RackRules.level(of: place, on: racks.terrain))
+            racks.show(all ?? [rack], with: errand.map { [$0] } ?? [], grips: errand == nil ? [] : palms.map { lie * simd_float4x4(translation: $0) }, dt)
+        }
+        var node: SCNNode? { racks.childNodes.first { !$0.childNodes.isEmpty } }
+        /// What of it can be seen. The stones at its feet come right after the frame, and then what lies there of each kind.
+        var seen: [SCNNode] { node?.childNodes.filter { !$0.isHidden && $0.geometry != nil } ?? [] }
+        var feet: [SCNNode] { Array(node?.childNodes.dropFirst().prefix(4) ?? []) }
+        private var heaps: [SCNNode] { Array(node?.childNodes.dropFirst(5).prefix(4) ?? []) }
+        static func triangles(_ shape: SCNGeometry?) -> Int { shape?.elements.map(\.primitiveCount).reduce(0, +) ?? 0 }
+
+        /// How many of each lie there, and how many are on their way.
+        var things: (lying: Stock, flying: Stock) {
+            var (lying, flying) = (Stock.none, Stock.none)
+            for (supply, heap) in zip(Supply.allCases, heaps) where !heap.isHidden { lying[supply] = Self.piles[supply]?[Self.triangles(heap.geometry)] ?? 0 }
+            for node in node?.childNodes.dropFirst(9) ?? [] where !node.isHidden {
+                for supply in Supply.allCases where node.geometry?.firstMaterial === kit.piece(supply, 0)?.shape.firstMaterial { flying[supply] += 1 }
+            }
+            return (lying, flying)
+        }
+        /// How many of its stones, its poles, its twigs and its cords are to be seen by themselves, and whether all of it is there in one.
+        var parts: (stones: Int, poles: Int, twigs: Int, cords: Int, isWhole: Bool) {
+            func count(_ like: SCNGeometry) -> Int { seen.filter { $0.geometry!.firstMaterial === like.firstMaterial && Self.triangles($0.geometry) == Self.triangles(like) }.count }
+            return (feet.filter { !$0.isHidden }.count, count(kit.poles[0]), count(kit.twigs[0]), seen.filter { $0.geometry!.firstMaterial === kit.cord }.count, node.map { !$0.childNodes[0].isHidden } ?? false)
+        }
+        /// Where the middle of something is, in the space of the rack.
+        static func middle(_ node: SCNNode) -> SIMD3<Float> {
+            let (low, high) = node.boundingBox
+            return simd_make_float3(node.simdTransform * SIMD4((SIMD3<Float>(low) + SIMD3<Float>(high)) / 2, 1))
+        }
+        /// How many of them it is that have so many triangles.
+        private static let piles: [Supply: [Int: Int]] = Dictionary(uniqueKeysWithValues: Supply.allCases.map { supply in
+            (supply, Dictionary(uniqueKeysWithValues: (1...RackRules.room[supply]).map { (triangles(kit?.geometry(supply, $0)), $0) }))
+        })
+    }
+
+    private static let few = Stock(wood: 5, stone: 7, meat: 3, root: 4)
+
+    // MARK: - What is in it
+
+    /// **As much is to be seen as there is in it,** and each time something comes in from the other phone it is there at once.
+    @Test func whatIsInItIsToBeSeen() throws {
+        let stand = try Stand(Self.few)
+        for holds in [Self.few, .none, RackRules.room, Stock(wood: 1, stone: 1, meat: 1, root: 1)] {
+            stand.rack.holds = holds
+            stand.show()
+            let there = stand.things
+            #expect(there.lying == holds && there.flying == .none, "\(there) of \(holds)")
+        }
+        // Two phones have put in more than there is room for.
+        stand.rack.holds = RackRules.room + RackRules.room
+        stand.show()
+        #expect(stand.things.lying == RackRules.room)
+    }
+
+    /// **By hand it comes one after the other,** and each of them is either there, or on its way.
+    @Test(arguments: [true, false], [true, false]) func oneAfterTheOther(isIn: Bool, isBehind: Bool) throws {
+        let stand = try Stand(Self.few), load = Stock(wood: 4, stone: 3, meat: 3, root: 2), at = stand.rack.spot(0, isBehind ? -1 : 1), before = stand.rack.holds
+        stand.show()
+        stand.rack.holds = isIn ? before + load : before - load
+        let errand = Errand.stowing(load, isIn: isIn, at: stand.rack, from: at)
+        guard case .stows(let stowing)? = errand.rack?.what else { return #expect(Bool(false), "they do nothing there") }
+        #expect(stowing.isBehind == isBehind)
+        stand.errand = errand
+        var wrong: [String] = [], flew = Stock.none
+        while stand.errand != nil {
+            let now = stand.now
+            stand.show()
+            guard stand.errand != nil else { break }
+            let there = stand.things, done = stowing.done(at: now)
+            for supply in Supply.allCases {
+                flew[supply] = max(flew[supply], there.flying[supply])
+                let seen = there.lying[supply] + (isIn ? there.flying[supply] : 0), should = before[supply] + (isIn ? done[supply] : -done[supply])
+                if seen != should { wrong.append("\(supply) at \(now): \(seen) and not \(should)") }
+            }
+        }
+        #expect(wrong.isEmpty, "\(wrong.count): \(wrong.prefix(3))")
+        #expect(Supply.allCases.allSatisfy { flew[$0] > 1 }, "\(flew)")
+        for _ in 0..<12 { stand.show() }
+        #expect(stand.things.lying == stand.rack.holds && stand.seen.count == 1 + 4 + Supply.allCases.filter { stand.rack.holds[$0] > 0 }.count)
+    }
+
+    /// Those that were there before stay where they are when one more comes, and by itself each of them lies as it does among the others.
+    @Test func whatLiesThereStaysWhereItIs() throws {
+        let kit = try #require(Stand.kit)
+        func corners(_ shape: SCNGeometry, _ lie: simd_float4x4 = matrix_identity_float4x4, from: Int = 0) -> (low: SIMD3<Float>, high: SIMD3<Float>) {
+            let places = shape.sources(for: .vertex).first!.places, part = shape.elements[0], all = part.data.withUnsafeBytes { bytes in (from..<part.data.count / 4).map { Int(bytes.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) } }
+            let there = all.map { simd_make_float3(lie * SIMD4(places[$0], 1)) }
+            return (there.reduce(there[0], simd_min), there.reduce(there[0], simd_max))
+        }
+        for supply in Supply.allCases {
+            var before = Data()
+            for n in 0..<RackRules.room[supply] {
+                let all = try #require(kit.geometry(supply, n + 1)), data = all.elements[0].data, piece = try #require(kit.piece(supply, n))
+                #expect(all.elements[0].bytesPerIndex == 4 && data.count > before.count && data.prefix(before.count) == before, "\(supply) \(n)")
+                let there = corners(all, from: before.count / 4), alone = corners(piece.shape, piece.lie)
+                #expect(simd_distance(there.low, alone.low) < 0.002 && simd_distance(there.high, alone.high) < 0.002, "\(supply) \(n): \(there) and \(alone)")
+                before = data
+            }
+        }
+    }
+
+    // MARK: - Putting it up
+
+    /// **It goes up piece by piece, as each of them leaves their hands,** and comes down in the same way. Each pole comes out of their hand, or ends up in it, and a cord is there when
+    /// all that it goes round is.
+    @Test(arguments: [true, false], [true, false]) func pieceByPiece(goesUp: Bool, isBehind: Bool) throws {
+        let stand = try Stand(), kit = stand.kit, at = stand.rack.spot(0, isBehind ? -1 : 1)
+        func count(_ laid: Double, _ isIt: (Racking.Piece) -> Bool) -> Int { Racking.steps.filter { $0.at <= laid && isIt($0.what) }.count }
+        stand.errand = goesUp ? .raising(stand.rack, from: at, for: RackRules.price) : .clearing(stand.rack, from: at, for: Stock(stone: 4))
+        stand.show(0, goesUp ? nil : [], isThere: false)
+        let begun = stand.parts
+        if goesUp { #expect(stand.seen.isEmpty, "nobody has touched it") } else { #expect(begun.isWhole && begun.stones == 4, "nobody has touched it") }
+        var wrong: [String] = [], middles: [Int: [SIMD3<Float>]] = [:], most = 0
+        while true {
+            let laid = goesUp ? stand.now : Racking.seconds - stand.now
+            stand.show(1.0 / 30, goesUp ? nil : [])
+            guard stand.errand != nil else { break }
+            let parts = stand.parts
+            guard laid < Racking.seconds else { continue }
+            let stones = count(laid) { if case .foot = $0 { true } else { false } }, poles = count(laid) { if case .pole = $0 { true } else { false } }, twigs = count(laid) { if case .twigs = $0 { true } else { false } }
+            if parts.stones != stones || parts.poles != poles || parts.isWhole || (twigs == 0) != (parts.twigs == 0) || parts.twigs < twigs { wrong.append("\(parts) at \(laid)") }
+            let landed = Set(Racking.steps.filter { $0.at + Racking.fall <= laid + 1e-6 }.compactMap { step -> Int? in if case .pole(let n) = isBehind ? Racking.behind(step.what) : step.what { n } else { nil } })
+            if parts.cords != kit.cords.filter({ $0.needs.allSatisfy(landed.contains) }).count { wrong.append("\(parts.cords) cords at \(laid)") }
+            for node in stand.seen { if let n = kit.poles.firstIndex(where: { SIMD3<Float>($0.boundingBox.min) == SIMD3<Float>(node.geometry!.boundingBox.min) }) { middles[n, default: []].append(Stand.middle(node)) } }
+            most = max(most, parts.twigs)
+        }
+        #expect(wrong.isEmpty && most == kit.twigs.count, "\(wrong.count): \(wrong.prefix(3)), \(most) twigs")
+        for step in Racking.steps {
+            guard case .pole(let n) = isBehind ? Racking.behind(step.what) : step.what else { continue }
+            let way = try #require(middles[n]), (hand, place) = goesUp ? (way.first!, way.last!) : (way.last!, way.first!), palm = step.hand.map { stand.palms[$0] } ?? (stand.palms[0] + stand.palms[1]) / 2
+            let home = (RackKit.poles[n].from + RackKit.poles[n].to) / 2
+            #expect(simd_distance(hand, palm) < simd_distance(home, palm) * 0.3 + 0.03 && simd_distance(place, home) < 0.06, "pole \(n) goes from \(hand) to \(place)")
+        }
+        // Then it is a rack like any other, or there is nothing of it.
+        for _ in 0..<12 { stand.show(1.0 / 30, goesUp ? nil : []) }
+        let after = stand.parts, pieces = [kit.poles, kit.twigs, kit.cords.map(\.shape)].flatMap { $0 }, all = pieces.map { Stand.triangles($0) }.reduce(0, +)
+        if goesUp { #expect(after == (4, 0, 0, 0, true)) } else { #expect(stand.node == nil) }
+        #expect(Stand.triangles(kit.frame) == all, "in pieces there is as much of it as in one")
+    }
+
+    /// **What somebody else has built is there at once,** and what they have taken down is gone in no time. So is the rest of one whose builder has walked off.
+    @Test func nobodyHasToBeAtIt() throws {
+        let stand = try Stand(Self.few)
+        stand.show()
+        #expect(stand.parts.isWhole && stand.things.lying == Self.few)
+        for _ in 0..<9 { stand.show(1.0 / 30, []) }
+        #expect(stand.node == nil)
+
+        let other = try Stand()
+        other.errand = .raising(other.rack, from: other.rack.spot(0, 1), for: RackRules.price)
+        while other.now < 2 { other.show() }
+        #expect(!other.parts.isWhole && other.parts.poles > 0)
+        other.errand = nil
+        for _ in 0..<9 { other.show() }
+        #expect(other.parts == (4, 0, 0, 0, true), "\(other.parts)")
+    }
+
+    // MARK: - Where it stands
+
+    /// It stands upright, as high as the ground is on the average, and its stones lie on the ground. When that changes they go along.
+    @Test func itStandsOnTheGroundAsItIs() throws {
+        let stand = try Stand(on: Ground.drawn { x, _ in 50 + x * 0.12 })
+        func check(_ what: String) throws {
+            let node = try #require(stand.node), ground = stand.racks.terrain
+            #expect(abs(Double(node.simdPosition.y) - RackRules.level(of: stand.place, on: ground)) < 1e-4 && node.simdWorldUp.y > 0.9999, "\(what)")
+            for stone in stand.feet {
+                let at = stone.simdWorldPosition, high = Double(at.y) - ground.height(atX: Double(at.x), z: Double(at.z))
+                #expect((0.0...0.06).contains(high), "\(what): a stone is \(high) m over the ground")
+            }
+        }
+        stand.show()
+        try check("on a slope")
+        let before = try #require(stand.node).simdPosition.y
+        stand.racks.terrain.dig(stand.rack.spot(0.74, 0.46), deep: 0.2, flat: 0.4)
+        stand.racks.hasChanged(at: [])
+        try check("after somebody has dug there")
+        #expect(try #require(stand.node).simdPosition.y < before - 0.02)
+    }
+
+    /// **Everything in the picture has a shape of its own,** or some of the shadows are left out: see `SCNGeometry.toItself`.
+    @Test func everyShadowIsThere() throws {
+        let stand = try Stand(Self.few), other = Rack(id: UUID(), place: Rack.Place(x: 24, z: 30, yaw: 0), holds: Self.few)
+        stand.show(0, [stand.rack, other])
+        let shapes = stand.racks.childNodes { node, _ in node.geometry != nil }.compactMap(\.geometry)
+        let apart = Set(shapes.map { ObjectIdentifier($0) }), paints = stand.racks.outdoors, dark = shapes.flatMap(\.materials).filter { paint in !paints.contains { $0 === paint } }
+        #expect(shapes.count == 2 * (1 + 4 + Supply.allCases.count) && apart.count == shapes.count)
+        #expect(dark.isEmpty, "one of them is not as bright as the day is")
+    }
+}

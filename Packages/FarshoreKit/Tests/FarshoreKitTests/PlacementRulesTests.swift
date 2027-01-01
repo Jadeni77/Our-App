@@ -121,10 +121,10 @@ struct PlacementRulesTests {
 
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe and a spear, and are not looking for either.
-    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], carried: Stock = Stock(wood: 8, stone: 8),
+    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, carried: Stock = Stock(wood: 8, stone: 8),
                        tools: Set<Tool> = Set(Tool.allCases), thrown: Belongings.Thrown? = nil, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false, isHungry: Bool = false) -> Offer {
         PlacementRules.offer(point, bed: bed, young: young, dropped: dropped, prey: prey, whole: whole, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
-                             seaLevel: 0, hearths: hearths, shelters: shelters, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
+                             seaLevel: 0, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: hasRoomForARack, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
     }
     private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
     private func hearth(_ x: Double, _ z: Double, id: UUID = UUID(), left: Double = FireRules.full) -> Hearth { Hearth(fire(x, z, id: id), left: left) }
@@ -203,6 +203,56 @@ struct PlacementRulesTests {
         let id = UUID()
         let fires = [hearth(0, 1, id: id, left: 0), Hearth(elsewhere, left: 300)]
         #expect(offer(hearths: fires) == Offer(tap: .feed(id, isOut: true), hold: .putOut(id, isOut: true)))
+    }
+
+    // MARK: - A rack
+
+    /// In front of somebody who stands at the origin and looks along z, so far off.
+    private func rack(_ far: Double = 1.2, holds: Stock = .none) -> Rack { Rack(id: UUID(), place: Rack.Place(x: 0, z: far, yaw: .pi), holds: holds) }
+
+    /// **Where there is a fire already, holding the button builds something else.** That goes for whoever puts wood on it as well, and never in place of putting it out.
+    @Test func inTheWarmthOfAFireTheyBuildARack() {
+        let fire = hearth(0, -4), near = hearth(0, -2), low = hearth(0, -2, left: 100)
+        #expect(offer(hearths: [fire], hasRoomForARack: true) == Offer(hold: .buildRack))
+        #expect(offer(hearths: [fire]) == .nothing && offer(hasRoomForARack: true) == Offer(hold: .buildFire))
+        #expect(offer(hearths: [near], hasRoomForARack: true, carried: Stock(wood: 1)).hold == .buildRack)
+        #expect(offer(hearths: [low], hasRoomForARack: true) == Offer(tap: .feed(low.fire.id, isOut: false), hold: .buildRack))
+        #expect(offer(hearths: [near, Hearth(elsewhere, left: 100)], hasRoomForARack: true).hold == .putOut(near.fire.id, isOut: false))
+    }
+
+    /// Everything they carry, with a tap. Not if it is behind them.
+    @Test func whatTheyCarryGoesIntoIt() {
+        let empty = rack(), full = rack(holds: RackRules.room), all = Stock(wood: 8, stone: 8)
+        #expect(offer(racks: [empty]) == Offer(tap: .putIn(empty.id, all), hold: .takeDown(empty.id)))
+        #expect(offer(racks: [rack(-1.2)]) == Offer(hold: .buildFire), "with their back to it")
+        #expect(offer(racks: [full], carried: .none) == .nothing)
+        let some = rack(holds: Stock(wood: 24))
+        #expect(offer(racks: [some]).tap == .putIn(some.id, Stock(stone: 8)), "there is room for the stones")
+        #expect(offer(racks: [rack(ProximityRules.reachDistance + Rack.deep + 0.1)]).tap == nil)
+        // Whoever has nothing that goes in there any more is told so, unless there is something else to be done.
+        #expect(offer(racks: [full]) == Offer(tap: .putIn(full.id, .none)) && offer(racks: [some], carried: Stock(wood: 8)) == Offer(tap: .putIn(some.id, .none)))
+        #expect(offer(hearths: [hearth(0, 2.4, left: 100)], racks: [full]).tap != .putIn(full.id, .none))
+    }
+
+    /// **Nobody takes down what somebody has put something into.**
+    @Test func itIsTakenDownWhenThereIsNothingInIt() {
+        let empty = rack(), some = rack(holds: Stock(root: 1))
+        #expect(offer(racks: [empty], carried: .none) == Offer(hold: .takeDown(empty.id)))
+        #expect(offer(racks: [some], carried: .none).hold == nil && offer(racks: [some]).hold == nil)
+        #expect(ContextualAction.takeDown(empty.id).isHeld && ContextualAction.buildRack.isHeld && !ContextualAction.putIn(empty.id, .one(.wood)).isHeld)
+        #expect(ContextualAction.buildRack.price == RackRules.price && ContextualAction.takeDown(empty.id).price == .none && ContextualAction.takeOut(empty.id, .wood).price == .none)
+    }
+
+    /// Between a fire and a rack it is the nearer of the two, and of two racks as well. A fire is not built right beside one.
+    @Test func ofAFireAndARackTheNearerIsMeant() {
+        let rack = rack(), low = hearth(0, 1.9, left: 100), far = hearth(0, 2.4, left: 100), other = self.rack(2.4)
+        let all = Stock(wood: 8, stone: 8)
+        #expect(offer(hearths: [far], racks: [rack]).tap == .putIn(rack.id, all))
+        #expect(offer(hearths: [low], racks: [self.rack(2.9)]).tap == .feed(low.fire.id, isOut: false))
+        #expect(offer(racks: [other, rack]).tap == .putIn(rack.id, all))
+        #expect(offer(racks: [Rack(id: UUID(), place: Rack.Place(x: 2, z: 2.2, yaw: 0), holds: .none)], carried: .none).hold != .buildFire)
+        let spot = BuildSpot(x: 0, z: 0, height: 10)
+        #expect(!PlacementRules.canBuild(at: spot, seaLevel: 0, fires: [], racks: [self.rack(1.5)]) && PlacementRules.canBuild(at: spot, seaLevel: 0, fires: [], racks: [self.rack(4)]))
     }
 
     // MARK: - What somebody has planted

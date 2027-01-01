@@ -33,9 +33,13 @@ struct IslandTreesTests: DrivesAnIsland {
         }.min { $0.thing.scale < $1.thing.scale })
     }
 
-    private func wood(tools: Set<Tool> = [.axe], with stock: Stock = .none, fires: [SIMD2<Double>] = [], sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Wood {
+    private func wood(tools: Set<Tool> = [.axe], with stock: Stock = .none, fires: [SIMD2<Double>] = [], rack: SIMD2<Double>? = nil, sound: Loudspeaker? = nil, heard: Heard? = nil) throws -> Wood {
         let terrain = try island(), camp = try camp(with: stock, tools: tools)
         for (i, fire) in fires.enumerated() { try camp.store.place(kind: .campfire, x: fire.x, z: fire.y, worldID: camp.worldID, now: Date(timeIntervalSinceNow: Double(i) - 100)) }
+        if let rack {
+            try camp.store.gather(RackRules.price, worldID: camp.worldID, now: Date())
+            _ = try camp.store.build(rackAt: Rack.Place(x: rack.x, z: rack.y, yaw: 0), worldID: camp.worldID, now: Date())
+        }
         let isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true, sound: sound, heard: heard), terrain, forage(on: terrain))
         let tree = try alone(among: try #require(isle.engine.woodcutting).trees, on: isle)
         try isle.stand(1.5, from: SIMD2(tree.thing.x, tree.thing.z), close: tree.thing.girth + Obstacles.body + 0.05)
@@ -240,7 +244,7 @@ struct IslandTreesTests: DrivesAnIsland {
         #expect(try camp.store.felled(among: [tree.name], worldID: camp.worldID).isEmpty)
     }
 
-    /// **It does not come down on a fire, nor on what they left where they fell.**
+    /// **It does not come down on a fire, nor on what they left where they fell, nor on a rack.**
     @Test func whatIsTheirsIsSpared() throws {
         // Where it would fall, and where it would then.
         let bare = try wood(), foot = bare.foot, player = bare.isle.place, looking = bare.engine.player.facing
@@ -248,17 +252,17 @@ struct IslandTreesTests: DrivesAnIsland {
             FellingRules.way(of: bare.tree.thing, from: player, looking: looking, on: bare.isle.terrain, among: bare.engine.obstacles, sparing: spared, rather: bare.isle.forage.map { SIMD2($0.x, $0.z) })
         }
         func along(_ way: Double) -> SIMD2<Double> { foot + SIMD2(sin(way), cos(way)) * 3 }
-        let first = way([]), fire = along(first), second = way([fire]), bundle = along(second), third = way([fire, bundle])
-        #expect(abs(turned(first, second)) > 0.2 && abs(turned(second, third)) > 0.2)
+        let first = way([]), fire = along(first), second = way([fire]), bundle = along(second), third = way([fire, bundle]), rack = along(third), fourth = way([fire, bundle, rack])
+        #expect(abs(turned(first, second)) > 0.2 && abs(turned(second, third)) > 0.2 && abs(turned(third, fourth)) > 0.2)
 
-        let wood = try wood(with: Stock(wood: 3), fires: [bare.isle.terrain.landing].map { SIMD2($0.x, $0.z) } + [fire]), engine = wood.engine
+        let wood = try wood(with: Stock(wood: 3), fires: [bare.isle.terrain.landing].map { SIMD2($0.x, $0.z) } + [fire], rack: rack), engine = wood.engine
         engine.driver.goDown(atX: bundle.x, z: bundle.y)
-        #expect(engine.driver.belongings.dropped != nil && engine.fires.count == 2)
+        #expect(engine.driver.belongings.dropped != nil && engine.fires.count == 2 && engine.racks.count == 1)
         engine.write { $0.isStill = true }
         engine.ask(.cutDown(wood.tree.name))
         #expect(wood.isle.wait(30) { !wood.isStanding } != nil)
         let record = try #require(try wood.records().first)
-        #expect(abs(turned(record.way, third)) < 0.2, "\(record.way): \(first), \(second), \(third)")
+        #expect(abs(turned(record.way, fourth)) < 0.2, "\(record.way): \(first), \(second), \(third), \(fourth)")
     }
 
     /// **And nobody lays a fire where one is coming down.** It is in the air for seconds after the last stroke, and

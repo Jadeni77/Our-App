@@ -40,10 +40,10 @@ struct GameTests {
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, offer: Offer = .nothing, carried: Stock = .none, noRoomFor: Supply? = nil,
-                      isFireLow: Bool = false, spade: Offer = .nothing, notLevelled: DiggingRules.NotLevelled? = nil, aim: IslandReport.Aim = .none, hour: Double = 0.2, day: Int = 0,
-                      isPlaying: Bool = true) -> IslandReport {
+                      isFireLow: Bool = false, spade: Offer = .nothing, notLevelled: DiggingRules.NotLevelled? = nil, shelf: [Supply: Offer] = [:], gift: IslandReport.Gift? = nil, aim: IslandReport.Aim = .none, hour: Double = 0.2,
+                      day: Int = 0, isPlaying: Bool = true) -> IslandReport {
         IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), offer: offer, carried: carried, noRoomFor: noRoomFor,
-                     isFireLow: isFireLow, spade: spade, notLevelled: notLevelled, aim: aim, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
+                     isFireLow: isFireLow, spade: spade, notLevelled: notLevelled, shelf: shelf, gift: gift, aim: aim, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
     }
 
     private func playing(pace: Double = 0.02, sound: Recorder? = nil) -> Game {
@@ -585,7 +585,8 @@ struct GameTests {
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
                                                                      (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
                                                                      (.takeMeat(4), .takeMeat(4)), (.takeWhole(.crab(1)), .takeWhole(.crab(1))), (.takeWhole(.hare(1)), .takeWhole(.hare(1))),
-                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root)), (.plant, .plant)]
+                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root)), (.plant, .plant),
+                                                                     (.putIn(id, Stock(wood: 2)), .putIn(id)), (.takeOut(id, .meat), .takeOut(id, .meat, isAll: false))]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer, pace: 10)
@@ -597,7 +598,8 @@ struct GameTests {
         }
         // One that is not ripe comes out of the ground as every other one does, only not with a tap.
         let young = ForagePoint(id: -7, x: 0, z: 0, kind: .crop(isRipe: false))
-        for (hold, asks) in [(ContextualAction.buildShelter, IslandEngine.Request.buildShelter), (.takeLog(id), .takeLog(id)), (.uproot(young), .take(young))] {
+        for (hold, asks) in [(ContextualAction.buildShelter, IslandEngine.Request.buildShelter), (.takeLog(id), .takeLog(id)), (.uproot(young), .take(young)),
+                             (.buildRack, .buildRack), (.takeDown(id), .takeDown(id)), (.takeLots(id, .meat), .takeOut(id, .meat, isAll: true))] {
             for tap in [nil, ContextualAction.putDown] {
                 let offer = Offer(tap: tap, hold: hold), (game, asked) = standing(at: offer)
                 game.lean(on: offer)
@@ -1054,6 +1056,102 @@ struct GameTests {
         #expect(asks.all == [.build])
     }
 
+    // MARK: - What is on the rack
+
+    private static let sticks = Offer(tap: .takeOut(fire, .wood), hold: .takeLots(fire, .wood))
+
+    /// The game at a rack with sticks on it, and with that on the big button.
+    private func atTheRack(_ offer: Offer = Offer(tap: .putIn(fire, Stock(stone: 2))), with carried: Stock = Stock(stone: 2), pace: Double = 0.02) -> (game: Game, asked: Asked) {
+        let (game, asked) = standing(at: offer, with: carried, pace: pace)
+        game.hear(news(offer: offer, carried: carried, shelf: [.wood: Self.sticks], hour: 0))
+        return (game, asked)
+    }
+
+    /// One with a tap, and for whoever stays on it as many as they can carry. That has to be held for like anything else, and whoever lets go before that is told.
+    @Test func asManyAsTheyCanCarryHasToBeHeldFor() async {
+        let (one, asks) = atTheRack(pace: 10)
+        one.lift(one.lean(on: Self.sticks))
+        #expect(asks.all == [.takeOut(Self.fire, .wood, isAll: false)] && one.reply == nil)
+
+        let (game, asked) = atTheRack(pace: 0.4)
+        game.lean(on: Self.sticks)
+        #expect(await eventually { game.isHolding }, "it never begins to count")
+        #expect(game.isHolding(Self.sticks) && !game.isHolding(game.island.offer))
+        game.lift()
+        #expect(game.reply == .lots && asked.all.isEmpty)
+        // What is on the big button has nothing to do with that.
+        game.hear(news(offer: Offer(tap: .takeBack), carried: Stock(stone: 2), shelf: [.wood: Self.sticks], hour: 0))
+        #expect(game.reply == .lots)
+        #expect(await eventually { game.reply == nil }, "it goes on saying it")
+        game.lean(on: Self.sticks)
+        #expect(await eventually { !asked.all.isEmpty })
+        #expect(asked.all == [.takeOut(Self.fire, .wood, isAll: true)])
+    }
+
+    /// The other one has taken the last of them: there is nothing to be held for any more. What else there is on it makes no difference.
+    @Test func whatIsGoneFromTheRackIsNotHeldFor() async {
+        let (game, asked) = atTheRack(pace: 0.4), meat = Offer(tap: .takeOut(Self.fire, .meat), hold: .takeLots(Self.fire, .meat))
+        game.lean(on: Self.sticks)
+        #expect(await eventually { game.isHolding })
+        game.hear(news(offer: game.island.offer, carried: Stock(stone: 2), shelf: [.wood: Self.sticks, .meat: meat], hour: 0))
+        #expect(game.isHolding)
+        game.hear(news(offer: game.island.offer, carried: Stock(stone: 2), shelf: [.meat: meat], hour: 0))
+        #expect(!game.isHolding)
+        try? await Task.sleep(for: .milliseconds(600))
+        #expect(asked.all.isEmpty)
+    }
+
+    /// **They cannot carry one more of it, or nothing of what they carry goes in any more.** They are told, beside the button that it is about, and nothing is asked for.
+    @Test func whereThereIsNoRoomTheyAreToldSo() async {
+        let (game, asked) = atTheRack(Offer(tap: .putIn(Self.fire, .none)), with: Stock(wood: PackRules.most), pace: 0.2)
+        for isHeld in [false, true] {
+            let finger = game.lean(on: Self.sticks)
+            // As soon as it is no tap any more, and not after a second.
+            if isHeld { #expect(await eventually { game.reply != nil }) }
+            #expect(!game.isHolding)
+            game.lift(finger)
+            #expect(game.reply == .noRoom && asked.all.isEmpty)
+            #expect(await eventually { game.reply == nil })
+        }
+        game.lift(game.lean(on: game.island.offer))
+        #expect(game.reply == .full && asked.all.isEmpty)
+        // It is about what they had then.
+        game.hear(news(offer: Offer(tap: .putIn(Self.fire, Stock(stone: 1))), carried: Stock(wood: PackRules.most, stone: 1), shelf: [.wood: Self.sticks], hour: 0))
+        #expect(game.reply == nil)
+    }
+
+    /// **What somebody else has left there is shown for a moment.** Each time that there is something, also if it is as much as the last time.
+    @Test func whatSomebodyHasLeftIsShown() async {
+        let game = playing(), some = Stock(wood: 3, meat: 1)
+        game.hear(news(gift: .init(n: 1, what: some), hour: 0))
+        #expect(game.gift?.what == some)
+        #expect(await eventually { game.gift == nil }, "it stays")
+        game.hear(news(water: 0.9, gift: .init(n: 1, what: some), hour: 0))
+        #expect(game.gift == nil)
+        game.hear(news(water: 0.9, gift: .init(n: 2, what: some), hour: 0))
+        #expect(game.gift?.what == some)
+        await game.leave()
+        #expect(game.gift == nil)
+    }
+
+    /// With one other person on the island it was them. Nobody is named who it need not have been.
+    @Test func whoeverHasLeftItIsNamed() {
+        func said(_ names: String...) -> String {
+            Game.Gift(.one(.meat), others: names.map { SharedRecord.Member(author: "_" + $0, name: $0, isHost: false, isHere: false, seenAt: Date()) }).said
+        }
+        #expect(said("Alex").contains("Alex") && said("小王").contains("小王"))
+        #expect(said("Alex", "Kim") == said() && !said().isEmpty && !said().contains("farshore"))
+    }
+
+    /// All that they carry is beside the big button there, and not shown a second time when there is more of it. It is if some of it does not go in.
+    @Test func whatTheyCarryIsNotShownTwice() {
+        let (game, _) = atTheRack()
+        game.hear(news(offer: Offer(tap: .putIn(Self.fire, Stock(wood: 1, stone: 2))), carried: Stock(wood: 1, stone: 2), hour: 0))
+        #expect(!game.isPackShown)
+        game.hear(news(offer: Offer(tap: .putIn(Self.fire, Stock(wood: 2))), carried: Stock(wood: 2, stone: 2), hour: 0))
+        #expect(game.isPackShown)
+    }
+
     // MARK: - A fire that wants wood
 
     /// It is the one thing here that has to be looked after, and it is said once, when there
@@ -1082,15 +1180,15 @@ struct GameTests {
 
     /// The first time that they have what it takes, wherever that is. After that the button says it. And what to do with meat, at the first deer.
     @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .make(.spade), hold: .buildFire), .spade), (Offer(tap: .takeMeat(2)), .meat),
-                      (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
+                      (Offer(tap: .putDown, hold: .buildShelter), .shelter), (Offer(hold: .buildRack), .rack)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))
         #expect(game.card == nil)
-        game.hear(news(offer: offer, hour: 0))
+        game.hear(news(offer: offer, carried: Self.plenty, hour: 0))
         #expect(game.card == lesson && !game.isRunning)
         game.putCardAway()
         #expect(game.settings.learned.contains(lesson) && game.isRunning)
-        game.hear(news(water: 0.9, offer: offer, hour: 0))
+        game.hear(news(water: 0.9, offer: offer, carried: Self.plenty, hour: 0))
         #expect(game.card == nil)
     }
 

@@ -24,7 +24,21 @@ enum Spit {
 
     /// What there is of the meat before the first bite, and after each of them but the last. As with everything that is cut off something
     /// else, no two sides of it are alike.
-    static let pieces: [MeshPack.Mesh] = [[], [bites[0]], bites].map(piece)
+    static let pieces: [MeshPack.Mesh] = [[], [bites[0]], bites].map { piece($0) }
+    /// A piece as it is hung up: cut long and flat, with its flat sides to where x points and away from there. There are many of them in one place, and nobody has
+    /// one before their eyes.
+    static let strip: MeshPack.Mesh = {
+        var mesh = piece([], rows: 13, columns: 13, half: hung)
+        for (i, p) in mesh.points.enumerated() {
+            let up = p.y / hung.y
+            // It is wider further down, and does not hang quite straight.
+            mesh.points[i] = SIMD3(p.x + 0.009 * sin(up * 2.3 + 0.7), p.y, p.z * (1 - 0.20 * up) + 0.006 * sin(up * 3.1))
+            // What is white in it goes the long way.
+            mesh.uvs[i].y *= 0.5
+        }
+        return mesh
+    }()
+    static let hung = SIMD3<Float>(0.014, 0.112, 0.033)
     /// Where they bite into it, from the middle of it, and how far round.
     private typealias Bite = (at: SIMD3<Float>, wide: Float)
     private static let bites: [Bite] = [(SIMD3(0.047, 0.030, 0.002), 0.031), (SIMD3(0.046, -0.014, -0.003), 0.034)]
@@ -70,8 +84,7 @@ enum Spit {
         return left
     }
 
-    private static func piece(_ bites: [Bite]) -> MeshPack.Mesh {
-        let rows = 23, columns = 33
+    private static func piece(_ bites: [Bite], rows: Int = 23, columns: Int = 33, half: SIMD3<Float> = half) -> MeshPack.Mesh {
         var mesh = MeshPack.Mesh()
         for row in 0..<rows {
             // Close together toward the ends, where it goes round.

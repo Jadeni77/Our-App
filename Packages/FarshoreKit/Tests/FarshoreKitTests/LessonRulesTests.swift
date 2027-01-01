@@ -32,7 +32,7 @@ struct LessonRulesTests {
     /// amount of walking about may use one up before it has been seen.
     @Test func walkingAboutTeachesNobodyAboutThirst() {
         let hours = Practice(walked: 9_999, ran: 9_999, turned: 9_999)
-        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .spade, .meat, .root, .shelter] {
+        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack] {
             #expect(!LessonRules.isLearned(card, by: hours))
             #expect(!LessonRules.newlyLearned(hours, learned: []).contains(card))
         }
@@ -68,6 +68,15 @@ struct LessonRulesTests {
         func card(_ stock: Stock, learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: .rested, isFireLow: false, carried: stock, learned: learned) }
         #expect(card(Stock(root: 1)) == .root && card(Stock(root: 1), learned: [.root]) == nil)
         #expect(card(Stock(meat: 1, root: 1)) == .meat && card(Stock(meat: 1, root: 1), learned: [.meat]) == .root)
+    }
+
+    /// A rack is the last of it, and nothing to be told about before they have what it takes.
+    @Test func aRackIsSpokenOfWhenTheyCanBuildOne() {
+        let enough = RackRules.price
+        func card(_ carried: Stock, offer: Offer = Offer(hold: .buildRack), learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: .rested, isFireLow: false, offer: offer, carried: carried, learned: learned) }
+        #expect(card(enough) == .rack && card(enough, learned: [.rack]) == nil)
+        #expect(card(enough - .one(.stone)) == nil && card(enough, offer: .nothing) == nil && card(enough, offer: Offer(hold: .buildFire)) == nil)
+        #expect(card(enough, offer: Offer(tap: .make(.axe), hold: .buildRack)) == .axe)
     }
 
     /// With a log on their shoulder and no room for a shelter there is nothing to say about one.

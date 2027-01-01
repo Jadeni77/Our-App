@@ -154,6 +154,11 @@ public final class PlayerNode: SCNNode {
     /// are on their way to already they do not go to twice.
     func see(to errand: Errand) {
         guard errand.thing == nil || !errands.contains(where: { $0.thing == errand.thing && !$0.isReached }) else { return }
+        // One more out of a rack is one more in the same hand.
+        if let last = errands.indices.last, errands[last].take(errand) {
+            if errands[last].isBegun, case .stow(let all)? = errands[last].act { person?.goOn(with: all) }
+            return
+        }
         errands.append(errand)
         errands[errands.count - 1].isInPassing = isPushed
         // Whoever looks on while a tree falls has something else to do now.
@@ -357,7 +362,7 @@ public final class PlayerNode: SCNNode {
         let isBack = ahead != nil && simd_dot(covered, SIMD2(sine, cosine)) < 0
         let move = Boots.Move(by: SIMD2(covered.x * cosine - covered.y * sine, covered.x * sine + covered.y * cosine), turned: facing - faced, left: FacingRules.left(from: facing, to: bearing))
         heard = person.live(travelled: simd_length(covered) * (isBack ? -1 : 1), move: move, seconds: dt,
-                            gaze: gaze(at: ahead, heading), aim: errands.first.flatMap { $0.isReached ? nil : aim(for: $0, person, terrain) }, log: log?.carrying, on: rise(terrain))
+                            gaze: gaze(at: ahead, heading), aim: errands.first.flatMap { $0.isReached && $0.rack == nil ? nil : aim(for: $0, person, terrain) }, log: log?.carrying, on: rise(terrain))
         heard.noise.map { noises.append($0) }
         if heard.hasStruck, let digs = errands.first?.digs { goOn(from: digs.next, person, terrain) }
         guard let first = errands.first, !first.goesOn else { return }
@@ -455,6 +460,10 @@ public final class PlayerNode: SCNNode {
             let right = SIMD2(-cos(facing), sin(facing)), hand = SIMD3(worldX + right.x * Self.hand.x, Double(position.y) + Self.hand.y, worldZ + right.y * Self.hand.x)
             let way = SIMD3<Float>(SpearRules.Flight(from: hand, toward: mark).velocity)
             return Hands.Aim(at: person.node.simdConvertPosition(SIMD3<Float>(mark), from: nil), along: person.node.simdConvertVector(way, from: nil))
+        }
+        if let rack = errand.rack {
+            let lie = person.node.simdWorldTransform.inverse * Racks.lie(of: rack.view, level: RackRules.level(of: rack.rack.place, on: terrain))
+            return Hands.Aim(at: simd_make_float3(lie.columns.3), lie: lie)
         }
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
         if let spear = errand.fetches {
@@ -630,6 +639,8 @@ public final class PlayerNode: SCNNode {
         guard !hasGot(to: isBeside && abs(tooNear) < 0.1 ? 0 : away, ahead, dt) else {
             // Not from anywhere: their hands are where they are, and so is what they go for. Only at a deer it does not matter so much.
             if away < 0.3 {
+                // For what they do on their feet they get up first.
+                if errands[0].rack != nil, person?.isBusy == true { return .zero }
                 if !isBeside || looks(at: errands[0]) { begin(terrain) }
             } else if errands[0].prey != nil { errands[0].stand = nil } else if errands[0].isBegun { stop() } else { errands.removeFirst() }
             return .zero

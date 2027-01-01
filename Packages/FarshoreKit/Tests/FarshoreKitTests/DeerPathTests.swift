@@ -382,7 +382,7 @@ struct DeerPathTests {
             // Three of them across the way that it runs off, with room to go through between them.
             let things = [SIMD2(26.0, 30), SIMD2(32, 28), SIMD2(38, 30)], round = things.map { Obstacle(x: $0.x, z: $0.y, radius: 0.8, top: 0.3) }
             var ground = DeerGround(terrain: Ground.flat(), cover: nil, obstacles: .none)
-            if isAFire { ground.obstacles.fires = round } else { ground.obstacles = Obstacles(round) }
+            if isAFire { ground.obstacles.built = round } else { ground.obstacles = Obstacles(round) }
             var wildlife = Wildlife([Herd([.doe, .doe], open: [SIMD2(32, 36)], shade: [SIMD2(32, 36)])], day: day, hour: 0, on: ground), nearest = Double.infinity, hasRun = false
             chase(&wildlife, 0, from: start + SIMD2(0, 14), seconds: 8, hour: 0, on: ground) { _, after, _ in
                 for deer in after {
@@ -498,7 +498,7 @@ struct DeerPathTests {
             var ground = Self.island
             let camp = (from + to) / 2, picture = 0.05
             ground.camps = [camp]
-            ground.obstacles.fires = [Obstacle(x: camp.x, z: camp.y, radius: 0.8, top: 0.3)]
+            ground.obstacles.built = [Obstacle(x: camp.x, z: camp.y, radius: 0.8, top: 0.3)]
             var wildlife = Wildlife(Self.herds, day: 1, hour: 0, on: ground), nearest = Double.infinity, flights = 0
             for step in 0..<Int(SessionClock.dayLength / picture) {
                 let before = wildlife.deer
@@ -595,7 +595,7 @@ struct DeerPathTests {
         let camp = Self.herds[herd].open[0], picture = 0.05
         var ground = Self.island, random = SeededRandom(seed: UInt64(herd) + 5)
         ground.camps = [camp]
-        ground.obstacles.fires = [Obstacle(x: camp.x, z: camp.y, radius: 0.8, top: 0.3)]
+        ground.obstacles.built = [Obstacle(x: camp.x, z: camp.y, radius: 0.8, top: 0.3)]
         var wildlife = Wildlife(Self.herds, day: 2, hour: 0, on: ground), at = camp + SIMD2(1.9, 0), goal = at, wait = 10.0, snorts = 0
         for step in 0..<Int(SessionClock.dayLength / picture) {
             var velocity = SIMD2<Double>.zero

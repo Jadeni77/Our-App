@@ -139,7 +139,7 @@ struct SpearRulesTests {
         #expect(hit(high) == .wood)
         #expect(hit(low) == .deer(4))
         var ground = Self.ground()
-        ground.obstacles.fires = [Obstacle(x: 32, z: 20, radius: 0.6, top: 0.3)]
+        ground.obstacles.built = [Obstacle(x: 32, z: 20, radius: 0.6, top: 0.3)]
         #expect(Self.thrown(at: SIMD3(32, 20.05, 19.9), on: ground).hit == .stone)
     }
 

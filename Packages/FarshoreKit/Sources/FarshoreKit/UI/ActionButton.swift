@@ -25,14 +25,23 @@ struct ActionButton: View {
     private var action: ContextualAction? { isHolding ? offer.hold : offer.main }
 
     /// A fire can go down almost anywhere, almost always. The offer is there and
-    /// does not insist, or say a word, until the light goes or the cold gets in.
+    /// does not insist, or say a word, until the light goes or the cold gets in. Nor does the one
+    /// to build a rack beside it, until they have what it takes.
     static func isQuiet(_ offer: Offer, _ island: IslandReport, reply: Game.Reply?, isDown: Bool) -> Bool {
-        offer.main == .buildFire && island.hour < Moment.lowSunHour && island.needs.warmth > 0.6 && !isDown && (reply?.isAboutATool ?? true)
+        guard !isDown, reply?.isBesideASmallOne ?? true else { return false }
+        switch offer.main {
+        case .buildFire: return island.hour < Moment.lowSunHour && island.needs.warmth > 0.6
+        case .buildRack: return !island.carried.covers(RackRules.price)
+        default: return false
+        }
     }
     private var isQuiet: Bool { Self.isQuiet(offer, game.island, reply: game.reply, isDown: isDown) }
     /// Whether they have what it takes. The button is there all the same, or it could not say
     /// what is missing.
-    private var isWithinReach: Bool { action.map { game.island.carried.covers($0.price) } ?? true }
+    private var isWithinReach: Bool {
+        if case .putIn(_, let load) = action, load == .none { return false }
+        return action.map { game.island.carried.covers($0.price) } ?? true
+    }
     private var size: CGFloat { isQuiet ? 62 : 78 }
 
     var body: some View {
@@ -100,9 +109,11 @@ struct ActionButton: View {
         switch reply {
         case .missing(let what): return ("farshore.missing." + what.rawValue, true)
         case .awake(let why): return ("farshore.awake." + why.rawValue, true)
+        case .full: return ("farshore.rack.full", true)
         case .hold where offer.tap == nil: return ("farshore.action.hold", true)
-        case .hold, .aim, .level, nil: break
+        case .hold, .aim, .level, .lots, .noRoom, nil: break
         }
+        if case .putIn(_, let load)? = offer.tap, load == .none { return ("farshore.rack.full", isDown) }
         guard let held = offer.hold else { return nil }
         // Nobody who is about to make an axe has to be told of a fire that they have too little for.
         if offer.tap != nil, !carried.covers(held.price) { return nil }
@@ -169,6 +180,11 @@ extension ContextualAction {
         case .buildShelter: return "buildShelter"
         case .placeLog: return "placeLog"
         case .takeLog: return "takeLog"
+        case .buildRack: return "buildRack"
+        case .putIn: return "putIn"
+        case .takeOut(_, let supply): return "takeOut." + supply.rawValue
+        case .takeLots: return "takeLots"
+        case .takeDown: return "takeDown"
         case .sleep: return "sleep"
         case .getUp: return "getUp"
         case .dig: return "dig"
@@ -232,7 +248,8 @@ struct ToolButtons: View {
                 ZStack {
                     Color.clear
                     if tool == .spear, game.island.aim != .none { SpearButton(game: game).transition(.scale(scale: 0.7).combined(with: .opacity)) }
-                    if tool == .spade, game.island.spade != .nothing { SpadeButton(game: game, offer: game.island.spade, finger: $onTheSpade).transition(.opacity) }
+                    // While they stand where there is something to be dug. A tap digs a hole, and a finger that stays on it makes the ground level.
+                    if tool == .spade, game.island.spade != .nothing { SmallButton(game: game, offer: game.island.spade, finger: $onTheSpade).transition(.opacity) }
                 }
                 .frame(width: Self.size, height: Self.size)
             }
@@ -256,7 +273,7 @@ struct ToolButtons: View {
         switch reply {
         case .aim, .level(nil): return "farshore.action.hold"
         case .level(let why?): return "farshore.level." + why.rawValue
-        case .hold, .missing, .awake, nil: return isOnTheSpade ? "farshore.action.level.hold" : nil
+        case .hold, .missing, .awake, .full, .lots, .noRoom, nil: return isOnTheSpade ? "farshore.action.level.hold" : nil
         }
     }
 }
@@ -282,10 +299,66 @@ struct SpearButton: View {
     }
 }
 
-/// Their spade, while they stand where there is something to be dug. A tap digs a hole, and a finger that stays on it makes the ground level.
-struct SpadeButton: View {
+/// What can be had out of the rack that they stand at, over the big button that puts everything into it. Each kind has its place and keeps it, whether there is any of the
+/// others or not. A tap takes one of them, and a finger that stays on it as many as they can carry.
+struct ShelfButtons: View {
+    let game: Game
+    let isLeftHanded: Bool
+
+    @State private var fingers: [Supply: Game.Finger] = [:]
+
+    /// From the top down, and from the middle of the picture to the thumb.
+    private static let places: [[Supply]] = [[.meat, .root], [.wood, .stone]]
+    /// All of them together.
+    static let size = CGSize(width: ToolButtons.size * 2 + ToolButtons.between, height: ToolButtons.size * 2 + ToolButtons.between)
+
+    var body: some View {
+        // What they have on them is shown beside these: see `PlayView`.
+        VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 8) {
+            note
+            VStack(spacing: ToolButtons.between) {
+                ForEach(Self.places, id: \.self) { row in
+                    HStack(spacing: ToolButtons.between) {
+                        ForEach(isLeftHanded ? row.reversed() : row, id: \.self) { supply in
+                            ZStack {
+                                Color.clear
+                                if let offer = game.island.shelf[supply] {
+                                    SmallButton(game: game, offer: offer, isWithinReach: PackRules.hasRoom(for: supply, beside: game.island.carried), finger: $fingers[supply]).transition(.opacity)
+                                }
+                            }
+                            .frame(width: ToolButtons.size, height: ToolButtons.size)
+                        }
+                    }
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.35), value: Set(game.island.shelf.keys))
+        .animation(.easeInOut(duration: 0.2), value: game.reply)
+        .animation(.easeInOut(duration: 0.2), value: fingers.isEmpty)
+    }
+
+    private var note: some View {
+        let note = Self.note(reply: game.reply, isDown: !fingers.isEmpty)
+        // One fades into the other in the same place.
+        return ZStack(alignment: isLeftHanded ? .leading : .trailing) { ButtonNote(name: note.name, isLoud: note.isLoud).smoked().id(note.name).transition(.opacity) }.allowsHitTesting(false)
+    }
+
+    /// The small line over them: what they are for, and with a finger on one of them what it has to stay there for, or why that cannot be done.
+    static func note(reply: Game.Reply?, isDown: Bool) -> (name: String, isLoud: Bool) {
+        switch reply {
+        case .noRoom: return ("farshore.pack.full", true)
+        case .lots: return ("farshore.action.takeLots.hold", true)
+        case .hold, .aim, .level, .missing, .awake, .full, nil: return isDown ? ("farshore.action.takeLots.hold", true) : ("farshore.action.takeOut", false)
+        }
+    }
+}
+
+/// One of those over the big one, with what a tap does on it, and what holding it does once it is being held.
+struct SmallButton: View {
     let game: Game
     let offer: Offer
+    /// Whether it can be done. It is there all the same, or it could not say why not.
+    var isWithinReach = true
     @Binding var finger: Game.Finger?
     private var isDown: Bool { finger != nil }
 
@@ -296,8 +369,8 @@ struct SpadeButton: View {
             GlassDisc(isPressed: isDown)
             HoldRing(isHeld: isHolding)
             if let action = isHolding ? offer.hold : offer.main {
-                ActionGlyph(action: action).foregroundStyle(isDown ? Theme.ember : Theme.bone).frame(width: ToolButtons.size * 0.46, height: ToolButtons.size * 0.46)
-                    .id(action).transition(.opacity)
+                ActionGlyph(action: action).foregroundStyle(isDown ? Theme.ember : Theme.bone).opacity(isWithinReach ? 1 : 0.5)
+                    .frame(width: ToolButtons.size * 0.46, height: ToolButtons.size * 0.46).id(action).transition(.opacity)
             }
         }
         .opacity(isDown ? 1 : 0.72)
@@ -377,6 +450,11 @@ struct ActionGlyph: View {
         case .buildShelter: LeanTo()
         case .placeLog: LogBelow(symbol: "plus", weight: .bold, high: 0.40)
         case .takeLog: LogBelow(symbol: "arrow.up", weight: .bold, high: 0.42)
+        case .buildRack: StorageRack()
+        case .putIn: IntoTheRack()
+        case .takeOut(_, let supply): FromTheRack(supply: supply, isAll: false)
+        case .takeLots(_, let supply): FromTheRack(supply: supply, isAll: true)
+        case .takeDown: StorageRack(look: .gone)
         case .sleep: Image(systemName: "moon.zzz.fill").resizable().scaledToFit()
         case .getUp: Image(systemName: "sun.horizon.fill").resizable().scaledToFit()
         }

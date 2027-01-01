@@ -44,8 +44,8 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
         .make(.axe), .make(.spear), .make(.spade), .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID(), .meat), .roast(UUID(), .root), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .vine)), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
-        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .sleep(UUID()), .getUp, .dig, .level, .plant, .uproot(ForagePoint(id: -1, x: 0, z: 0, kind: .crop(isRipe: false)))
-    ]
+        .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .buildRack, .putIn(UUID(), .one(.wood)), .takeDown(UUID()), .sleep(UUID()), .getUp, .dig, .level, .plant, .uproot(ForagePoint(id: -1, x: 0, z: 0, kind: .crop(isRipe: false)))
+    ] + Supply.allCases.flatMap { [.takeOut(UUID(), $0), .takeLots(UUID(), $0)] }
 
     @Test(arguments: languages) func everyNameThatIsPutTogetherIsSomething(_ language: String) throws {
         let words = try words(language)
@@ -162,6 +162,9 @@ struct WordsTests {
         #expect(try numbers("logs") == [Int(LogRules.seconds / FireRules.secondsPerStick)])
         #expect(try numbers("shelter") == [ShelterRules.usual, ShelterRules.most])
         #expect(try #require(words["farshore.need.shelter.first"]).contains(" \(ShelterRules.usual) "))
+        #expect(try numbers("rack") == [RackRules.price.wood, RackRules.price.stone])
+        let rack = try #require(words["farshore.need.rack.first"])
+        #expect(rack.matches(of: /\d+/).compactMap { Int($0.0) } == [RackRules.price.wood, RackRules.price.stone], "\(rack)")
     }
 
     @Test func nothingIsSaidInOneLanguageAndNotInAnother() throws {

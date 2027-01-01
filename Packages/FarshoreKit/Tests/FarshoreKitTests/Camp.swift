@@ -14,6 +14,8 @@ struct Camp {
     let container: ModelContainer
     let store: WorldStore
     let worldID: UUID
+    /// Which phone it is on.
+    let phone = UUID()
 
     /// A row as the store holds it, as plain values: a fetched model is
     /// only good while the context that fetched it is alive.
@@ -84,7 +86,7 @@ extension DrivesAnIsland {
     /// hears of it a run loop later. The few that are about the telling hand in
     /// somebody to listen.
     func makeEngine(_ terrain: Terrain, camp: Camp, opening framing: Cinema.Framing = .follow, isDressed: Bool = false, sound: Loudspeaker? = nil, heard: Heard? = nil) -> IslandEngine {
-        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, isDressed: isDressed, opening: framing, sound: sound) { heard?.hear($0) }
+        IslandEngine(terrain: terrain, store: camp.store, worldID: camp.worldID, phone: camp.phone, isDressed: isDressed, opening: framing, sound: sound) { heard?.hear($0) }
     }
 
     /// Beside a fire, not in it: near enough to reach, and clear of the stones.

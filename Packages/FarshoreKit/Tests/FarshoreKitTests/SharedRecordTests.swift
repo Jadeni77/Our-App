@@ -14,18 +14,20 @@ struct SharedRecordTests {
         case "placement": content = .placement(.init(kind: "log", x: 241.700_000_000_000_3, z: 0.1 + 0.2, yaw: -1.25, createdAt: moment, updatedAt: moment + 1.0 / 3, deletedAt: moment + 7))
         case "ground": content = .ground(.init(x: 255, z: 262, points: Data((0..<32).map { UInt8($0 * 7) }), updatedAt: moment))
         case "crop": content = .crop(.init(x: 255, z: 262, kind: "sweetpotato", plantedAt: moment + 2, updatedAt: moment, pulledAt: moment + 130_000))
+        case "tally": content = .tally(.init(rack: id, kind: "wood", put: 37, took: 12))
+        case "rack": content = .placement(.init(kind: "rack", x: 241.5, z: 262.25, yaw: 0.5, createdAt: moment, updatedAt: moment))
         default: content = .member(.init(author: "_8c1f", name: "小美 \"M\" 🌱", isHost: true, isHere: true, seenAt: moment))
         }
         return SharedRecord(id: id, worldID: world, content: content)
     }
-    static let kinds = ["placement", "ground", "crop", "member"]
+    static let kinds = ["placement", "ground", "crop", "tally", "member"]
 
     /// **Exactly as it was, to the last bit.** Which of two counts is decided by moments that can lie a thousandth of a second apart, and a log is part of a
     /// shelter because it is in the very same place.
     @Test(arguments: kinds) func itArrivesAsItWasSent(_ kind: String) throws {
         for n in 0..<200 {
             let record = Self.one(kind, at: Self.began + Double(n) * 1_234.567_89), parcel = try record.packed()
-            #expect(parcel.id == record.id && parcel.kind == kind && parcel.format == SharedRecord.format)
+            #expect(parcel.id == record.id && parcel.kind == kind && parcel.format == record.format && record.format <= SharedRecord.format)
             let arrived = SharedRecord(parcel)
             #expect(arrived == record)
             #expect(try arrived?.packed() == parcel, "and is the same again when it is sent on")
@@ -45,19 +47,30 @@ struct SharedRecordTests {
     /// **Those words are in iCloud, and another phone reads them,** maybe one that has not had the next version of the game yet. If this fails, it is not the
     /// words here that are to be changed: raise `SharedRecord.format`.
     @Test func whatIsWrittenThereIsWhatItWasFromTheBeginning() throws {
-        #expect(SharedRecord.format == 1)
+        #expect(SharedRecord.format == 2)
         let words = try Dictionary(uniqueKeysWithValues: Self.kinds.map { ($0, String(decoding: try Self.one($0, at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().body, as: UTF8.self)) })
         #expect(words["placement"] == #"{"createdAt":820000000.5,"deletedAt":820000007.5,"kind":"log","updatedAt":820000000.8333334,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":241.7000000000003,"yaw":-1.25,"z":0.30000000000000004}"#)
         #expect(words["ground"] == #"{"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
         #expect(words["crop"] == #"{"kind":"sweetpotato","plantedAt":820000002.5,"pulledAt":820130000.5,"updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
+        #expect(words["tally"] == #"{"kind":"wood","put":37,"rack":"E7138DD5-D74E-523D-A6CB-525BE9D4382D","took":12,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
         #expect(words["member"] == #"{"author":"_8c1f","hasLeft":false,"isHere":true,"isHost":true,"name":"小美 \"M\" 🌱","seenAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
+    }
+
+    /// **Whoever has not had the next version of the game yet still hears of everything that they know.** A phone with the first one reads what is marked as 1, and nothing else.
+    @Test func whatWasThereFromTheBeginningIsForEverybody() throws {
+        #expect(try ["placement", "ground", "crop", "member"].allSatisfy { try Self.one($0).packed().format == 1 })
+        #expect(try ["rack", "tally"].allSatisfy { try Self.one($0).packed().format == 2 })
+        #expect(SharedRecord(try Self.one("rack").packed()) == Self.one("rack"))
     }
 
     /// **What this version does not understand it leaves alone,** and what nobody can have written as well: a number that is far too big would end the game each time
     /// it is started, and for both of them.
     @Test(arguments: [
         ("raft", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#),
-        ("placement", 2, ""),
+        ("placement", 3, ""),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":-1,"took":0}"#),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":9000000000000000000}"#),
+        ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":0}"#),
         ("placement", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"raft","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
         ("placement", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"bed","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
         ("placement", 1, #"{"kind":"log","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
@@ -108,13 +121,19 @@ struct SharedRecordTests {
             change(&other)
             try add(.crop(other))
         }
+        guard case .tally(let sums) = Self.one("tally").content else { return }
+        for change: (inout SharedRecord.Tally) -> Void in [{ $0.rack = Self.world }, { $0.kind = "stone" }, { $0.put += 1 }, { $0.took += 1 }] {
+            var other = sums
+            change(&other)
+            try add(.tally(other))
+        }
         for change: (inout SharedRecord.Member) -> Void in [{ $0.author = "_9" }, { $0.name = "M" }, { $0.isHost = false }, { $0.isHere = false }, { $0.hasLeft = true }, { $0.seenAt += 1 }] {
             var other = member
             change(&other)
             try add(.member(other))
         }
         #expect(Set(all).count == all.count)
-        #expect(all.count == 28)
+        #expect(all.count == 33)
         // And it is the same one tomorrow, and after the game was closed.
         #expect(try Self.one("crop", at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().print == "6c19f30b94fb5bcee5", "that is what Python's hashlib makes of it")
     }

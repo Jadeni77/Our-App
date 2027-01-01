@@ -44,15 +44,24 @@ public enum FarshoreSchemaV4: VersionedSchema {
     }
 }
 
+/// Version five: and what there is in the racks.
+public enum FarshoreSchemaV5: VersionedSchema {
+    public static var versionIdentifier: Schema.Version { Schema.Version(5, 0, 0) }
+    public static var models: [any PersistentModel.Type] {
+        [FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self, FarshoreTerrainEdit.self, FarshoreCrop.self, FarshoreTally.self]
+    }
+}
+
 /// How an island gets from one version to the next. Every version there has ever been
 /// stays in here for good, because somebody can come back after a year.
 enum FarshoreMigrationPlan: SchemaMigrationPlan {
-    static var schemas: [any VersionedSchema.Type] { [FarshoreSchemaV1.self, FarshoreSchemaV2.self, FarshoreSchemaV3.self, FarshoreSchemaV4.self] }
+    static var schemas: [any VersionedSchema.Type] { [FarshoreSchemaV1.self, FarshoreSchemaV2.self, FarshoreSchemaV3.self, FarshoreSchemaV4.self, FarshoreSchemaV5.self] }
     static var stages: [MigrationStage] {
         // Some more kinds of record each time, and nothing changed about the others.
         [.lightweight(fromVersion: FarshoreSchemaV1.self, toVersion: FarshoreSchemaV2.self),
          .lightweight(fromVersion: FarshoreSchemaV2.self, toVersion: FarshoreSchemaV3.self),
-         .lightweight(fromVersion: FarshoreSchemaV3.self, toVersion: FarshoreSchemaV4.self)]
+         .lightweight(fromVersion: FarshoreSchemaV3.self, toVersion: FarshoreSchemaV4.self),
+         .lightweight(fromVersion: FarshoreSchemaV4.self, toVersion: FarshoreSchemaV5.self)]
     }
 }
 
@@ -84,7 +93,7 @@ extension FarshoreStore {
     /// (`CloudKitHygieneTests`), so making it is this one word.
     static func makeContainer(at url: URL) throws -> ModelContainer {
         try oneAtATime {
-            let schema = Schema(versionedSchema: FarshoreSchemaV4.self)
+            let schema = Schema(versionedSchema: FarshoreSchemaV5.self)
             return try ModelContainer(for: schema, migrationPlan: FarshoreMigrationPlan.self,
                                       configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
         }
