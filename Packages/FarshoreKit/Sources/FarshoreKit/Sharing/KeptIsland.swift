@@ -5,14 +5,14 @@ struct Share: Codable, Equatable, Sendable {
     var place: Place
     /// What whoever has invited them calls themselves. `nil` on the phone of whoever that is.
     var host: String?
-    /// Whoever has this gets to it.
+    /// Whoever has this gets to it. There is one from when all of it is there until it is over.
     var link: URL?
     /// When it was all there for the first time. Before that nobody can go there.
     var since: Date?
-    /// From then on it is an island like any other.
+    /// From then on it is an island like any other. Nothing if it is shared, or on the way to that.
     var endedAt: Date?
 
-    var isOn: Bool { link != nil && since != nil && endedAt == nil }
+    var isOn: Bool { link != nil }
 }
 
 /// One of the islands on this phone, and where everything lies that belongs to it.
@@ -35,6 +35,16 @@ struct KeptIsland: Identifiable, Equatable, Sendable {
     /// What is remembered of iCloud: see `ExchangeNotes`.
     var notes: URL { folder.appending(path: "Farshore.notes") }
     private var paper: URL { folder.appending(path: "Farshore.share") }
+
+    /// It is going to be shared, there. If that is broken off it is gone on with in the same place the next time.
+    ///
+    /// Nothing that is remembered of iCloud is of any use for that: it can be another place, or somebody else can be signed in by now.
+    mutating func begin(at place: Place) throws {
+        var share = share ?? Share(place: place)
+        (share.place, share.link, share.endedAt) = (place, nil, nil)
+        try keep(share)
+        if FileManager.default.fileExists(atPath: notes.path) { try FileManager.default.removeItem(at: notes) }
+    }
 
     mutating func keep(_ share: Share) throws {
         let encoder = PropertyListEncoder()
@@ -68,7 +78,7 @@ struct Islands: Sendable {
     func named(_ id: String?) -> KeptIsland { all().first { $0.id == id } ?? first }
 
     /// One that somebody was on the way to when it was broken off.
-    func begun(at place: Place) -> KeptIsland? { folders().first { $0.share?.place == place && $0.share?.since == nil } }
+    func begun(at place: Place) -> KeptIsland? { folders().first { $0.share?.place.isSameIsland(as: place) == true && $0.share?.since == nil } }
 
     func new() throws -> KeptIsland {
         let id = UUID().uuidString, folder = others.appending(path: id, directoryHint: .isDirectory)

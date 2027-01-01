@@ -233,14 +233,14 @@ public final class WorldStore {
         let rows = Self.collapsingDuplicates(try livePlacements(worldID: worldID, of: [.felled]))
         guard !rows.isEmpty else { return [] }
         let shelters = Set(try livePlacements(worldID: worldID, of: [.shelter]).map(\.spot))
-        let logs = try self.logs(worldID).filter { $0.placementKind == .log || !shelters.contains($0.spot) }
-        let known = Dictionary(uniqueKeysWithValues: (rows + logs).map { ($0.id, $0) })
+        let kinds = [PlacementKind.log, .built].map(\.rawValue), ever = try context.fetch(FetchDescriptor<FarshorePlacement>(predicate: #Predicate { $0.worldID == worldID && kinds.contains($0.kind) }))
+        let logs = Self.collapsingDuplicates(ever.filter { $0.deletedAt == nil }).filter { $0.placementKind == .log || !shelters.contains($0.spot) }
+        let known = Dictionary(uniqueKeysWithValues: (rows + logs).map { ($0.id, $0) }), names = Set(ever.map(\.id))
         return trees.compactMap { tree in
             let id = FarshorePlacement.treeID(tree, worldID: worldID)
             guard let row = known[id] else { return nil }
-            var logs = (0..<FelledTree.mostLogs).map { n in known[FarshorePlacement.logID(n, of: id)].map { FelledTree.Log(x: $0.x, z: $0.z, yaw: $0.yaw) } }
-            while logs.last == .some(nil) { logs.removeLast() }
-            return FelledTree(tree: tree, mark: SIMD2(row.x, row.z), way: row.yaw, logs: logs)
+            let its = (0..<FelledTree.mostLogs).map { FarshorePlacement.logID($0, of: id) }, many = its.lastIndex(where: names.contains).map { $0 + 1 } ?? 0
+            return FelledTree(tree: tree, mark: SIMD2(row.x, row.z), way: row.yaw, logs: its.prefix(many).map { known[$0].map { .init(x: $0.x, z: $0.z, yaw: $0.yaw) } })
         }
     }
 
@@ -442,15 +442,16 @@ public final class WorldStore {
 
     /// One of those is in the ground there, and what they put in is gone. One save: there is no plant for nothing, and nobody loses anything for no plant.
     ///
-    /// - Returns: that one. If there was another one by a clock that is ahead of this it was planted a moment after that one: of two in one place the newer one counts.
+    /// - Returns: that one. If there was another one by a clock that is ahead of this it goes by a moment after that one: of two in one place the newer one counts. It
+    ///   grows from now on all the same.
     @discardableResult
     public func plant(_ crop: Crop, worldID: UUID, now: Date) throws -> Crop {
         let rows = try self.rows(of: crop.cell, worldID: worldID)
         // More than a second, so that what comes of it is not taken for the harvest of the other one: see `FarshoreGather.harvestID`.
-        let crop = Crop(crop.cell, plantedAt: max(crop.plantedAt, rows.map { $0.plantedAt + 2 }.max() ?? crop.plantedAt))
-        if rows.isEmpty { context.insert(FarshoreCrop(worldID: worldID, crop: crop, updatedAt: now)) }
+        let crop = Crop(crop.cell, plantedAt: max(crop.plantedAt, rows.map { $0.plantedAt + 2 }.max() ?? crop.plantedAt), since: crop.since)
+        if rows.isEmpty { context.insert(FarshoreCrop(worldID: worldID, crop: crop)) }
         // Whatever was there before is over with that.
-        for row in rows { (row.kind, row.plantedAt, row.pulledAt, row.updatedAt) = (Supply.root.rawValue, crop.plantedAt, nil, now) }
+        for row in rows { (row.kind, row.plantedAt, row.pulledAt, row.updatedAt) = (Supply.root.rawValue, crop.plantedAt, nil, crop.since) }
         write(spent: CropRules.price, worldID: worldID, now: now)
         try commit()
         return crop
@@ -474,7 +475,7 @@ public final class WorldStore {
             guard row.kind == Supply.root.rawValue, min(cell.x, cell.z) >= 0, max(cell.x, cell.z) < far, latest[cell].map({ row.shared.counts(over: $0.shared) }) != false else { continue }
             latest[cell] = row
         }
-        return latest.filter { $0.value.pulledAt == nil }.map { Crop($0.key, plantedAt: $0.value.plantedAt) }.sorted { ($0.cell.x, $0.cell.z) < ($1.cell.x, $1.cell.z) }
+        return latest.filter { $0.value.pulledAt == nil }.map { Crop($0.key, plantedAt: $0.value.plantedAt, since: $0.value.updatedAt) }.sorted { ($0.cell.x, $0.cell.z) < ($1.cell.x, $1.cell.z) }
     }
 
     private func rows(of cell: CellIndex, worldID: UUID) throws -> [FarshoreCrop] {

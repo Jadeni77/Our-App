@@ -3,19 +3,22 @@ import simd
 
 /// Something that somebody has planted.
 ///
-/// **How far it has grown is written down nowhere.** It is how long ago that was by the clock on the wall, so it goes on while nobody plays, and two phones
-/// that know when it was planted see the same plant (F2).
+/// **How far it has grown is written down nowhere.** It is how long it has been there by the clock on the wall, so it goes on while nobody plays, and two phones
+/// that know since when that is see the same plant (F2).
 public struct Crop: Equatable, Sendable {
     /// The square metre that it has for itself.
     public let cell: CellIndex
+    /// What tells it from the one before it in the same place, and which of the two counts: it is the later one. It can be later than it was: see `WorldStore.plant`.
     public let plantedAt: Date
+    /// When somebody has planted it, by the clock that they had.
+    public let since: Date
 
-    public init(_ cell: CellIndex, plantedAt: Date) { (self.cell, self.plantedAt) = (cell, plantedAt) }
+    public init(_ cell: CellIndex, plantedAt: Date, since: Date? = nil) { (self.cell, self.plantedAt, self.since) = (cell, plantedAt, since ?? plantedAt) }
 
     var spot: SIMD2<Double> { CropRules.spot(in: cell) }
 
     /// How much of it there is by then, 0 to 1.
-    public func grown(at now: Date) -> Double { min(max(now.timeIntervalSince(plantedAt) / CropRules.ripe, 0), 1) }
+    public func grown(at now: Date) -> Double { min(max(now.timeIntervalSince(since) / CropRules.ripe, 0), 1) }
     func isRipe(at now: Date) -> Bool { grown(at: now) >= 1 }
 
     /// The same as something that there is something to be had from.

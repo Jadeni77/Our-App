@@ -94,7 +94,22 @@ struct ExchangeTests {
             #expect(asked.since() == ["me", "news", "put"] + (n == 0 ? ["put"] : []))
             #expect(one.cloud.server.with { $0.changes } == 5 + 1 + 3 + n)
         }
-        #expect(one.island.state.withLock { $0.taken } == 0)
+        #expect(one.island.state.withLock { $0.taken } == 1, "as far as anybody knows then it could be from somebody else")
+    }
+
+    /// **One round after another,** whoever asks for the next one, and also if the first one comes to nothing.
+    @Test(arguments: [false, true]) func twoRoundsAreNeverUnderWayAtOnce(isLost: Bool) async throws {
+        let asked = Asked(), calls = OSAllocatedUnfairLock(initialState: 0)
+        let one = try End("Mei", PretendServer(), trouble: { call, moment in
+            asked.add(call, moment)
+            return isLost && call == .news && calls.withLock { $0 += 1; return $0 == 1 } ? .offline : nil
+        })
+        one.island.set(Self.fire(0))
+        let exchange = one.exchange, here = Self.here()
+        async let first: Void? = try? exchange.round(here)
+        async let second: Void? = try? exchange.round(here)
+        _ = await (first, second)
+        #expect(asked.since() == (isLost ? ["me", "news", "me", "news", "put"] : ["me", "news", "put", "me", "news"]))
     }
 
     /// **An answer that never came is no reason for anything to be there twice, or not at all.** It is worse than none: everything has been done, and nobody knows.
@@ -203,6 +218,20 @@ struct ExchangeTests {
         #expect(two.island.prints == one.island.prints)
     }
 
+    /// Nor does it take back what somebody else has done since: a log that lies where it lay before, and is older than what iCloud has.
+    @Test func whatIsOlderHereDoesNotGoThere() async throws {
+        let server = PretendServer(), (one, two) = (try End("Mei", server), try End("Jade", server))
+        one.island.set(Self.log(2, x: 1, moved: 1))
+        for end in [one, two] { try await end.round() }
+        one.island.set(Self.log(2, x: 5, moved: 20))
+        for end in [one, two] { try await end.round() }
+        two.island.set(Self.log(2, x: 1, moved: 1))
+        two.reopen()
+        try await two.round()
+        #expect(two.island.prints == [Self.log(2, x: 5, moved: 20).print])
+        #expect(server.with { $0.kept[Self.ids[2].uuidString]?.body } == (try Self.log(2, x: 5, moved: 20).packed().body))
+    }
+
     /// Notes that cannot be read are none.
     @Test func withoutItsNotesItStartsFromTheBeginning() async throws {
         let server = PretendServer(), (one, two) = (try End("Mei", server), try End("Jade", server))
@@ -220,7 +249,8 @@ struct ExchangeTests {
     /// **The other one has the next version of the game already.** What is new in it is not for this one to read, nor to write over with what it knows, and it is read once
     /// this one has that version too.
     @Test func whatANewerVersionHasWrittenIsLeftAloneAndReadLater() async throws {
-        let server = PretendServer(), one = try End("Mei", server), raft = try Self.fire(4, x: 9).packed(), known = try Self.log(2, x: 8, moved: 90).packed()
+        let server = PretendServer(), asked = Asked(), one = try End("Mei", server, trouble: { asked.add($0, $1); return nil })
+        let raft = try Self.fire(4, x: 9).packed(), known = try Self.log(2, x: 8, moved: 90).packed()
         one.island.set(Self.log(2, x: 1, moved: 1))
         try await one.round()
         #expect(await one.exchange.isBehind == false)
@@ -228,7 +258,11 @@ struct ExchangeTests {
         let newer = PretendCloud(server: server, name: "_Jade"), next = SharedRecord.format + 1, there = try await newer.news(since: nil).parcels.first { $0.parcel.id == known.id }?.version
         _ = try await newer.put([CloudChange(parcel: Parcel(id: raft.id, kind: "raft", format: next, body: raft.body), version: nil), CloudChange(parcel: Parcel(id: known.id, kind: known.kind, format: next, body: known.body), version: there)])
         one.island.set(Self.log(2, x: 2, moved: 95))
-        for _ in 0..<2 { try await one.round() }
+        for _ in 0..<2 {
+            _ = asked.since()
+            try await one.round()
+            #expect(asked.since() == ["me", "news"], "it is no use to send that")
+        }
         #expect(await one.exchange.isBehind)
         #expect(one.island.prints == [Self.log(2, x: 2, moved: 95).print])
         #expect(server.with { shelf in [raft.id, known.id].map { shelf.kept[$0.uuidString]?.format } } == [next, next])
@@ -245,6 +279,43 @@ struct ExchangeTests {
         #expect(await one.exchange.isBehind == false)
         #expect(one.island.prints == [Self.fire(4, x: 9), Self.log(2, x: 2, moved: 95)].map(\.print).sorted())
         #expect(server.with { $0.kept[known.id.uuidString]?.body } == (try Self.log(2, x: 2, moved: 95).packed().body))
+    }
+
+    /// And the other way round: what was there before this version is as good as what it writes itself, and nobody has to send it again.
+    @Test func whatAnOlderVersionHasWrittenIsRead() async throws {
+        let server = PretendServer(), asked = Asked(), one = try End("Mei", server, trouble: { asked.add($0, $1); return nil }), (old, known) = (try Self.fire(4).packed(), try Self.log(2, x: 8, moved: 90).packed())
+        _ = try await PretendCloud(server: server, name: "_Jade").put([old, known].map { CloudChange(parcel: Parcel(id: $0.id, kind: $0.kind, format: SharedRecord.format - 1, body: $0.body), version: nil) })
+        one.island.set(Self.log(2, x: 1, moved: 1))
+        try await one.round()
+        #expect(one.island.prints == [Self.fire(4), Self.log(2, x: 8, moved: 90)].map(\.print).sorted())
+        #expect(await one.exchange.isBehind == false)
+        _ = asked.since()
+        try await one.round()
+        #expect(asked.since() == ["me", "news"])
+        // It can be changed as well.
+        one.island.set(Self.log(2, x: 3, moved: 99))
+        try await one.round()
+        #expect(server.with { $0.kept[known.id.uuidString]?.format } == SharedRecord.format)
+    }
+
+    /// Somebody with a newer version may put something in its place that this one can read.
+    @Test func whatCanBeReadAgainIsReadAgain() async throws {
+        let server = PretendServer(), one = try End("Mei", server), newer = PretendCloud(server: server, name: "_Jade"), fire = try Self.fire(4).packed()
+        let answers = try await newer.put([CloudChange(parcel: Parcel(id: fire.id, kind: "raft", format: SharedRecord.format + 1, body: fire.body), version: nil)])
+        try await one.round()
+        #expect(await one.exchange.isBehind)
+        guard case .kept(let version)? = answers[fire.id] else { throw CloudTrouble.other("not kept") }
+        _ = try await newer.put([CloudChange(parcel: fire, version: version)])
+        try await one.round()
+        #expect(await one.exchange.isBehind == false)
+        #expect(one.island.prints == [Self.fire(4).print])
+        // And what is not there any more is nothing that is new.
+        _ = try await newer.put([CloudChange(parcel: Parcel(id: Self.ids[5], kind: "raft", format: SharedRecord.format + 1, body: fire.body), version: nil)])
+        try await one.round()
+        #expect(await one.exchange.isBehind)
+        server.with { ($0.kept, $0.forgot) = ([:], $0.forgot + 1) }
+        try await one.round()
+        #expect(await one.exchange.isBehind == false)
     }
 
     /// Nobody can make sense of that. It is neither here nor in the way.
@@ -288,15 +359,26 @@ struct ExchangeTests {
         #expect(two.island.prints == one.island.prints)
     }
 
-    /// Only that one has to be tried again. The others are there.
+    /// Only that one has to be tried again. The others are there. **And it is not kept quiet:** who is asked whether all of it is there has to know.
     @Test func oneThatIsRefusedDoesNotHoldUpTheOthers() async throws {
         let server = PretendServer(), left = OSAllocatedUnfairLock(initialState: 1)
         let one = try End("Mei", server, refuses: { $0.id == Self.ids[1] && left.withLock { $0 -= 1; return $0 >= 0 } })
         for n in 0..<3 { one.island.set(Self.fire(n)) }
-        try await one.round()
+        await #expect(throws: CloudTrouble.other("?")) { try await one.round() }
         #expect(server.with { $0.kept.count } == 3)
         try await one.round()
         #expect(server.with { $0.kept.count } == 4)
+    }
+
+    /// Nor if it is refused every time, and the ones after it are more than it takes at once.
+    @Test func norIfTheRestIsTooMuch() async throws {
+        let server = PretendServer(), puts = OSAllocatedUnfairLock(initialState: 0), first = OSAllocatedUnfairLock<UUID?>(initialState: nil), many = 250
+        let one = try End("Mei", server, trouble: { call, moment in call == .put && moment == .before && puts.withLock { $0 += 1; return $0 == 2 } ? .tooMany : nil },
+                          refuses: { parcel in first.withLock { $0 = $0 ?? parcel.id; return $0 == parcel.id } })
+        for n in 0..<many { one.island.set(SharedRecord(id: UUID(), worldID: Self.world, content: Self.fire(0, x: Double(n)).content)) }
+        await #expect(throws: CloudTrouble.other("?")) { try await one.round() }
+        // All but that one, and herself.
+        #expect(server.with { $0.kept.count } == many - 1 + 1)
     }
 
     /// It is not there any more, or not for them. The island here is as it was.
@@ -308,6 +390,22 @@ struct ExchangeTests {
         one.island.set(Self.fire(1))
         await #expect(throws: CloudTrouble.gone) { try await one.round() }
         #expect(one.island.prints == [Self.fire(0), Self.fire(1)].map(\.print).sorted())
+    }
+
+    /// **When it is over, what is here counts as done,** also if it has never got there: whoever built it did so for all of them. What comes after that is somebody's own.
+    @Test func whatWasBuiltBeforeTheEndIsNotTheirs() async throws {
+        let server = PretendServer(), one = try End("Mei", server)
+        for n in 0..<2 { one.island.set(Self.fire(n)) }
+        try await one.round()
+        server.with { $0.isGone = true }
+        one.island.set(Self.fire(1, down: 9))
+        one.island.set(Self.fire(2))
+        #expect(try await one.exchange.isOwing())
+        await one.exchange.end()
+        one.reopen()
+        #expect(try await !one.exchange.isOwing())
+        one.island.set(Self.fire(2, down: 30))
+        #expect(try await one.exchange.isOwing())
     }
 
     // MARK: - Who is there
@@ -328,10 +426,22 @@ struct ExchangeTests {
         try await one.round(65, isHere: false)
         try await two.round(70)
         #expect(await two.exchange.others == [.init(author: "_Mei", name: "Mei", isHost: true, isHere: false, seenAt: Self.now + 65)])
+        // The clock is set back by an hour. What she says now is still what she has said last.
+        try await one.round(-3_600)
+        try await two.round(80)
+        #expect(await two.exchange.others.map(\.isHere) == [true])
         // It is known the next time, before anybody has asked iCloud.
         two.reopen()
         #expect(await two.exchange.others.map(\.name) == ["Mei"])
         #expect(one.island.prints.isEmpty && two.island.prints.isEmpty, "it is not on the island")
+    }
+
+    /// Whoever they are, they are always in the same order.
+    @Test func theOthersComeByTheirNames() async throws {
+        let server = PretendServer(), one = try End("Mei", server), names = ["Kim", "Ada", "Jade", "Lin", "Bo", "Noor"]
+        for name in names { try await End(name, server).round() }
+        try await one.round()
+        #expect(await one.exchange.others.map(\.name) == names.sorted())
     }
 
     // MARK: - Whatever goes wrong

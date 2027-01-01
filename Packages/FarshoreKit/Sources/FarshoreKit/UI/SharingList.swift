@@ -16,7 +16,12 @@ struct SharingList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 26) {
-            if let invitation = sharing.invitation { invited(invitation) } else if isShared { together } else { alone }
+            if sharing.isPossible {
+                if let invitation = sharing.invitation { invited(invitation) } else {
+                    if isShared { together } else { alone }
+                    pasting
+                }
+            }
             if sharing.islands.count > 1 { islands }
         }
         .animation(.easeInOut(duration: 0.25), value: sharing.step)
@@ -33,25 +38,29 @@ struct SharingList: View {
 
     // MARK: - Nobody else is on it
 
-    @ViewBuilder private var alone: some View {
+    private var alone: some View {
         VStack(alignment: .leading, spacing: 16) {
-            line(sharing.share?.endedAt == nil ? "farshore.share.about" : "farshore.share.ended")
+            line(sharing.share?.since == nil ? "farshore.share.about" : "farshore.share.ended")
             nameRow
             Button { if hasName() { send() } } label: { Text("farshore.share.invite", bundle: .module) }
                 .buttonStyle(OutlinePress()).disabled(sharing.step != nil).padding(.top, 4)
-            if sharing.step == .inviting { working } else if sharing.asked != .looking { problem }
+            outcome(ofLooking: false)
         }
+    }
+
+    // MARK: - Somebody has invited them
+
+    /// Not every messenger opens the game with the link.
+    private var pasting: some View {
         VStack(alignment: .leading, spacing: 12) {
             heading("farshore.share.invited")
             line("farshore.share.paste")
             PasteButton(supportedContentTypes: [.url, .plainText]) { take($0) }
                 // It is the phone's own button, white on whatever colour it gets. It has to be easy to read, or the phone asks once more whether they mean it.
                 .labelStyle(.titleAndIcon).buttonBorderShape(.capsule).tint(Color(red: 0.36, green: 0.33, blue: 0.3)).disabled(sharing.step != nil)
-            if sharing.step == .looking { working } else if sharing.asked == .looking { problem }
+            outcome(ofLooking: true)
         }
     }
-
-    // MARK: - Somebody has invited them
 
     private func invited(_ invitation: Invitation) -> some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -59,14 +68,14 @@ struct SharingList: View {
             line("farshore.share.from.about")
             nameRow
             HStack(spacing: 8) {
-                Button { if hasName() { Task { await game.join() } } } label: { Text("farshore.share.join", bundle: .module) }.buttonStyle(OutlinePress())
+                Button { if hasName() { game.finish { await game.join() } } } label: { Text("farshore.share.join", bundle: .module) }.buttonStyle(OutlinePress())
                 quiet("farshore.share.notNow") {
                     game.tap()
                     sharing.turnAway()
                 }
             }
             .disabled(sharing.step != nil).padding(.top, 4)
-            if sharing.step == nil { problem } else { working }
+            outcome(ofLooking: false)
         }
     }
 
@@ -84,17 +93,20 @@ struct SharingList: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 if isAsking { question } else {
-                    Button { send() } label: { Text("farshore.share.again", bundle: .module) }.buttonStyle(OutlinePress()).disabled(sharing.step != nil)
+                    Button { send() } label: { Text("farshore.share.again", bundle: .module) }.buttonStyle(OutlinePress()).disabled(sharing.step != nil || isOutOfReach)
                     SheetRow(key: isHost ? "farshore.share.stop" : "farshore.share.leave", symbol: "chevron.right") {
                         game.tap()
                         isAsking = true
                     }
                     .disabled(sharing.step != nil)
-                    if sharing.step == nil { problem } else { working }
+                    outcome(ofLooking: false)
                 }
             }
         }
     }
+
+    /// It is shared with another account than the one that is on this phone now. Nobody here can do anything about that any more.
+    private var isOutOfReach: Bool { sharing.trouble == .otherAccount }
 
     private func somebody(_ one: SharedRecord.Member) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -114,12 +126,12 @@ struct SharingList: View {
     /// Both of them keep the island, but they cannot take it back.
     private var question: some View {
         VStack(alignment: .leading, spacing: 18) {
-            line(isHost ? "farshore.share.stop.ask" : "farshore.share.leave.ask")
+            line(!isHost ? "farshore.share.leave.ask" : isOutOfReach ? "farshore.share.stop.ask.otherAccount" : "farshore.share.stop.ask")
             HStack(spacing: 8) {
                 Button {
                     game.tap(.done)
                     isAsking = false
-                    Task { await sharing.end() }
+                    game.finish { await sharing.end() }
                 } label: { Text(isHost ? "farshore.share.stop" : "farshore.share.leave", bundle: .module) }.buttonStyle(OutlinePress())
                 quiet("farshore.share.keep") {
                     game.tap()
@@ -142,7 +154,7 @@ struct SharingList: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(verbatim: one.title).font(.body)
-                        if one.share?.endedAt != nil, !one.isFirst { Text("farshore.island.ended", bundle: .module).font(.footnote).foregroundStyle(Theme.bone.opacity(0.62)) }
+                        if !one.isFirst, one.share?.isOn != true { Text("farshore.island.ended", bundle: .module).font(.footnote).foregroundStyle(Theme.bone.opacity(0.62)) }
                         Spacer(minLength: 8)
                         Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.ember).opacity(isHere ? 1 : 0)
                     }
@@ -180,7 +192,7 @@ struct SharingList: View {
 
     private func send() {
         game.tap(.done)
-        Task { if let link = await sharing.invite() { letter = Letter(link, to: KeptIsland.title(of: sharing.share?.host ?? sharing.name)) } }
+        game.finish { if let link = await sharing.invite() { letter = Letter(link, to: KeptIsland.title(of: sharing.keeper)) } }
     }
 
     /// Some apps copy the link as a link, and others as a piece of text with the link in it.
@@ -205,6 +217,11 @@ struct SharingList: View {
     private func quiet(_ key: LocalizedStringKey, action: @escaping () -> Void) -> some View {
         Button(action: action) { Text(key, bundle: .module).font(.body).padding(.horizontal, 16).frame(minHeight: Theme.touch).contentShape(Rectangle()) }
             .buttonStyle(.plain).foregroundStyle(Theme.bone.opacity(0.8))
+    }
+
+    /// What is going on, or what has gone wrong, where they have asked for it: there is more than one button on the page.
+    @ViewBuilder private func outcome(ofLooking isLooking: Bool) -> some View {
+        if (sharing.asked == .looking) == isLooking { if sharing.step == nil { problem } else { working } }
     }
 
     private var working: some View {

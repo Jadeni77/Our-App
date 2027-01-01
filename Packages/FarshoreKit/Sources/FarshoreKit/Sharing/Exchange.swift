@@ -54,7 +54,16 @@ actor Exchange {
     /// Whether there is anything here that is not there yet. What somebody has in their sack is nobody else's business, and neither is it a reason to ask iCloud.
     func isOwing() async throws -> Bool { try await !owed(besides: []).isEmpty }
 
+    /// It is over. **Whatever is here now was still built for all of them,** also if it has not got there any more. Only what comes after that is not.
+    func end() async {
+        var next = notes
+        for record in (try? await island.shared()) ?? [] { next.confirmed[record.id.uuidString] = try? record.packed().print }
+        keep(next)
+    }
+
     /// One round. If there is one already this one comes after it: what somebody has just built was maybe too late for that.
+    ///
+    /// It throws if anything did not get there, also if that was only one thing of many.
     func round(_ presence: Presence) async throws {
         let before = last
         let task = Task { [self] in
@@ -101,8 +110,8 @@ actor Exchange {
     }
 
     /// Those are there. Whatever counts of them is on this phone as well from now on, and only then does it count as heard.
-    /// - Parameter sent: those are from here.
-    private func take(_ parcels: [(parcel: Parcel, version: CloudVersion)], sent: Set<UUID> = [], and then: (inout ExchangeNotes) -> Void = { _ in }) async throws {
+    /// - Parameter sent: if that is what came of sending something, those that are there now as they are here.
+    private func take(_ parcels: [(parcel: Parcel, version: CloudVersion)], sent: Set<UUID>? = nil, and then: (inout ExchangeNotes) -> Void = { _ in }) async throws {
         var next = notes, seen: [UUID: CloudVersion] = [:], arrived: [SharedRecord] = []
         for (parcel, version) in parcels {
             let key = parcel.id.uuidString
@@ -110,13 +119,15 @@ actor Exchange {
                 if parcel.format > SharedRecord.format { next.unread.insert(key) }
                 continue
             }
-            let print = try record.packed().print
-            next.unread.remove(key)
-            seen[parcel.id] = version
             // What was sent from here comes back once.
-            guard next.confirmed[key] != print else { continue }
-            next.confirmed[key] = print
-            if case .member(let member) = record.content { next.hear(of: member) } else if !sent.contains(parcel.id) { arrived.append(record) }
+            let print = try record.packed().print, isNew = next.confirmed[key] != print
+            (next.confirmed[key], seen[parcel.id]) = (print, version)
+            next.unread.remove(key)
+            switch record.content {
+            case .member(let member): next.members[member.author] = member
+            // If somebody was faster it is looked at again, also if it has been here before. What is here can be older than that: the last that was written down may be lost.
+            default: if sent.map({ !$0.contains(parcel.id) }) ?? isNew { arrived.append(record) }
+            }
         }
         then(&next)
         if !arrived.isEmpty { try await island.take(in: arrived) }
@@ -130,7 +141,8 @@ actor Exchange {
         // Somebody can be faster, and that more than once. It does not have to be settled today.
         for _ in 0..<8 {
             let open = try await owed(besides: [member(me, presence)])
-            var isRefused = false, isTooMany = false
+            guard !open.isEmpty else { return }
+            var refused: String?, isTooMany = false
             for start in stride(from: 0, to: open.count, by: portion) {
                 let some = open[start..<min(start + portion, open.count)], answers: [UUID: CloudAnswer]
                 do { answers = try await cloud.put(some.map { CloudChange(parcel: $0, version: versions[$0.id]) }) } catch CloudTrouble.tooMany where portion > 1 {
@@ -144,12 +156,15 @@ actor Exchange {
                         there.append((parcel, version))
                         sent.insert(parcel.id)
                     case .other(let theirs, let version): there.append((theirs, version))
-                    case .refused, nil: isRefused = true
+                    case .refused(let why): refused = why
+                    case nil: refused = "no answer"
                     }
                 }
                 try await take(there, sent: sent)
             }
-            if open.isEmpty || isRefused && !isTooMany { return }
+            guard let refused, !isTooMany else { continue }
+            Self.log.error("iCloud does not take everything: \(refused)")
+            throw CloudTrouble.other(refused)
         }
     }
 
@@ -183,10 +198,6 @@ actor Exchange {
 }
 
 private extension ExchangeNotes {
-    mutating func hear(of member: SharedRecord.Member) {
-        if let known = members[member.author], known.seenAt > member.seenAt { return }
-        members[member.author] = member
-    }
     /// They are not on the island: nobody has to look for them there.
     func isMember(_ key: String, _ worldID: UUID) -> Bool { members.keys.contains { SharedRecord.Member.id($0, worldID: worldID).uuidString == key } }
 }

@@ -16,8 +16,8 @@ final class Woodcutting: Grounded {
     private(set) var trees: [Tree]
     /// All of them, as if nobody had ever cut one down. By their names.
     let grown: [Int: Tree]
-    /// Where the notch was of each of the others, and what there is of its stump to walk into.
-    private var stumps: [Int: (mark: SIMD2<Double>, piece: Obstacle)] = [:]
+    /// How each of the others was cut down, and what there is of its stump to walk into.
+    private var stumps: [Int: (cut: TimberNodes.Cut, piece: Obstacle)] = [:]
     /// Everything there is to see of the others.
     let nodes: TimberNodes
     private let timber: Timber
@@ -105,7 +105,7 @@ final class Woodcutting: Grounded {
         fellings[name] = nil
         obstacles.remove(stumps[name]?.piece ?? remains.tree.thing.obstacle)
         obstacles.add(remains.stumpInTheWay)
-        stumps[name] = (remains.mark, remains.stumpInTheWay)
+        stumps[name] = (remains.cut, remains.stumpInTheWay)
     }
 
     // MARK: - What somebody else has done
@@ -114,15 +114,16 @@ final class Woodcutting: Grounded {
     var isAtRest: Bool { down == nil && toCome == 0 && logs.isAtRest }
 
     /// What there is here of the trees that are down.
-    struct Known { let marks: [Int: SIMD2<Double>], logs: Set<LogName> }
-    var known: Known { Known(marks: stumps.mapValues(\.mark), logs: Set(logs.lying.map(\.name) + shelters.logs.map(\.name) + [logs.carried?.name].compactMap { $0 })) }
+    struct Known { let cuts: [Int: TimberNodes.Cut], logs: Set<LogName> }
+    var known: Known { Known(cuts: stumps.mapValues(\.cut), logs: Set(logs.lying.map(\.name) + shelters.logs.map(\.name) + [logs.carried?.name].compactMap { $0 })) }
 
     /// What is left of those of them that are not down here yet, or were cut down otherwise. May be asked on any thread: it takes longer than there is for a picture.
     func remains(of felled: [FelledTree], _ built: [BuiltShelter], besides known: Known, on terrain: Terrain) -> [TimberNodes.Remains] {
         let parts = Set(built.flatMap(\.logs).map(\.name))
         return felled.compactMap { one in
             let logs = one.logs.indices.map { LogName(tree: one.tree, n: $0) }.filter { one.logs[$0.n] != nil } + parts.filter { $0.tree == one.tree }
-            guard let tree = grown[one.tree], known.marks[one.tree] != one.mark || !known.logs.isSuperset(of: logs) else { return nil }
+            let isLikeThat = known.cuts[one.tree].map { $0.mark == one.mark && $0.many >= one.logs.count } == true
+            guard let tree = grown[one.tree], !isLikeThat || !known.logs.isSuperset(of: logs) else { return nil }
             return SCNTransaction.workedOff { nodes.remains(of: tree, one, besides: parts, on: terrain) }
         }
     }
@@ -135,8 +136,9 @@ final class Woodcutting: Grounded {
     ///   - fresh: see `remains`.
     ///   - dug: where the ground is another one now. What lies on it is put there once more.
     func catchUp(_ felled: [FelledTree], _ built: [BuiltShelter], with fresh: [TimberNodes.Remains], dug: Set<CellIndex>, for player: PlayerNode, among obstacles: inout Obstacles) {
-        var built = built, places: [(name: LogName, place: FelledTree.Log)] = felled.flatMap { tree in tree.logs.enumerated().compactMap { n, log in log.map { (LogName(tree: tree.tree, n: n), $0) } } }
-        let others = Set(fresh.filter { stumps[$0.tree.name]?.mark != $0.mark }.map(\.tree.name))
+        let places: [(name: LogName, place: FelledTree.Log)] = felled.flatMap { tree in tree.logs.enumerated().compactMap { n, log in log.map { (LogName(tree: tree.tree, n: n), $0) } } }
+        var built = built
+        let others = Set(fresh.filter { stumps[$0.tree.name]?.cut != $0.cut }.map(\.tree.name))
         nodes.clear(fresh.map(\.tree))
         for remains in fresh {
             nodes.put(remains)
@@ -151,8 +153,8 @@ final class Woodcutting: Grounded {
         }
 
         if let name = logs.carried?.name {
-            if !others.contains(name.tree), let i = places.firstIndex(where: { $0.name == name }) {
-                logs.belongs(at: places.remove(at: i).place)
+            if !others.contains(name.tree), let it = places.first(where: { $0.name == name }) {
+                logs.belongs(at: it.place)
             } else if !others.contains(name.tree), let i = built.firstIndex(where: { $0.logs.last?.name == name }) {
                 logs.belongs(in: Logs.Built(shelter: built[i].id, place: built[i].place, isThinUp: built[i].logs.removeLast().isThinUp))
             } else {

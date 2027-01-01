@@ -62,7 +62,7 @@ struct TitleView: View {
                 Spacer(minLength: 12)
                 VStack(alignment: .leading, spacing: 2) {
                     MenuItem(key: game.hasPlayed ? "farshore.title.continue" : "farshore.title.begin", isMain: true) { game.begin() }
-                    if game.sharing.isPossible { MenuItem(key: "farshore.menu.share", isChosen: open == .sharing) { game.turn(to: .sharing) } }
+                    if game.sharing.isOffered { MenuItem(key: "farshore.menu.share", isChosen: open == .sharing) { game.turn(to: .sharing) } }
                     MenuItem(key: "farshore.menu.settings", isChosen: open != nil && open != .sharing) { game.turn(to: .settings) }
                 }
             }

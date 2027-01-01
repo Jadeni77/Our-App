@@ -19,7 +19,7 @@ struct ICloud: Cloud {
     func news(since bookmark: Data?) async throws -> CloudNews {
         let token = bookmark.flatMap { try? NSKeyedUnarchiver.unarchivedObject(ofClass: CKServerChangeToken.self, from: $0) }
         return try await Self.asking {
-            let news = try await database.configuredWith(configuration: Self.patience) { try await $0.recordZoneChanges(inZoneWith: place.zoneID, since: token) }
+            let news = try await Self.soon(database) { try await $0.recordZoneChanges(inZoneWith: place.zoneID, since: token) }
             // Nothing is ever deleted there. Whatever somebody has taken down says so itself. And if there is one that it cannot tell us it is all asked for again: past the
             // bookmark nobody would ever come back to it.
             let parcels = try news.modificationResultsByID.values.map { try $0.get().record }.compactMap(Self.read)
@@ -30,19 +30,19 @@ struct ICloud: Cloud {
     func put(_ changes: [CloudChange]) async throws -> [UUID: CloudAnswer] {
         let records = changes.map { Self.record(for: $0, in: place) }
         let results = try await Self.asking {
-            try await database.configuredWith(configuration: Self.patience) { try await $0.modifyRecords(saving: records, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: false) }
+            try await Self.soon(database) { try await $0.modifyRecords(saving: records, deleting: [], savePolicy: .ifServerRecordUnchanged, atomically: false) }
         }
         return try Self.answers(to: changes, results.saveResults)
     }
 
-    /// Somebody may be waiting for it, and there is another round soon.
-    fileprivate static let patience: CKOperation.Configuration = {
+    /// Somebody may be waiting for it. **Left alone iCloud takes its time:** what nobody has said is urgent is done when it suits the battery, and may take a week.
+    fileprivate static func soon<Answer>(_ database: CKDatabase, _ question: (CKDatabase) async throws -> Answer) async rethrows -> Answer {
         let patience = CKOperation.Configuration()
         patience.qualityOfService = .userInitiated
         patience.timeoutIntervalForRequest = 20
         patience.timeoutIntervalForResource = 60
-        return patience
-    }()
+        return try await database.configuredWith(configuration: patience, body: question)
+    }
 
     fileprivate static func asking<Answer>(_ question: () async throws -> Answer) async throws -> Answer {
         do { return try await question() } catch { throw CloudTrouble(error) }
@@ -84,14 +84,14 @@ struct ICloud: Cloud {
             switch byName[id.uuidString] {
             case .success(let record): answers[id] = .kept(version(of: record))
             case .failure(let error as CKError) where error.code == .serverRecordChanged:
-                answers[id] = error.serverRecord.flatMap(read).map { .other($0.parcel, $0.version) } ?? .refused
+                answers[id] = error.serverRecord.flatMap(read).map { .other($0.parcel, $0.version) } ?? .refused(error.localizedDescription)
             // Only this one is gone.
-            case .failure(let error as CKError) where error.code == .unknownItem: answers[id] = .refused
+            case .failure(let error as CKError) where error.code == .unknownItem: answers[id] = .refused(error.localizedDescription)
             case .failure(let error):
                 let trouble = CloudTrouble(error)
                 guard case .other = trouble else { throw trouble }
-                answers[id] = .refused
-            case nil: answers[id] = .refused
+                answers[id] = .refused(error.localizedDescription)
+            case nil: answers[id] = .refused("no answer")
             }
         }
         return answers
@@ -113,22 +113,23 @@ struct ICloudAccount: CloudAccount {
     func cloud(at place: Place) -> any Cloud { ICloud(container: container, place: place) }
 
     func makeRoom(at place: Place) async throws {
-        try await ICloud.asking { _ = try await container.privateCloudDatabase.save(CKRecordZone(zoneID: place.zoneID)) }
+        try await ICloud.asking { try await ICloud.soon(container.privateCloudDatabase) { _ = try await $0.save(CKRecordZone(zoneID: place.zoneID)) } }
     }
 
     /// Everybody who has the link can come, and build. Somebody can only be invited by name if their account knows that address, and not everybody who plays writes to each
     /// other through Apple.
     func open(_ place: Place, as host: String) async throws -> URL {
         try await ICloud.asking {
-            let database = container.privateCloudDatabase
-            var share = CKShare(recordZoneID: place.zoneID)
-            do { if let there = try await database.record(for: share.recordID) as? CKShare { share = there } } catch let error as CKError where error.code == .unknownItem {}
-            share[CKShare.SystemFieldKey.title] = Self.title(for: host)
-            share[CKShare.SystemFieldKey.thumbnailImageData] = picture
-            share.publicPermission = .readWrite
-            let saved = try await database.modifyRecords(saving: [share], deleting: []).saveResults[share.recordID]?.get() as? CKShare
-            guard let link = saved?.url ?? share.url else { throw CloudTrouble.other("no link") }
-            return link
+            try await ICloud.soon(container.privateCloudDatabase) { database in
+                var share = CKShare(recordZoneID: place.zoneID)
+                do { if let there = try await database.record(for: share.recordID) as? CKShare { share = there } } catch let error as CKError where error.code == .unknownItem {}
+                share[CKShare.SystemFieldKey.title] = Self.title(for: host)
+                share[CKShare.SystemFieldKey.thumbnailImageData] = picture
+                share.publicPermission = .readWrite
+                let saved = try await database.modifyRecords(saving: [share], deleting: []).saveResults[share.recordID]?.get() as? CKShare
+                guard let link = saved?.url ?? share.url else { throw CloudTrouble.other("no link") }
+                return link
+            }
         }
     }
 
@@ -141,8 +142,8 @@ struct ICloudAccount: CloudAccount {
     }
 
     func accept(_ invitation: Invitation) async throws {
+        guard !invitation.isIn else { return }
         guard let paper = invitation.ticket as? CKShare.Metadata else { throw CloudTrouble.other("no invitation") }
-        guard paper.participantRole != .owner, paper.participantStatus != .accepted else { return }
         try await ICloud.asking {
             do { _ = try await container.accept(paper) } catch {
                 // They may have said so before, and the answer was lost.
@@ -151,10 +152,15 @@ struct ICloudAccount: CloudAccount {
         }
     }
 
-    /// Without the share nobody else gets to the zone. Somebody who was invited takes themselves off it by deleting it from what was shared with them.
+    /// With the zone the share is gone as well. Somebody who was invited takes themselves off it by deleting the share from what was shared with them.
     func close(_ place: Place) async throws {
-        let database = place.owner == nil ? container.privateCloudDatabase : container.sharedCloudDatabase
-        try await ICloud.asking { _ = try await database.deleteRecord(withID: CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: place.zoneID)) }
+        try await ICloud.asking {
+            if place.owner == nil {
+                try await ICloud.soon(container.privateCloudDatabase) { _ = try await $0.deleteRecordZone(withID: place.zoneID) }
+            } else {
+                try await ICloud.soon(container.sharedCloudDatabase) { _ = try await $0.deleteRecord(withID: CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: place.zoneID)) }
+            }
+        }
     }
 
     // MARK: - The link
@@ -162,7 +168,7 @@ struct ICloudAccount: CloudAccount {
     static func invitation(_ paper: CKShare.Metadata, _ link: URL? = nil) -> Invitation {
         let zone = paper.share.recordID.zoneID
         return Invitation(place: Place(zone: zone.zoneName, owner: paper.participantRole == .owner ? nil : zone.ownerName), link: link ?? paper.share.url ?? URL(string: "https://www.icloud.com/share")!,
-                          host: host(in: paper.share[CKShare.SystemFieldKey.title] as? String), ticket: paper)
+                          host: host(in: paper.share[CKShare.SystemFieldKey.title] as? String), isIn: paper.participantRole == .owner || paper.participantStatus == .accepted, ticket: paper)
     }
 
     private static let rest = " · Farshore"

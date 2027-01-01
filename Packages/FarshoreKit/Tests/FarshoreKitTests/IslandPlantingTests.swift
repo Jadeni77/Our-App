@@ -354,7 +354,7 @@ import Testing
             try garden.work()
         }
         try takeOut(crop)
-        let ahead = engine.wallClock() + 3_600, theirs = SharedRecord.Plant(x: crop.cell.x, z: crop.cell.z, kind: Supply.root.rawValue, plantedAt: ahead, pulledAt: ahead + 9)
+        let ahead = engine.wallClock() + 3_600, theirs = SharedRecord.Plant(x: crop.cell.x, z: crop.cell.z, kind: Supply.root.rawValue, plantedAt: ahead, updatedAt: ahead + 9, pulledAt: ahead + 9)
         try garden.camp.store.take(in: [SharedRecord(id: FarshoreCrop.derivedID(of: crop.cell, worldID: world), worldID: world, content: .crop(theirs))])
         let next = try garden.plant()
         try #require(next.cell == crop.cell)

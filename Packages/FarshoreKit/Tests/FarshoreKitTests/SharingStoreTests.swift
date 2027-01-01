@@ -54,7 +54,7 @@ struct SharingStoreTests {
         #expect(try two.store.take(in: sent.shuffled()))
         #expect(try two.sees() == one.sees())
         #expect(try two.sees().shelters.map(\.logs) == [[Self.log(1), Self.log(0, isThinUp: true)]])
-        #expect(try two.sees().fires.count == 1 && two.sees().crops.count == 1 && two.sees().felled.map(\.logs.count) == [0])
+        #expect(try two.sees().fires.count == 1 && two.sees().crops.count == 1 && two.sees().felled.map(\.logs) == [[nil, nil, nil]])
         #expect(try two.store.stock(worldID: Self.world) == .none && two.store.tools(worldID: Self.world).isEmpty && two.store.takenDeer(worldID: Self.world).isEmpty)
         #expect(try Set(two.store.shared(worldID: Self.world).map(\.print)) == Set(sent.map(\.print)), "to the last bit")
         // They have not slept there.
@@ -92,6 +92,19 @@ struct SharingStoreTests {
         #expect(try one.store.take(in: two.store.shared(worldID: Self.world)))
         #expect(try one.sees().fires.isEmpty)
         #expect(try one.store.shared(worldID: Self.world) == two.store.shared(worldID: Self.world))
+    }
+
+    /// Two copies of one thing are one thing, and it is the one that counts: when they are told, and when they are heard of together. Which of them comes first is up to nobody.
+    @Test(arguments: [[0.0, 5], [5, 0]]) func twoCopiesAreOneThing(_ order: [Double]) throws {
+        let phones = try [phone(), phone(), phone()], id = UUID()
+        for later in order {
+            for phone in [phones[0], later == 0 ? phones[1] : phones[2]] { try phone.store.place(kind: .campfire, x: 1 + later, z: 2, worldID: Self.world, id: id, now: Self.now + later) }
+        }
+        let older = try phones[1].store.shared(worldID: Self.world), newer = try phones[2].store.shared(worldID: Self.world), heard = try phone()
+        #expect(older.count == 1 && newer.count == 1 && older != newer)
+        #expect(try phones[0].store.shared(worldID: Self.world) == older)
+        try heard.store.take(in: order[0] == 0 ? older + newer : newer + older)
+        #expect(try heard.store.shared(worldID: Self.world) == older && heard.rows() == 1)
     }
 
     // MARK: - Two clocks
@@ -134,6 +147,12 @@ struct SharingStoreTests {
         try two.store.move(LogName(tree: 7, n: 2), to: .init(x: 8, z: 9, yaw: 0), worldID: world, now: later + 40)
         try exchange()
         #expect(try one.sees().shelters.map(\.logs) == [[0, 1].map { Self.log($0) }])
+        // By that clock somebody can also have moved it long after everything that is in there.
+        try one.store.move(LogName(tree: 7, n: 2), to: .init(x: 3, z: 4, yaw: 0), worldID: world, now: Self.now + 100_000)
+        try exchange()
+        try two.store.build(Self.log(2), into: id, worldID: world, now: later + 50)
+        try exchange()
+        #expect(try one.sees().shelters.map(\.logs) == [[0, 1, 2].map { Self.log($0) }])
     }
 
     /// The other one has pulled it up in the meantime and planted another one. Theirs stays where it is.
@@ -144,6 +163,22 @@ struct SharingStoreTests {
         #expect(try phone.sees().crops == [new])
         try phone.store.pullUp(new, for: Stock(root: 3), worldID: Self.world, now: Self.now + 400_000)
         #expect(try phone.sees().crops.isEmpty)
+        // And what is out of the ground already has been out since somebody pulled it up first.
+        let told = try phone.store.shared(worldID: Self.world)
+        try phone.store.pullUp(new, for: Stock(root: 3), worldID: Self.world, now: Self.now + 400_005)
+        #expect(try phone.store.shared(worldID: Self.world) == told)
+    }
+
+    /// **How many logs there were in a tree is known for good,** whatever has become of them. What is left of it looks as it does because of that.
+    @Test func itStaysATreeOfThree() throws {
+        let phone = try phone(), name = { LogName(tree: 7, n: $0) }
+        try phone.store.fell(Self.tree, worldID: Self.world, now: Self.now)
+        try phone.store.burn(name(2), worldID: Self.world, now: Self.now + 1)
+        #expect(try phone.sees().felled.map(\.logs) == [[Self.tree.logs[0], Self.tree.logs[1], nil]])
+        _ = try phone.store.begin(Self.place, with: Self.log(1), worldID: Self.world, now: Self.now + 2)
+        #expect(try phone.sees().felled.map(\.logs) == [[Self.tree.logs[0], nil, nil]])
+        try phone.store.burn(name(0), worldID: Self.world, now: Self.now + 3)
+        #expect(try phone.sees().felled.map(\.logs) == [[nil, nil, nil]])
     }
 
     /// The other one has cut down that tree already, and has burnt a log of it. It is their tree then, and that log does not come back.
@@ -201,6 +236,12 @@ struct SharingStoreTests {
         #expect(try store.shared(worldID: world) == before)
         #expect(try store.bed(worldID: UUID()) == nil)
         #expect(throws: WorldStoreError.self) { try store.sleep(in: UUID(), worldID: world, now: Self.now) }
+        // With the last log that it takes they are at home there as well.
+        for isDone in [false, true] {
+            try store.build(Self.log(2), into: ids[1], isDone: isDone, worldID: world, now: Self.now + 4)
+            #expect(try store.bed(worldID: world) == ids[isDone ? 1 : 0])
+        }
+        try store.sleep(in: ids[0], worldID: world, now: Self.now + 4)
         // Somebody has taken it apart. There is nothing left to sleep in.
         try store.move(LogName(tree: 7, n: 0), to: .init(x: 1, z: 2, yaw: 0), worldID: world, now: Self.now + 5)
         #expect(try store.bed(worldID: world) == nil)

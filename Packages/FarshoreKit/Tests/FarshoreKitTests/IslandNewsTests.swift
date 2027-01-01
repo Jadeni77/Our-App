@@ -85,7 +85,15 @@ import Testing
     }
     private func trees(_ two: Two) -> [Tree] { trees(on: two.isle.terrain, two.isle.forage) }
     private func open(_ two: Two) throws -> SIMD2<Double> { try clearing(on: two.isle.terrain, IslandThings.load(two.isle.terrain.definition, from: .module), two.isle.forage) }
-    private func again(_ two: Two) throws -> Isle { try Isle(makeEngine(two.isle.terrain, camp: two.camp, isDressed: true), two.isle.terrain, two.isle.forage) }
+    private func again(_ two: Two) throws -> Isle {
+        let isle = try Isle(makeEngine(two.isle.terrain, camp: two.camp, isDressed: true), two.isle.terrain, two.isle.forage)
+        // What is far away comes a little later.
+        for _ in 0..<2_000 where isle.engine.woodcutting?.isAtRest == false {
+            isle.frame()
+            usleep(2_000)
+        }
+        return isle
+    }
 
     // MARK: - As if it had only been opened now
 
@@ -107,15 +115,16 @@ import Testing
 
         let standing = Set(other.trees.map(\.name)), gone = trees(two).filter { !standing.contains($0.name) }
         compare("the trees that stand", Set(wood.trees.map(\.name)), standing)
-        /// A stump, by how big it is. Where the notch was is a part of that.
+        /// How big something is. Where the notch was is a part of that.
+        func size(_ shape: SCNGeometry) -> SIMD3<Float> { shape.sources(for: .vertex).first!.places.reduce(SIMD3(0, 0, 0)) { $0 + abs($1) } }
         func stumps(_ wood: Woodcutting, _ tree: Tree) -> [SIMD3<Float>] {
-            wood.nodes.childNodes.filter { $0.geometry != nil && hypot(Double($0.simdPosition.x) - tree.thing.x, Double($0.simdPosition.z) - tree.thing.z) < 0.01 }.map { node in
-                node.geometry!.sources(for: .vertex).first!.places.reduce(SIMD3(0, 0, 0)) { $0 + abs($1) }
-            }
+            wood.nodes.childNodes.filter { $0.geometry != nil && hypot(Double($0.simdPosition.x) - tree.thing.x, Double($0.simdPosition.z) - tree.thing.z) < 0.01 }.map { size($0.geometry!) }
         }
         for tree in gone {
+            let at = SIMD2(tree.thing.x, tree.thing.z)
             compare("the stump of \(tree.name)", stumps(wood, tree), stumps(other, tree))
             compare("how many stumps \(tree.name) has", stumps(wood, tree).count, 1)
+            compare("how many of them are in the way", here.obstacles.near(at, within: 0.1).filter { $0.x == at.x && $0.z == at.y }.count, 1)
         }
         for tree in wood.trees where trees(two).contains(tree) { compare("a stump of \(tree.name), which stands", stumps(wood, tree).count, 0) }
         func byName(_ logs: [LyingLog]) -> [LogName: LyingLog] { Dictionary(uniqueKeysWithValues: logs.map { ($0.name, $0) }) }
@@ -128,6 +137,8 @@ import Testing
         func isThere(_ a: simd_float4x4, _ b: simd_float4x4, within off: Float) -> Bool { simd_distance(a.columns.3, b.columns.3) < off && simd_dot(simd_normalize(a.columns.0), simd_normalize(b.columns.0)) > 0.998 }
         for log in two.logs.lying { if let a = two.logs[log.name], let b = other.nodes.logs[log.name], !isThere(a.lie, b.lie, within: 0.08) { found.append("\(log.name) lies otherwise: \(a.lie.columns.3), \(b.lie.columns.3)") } }
         for (a, b) in zip(two.shelters.logs, other.nodes.shelters.logs) where !isThere(a.lie, b.lie, within: 0.002) { found.append("\(a.name) is in its shelter otherwise") }
+        for log in two.logs.lying { if let a = two.logs[log.name], let b = other.nodes.logs[log.name] { compare("the shape of \(log.name)", size(a.shape), size(b.shape)) } }
+        for (a, b) in zip(two.shelters.logs, other.nodes.shelters.logs) { compare("the shape of \(a.name), which is in a shelter", size(a.shape), size(b.shape)) }
 
         /// Where somebody cannot walk in one of them and has room to spare in the other.
         func walls(_ spot: SIMD2<Double>) -> Int {
@@ -283,6 +294,79 @@ import Testing
         #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }
 
+    /// Or one of them builds there, and the other one digs.
+    @Test func aShelterStandsOnTheGroundThatThereIs() throws {
+        let site = try site(built: 3), two = try Two(site.isle, site.camp), middle = two.isle.terrain.cell(atX: site.place.x, z: site.place.z), was = two.shelters.logs.map(\.lie.columns.3.y)
+        var hole = Earthwork(), cells: Set<CellIndex> = []
+        for x in -3...3 { for z in -3...3 { let cell = CellIndex(x: middle.x + x, z: middle.z + z); cells.insert(cell); for i in 0..<16 { hole[4 * cell.x + i % 4, 4 * cell.z + i / 4] = -0.4 } } }
+        try two.other.store.dig(hole, at: cells, worldID: two.world, now: Date())
+        try two.listen()
+        for (was, now) in zip(was, two.shelters.logs.map(\.lie.columns.3.y)) { #expect(abs(was - now - 0.4) < 0.1, "it hangs in the air: \(was - now)") }
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// **A shelter is of the logs that there are.** If the other one was first with that tree they are as that one has cut them, also those that are in a shelter by now.
+    @Test func aShelterIsOfTheLogsThatThereAre() throws {
+        let site = try site(built: 3), two = try Two(site.isle, site.camp), third = try Phone(world: two.world)
+        for name in Set(site.names.map(\.tree)) {
+            let tree = try #require(two.wood.grown[name]), at = SIMD2(tree.thing.x, tree.thing.z), here = try #require(two.here.felled(among: [name], worldID: two.world).first)
+            let logs = here.logs.indices.map { FelledTree.Log(x: at.x + 3, z: at.y + Double($0), yaw: 1) }
+            try third.store.fell(FelledTree(tree: name, mark: 2 * at - here.mark, way: here.way + .pi, logs: logs), worldID: two.world, now: Date(timeIntervalSinceNow: -1_000_000))
+        }
+        let was = two.shelters.logs.map(\.name)
+        try two.hear(from: third)
+        try two.settle()
+        #expect(two.shelters.logs.map(\.name) == was)
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// An island can come in more than one piece, and a piece can end in the middle of a tree.
+    @Test func whatComesInPiecesIsAllThereInTheEnd() throws {
+        let two = try two(), tree = trees(two)[0], last = FarshorePlacement.logID(1, of: FarshorePlacement.treeID(tree.name, worldID: two.world))
+        _ = try two.fell(tree)
+        try two.engine.hear(try two.other.store.shared(worldID: two.world).filter { $0.id != last })
+        try two.settle()
+        #expect(two.logs.lying.map(\.name.n) == [0])
+        try two.listen()
+        #expect(Set(two.logs.lying.map(\.name.n)) == [0, 1])
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// How high up they strike depends on where they stand, and on that how many logs there are in a tree: two if it was from uphill, and three from below. **Whoever was
+    /// first with it, what somebody has made of the third one stays.** And the others are as long as they are in a tree of three, also if that one has burnt.
+    @Test(arguments: [true, false], [true, false]) func noLogIsLostBecauseSomebodyWasFirst(isHere: Bool, isBurnt: Bool) throws {
+        let props = try #require(Handy.island), timber = try #require(Timber(props.pack)), now = Date(timeIntervalSinceNow: -600)
+        func felled(_ tree: Tree, way: Double, high: Double) -> FelledTree {
+            let at = SIMD2(tree.thing.x, tree.thing.z), to = SIMD2(sin(way), cos(way)), mark = at - to * high
+            let many = timber.logs(above: Felling.notch(at: mark, in: tree.thing, timber), size: Float(tree.thing.scale))
+            return FelledTree(tree: tree.name, mark: mark, way: way, logs: (0..<many).map { n in let spot = at + to * (2.4 + 2 * Double(n)); return .init(x: spot.x, z: spot.y, yaw: way) })
+        }
+        func two(_ tree: Tree) -> FelledTree { felled(tree, way: 0, high: 1.2) }
+        func three(_ tree: Tree) -> FelledTree { felled(tree, way: 2, high: 0.42) }
+        func isLikeThat(_ tree: Tree) -> Bool { two(tree).logs.count == 2 && three(tree).logs.count == 3 }
+        func first(_ tree: Tree, _ store: WorldStore, _ world: UUID) throws { try store.fell(two(tree), worldID: world, now: now) }
+        func second(_ tree: Tree, _ spot: SIMD2<Double>, _ store: WorldStore, _ world: UUID) throws {
+            func log(_ n: Int) -> BuiltShelter.Log { .init(name: LogName(tree: tree.name, n: n), isThinUp: n == 2) }
+            try store.fell(three(tree), worldID: world, now: now + 60)
+            if isBurnt { return try store.burn(log(2).name, worldID: world, now: now + 90) }
+            let shelter = try store.begin(.init(x: spot.x, z: spot.y, yaw: 0), with: log(2), worldID: world, now: now + 90)
+            try store.build(log(0), into: shelter, worldID: world, now: now + 100)
+        }
+        let here = try self.two({ camp, terrain, trees in
+            let tree = try #require(trees.first(where: isLikeThat)), spot = try clearing(on: terrain, IslandThings.load(terrain.definition, from: .module), forage(on: terrain))
+            if isHere { try first(tree, camp.store, camp.worldID) } else { try second(tree, spot, camp.store, camp.worldID) }
+        }), other = try Phone(world: here.world), tree = try #require(trees(here).first(where: isLikeThat))
+        if isHere { try second(tree, try open(here), other.store, here.world) } else { try first(tree, other.store, here.world) }
+        try here.hear(from: other)
+        try here.settle()
+        #expect(here.shelters.logs.map(\.name.n) == (isBurnt ? [] : [2, 0]) && Set(here.logs.lying.map(\.name.n)) == (isBurnt ? [0, 1] : [1]))
+        let off = try differences(here, again(here))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
     // MARK: - When there is something of it to be seen
 
     /// **Under their hands nothing changes.** Whoever is at a tree is through with that first, or leaves it.
@@ -320,6 +404,102 @@ import Testing
         #expect(two.ground.height(atX: far.x, z: far.y) < was - 0.3)
         let earth = two.ground.earth, written = try two.here.earth(worldID: two.world, within: 512)
         #expect(earth == written && earth.plots.count > 1, "what they have dug themselves is gone")
+    }
+
+    /// So many seconds, or until all the wood lies still, and there is no news in any of those pictures.
+    /// - Returns: whether they had their hands free for any of that.
+    private func watch(_ two: Two, _ seconds: Double = 12) -> Bool {
+        var isFree = false
+        for _ in 0..<Int(seconds * 30) where !two.wood.isAtRest {
+            isFree = isFree || two.player.errands.isEmpty
+            two.isle.frame()
+            usleep(2_000)
+            #expect(two.wood.isAtRest || two.engine.isBehind)
+        }
+        return isFree
+    }
+
+    /// **A tree that falls comes down first,** and a log that was put down comes to rest. Where they will lie is written down already. They would be there twice.
+    @Test func nothingChangesWhileATreeComesDown() throws {
+        let two = try two(), tree = trees(two)[0], fire = try two.fire(at: try open(two))
+        try two.isle.stand(1.5, from: SIMD2(tree.thing.x, tree.thing.z), close: tree.thing.girth + Obstacles.body + 0.05)
+        two.engine.ask(.cutDown(tree.name))
+        try #require(two.isle.wait(60) { !two.wood.trees.contains(tree) } != nil, "it does not fall")
+        // They do not stay to see it come down.
+        two.engine.write { $0.input = SIMD2(0, -1) }
+        try two.hear()
+        #expect(watch(two), "their hands are at it until it is down")
+        two.engine.write { $0.input = .zero }
+        try two.settle()
+        #expect(two.engine.fires.contains { $0.id == fire })
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+    @Test func nothingChangesWhileALogComesToRest() throws {
+        let site = try site(built: 0, lying: 2), two = try Two(site.isle, site.camp), spot = site.bare.spot(-5, 0), fire = try two.fire(at: spot)
+        try site.lift(0)
+        two.engine.ask(.putDown)
+        try #require(two.isle.wait(12) { two.player.carried == nil } != nil, "they do not put it down")
+        try two.hear()
+        #expect(watch(two), "their hands are at it until it lies still")
+        try two.settle()
+        #expect(two.engine.fires.contains { $0.id == fire })
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// When an island is opened what is far away comes after the rest. Until all of that is there nothing else is.
+    @Test func nothingChangesBeforeAllOfItIsThere() throws {
+        let two = try two({ camp, terrain, _ in
+            let far = FellingRules.trees(among: IslandThings.load(terrain.definition, from: .module), besides: forage(on: terrain)).filter { hypot($0.thing.x - terrain.landing.x, $0.thing.z - terrain.landing.z) > 80 }
+            for tree in far.prefix(40) {
+                let at = SIMD2(tree.thing.x, tree.thing.z)
+                try camp.store.fell(FelledTree(tree: tree.name, mark: at + SIMD2(0, 1), way: 2, logs: [.init(x: at.x + 2.4, z: at.y, yaw: 2)]), worldID: camp.worldID, now: Date(timeIntervalSinceNow: -60))
+            }
+        }), fire = try two.fire(at: try open(two))
+        try two.hear()
+        #expect(watch(two), "it is all there already")
+        try two.settle()
+        #expect(two.engine.fires.contains { $0.id == fire } && two.logs.lying.count == 40)
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// What was looked through before they began to dig says nothing of what they have dug. **It is not gone again, and not for one picture.**
+    @Test func whatIsOlderIsNotLaidOverWhatTheyHaveDone() throws {
+        let two = try two(), spot = try open(two), all = spots(on: two.isle.terrain), fire = try two.fire(at: SIMD2(all[0].x, all[0].z))
+        two.stand(at: spot)
+        try two.hear()
+        two.engine.ask(.dig)
+        two.isle.frame()
+        usleep(200_000)
+        try #require(two.engine.isBehind && two.player.isDigging, "they have not begun")
+        try #require(two.isle.wait(20) { two.player.errands.isEmpty && !two.engine.spadework.isAtWork } != nil, "they are not through")
+        let dug = two.ground.earth
+        #expect(!dug.plots.isEmpty)
+        for _ in 0..<2_000 where two.engine.isBehind {
+            two.isle.frame()
+            #expect(two.ground.earth == dug)
+        }
+        #expect(two.engine.fires.contains { $0.id == fire })
+    }
+
+    /// **Nor while the earth is still coming down.** Whoever passes out over it leaves it in the air, and where it comes down is worked out from how the ground was before.
+    @Test func nothingChangesBeforeTheEarthIsDown() throws {
+        let two = try two(), spot = try open(two)
+        two.stand(at: spot)
+        two.engine.ask(.dig)
+        try #require(two.isle.wait(12) { two.engine.spadework.isAtWork } != nil, "they do not dig")
+        two.engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: -100, dt: 1_000_000, isNight: true, now: Date())
+        for _ in 0..<2 { two.isle.frame() }
+        try #require(two.player.errands.isEmpty && two.engine.spadework.isAtWork, "it is down already")
+        let cell = two.isle.terrain.cell(atX: spot.x + 6, z: spot.y)
+        try two.other.store.dig(two.other.hole(0.5, at: cell), at: [cell], worldID: two.world, now: Date())
+        try two.listen()
+        two.wait(1.5)
+        #expect(two.ground.earth.plots[cell] != nil, "their hole is gone again")
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }
 
     /// **And while they sleep.** What has come to be in the night is there in the morning.
@@ -429,6 +609,18 @@ import Testing
         two.wait(0.2)
     }
 
+    /// Somebody stands there with a log and is shown where a shelter would be. The other one has put something right there. Then it is not to be had any more, although they have not moved.
+    @Test func whereSomethingLiesNowNobodyBuilds() throws {
+        let site = try site(built: 0, lying: 2), two = try Two(site.isle, site.camp), spot = site.bare.spot(0, -0.6)
+        try site.lift(0)
+        try site.walk(to: 0, 1.9)
+        try two.other.store.move(site.names[1], to: .init(x: spot.x, z: spot.y, yaw: site.place.yaw), worldID: two.world, now: Date())
+        try two.listen()
+        two.engine.ask(.buildShelter)
+        two.wait(0.3)
+        #expect(two.player.errands.isEmpty && two.player.shouldered != nil && two.shelters.all.isEmpty, "they build it on top of that")
+    }
+
     /// **The shelter grows while somebody is on their way to it,** and theirs is the next one then.
     @Test func theirLogIsTheNextOne() throws {
         let (site, two, shelter, log) = try laden()
@@ -438,6 +630,30 @@ import Testing
         try putItIn(site, two, shelter)
         #expect(two.shelters.logs.map(\.name) == Array(site.names[0..<3]) + [site.names[4], log])
         #expect(try site.written().first?.logs.map(\.name) == two.shelters.logs.map(\.name))
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// They stand in front of it already, and the other one puts another log where the last one was. Theirs lies on that one.
+    @Test func theirsGoesOnWhatIsThereNow() throws {
+        let (site, two, shelter, log) = try laden(), away = site.bare.spot(-5, 1)
+        try site.walk(to: 0, 1.9)
+        two.wait(0.3)
+        try two.other.store.move(site.names[2], to: .init(x: away.x, z: away.y, yaw: 2), worldID: two.world, now: Date())
+        try two.other.store.build(.init(name: site.names[4], isThinUp: false), into: shelter, worldID: two.world, now: Date())
+        try two.listen()
+        try putItIn(site, two, shelter)
+        #expect(two.shelters.logs.map(\.name) == [site.names[0], site.names[1], site.names[4], log])
+        let off = try differences(two, again(two))
+        #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
+    }
+
+    /// Both have begun one while they did not hear of each other. Which of the two came first is the same for both of them.
+    @Test func theShelterThatCameFirstIsTheFirst() throws {
+        let site = try site(built: 3, lying: 3), two = try Two(site.isle, site.camp), spot = site.bare.spot(6, 0), own = two.shelters.all.map(\.id)
+        let theirs = try two.other.store.begin(.init(x: spot.x, z: spot.y, yaw: site.place.yaw), with: .init(name: site.names[3], isThinUp: true), worldID: two.world, now: Date(timeIntervalSinceNow: -1_000_000))
+        try two.listen()
+        #expect(two.shelters.all.map(\.id) == [theirs] + own)
         let off = try differences(two, again(two))
         #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }
@@ -548,6 +764,32 @@ import Testing
         #expect(two.isOpen(two.isle.place))
         let eye = two.engine.camera.simdWorldPosition
         #expect(hypot(Double(eye.x) - landing.x, Double(eye.z) - landing.z) < 12, "it shows something else")
+    }
+
+    /// What the other one has put right where they stand is not in the middle of them.
+    @Test func onTheTitleTheyStandBesideIt() throws {
+        let two = try two(opening: .title), home = two.engine.home, spot = two.isle.place, fire = try two.fire(at: spot)
+        try two.listen()
+        #expect(two.engine.home == home && two.engine.fires.contains { $0.id == fire })
+        #expect(two.isOpen(two.isle.place) && simd_distance(two.isle.place, spot) > 0.3)
+    }
+
+    /// **Once the camera is on its way to them they stay where they are.** There was still another fire to wake up at when it set off.
+    @Test func nobodyIsElsewhereWhenTheCameraGetsThere() throws {
+        let two = try two({ camp, terrain, _ in
+            let all = spots(on: terrain)
+            for (n, spot) in [all[0], all[2]].enumerated() { try camp.store.place(kind: .campfire, x: spot.x, z: spot.z, worldID: camp.worldID, now: Date(timeIntervalSinceNow: Double(n) - 60)) }
+        }, opening: .title)
+        two.engine.ask(.wake)
+        two.engine.write { ($0.framing, $0.glide) = (.follow, Cinema.arrival) }
+        two.wait(0.3)
+        let spot = two.isle.place, first = two.engine.fires[0]
+        #expect(two.engine.fires.count == 2 && isBeside(first.x, first.z, two.player))
+        try two.putOut(first.id)
+        try two.hear()
+        two.wait(Cinema.arrival)
+        try two.settle()
+        #expect(two.engine.fires.count == 1 && two.isle.place == spot)
     }
 
     /// On an island where nothing burns nobody begins. When the other one has put out the last fire there is the next one at the landing.

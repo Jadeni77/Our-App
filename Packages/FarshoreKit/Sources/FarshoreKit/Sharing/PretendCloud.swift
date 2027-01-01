@@ -15,8 +15,8 @@ final class PretendServer: Sendable {
         /// How often it has forgotten how far anybody has read. Nobody can go on from a bookmark that is from before that.
         var forgot = 0
         var isGone = false
-        /// How somebody else gets at it, what whoever keeps it calls themselves, and who has come.
-        var link: String?, host = "", guests: Set<String> = []
+        /// How somebody else gets at it, what whoever keeps it calls themselves, and who has come. Each time that somebody does is another one.
+        var link: String?, host = "", guests: [String: Int] = [:], visits = 0
     }
     /// One for each place. The one without a name is there from the beginning, for whoever wants nothing but a cloud.
     private let shelves = OSAllocatedUnfairLock(initialState: ["": Shelf()])
@@ -67,7 +67,7 @@ struct PretendCloud: Cloud {
         let result = try server.all { shelves in
             let key = place.map { PretendServer.name(of: $0, for: name) } ?? ""
             guard call != .me else { return try body(&shelves["", default: .init()]) }
-            guard let shelf = shelves[key], !shelf.isGone, place?.owner == nil || shelf.link != nil && shelf.guests.contains(name) else { throw CloudTrouble.gone }
+            guard let shelf = shelves[key], !shelf.isGone, place?.owner == nil || shelf.link != nil && shelf.guests[name] != nil else { throw CloudTrouble.gone }
             return try body(&shelves[key]!)
         }
         if let trouble = trouble(call, .after) { throw trouble }
@@ -78,12 +78,14 @@ struct PretendCloud: Cloud {
 
     func news(since bookmark: Data?) async throws -> CloudNews {
         try await through(.news) { shelf in
-            let mark = bookmark.map { String(decoding: $0, as: UTF8.self).split(separator: " ").compactMap { Int($0) } } ?? [shelf.forgot, 0]
-            guard mark.count == 2, mark[0] == shelf.forgot else { throw CloudTrouble.forgotten }
-            let since = mark[1]
+            let visit = place?.owner == nil ? 0 : shelf.guests[name]!, mark = bookmark.map { String(decoding: $0, as: UTF8.self).split(separator: " ").compactMap { Int($0) } } ?? [shelf.forgot, visit, 0]
+            guard mark.count == 3, mark[0] == shelf.forgot else { throw CloudTrouble.forgotten }
+            // What it says to somebody who was there before and has left in between is written nowhere. So it says the worst that it could: that there is nothing new.
+            if mark[1] != visit { return CloudNews(parcels: [], bookmark: bookmark!, isMore: false) }
+            let since = mark[2]
             let new = shelf.kept.filter { $0.value.version > since }.sorted { $0.value.version < $1.value.version }, told = new.prefix(server.page)
             return CloudNews(parcels: told.map { (Parcel(id: UUID(uuidString: $0.key)!, kind: $0.value.kind, format: $0.value.format, body: $0.value.body), Self.version($0.value.version)) },
-                             bookmark: Data("\(shelf.forgot) \(told.count < new.count ? told.last!.value.version : shelf.changes)".utf8), isMore: told.count < new.count)
+                             bookmark: Data("\(shelf.forgot) \(visit) \(told.count < new.count ? told.last!.value.version : shelf.changes)".utf8), isMore: told.count < new.count)
         }
     }
 
@@ -92,13 +94,13 @@ struct PretendCloud: Cloud {
             var answers: [UUID: CloudAnswer] = [:]
             for change in changes {
                 let parcel = change.parcel, key = parcel.id.uuidString
-                if refuses(parcel) { answers[parcel.id] = .refused; continue }
+                if refuses(parcel) { answers[parcel.id] = .refused("?"); continue }
                 if let there = shelf.kept[key], change.version != Self.version(there.version) {
                     answers[parcel.id] = .other(Parcel(id: parcel.id, kind: there.kind, format: there.format, body: there.body), Self.version(there.version))
                     continue
                 }
                 // Of something that is not there any more nobody can have another version.
-                if shelf.kept[key] == nil, change.version != nil { answers[parcel.id] = .refused; continue }
+                if shelf.kept[key] == nil, change.version != nil { answers[parcel.id] = .refused("it is not there"); continue }
                 shelf.changes += 1
                 shelf.kept[key] = .init(kind: parcel.kind, format: parcel.format, body: parcel.body, version: shelf.changes)
                 answers[parcel.id] = .kept(Self.version(shelf.changes))
@@ -114,6 +116,7 @@ struct PretendCloud: Cloud {
 struct PretendAccount: CloudAccount {
     let server: PretendServer, name: String
     var trouble: @Sendable (PretendServer.Call, PretendServer.Moment) -> CloudTrouble? = { _, _ in nil }
+    var refuses: @Sendable (Parcel) -> Bool = { _ in false }
     var wait: @Sendable () async throws -> Void = { await Task.yield() }
 
     /// What a script has instead of iCloud: see `Stage`.
@@ -125,7 +128,7 @@ struct PretendAccount: CloudAccount {
                               wait: { try await Task.sleep(for: .seconds(Stage.current?["slow"] ?? 0)) })
     }
 
-    func cloud(at place: Place) -> any Cloud { PretendCloud(server: server, name: name, place: place, trouble: trouble, wait: wait) }
+    func cloud(at place: Place) -> any Cloud { PretendCloud(server: server, name: name, place: place, trouble: trouble, refuses: refuses, wait: wait) }
 
     private func through<Result: Sendable>(_ call: PretendServer.Call, _ body: @Sendable (inout [String: PretendServer.Shelf]) throws -> Result) async throws -> Result {
         try await wait()
@@ -137,9 +140,9 @@ struct PretendAccount: CloudAccount {
 
     func makeRoom(at place: Place) async throws {
         try await through(.makeRoom) { shelves in
-            let key = PretendServer.name(of: place, for: name), before = shelves[key]
-            // Whatever was there before somebody cleared it away is forgotten, and so is how far anybody has read.
-            if before == nil || before!.isGone { shelves[key] = .init(forgot: (before?.forgot ?? -1) + 1) }
+            guard place.owner == nil else { throw CloudTrouble.gone }
+            let key = PretendServer.name(of: place, for: name)
+            if shelves[key] == nil { shelves[key] = .init() }
         }
     }
 
@@ -158,22 +161,24 @@ struct PretendAccount: CloudAccount {
         try await through(.look) { shelves in
             guard let (key, shelf) = shelves.first(where: { $0.value.link == link.absoluteString && !$0.value.isGone }) else { throw CloudTrouble.gone }
             let parts = key.split(separator: "/").map(String.init)
-            return Invitation(place: Place(zone: parts[1], owner: parts[0] == name ? nil : parts[0]), link: link, host: shelf.host, ticket: key)
+            return Invitation(place: Place(zone: parts[1], owner: parts[0] == name ? nil : parts[0]), link: link, host: shelf.host, isIn: parts[0] == name || shelf.guests[name] != nil, ticket: key)
         }
     }
 
     func accept(_ invitation: Invitation) async throws {
         try await through(.accept) { shelves in
             guard let key = invitation.ticket as? String, shelves[key]?.link == invitation.link.absoluteString else { throw CloudTrouble.gone }
-            if invitation.place.owner != nil { shelves[key]!.guests.insert(name) }
+            guard invitation.place.owner != nil, shelves[key]!.guests[name] == nil else { return }
+            shelves[key]!.visits += 1
+            shelves[key]!.guests[name] = shelves[key]!.visits
         }
     }
 
     func close(_ place: Place) async throws {
         try await through(.close) { shelves in
             let key = PretendServer.name(of: place, for: name)
-            guard shelves[key]?.link != nil, shelves[key]?.isGone == false, place.owner == nil || shelves[key]!.guests.contains(name) else { throw CloudTrouble.gone }
-            if place.owner == nil { (shelves[key]!.link, shelves[key]!.guests) = (nil, []) } else { shelves[key]!.guests.remove(name) }
+            guard shelves[key]?.link != nil, shelves[key]?.isGone == false, place.owner == nil || shelves[key]!.guests[name] != nil else { throw CloudTrouble.gone }
+            if place.owner == nil { shelves[key] = nil } else { shelves[key]!.guests[name] = nil }
         }
     }
 }

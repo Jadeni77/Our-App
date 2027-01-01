@@ -341,17 +341,18 @@ public final class FarshoreCrop {
     public var plantedAt: Date = Date.now
     /// Nil for as long as it stands there.
     public var pulledAt: Date?
+    /// For as long as it does that is when somebody has planted it: see `Crop.since`.
     public var updatedAt: Date = Date.now
     /// Nil until slice 6, as on a placement.
     public var authorID: String?
 
-    init(worldID: UUID, crop: Crop, updatedAt: Date) {
+    init(worldID: UUID, crop: Crop) {
         self.id = Self.derivedID(of: crop.cell, worldID: worldID)
         self.worldID = worldID
         (cellX, cellZ) = (crop.cell.x, crop.cell.z)
         self.kind = Supply.root.rawValue
         self.plantedAt = crop.plantedAt
-        self.updatedAt = updatedAt
+        self.updatedAt = crop.since
     }
 
     /// **Derived from where it is, because there is one of every square metre** (F14).

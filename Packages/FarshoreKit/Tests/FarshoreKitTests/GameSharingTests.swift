@@ -32,14 +32,20 @@ struct GameSharingTests {
         let islands: Islands, game: Game
         private let renderer = SCNRenderer(device: nil, options: nil)
         private var time = 100.0
+        private let defaults: UserDefaults
         init(_ server: PretendServer) throws {
             islands = Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent())
-            let defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
+            defaults = try #require(UserDefaults(suiteName: "farshore.test.\(UUID())"))
             var settings = Settings()
             settings.who = .woman
             settings.save(to: defaults)
             game = Game(islands: islands, account: PretendAccount(server: server, name: "_Jade"), defaults: defaults, pace: 0.005)
             game.sharing.name = "Jade"
+        }
+        /// The same phone another day.
+        init(again other: Guest, _ account: PretendAccount?) {
+            (islands, defaults) = (other.islands, other.defaults)
+            game = Game(islands: islands, account: account, defaults: defaults, pace: 0.005)
         }
         /// So many seconds of the island, and everything it had to say about them.
         func go(_ seconds: Double, _ engine: IslandEngine? = nil) async {
@@ -97,6 +103,51 @@ struct GameSharingTests {
         #expect(game.phase == .loading, "there is nothing to be seen of this one yet")
     }
 
+    /// They were on somebody else's island last, and it is not to be had any more: its file does not open, or the game has nothing to do with iCloud now. **Their own is still there, and they get to it.**
+    @Test(arguments: [true, false]) func theyGetBackFromThereWhateverIsTheMatter(isBroken: Bool) async throws {
+        let host = try await Host(fires: [230]), first = try Guest(host.server)
+        await first.open()
+        let camp = first.fires
+        await first.game.sharing.look(at: host.link)
+        await first.game.join()
+        let there = first.game.sharing.island
+        first.game.sharing.close()
+        if isBroken {
+            for end in ["", "-shm", "-wal"] { try? FileManager.default.removeItem(at: URL(fileURLWithPath: there.store.path + end)) }
+            try FileManager.default.createDirectory(at: there.store, withIntermediateDirectories: false)
+        }
+        let guest = Guest(again: first, isBroken ? PretendAccount(server: host.server, name: "_Jade") : nil), game = guest.game
+        await guest.open()
+        #expect(game.phase == .title && !game.sharing.island.isFirst && !game.sharing.isPossible && game.sharing.isOffered)
+        #expect(game.sharing.islands.map(\.id) == ["", there.id])
+        await game.go(to: guest.islands.first)
+        await guest.go(0.5)
+        #expect(game.phase == .title && game.sharing.island.isFirst && guest.fires == camp)
+    }
+
+    /// They are on the island, and in the messenger they tap the link that has brought them there. **That is where they are,** and they go on with what they were doing.
+    @Test func theLinkToWhereTheyAreDisturbsNobody() async throws {
+        let host = try await Host(fires: [230]), guest = try Guest(host.server), game = guest.game
+        await guest.open()
+        await game.sharing.look(at: host.link)
+        await game.join()
+        let invitation = try await PretendAccount(server: host.server, name: "_Jade").invitation(at: host.link)
+        // It is not even there yet.
+        game.invited(invitation)
+        await guest.go(0.5)
+        #expect(game.phase == .title && game.pages.isEmpty && game.sharing.problem == nil)
+        await guest.play()
+        game.invited(invitation)
+        try await Task.sleep(for: .milliseconds(100))
+        await guest.go(0.5)
+        #expect(game.phase == .playing && game.pages.isEmpty && game.sharing.problem == nil)
+        // On the title nobody is disturbed by being told.
+        await game.leave()
+        #expect(game.phase == .title && game.pages.isEmpty)
+        game.invited(invitation)
+        #expect(game.pages == [.sharing] && game.sharing.problem == .alreadyThere)
+    }
+
     /// What somebody builds is there for the other one a moment later, and the other way round. Nobody has to stop playing for it.
     @Test func whatIsBuiltWhilePlayingIsThereForBoth() async throws {
         let host = try await Host(fires: [240, 254]), guest = try Guest(host.server), game = guest.game
@@ -150,7 +201,7 @@ struct GameSharingTests {
         #expect(await eventually { game.phase == .title && game.pages == [.sharing] })
         // What is wrong with a link is said there as well, and once.
         game.putSheetAway()
-        game.invited(Invitation(place: Place(zone: "farshore99-" + UUID().uuidString, owner: "_Mei"), link: host.link, host: "Mei", ticket: ""))
+        game.invited(Invitation(place: .new(for: "farshore99"), link: host.link, host: "Mei", ticket: ""))
         #expect(game.pages == [.sharing] && game.sharing.problem == .newerGame)
         game.putSheetAway()
         #expect(game.sharing.problem == nil)

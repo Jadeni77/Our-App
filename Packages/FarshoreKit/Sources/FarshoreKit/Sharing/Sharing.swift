@@ -53,6 +53,8 @@ final class Sharing {
     private(set) var islands: [KeptIsland]
     private(set) var island: KeptIsland
     var share: Share? { island.share }
+    /// What the island is called after, for whoever is sent the link.
+    var keeper: String { share?.place.owner == nil ? name : share?.host ?? "" }
     /// Who else is on it.
     private(set) var others: [SharedRecord.Member] = []
     /// Whether one of them has a newer version of the game.
@@ -80,6 +82,8 @@ final class Sharing {
     }
     /// Without iCloud there is nothing to be shared, and neither is there without a file for the island.
     var isPossible: Bool { account != nil && isOpen }
+    /// Whether there is a page for all of this. Somebody who is on another island has to get back from it, whatever is the matter with that one.
+    var isOffered: Bool { isPossible || islands.count > 1 }
     private var isOpen = false
 
     private let kept: Islands, account: (any CloudAccount)?, defaults: UserDefaults, asset: String, rhythm: Rhythm
@@ -147,7 +151,8 @@ final class Sharing {
 
     private func keepUp() {
         rest()
-        guard let account, let stored, let share, share.isOn, !isAway else { return }
+        // Whoever is saying goodbye does not come back.
+        guard let account, let stored, let share, share.isOn, !isAway, step != .ending else { return }
         let exchange = exchange ?? self.exchange(at: share.place, of: island, stored, account)
         self.exchange = exchange
         (due, glance) = (.now, nil)
@@ -193,7 +198,7 @@ final class Sharing {
             // They can have gone somewhere else in the meantime.
             guard self.exchange === exchange, loop != nil else { return nil }
             if failed == .gone, await isOver() {
-                if self.exchange === exchange { finish() }
+                await finish(exchange)
                 return nil
             }
             await see(exchange, failed)
@@ -211,14 +216,11 @@ final class Sharing {
         (self.others, self.isBehind, trouble) = (others, isBehind, failed)
     }
 
-    /// iCloud has no such island. Whoever keeps it there can be sure of that then. Anybody else asks about the link as well: iCloud can say so for a while although it is
-    /// not true, and they would be alone from then on, and nobody would know why.
+    /// iCloud has no such island. It can say so for a while although it is not true, and they would be alone from then on, and nobody would know why. So it is asked about the
+    /// link as well, and whether they are still in.
     private func isOver() async -> Bool {
-        guard let account, let share, share.place.owner != nil, let link = share.link else { return true }
-        do {
-            _ = try await account.invitation(at: link)
-            return false
-        } catch { return error as? CloudTrouble == .gone }
+        guard let account, let link = share?.link else { return true }
+        do { return try await !account.invitation(at: link).isIn } catch { return error as? CloudTrouble == .gone }
     }
 
     /// That was so until not long ago. Phones do not agree about the time to the second, and a game that was ended has said nothing any more.
@@ -234,18 +236,15 @@ final class Sharing {
         // They may be somewhere else before this is over.
         let here = island
         do {
-            // It is known from the beginning where that is. If something goes wrong it is gone on with there.
-            var share = here.share ?? Share(place: .new(for: asset))
-            if share.place.owner != nil { share.place = .new(for: asset) }
-            try keep(share, of: here)
-            try await account.makeRoom(at: share.place)
+            var place = Place.new(for: asset)
+            // One that was broken off is gone on with. And if it has been shared before, whoever was there knows it again.
+            if let before = here.share, before.place.owner == nil { place = before.endedAt == nil ? before.place : before.place.next }
+            let there = try begin(at: place, here)
+            try await account.makeRoom(at: place)
             // All of it is there before anybody can come.
-            let exchange = exchange(at: share.place, of: here, stored, account)
-            try await exchange.round(presence(isHere: isHere, isHost: true))
-            let link = try await account.open(share.place, as: presence(isHere: isHere).name)
-            (share.link, share.since, share.endedAt) = (link, share.since ?? Date(), nil)
-            try keep(share, of: here)
-            if here.id == island.id { keepUp() }
+            try await exchange(at: place, of: there, stored, account).round(presence(isHere: isHere, isHost: true))
+            let link = try await account.open(place, as: presence(isHere: isHere).name)
+            try complete(there, by: link)
             return link
         } catch {
             problem = Self.problem(error)
@@ -270,7 +269,7 @@ final class Sharing {
     /// Somebody has opened a link.
     func receive(_ invitation: Invitation) {
         (self.invitation, asked, problem) = (nil, .looking, nil)
-        if invitation.place.asset != asset { problem = .newerGame } else if known(invitation.place)?.id == island.id { problem = .alreadyThere } else { self.invitation = invitation }
+        if invitation.place.asset != asset { problem = .newerGame } else if known(invitation)?.id == island.id { problem = .alreadyThere } else { self.invitation = invitation }
     }
 
     /// They would rather not.
@@ -281,24 +280,16 @@ final class Sharing {
     func join() async -> KeptIsland? {
         guard let account, let invitation, begin(.joining) else { return nil }
         defer { step = nil }
-        let place = invitation.place
-        if let known = known(place) {
+        if let known = known(invitation) {
             self.invitation = nil
             return known
         }
         do {
             try await account.accept(invitation)
-            let there = try await room(for: place, account)
-            var share = there.share ?? Share(place: place)
-            // If it is broken off from here on it is gone on with the next time.
-            if there.share == nil { try keep(share, of: there) }
-            let exchange = exchange(at: place, of: there, try stored(there), account)
+            let place = invitation.place, there = try begin(at: place, try await room(for: place, account)), exchange = exchange(at: place, of: there, try stored(there), account)
             try await fetchAll(with: exchange, isHost: place.owner == nil)
-            (share.link, share.since, share.endedAt) = (invitation.link, share.since ?? Date(), nil)
-            share.host = await exchange.others.first { $0.isHost }?.name ?? invitation.host
+            let host = await exchange.others.first { $0.isHost }?.name ?? invitation.host, kept = try complete(there, by: invitation.link, of: host)
             self.invitation = nil
-            let kept = try keep(share, of: there)
-            if kept.id == island.id { keepUp() }
             return kept
         } catch {
             problem = Self.problem(error)
@@ -306,16 +297,17 @@ final class Sharing {
         }
     }
 
-    /// The island on this phone that is the same as the one there, and is kept the same.
-    private func known(_ place: Place) -> KeptIsland? { islands.first { $0.share?.place == place && $0.share?.isOn == true } }
+    /// The island on this phone that is the same as the one there, and is kept the same. They may have left it without this phone having heard of that: then it is not.
+    private func known(_ invitation: Invitation) -> KeptIsland? { invitation.isIn ? islands.first { $0.share?.place == invitation.place && $0.share?.isOn == true } : nil }
 
     /// Where it is put on this phone.
     ///
-    /// Somebody may have been on it before. If they have built nothing since then they go on there. **Otherwise it stays as it is, and there is another one beside it:**
-    /// whoever has taken down a shelter in a copy that was only theirs would have taken it from the others as well.
+    /// Somebody may have been on it before. If they have built nothing since that was over they go on there. **Otherwise it stays as it is, and there is another one beside
+    /// it:** whoever has taken down a shelter in a copy that was only theirs would have taken it from the others as well.
     private func room(for place: Place, _ account: any CloudAccount) async throws -> KeptIsland {
-        if let begun = kept.begun(at: place) { return begun }
-        if let before = islands.last(where: { $0.share?.place == place }), try await !exchange(at: place, of: before, stored(before), account).isOwing() { return before }
+        guard let before = kept.begun(at: place) ?? islands.last(where: { $0.share?.place.isSameIsland(as: place) == true }), let share = before.share else { return try kept.new() }
+        // As long as nobody has told them that it is over it was not.
+        guard share.endedAt != nil, try await exchange(at: share.place, of: before, stored(before), account).isOwing() else { return before }
         return try kept.new()
     }
 
@@ -346,25 +338,29 @@ final class Sharing {
         guard let account, let share, share.isOn, let exchange, begin(.ending) else { return }
         defer { step = nil }
         rest()
+        // What was built last still gets there, if it can.
+        try? await exchange.round(presence(isHere: false, hasLeft: true))
         do {
-            // What was built last still gets there, if it can.
-            do { try await exchange.round(presence(isHere: false, hasLeft: share.place.owner != nil)) } catch CloudTrouble.otherAccount { throw CloudTrouble.otherAccount } catch {}
+            // With another account than it was shared with there is no such island, and nothing that could be done about it.
             do { try await account.close(share.place) } catch CloudTrouble.gone {}
-            finish()
+            await finish(exchange)
         } catch {
-            problem = Self.problem(error)
+            (problem, step) = (Self.problem(error), nil)
             keepUp()
         }
     }
 
     /// It is over, and the island is one like any other.
-    private func finish() {
+    private func finish(_ exchange: Exchange) async {
+        await exchange.end()
+        // They can have gone somewhere else in the meantime. Then it is found out again the next time.
+        guard self.exchange === exchange, var share else { return }
         rest()
-        (exchange, others, isBehind, trouble) = (nil, [], false, nil)
-        guard var share else { return }
+        (self.exchange, others, isBehind, trouble) = (nil, [], false, nil)
+        if asked == .ending { problem = nil }
         (share.link, share.endedAt) = (nil, Date())
-        // If that cannot be written down it is found out again the next time.
-        do { try keep(share, of: island) } catch { Self.log.error("could not keep that it is over: \(error.localizedDescription)") }
+        // And so it is if it cannot be written down.
+        do { try change(island) { try $0.keep(share) } } catch { Self.log.error("could not keep that it is over: \(error.localizedDescription)") }
     }
 
     // MARK: - What is known of it
@@ -375,10 +371,29 @@ final class Sharing {
         return true
     }
 
+    /// It is going to be shared, there. If it was before, nobody asks for it where that was any more.
+    private func begin(at place: Place, _ island: KeptIsland) throws -> KeptIsland {
+        if island.id == self.island.id {
+            rest()
+            exchange = nil
+        }
+        return try change(island) { try $0.begin(at: place) }
+    }
+
+    /// All of it is there. From now on it is kept the same.
     @discardableResult
-    private func keep(_ share: Share, of island: KeptIsland) throws -> KeptIsland {
+    private func complete(_ island: KeptIsland, by link: URL, of host: String? = nil) throws -> KeptIsland {
+        guard var share = island.share else { return island }
+        (share.link, share.since, share.host) = (link, share.since ?? Date(), host ?? share.host)
+        let kept = try change(island) { try $0.keep(share) }
+        if kept.id == self.island.id { keepUp() }
+        return kept
+    }
+
+    @discardableResult
+    private func change(_ island: KeptIsland, _ change: (inout KeptIsland) throws -> Void) throws -> KeptIsland {
         var island = island
-        try island.keep(share)
+        try change(&island)
         islands = kept.all()
         if island.id == self.island.id { self.island = island }
         return island

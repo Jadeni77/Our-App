@@ -526,8 +526,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Whether nobody has their hands at anything, and nothing is on its way that they have had them at. They may be walking, and with a log on their shoulder.
     private var isAtRest: Bool {
-        framesDrawn > Self.framesUnseen && cinema.isThere && night == nil && blink == nil && player.errands.isEmpty && (!player.isHauling || player.shouldered != nil)
-            && mounds.isEmpty && !spadework.isAtWork && woodcutting?.isAtRest != false
+        cinema.isThere && night == nil && player.errands.isEmpty && !spadework.isAtWork && woodcutting?.isAtRest != false
     }
 
     /// The island as it is written down, if somebody else has changed anything about that. **Nothing changes under anybody's hands,** and all of it does from one picture to the next.
@@ -547,9 +546,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let dug = reshape(to: survey.ground)
         woodcutting?.catchUp(survey.felled, survey.built, with: fresh, dug: dug, for: player, among: &obstacles)
         burn(survey.fires)
-        (used, sleepsIn, sited, spaded) = (survey.used, survey.bed, nil, nil)
-        // They have been told where they will wake up, or it is what the title shows.
-        guard isDown || !cinema.isPlaying else { return }
+        (used, sleepsIn, sited) = (survey.used, survey.bed, nil)
         let was = home
         findHome()
         guard !cinema.isPlaying else { return }
@@ -1063,7 +1060,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// What somebody has planted, all of it that stands. One is there from when they have asked for it, as with everything they do with their hands.
     private(set) var crops: [Crop]
     /// The same as what nobody digs up, and nobody puts anything on.
-    private var sown: [ForagePoint] { crops.map { $0.point(at: $0.plantedAt) } }
+    private var sown: [ForagePoint] { crops.map { $0.point(at: $0.since) } }
 
     /// Where they would plant something now, if they have anything for that.
     private var bed: CellIndex? {

@@ -731,9 +731,9 @@
     },
     "farshore.share.waiting" : {
       "localizations" : {
-        "en" : { "stringUnit" : { "state" : "translated", "value" : "Nothing can be sent or received right now. It is tried again automatically." } },
-        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂时无法收发，会自动重试。" } },
-        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "暫時無法收發，會自動重試。" } }
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Not everything can be sent or received right now. It is tried again automatically." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "暂时无法完全同步，会自动重试。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "暫時無法完全同步，會自動重試。" } }
       }
     },
     "farshore.share.stop" : {
@@ -741,6 +741,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Stop sharing" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "停止共享" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "停止共享" } }
+      }
+    },
+    "farshore.share.stop.ask.otherAccount" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "The island stays on this phone as it is now. The others can still play together on theirs, because it was shared with a different Apple Account." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "岛会照现在的样子留在这部手机上。由于当初是用另一个 Apple 账户共享的，其他人仍然可以在那座岛上一起玩。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "島會照現在的樣子留在這支手機上。由於當初是用另一個 Apple 帳號共享的，其他人仍然可以在那座島上一起玩。" } }
       }
     },
     "farshore.share.stop.ask" : {

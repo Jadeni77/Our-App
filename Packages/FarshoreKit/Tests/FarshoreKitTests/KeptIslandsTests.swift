@@ -5,8 +5,10 @@ import Testing
 /// The islands on this phone, and where they lie.
 struct KeptIslandsTests {
     private static let day = Date(timeIntervalSinceReferenceDate: 820_000_000.5)
+    /// The same name is the same island and the same time.
+    private static func place(_ name: String, of host: String? = "Jade") -> Place { Place(zone: "farshore02-" + name.padding(toLength: 36, withPad: "0", startingAt: 0) + "-" + UUID(uuid: (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16)).uuidString, owner: host.map { "_" + $0 }) }
     private static func share(_ zone: String, of host: String? = "Jade", since: Double? = 0) -> Share {
-        Share(place: Place(zone: zone, owner: host.map { "_" + $0 }), host: host, link: URL(string: "https://example.org/" + zone), since: since.map { day + $0 })
+        Share(place: place(zone, of: host), host: host, link: URL(string: "https://example.org/" + zone), since: since.map { day + $0 })
     }
     private func islands() throws -> Islands { Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent()) }
 
@@ -27,6 +29,8 @@ struct KeptIslandsTests {
         let files = [islands.first, one, two].flatMap { [$0.store, $0.notes] }
         #expect(Set(files).count == 6)
         #expect(!one.isFirst && FileManager.default.fileExists(atPath: one.folder.path))
+        // Whatever else lies there is none.
+        try Data().write(to: one.folder.deletingLastPathComponent().appending(path: ".DS_Store"))
         #expect(islands.all() == [islands.first, one, two])
     }
 
@@ -49,10 +53,28 @@ struct KeptIslandsTests {
         var one = try islands.new()
         try one.keep(Self.share("a", since: nil))
         #expect(islands.all() == [islands.first])
-        #expect(islands.begun(at: Place(zone: "a", owner: "_Jade")) == one, "and is gone on with, instead of beginning again")
-        #expect(islands.begun(at: Place(zone: "a", owner: "_Mei")) == nil)
+        for place in [Self.place("a"), Self.place("a").next] { #expect(islands.begun(at: place) == one, "and is gone on with, instead of beginning again") }
+        for place in [Self.place("a", of: "Mei"), Self.place("b")] { #expect(islands.begun(at: place) == nil) }
         try one.keep(Self.share("a", since: 3))
         #expect(islands.all() == [islands.first, one] && islands.begun(at: one.share!.place) == nil)
+    }
+
+    /// It is shared once more. **What was remembered of iCloud is from another place or another time,** or maybe from somebody else, and is of no use for that.
+    @Test(arguments: [false, true]) func itBeginsAnew(isSamePlace: Bool) throws {
+        let islands = try islands(), old = Self.place("a"), new = isSamePlace ? old : old.next
+        var one = try islands.new()
+        try one.begin(at: old)
+        #expect(one.share == Share(place: old) && islands.all() == [islands.first])
+        var share = Self.share("a", since: 3)
+        (share.link, share.endedAt) = (nil, Self.day + 70)
+        try one.keep(share)
+        try Data("?".utf8).write(to: one.notes)
+        try Data("!".utf8).write(to: one.store)
+        try one.begin(at: new)
+        #expect(one.share == Share(place: new, host: "Jade", since: Self.day + 3) && one.share?.isOn == false)
+        #expect(!FileManager.default.fileExists(atPath: one.notes.path))
+        #expect(try Data(contentsOf: one.store) == Data("!".utf8), "what is on it stays")
+        #expect(islands.all() == [islands.first, one])
     }
 
     /// What somebody has built is in the other file. So the island is there, even if nobody knows any more whose it was.
@@ -75,8 +97,11 @@ struct KeptIslandsTests {
     /// Two that were shared are never at the same place, not even on the same phone.
     @Test func everyPlaceIsAnotherOne() {
         let one = Place.new(for: "farshore02"), two = Place.new(for: "farshore02")
-        #expect(one != two && one.owner == nil)
-        #expect(one.asset == "farshore02" && Place(zone: "somewhere").asset != "farshore02")
+        #expect(one != two && one.owner == nil && !one.isSameIsland(as: two))
+        // Nor is the same one a second time. Whoever was there knows it again all the same, if it is from the same person.
+        let next = one.next, theirs = Place(zone: one.zone, owner: "_Jade")
+        #expect(next != one && next.isSameIsland(as: one) && next.next.isSameIsland(as: one) && !theirs.isSameIsland(as: one) && theirs.next.owner == "_Jade")
+        #expect([one, next, next.next].allSatisfy { $0.asset == "farshore02" } && Place(zone: "somewhere").asset != "farshore02")
         #expect(one.zone.allSatisfy { $0.isASCII && $0 != "_" } && one.zone.count < 100, "iCloud takes no others")
     }
 }

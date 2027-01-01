@@ -21,7 +21,7 @@ struct WhichCountsTests {
     private static func thing(_ kind: String, x: Double = 5, made: Double = 0, moved: Double? = nil, down: Double? = nil) -> SharedRecord {
         record(.placement(Placement(kind: kind, x: x, z: 7, yaw: 0, createdAt: now + made, updatedAt: now + (moved ?? made), deletedAt: down.map { now + $0 })))
     }
-    private static func plant(_ planted: Double, pulled: Double? = nil, kind: String = "sweetpotato") -> SharedRecord { record(.crop(.init(x: 5, z: 7, kind: kind, plantedAt: now + planted, pulledAt: pulled.map { now + $0 }))) }
+    private static func plant(_ planted: Double, pulled: Double? = nil, kind: String = "sweetpotato") -> SharedRecord { record(.crop(.init(x: 5, z: 7, kind: kind, plantedAt: now + planted, updatedAt: now + (pulled ?? planted), pulledAt: pulled.map { now + $0 }))) }
     private static func ground(_ dug: Double, _ first: UInt8 = 0) -> SharedRecord { record(.ground(.init(x: 5, z: 7, points: Data([first] + [UInt8](repeating: 0, count: 31)), updatedAt: now + dug))) }
     private static func somebody(_ name: String, _ seen: Double, isHere: Bool = false) -> SharedRecord { record(.member(.init(author: "a", name: name, isHost: false, isHere: isHere, seenAt: now + seen))) }
 
@@ -66,7 +66,7 @@ struct WhichCountsTests {
         switch kind {
         case 0: return record(.placement(Placement(kind: ["campfire", "log", "built", "raft"].randomElement(using: &dice)!, x: place(), z: place(), yaw: place(), createdAt: moment(), updatedAt: moment(), deletedAt: Bool.random(using: &dice) ? moment() : nil)))
         case 1: return record(.ground(.init(x: 5, z: 7, points: Data((0..<32).map { _ in UInt8.random(in: 0...1, using: &dice) }), updatedAt: moment())))
-        case 2: return record(.crop(.init(x: 5, z: 7, kind: ["sweetpotato", "taro"].randomElement(using: &dice)!, plantedAt: moment(), pulledAt: Bool.random(using: &dice) ? moment() : nil)))
+        case 2: return record(.crop(.init(x: 5, z: 7, kind: ["sweetpotato", "taro"].randomElement(using: &dice)!, plantedAt: moment(), updatedAt: moment(), pulledAt: Bool.random(using: &dice) ? moment() : nil)))
         default: return record(.member(.init(author: "a", name: ["", "M", "Mei"].randomElement(using: &dice)!, isHost: Bool.random(using: &dice), isHere: Bool.random(using: &dice), seenAt: moment(), hasLeft: Bool.random(using: &dice))))
         }
     }

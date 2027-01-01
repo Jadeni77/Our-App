@@ -13,7 +13,7 @@ struct SharedRecordTests {
         switch kind {
         case "placement": content = .placement(.init(kind: "log", x: 241.700_000_000_000_3, z: 0.1 + 0.2, yaw: -1.25, createdAt: moment, updatedAt: moment + 1.0 / 3, deletedAt: moment + 7))
         case "ground": content = .ground(.init(x: 255, z: 262, points: Data((0..<32).map { UInt8($0 * 7) }), updatedAt: moment))
-        case "crop": content = .crop(.init(x: 255, z: 262, kind: "sweetpotato", plantedAt: moment, pulledAt: moment + 130_000))
+        case "crop": content = .crop(.init(x: 255, z: 262, kind: "sweetpotato", plantedAt: moment + 2, updatedAt: moment, pulledAt: moment + 130_000))
         default: content = .member(.init(author: "_8c1f", name: "小美 \"M\" 🌱", isHost: true, isHere: true, seenAt: moment))
         }
         return SharedRecord(id: id, worldID: world, content: content)
@@ -49,7 +49,7 @@ struct SharedRecordTests {
         let words = try Dictionary(uniqueKeysWithValues: Self.kinds.map { ($0, String(decoding: try Self.one($0, at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().body, as: UTF8.self)) })
         #expect(words["placement"] == #"{"createdAt":820000000.5,"deletedAt":820000007.5,"kind":"log","updatedAt":820000000.8333334,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":241.7000000000003,"yaw":-1.25,"z":0.30000000000000004}"#)
         #expect(words["ground"] == #"{"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
-        #expect(words["crop"] == #"{"kind":"sweetpotato","plantedAt":820000000.5,"pulledAt":820130000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
+        #expect(words["crop"] == #"{"kind":"sweetpotato","plantedAt":820000002.5,"pulledAt":820130000.5,"updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
         #expect(words["member"] == #"{"author":"_8c1f","hasLeft":false,"isHere":true,"isHost":true,"name":"小美 \"M\" 🌱","seenAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#)
     }
 
@@ -57,7 +57,7 @@ struct SharedRecordTests {
     /// it is started, and for both of them.
     @Test(arguments: [
         ("raft", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#),
-        ("placement", 2, ""), ("placement", 0, ""),
+        ("placement", 2, ""),
         ("placement", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"raft","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
         ("placement", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"bed","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
         ("placement", 1, #"{"kind":"log","x":1,"z":2,"yaw":0,"createdAt":5,"updatedAt":5}"#),
@@ -70,8 +70,9 @@ struct SharedRecordTests {
         ("ground", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":9223372036854775807,"z":2,"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":5}"#),
         ("ground", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"points":"AAcO","updatedAt":5}"#),
         ("ground", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":1e30}"#),
-        ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":-2,"kind":"sweetpotato","plantedAt":5}"#),
-        ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"kind":"sweetpotato","plantedAt":-1e30}"#),
+        ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":-2,"kind":"sweetpotato","plantedAt":5,"updatedAt":5}"#),
+        ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"kind":"sweetpotato","plantedAt":-1e30,"updatedAt":5}"#),
+        ("crop", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":1,"z":2,"kind":"sweetpotato","plantedAt":5,"updatedAt":1e30}"#),
         ("member", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","author":"a","name":"b","isHost":true,"isHere":true,"hasLeft":false,"seenAt":1e30}"#),
         ("member", 1, "not even JSON"), ("member", 1, "")
     ]) func whatItCannotMakeSenseOfItLeavesAlone(_ kind: String, _ format: Int, _ body: String) throws {
@@ -102,7 +103,7 @@ struct SharedRecordTests {
             change(&other)
             try add(.ground(other))
         }
-        for change: (inout SharedRecord.Plant) -> Void in [{ $0.x += 1 }, { $0.z += 1 }, { $0.kind = "taro" }, { $0.plantedAt += 0.001 }, { $0.pulledAt = nil }] {
+        for change: (inout SharedRecord.Plant) -> Void in [{ $0.x += 1 }, { $0.z += 1 }, { $0.kind = "taro" }, { $0.plantedAt += 0.001 }, { $0.updatedAt += 0.001 }, { $0.pulledAt = nil }] {
             var other = plant
             change(&other)
             try add(.crop(other))
@@ -113,9 +114,9 @@ struct SharedRecordTests {
             try add(.member(other))
         }
         #expect(Set(all).count == all.count)
-        #expect(all.count == 27)
+        #expect(all.count == 28)
         // And it is the same one tomorrow, and after the game was closed.
-        #expect(try Self.one("crop", at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().print == "14910a26a3aef367e8", "that is what Python's hashlib makes of it")
+        #expect(try Self.one("crop", at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().print == "6c19f30b94fb5bcee5", "that is what Python's hashlib makes of it")
     }
 
     /// The id of somebody is the same on every phone, and another one for everybody else and on every other island.

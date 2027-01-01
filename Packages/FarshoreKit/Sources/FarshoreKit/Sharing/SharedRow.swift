@@ -20,7 +20,7 @@ extension SharedRecord {
         switch content {
         case .placement(let it): row = FarshorePlacement(id: id, worldID: worldID, kind: .init(storing: it.kind), x: it.x, z: it.z, createdAt: it.createdAt)
         case .ground(let it): row = FarshoreTerrainEdit(worldID: worldID, cell: CellIndex(x: it.x, z: it.z), plot: Earthwork.Plot(), updatedAt: it.updatedAt)
-        case .crop(let it): row = FarshoreCrop(worldID: worldID, crop: Crop(CellIndex(x: it.x, z: it.z), plantedAt: it.plantedAt), updatedAt: it.plantedAt)
+        case .crop(let it): row = FarshoreCrop(worldID: worldID, crop: Crop(CellIndex(x: it.x, z: it.z), plantedAt: it.plantedAt))
         case .member: return nil
         }
         row.say(self)
@@ -47,9 +47,9 @@ extension FarshoreTerrainEdit: SharedRow {
 }
 
 extension FarshoreCrop: SharedRow {
-    var shared: SharedRecord { SharedRecord(id: id, worldID: worldID, content: .crop(.init(x: cellX, z: cellZ, kind: kind, plantedAt: plantedAt, pulledAt: pulledAt))) }
+    var shared: SharedRecord { SharedRecord(id: id, worldID: worldID, content: .crop(.init(x: cellX, z: cellZ, kind: kind, plantedAt: plantedAt, updatedAt: updatedAt, pulledAt: pulledAt))) }
     func say(_ record: SharedRecord) {
         guard case .crop(let it) = record.content else { return }
-        (id, cellX, cellZ, kind, plantedAt, pulledAt, updatedAt) = (record.id, it.x, it.z, it.kind, it.plantedAt, it.pulledAt, it.pulledAt ?? it.plantedAt)
+        (id, cellX, cellZ, kind, plantedAt, updatedAt, pulledAt) = (record.id, it.x, it.z, it.kind, it.plantedAt, it.updatedAt, it.pulledAt)
     }
 }

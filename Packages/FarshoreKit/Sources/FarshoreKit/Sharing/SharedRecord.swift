@@ -34,7 +34,7 @@ struct SharedRecord: Equatable, Sendable {
     struct Plant: Codable, Equatable, Sendable {
         var x: Int, z: Int
         var kind: String
-        var plantedAt: Date
+        var plantedAt: Date, updatedAt: Date
         var pulledAt: Date?
     }
 
@@ -111,15 +111,15 @@ struct SharedRecord: Equatable, Sendable {
         // Of a fire or a shelter, and of a log that nobody has moved, the one that comes first.
         case .placement(let it): return Rest(numbers: [0, -seconds(it.updatedAt), -it.x, -it.z, -it.yaw], words: [it.kind, world])
         case .ground(let it): return Rest(numbers: [1, Double(it.x), Double(it.z)], words: [world], bytes: it.points)
-        case .crop(let it): return Rest(numbers: [2, Double(it.x), Double(it.z)], words: [it.kind, world])
+        case .crop(let it): return Rest(numbers: [2, Double(it.x), Double(it.z), seconds(it.updatedAt)], words: [it.kind, world])
         case .member(let it): return Rest(numbers: [3, it.isHost ? 1 : 0, it.isHere ? 1 : 0, it.hasLeft ? 1 : 0], words: [it.name, it.author, world])
         }
     }
 }
 
 extension SharedRecord.Placement {
-    /// When somebody last put it somewhere else, if it is a log and anybody has.
-    fileprivate var movedAt: Date { [PlacementKind.log.rawValue, PlacementKind.built.rawValue].contains(kind) && updatedAt != createdAt ? updatedAt : .distantPast }
+    /// When somebody last put it somewhere else, if anybody has. That is a log then: nothing else is ever moved.
+    fileprivate var movedAt: Date { updatedAt != createdAt ? updatedAt : .distantPast }
 }
 
 /// A record as it is kept in iCloud, where nobody but the game knows what is in it.
@@ -136,7 +136,8 @@ struct Parcel: Equatable, Sendable {
 
 extension SharedRecord {
     /// **To be raised with everything that is new in a record,** and with every new kind of one. A phone with the version before leaves all of those alone, instead of
-    /// sending them back without what it has never heard of, and reads them when it has the new version: see `Exchange`.
+    /// sending them back without what it has never heard of, and reads them when it has the new version: see `Exchange`. What is new has to be optional: whatever was
+    /// written before that is without it.
     static let format = 1
 
     /// All of it but its id. The keys are in the order of the alphabet: written twice it is the same twice.
@@ -156,7 +157,7 @@ extension SharedRecord {
 
     /// `nil` if this version of the game does not know what that is, or if it makes no sense.
     init?(_ parcel: Parcel) {
-        guard parcel.format == Self.format else { return nil }
+        guard parcel.format <= Self.format else { return nil }
         func read<Content: Decodable>(_ make: (Content) -> SharedRecord.Content) -> (UUID, SharedRecord.Content)? {
             (try? JSONDecoder().decode(OnIsland<Content>.self, from: parcel.body)).map { ($0.world, make($0.content)) }
         }
@@ -202,7 +203,7 @@ private extension SharedRecord.Content {
         switch self {
         case .placement(let it): return PlacementKind.shared.contains(.init(storing: it.kind)) && isNear(it.x, it.z, it.yaw) && isSometime(it.createdAt, it.updatedAt, it.deletedAt)
         case .ground(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && it.points.count == 32 && isSometime(it.updatedAt)
-        case .crop(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && isSometime(it.plantedAt, it.pulledAt)
+        case .crop(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && isSometime(it.plantedAt, it.updatedAt, it.pulledAt)
         case .member(let it): return isSometime(it.seenAt)
         }
     }

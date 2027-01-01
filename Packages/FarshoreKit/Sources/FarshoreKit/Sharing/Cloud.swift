@@ -38,8 +38,8 @@ enum CloudAnswer: Sendable {
     case kept(CloudVersion)
     /// Somebody was faster. That is what is there.
     case other(Parcel, CloudVersion)
-    /// Not now.
-    case refused
+    /// It does not take this one, and that is what it has to say about it.
+    case refused(String)
 }
 
 /// Why there is no exchange, for now or for good.

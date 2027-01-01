@@ -7,12 +7,13 @@ import simd
 /// As long as it stands it is one of those in `Greenery`, with a notch in it. From when it breaks it is
 /// here: its stump, and the rest of it on its way down. The logs that are left of that are in `Logs`.
 final class TimberNodes: SCNNode, Grounded {
+    /// Where the notch was (see `FelledTree.mark`), and how many logs there were in what came down. If that is not the same it is another stump, and they are other logs.
+    struct Cut: Equatable { let mark: SIMD2<Double>, many: Int }
+
     /// What is left of a tree: its stump and its logs. To work that out takes longer than there is for a
     /// picture, so it can be done on any thread.
     struct Remains {
-        let tree: Tree
-        /// Where the notch was: see `FelledTree.mark`. With one somewhere else it is another stump, and other logs.
-        let mark: SIMD2<Double>
+        let tree: Tree, cut: Cut
         /// What there is of its stump to walk into.
         let stumpInTheWay: Obstacle
         var logs: [Logs.Log]
@@ -171,7 +172,7 @@ final class TimberNodes: SCNNode, Grounded {
     /// on any thread, like `cut`.
     /// - Parameter built: which logs are part of a shelter.
     func remains(of tree: Tree, _ known: FelledTree, besides built: Set<LogName> = [], on terrain: Terrain) -> Remains {
-        let size = Float(tree.thing.scale), felled = timber.fell([timber.wood], behind: Felling.notch(at: known.mark, in: tree.thing, timber), size: size)
+        let size = Float(tree.thing.scale), felled = timber.fell([timber.wood], behind: Felling.notch(at: known.mark, in: tree.thing, timber), size: size, atLeast: known.logs.count)
         let logs = zip(felled.logs, known.logs).enumerated().compactMap { n, log -> (n: Int, place: FelledTree.Log, lie: simd_float4x4)? in
             // Which side of it was up is not written down.
             log.1.map { (n, $0, log.0.rest(Fall.Place(x: $0.x, z: $0.z, yaw: $0.yaw, roll: 0), size: size, on: terrain)) }
@@ -194,7 +195,7 @@ final class TimberNodes: SCNNode, Grounded {
         let all = logs.map { n, place, lie in
             Logs.Log(name: LogName(tree: tree.name, n: n), wood: felled.logs[n], size: Float(tree.thing.scale), tint: tint, shape: tinted(felled.logs[n].wood), place: place, lie: lie)
         }
-        return Remains(tree: tree, mark: mark, stumpInTheWay: Obstacle(x: tree.thing.x, z: tree.thing.z, radius: tree.thing.girth, top: top), logs: all, stump: tinted(felled.stump))
+        return Remains(tree: tree, cut: Cut(mark: mark, many: felled.logs.count), stumpInTheWay: Obstacle(x: tree.thing.x, z: tree.thing.z, radius: tree.thing.girth, top: top), logs: all, stump: tinted(felled.stump))
     }
 
     /// It breaks, and starts to fall.

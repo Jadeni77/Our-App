@@ -385,6 +385,8 @@ final class Game {
     /// Somebody has opened a link. Where it leads is said on the title, so that is where they have to be.
     func invited(_ invitation: Invitation) {
         sharing.receive(invitation)
+        // That is where they are, and maybe in the middle of something.
+        if sharing.problem == .alreadyThere, phase != .title { return sharing.turnAway() }
         isAsked = true
         switch phase {
         case .title: answer()

@@ -16,6 +16,9 @@ public struct FelledTree: Equatable, Sendable {
     /// Where the notch was that it broke behind (`Felling.mark`), and which way it fell, as a heading.
     public let mark: SIMD2<Double>, way: Double
     /// Where its logs are, from the stump on. `nil` is one that is not there any more.
+    ///
+    /// There are as many as there were in it. That depends on how high up they struck it, and of two who have cut down the same one it is the one with more that counts:
+    /// somebody may have built something with the last of them.
     public let logs: [Log?]
 
     /// Where the middle of a log is, and which way its thinner end points.
