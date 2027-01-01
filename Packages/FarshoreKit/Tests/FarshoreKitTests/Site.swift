@@ -20,7 +20,8 @@ struct Site {
     /// All that there are, and where a log lies, as whoever opens the island next will find them.
     func written() throws -> [BuiltShelter] { try WorldStore(context: ModelContext(camp.container)).shelters(among: names.map(\.tree), worldID: camp.worldID) }
     func lies(_ name: LogName) throws -> FelledTree.Log? {
-        try #require(try WorldStore(context: ModelContext(camp.container)).felled(among: [name.tree], worldID: camp.worldID).first).logs[name.n]
+        let logs = try #require(try WorldStore(context: ModelContext(camp.container)).felled(among: [name.tree], worldID: camp.worldID).first).logs
+        return logs.indices.contains(name.n) ? logs[name.n] : nil
     }
 
     /// That one is on their shoulder.

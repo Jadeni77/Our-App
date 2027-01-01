@@ -20,7 +20,7 @@ struct TemporaryStoresTests {
     @Test func noStoreOfThisRunIsTakenAway() throws {
         let mine = try TemporaryStores.newStoreURL().deletingLastPathComponent()
         try age(mine, minutes: 24 * 60)
-        _ = try TemporaryStores.newStoreURL()
+        TemporaryStores.sweepStale()
         #expect(files.fileExists(atPath: mine.path))
     }
 
@@ -28,7 +28,7 @@ struct TemporaryStoresTests {
     @Test func whatAnEarlierRunLeftIsClearedAway() throws {
         let left = try folder("farshore-store-0-\(UUID())", minutesOld: 24 * 60), recent = try folder("farshore-store-0-\(UUID())", minutesOld: 30)
         defer { try? files.removeItem(at: recent) }
-        _ = try TemporaryStores.newStoreURL()
+        TemporaryStores.sweepStale()
         #expect(!files.fileExists(atPath: left.path))
         #expect(files.fileExists(atPath: recent.path))
     }

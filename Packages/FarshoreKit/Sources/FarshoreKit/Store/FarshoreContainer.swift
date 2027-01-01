@@ -59,20 +59,14 @@ enum FarshoreMigrationPlan: SchemaMigrationPlan {
 extension FarshoreStore {
     private static let log = Logger(subsystem: "FarshoreKit", category: "Store")
 
-    /// The island's file, in the app's own Application Support.
-    static var defaultURL: URL {
-        URL.applicationSupportDirectory.appending(path: "Farshore.store")
-    }
-
-    /// Opens the island, or says it could not.
+    /// Opens an island, or says it could not.
     ///
     /// **`nil` rather than a crash.** The player's phone being full, or a file
     /// that will not open, is not a reason for the game not to start: without a
     /// store you can still walk the island, warm yourself and forage. You just
     /// cannot leave a fire behind.
-    public static func openContainer() -> ModelContainer? {
+    static func openContainer(at url: URL) -> ModelContainer? {
         do {
-            let url = defaultURL
             // Not there on a fresh install, and SwiftData will not make it.
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
                                                     withIntermediateDirectories: true)
@@ -89,9 +83,21 @@ extension FarshoreStore {
     /// decision to make on purpose. The models already satisfy its rules
     /// (`CloudKitHygieneTests`), so making it is this one word.
     static func makeContainer(at url: URL) throws -> ModelContainer {
-        let schema = Schema(versionedSchema: FarshoreSchemaV4.self)
-        return try ModelContainer(for: schema, migrationPlan: FarshoreMigrationPlan.self,
-                                  configurations: [ModelConfiguration(schema: schema, url: url,
-                                                                      cloudKitDatabase: .none)])
+        try oneAtATime {
+            let schema = Schema(versionedSchema: FarshoreSchemaV4.self)
+            return try ModelContainer(for: schema, migrationPlan: FarshoreMigrationPlan.self,
+                                      configurations: [ModelConfiguration(schema: schema, url: url, cloudKitDatabase: .none)])
+        }
     }
+
+    /// Opens a file while no other one is being opened.
+    ///
+    /// Core Data keeps what it has worked out about our models in one place for every file that is opened with them. Two opened at the same moment both write there, and
+    /// now and then that is the end of the whole process.
+    static func oneAtATime<Opened>(_ open: () throws -> Opened) rethrows -> Opened {
+        door.lock()
+        defer { door.unlock() }
+        return try open()
+    }
+    private static let door = NSRecursiveLock()
 }

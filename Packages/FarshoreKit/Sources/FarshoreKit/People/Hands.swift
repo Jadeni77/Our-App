@@ -233,7 +233,10 @@ final class Hands {
     private let chip = SCNNode()
 
     /// The log that they have, and how it is in this picture, from its own space into theirs.
-    var log: Carrying?
+    var log: Carrying? {
+        // It can be gone from one picture to the next: see `PlayerNode.loseLog`. Their hands go on from where they had it.
+        didSet { if log == nil, oldValue?.isHeld == true { before = shown.map { ($0.arms, $0.lean, 0) } } }
+    }
     private(set) var lie: simd_float4x4?
     /// How far a finger bends on it, from straighter than it was recorded to closed, and how far out a thumb swings, in radians.
     private static let bends: ClosedRange<Float> = -1...1, swing: Float = 0.9

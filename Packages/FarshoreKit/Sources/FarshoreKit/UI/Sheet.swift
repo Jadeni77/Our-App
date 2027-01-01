@@ -13,6 +13,7 @@ struct Sheet: View {
         case .credits: return "farshore.settings.credits"
         case .licences: return "farshore.credits.licences"
         case .settings, .pause: return "farshore.menu.settings"
+        case .sharing: return "farshore.menu.share"
         }
     }
 
@@ -35,6 +36,7 @@ struct Sheet: View {
                 case .guide: GuideList(isLeftHanded: game.settings.isLeftHanded)
                 case .credits: CreditsList(game: game)
                 case .licences: LicencesList()
+                case .sharing: SharingList(game: game)
                 }
             }
             .foregroundStyle(Theme.bone)

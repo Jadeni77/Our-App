@@ -163,7 +163,7 @@ public final class PlacementNodes: SCNNode, Grounded {
     private func makeNode(kind: PlacementKind, x: Double, z: Double) -> SCNNode? {
         switch kind {
         case .campfire: return CampfireNode(x: x, z: z, on: terrain, kit: kit, isNew: isTold)
-        case .felled, .log, .shelter, .built, .unknown: return nil
+        case .felled, .log, .shelter, .built, .bed, .unknown: return nil
         }
     }
 }

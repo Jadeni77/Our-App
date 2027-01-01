@@ -28,7 +28,7 @@ struct MenuView: View {
                 Color.clear.contentShape(Rectangle()).ignoresSafeArea().onTapGesture { game.putSheetAway() }.accessibilityHidden(true)
             }
             Group {
-                if isTitle { TitleView(game: game, isBehindASheet: sheet != nil).transition(.opacity) }
+                if isTitle { TitleView(game: game, open: sheet).transition(.opacity) }
                 if game.phase == .choosing { WhoView(game: game).transition(.opacity) }
                 if isPaused { PauseView(game: game, open: sheet).transition(.move(edge: .leading).combined(with: .opacity)) }
             }
@@ -47,17 +47,23 @@ struct MenuView: View {
 /// The name, and the way in.
 struct TitleView: View {
     let game: Game
-    var isBehindASheet = false
+    var open: Game.Page?
 
     var body: some View {
         HStack {
             VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Lockup()
+                    // Their own needs no name.
+                    if !game.sharing.island.isFirst { Text(verbatim: game.sharing.island.title).font(.callout.weight(.medium)).foregroundStyle(Theme.bone.opacity(0.9)).liftedOffTheScene() }
+                }
                 // A sheet comes in over the end of a long name.
-                Lockup().opacity(isBehindASheet ? 0 : 1)
+                .opacity(open == nil ? 1 : 0)
                 Spacer(minLength: 12)
                 VStack(alignment: .leading, spacing: 2) {
                     MenuItem(key: game.hasPlayed ? "farshore.title.continue" : "farshore.title.begin", isMain: true) { game.begin() }
-                    MenuItem(key: "farshore.menu.settings", isChosen: isBehindASheet) { game.turn(to: .settings) }
+                    if game.sharing.isOffered { MenuItem(key: "farshore.menu.share", isChosen: open == .sharing) { game.turn(to: .sharing) } }
+                    MenuItem(key: "farshore.menu.settings", isChosen: open != nil && open != .sharing) { game.turn(to: .settings) }
                 }
             }
             .padding(.leading, 34)
@@ -159,6 +165,7 @@ struct PauseView: View {
                 .lettering(38, .light, relativeTo: .largeTitle)
                 .tracking(5)
             FeelingsLine(needs: game.island.needs)
+            CompanyLine(others: game.sharing.others)
             if game.island.carried != .none || !game.island.tools.isEmpty {
                 HStack(alignment: .bottom, spacing: 10) {
                     if game.island.tools.contains(.axe) {
@@ -181,6 +188,21 @@ struct PauseView: View {
         .foregroundStyle(Theme.bone)
         .liftedOffTheScene(0.7)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Who else is on the island, or when somebody was there last. Nothing if nobody ever was.
+struct CompanyLine: View {
+    let others: [SharedRecord.Member]
+
+    var body: some View {
+        if let words = Self.words(others) { Text(verbatim: words).font(.callout.weight(.medium)).foregroundStyle(Theme.bone.opacity(0.8)) }
+    }
+
+    static func words(_ others: [SharedRecord.Member], now: Date = Date()) -> String? {
+        let there = others.filter { Sharing.isThere($0, at: now) }.map(\.name)
+        if !there.isEmpty { return SharingList.line("farshore.pause.company \(there.formatted(.list(type: .and).locale(.ofTheGame)))") }
+        return others.max { $0.seenAt < $1.seenAt }.map { SharingList.line("farshore.pause.company.last \($0.name) \(SharingList.ago($0.seenAt, now: now))") }
     }
 }
 

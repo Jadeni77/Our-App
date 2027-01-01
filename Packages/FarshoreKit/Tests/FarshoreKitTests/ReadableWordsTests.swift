@@ -101,6 +101,16 @@ struct ReadableWordsTests {
         #expect(below < 0.005 && left < 0.02 && right < 0.02)
     }
 
+    /// A tap on a button that does nothing at the moment would look like a broken one.
+    @Test func aButtonThatCannotBePressedLooksLikeIt() throws {
+        func brightest(isOff: Bool) throws -> Double {
+            let button = Button {} label: { Text("farshore.share.again", bundle: .module) }.buttonStyle(OutlinePress()).disabled(isOff)
+            return try Picture(button, on: 0.1, in: "en").light.max() ?? 0
+        }
+        let (on, off) = (try brightest(isOff: false), try brightest(isOff: true))
+        #expect(on > 0.6 && off < on / 2 && off > 0.05, "\(on) and \(off)")
+    }
+
     /// Where there is a second row it is because the line says so, however large the player
     /// has asked for letters to be. Left to itself the first thing the game ever says ended
     /// in two words on a row of their own.

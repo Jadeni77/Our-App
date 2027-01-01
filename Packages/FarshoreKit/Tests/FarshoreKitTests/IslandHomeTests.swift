@@ -215,7 +215,34 @@ struct IslandHomeTests: DrivesAnIsland {
         #expect(home(try again(site).engine) == two)
         leave(site)
         #expect(home(site.engine) == two)
+
+        // And from there to the first one again. Without its last two logs it is none, and with one of them it still is not.
+        comeBack(site)
+        try site.turn(to: 0.1)
+        site.engine.ask(.takeLog(one))
+        try #require(isle.wait(10) { site.engine.player.shouldered != nil } != nil, "it is not on their shoulder")
+        // So far off that it is not what they are asked about when they stand at the shelter.
+        try site.walk(to: 0, 4.6)
+        site.engine.ask(.putDown)
+        try #require(isle.wait(8) { !site.engine.player.isHauling } != nil)
+        try site.stand(at: 0, 1.9)
+        site.engine.ask(.takeLog(one))
+        try #require(isle.wait(10) { site.engine.player.shouldered != nil } != nil, "it is not on their shoulder")
+        site.engine.ask(.placeLog(one))
+        try #require(isle.wait(12) { !site.engine.player.isHauling } != nil, "it is not in there again")
+        #expect(try kept(site).bed(worldID: first.camp.worldID) == two)
+        try site.stand(at: 0, 6)
+        try site.lift(try #require(site.names.firstIndex { site.logs[$0] != nil }))
+        try site.walk(to: 0, 1.9)
+        site.engine.ask(.placeLog(one))
+        try #require(isle.wait(12) { !site.engine.player.isHauling } != nil)
+        #expect(try kept(site).bed(worldID: first.camp.worldID) == one)
+        leave(site)
+        #expect(home(site.engine) == one)
+        #expect(home(try again(site).engine) == one)
     }
+    /// What is written down there, for whoever opens the island next.
+    private func kept(_ site: Site) -> WorldStore { WorldStore(context: ModelContext(site.camp.container)) }
 
     /// Without its last log it is not done any more, and their fire is home again. With that log back in it, so is this, and whoever passes out then is told
     /// where they will wake up.

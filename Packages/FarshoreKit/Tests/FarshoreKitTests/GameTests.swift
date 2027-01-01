@@ -36,7 +36,7 @@ struct GameTests {
         var settings = Settings.load(from: defaults)
         settings.who = who
         settings.save(to: defaults)
-        return Game(container: nil, defaults: defaults, pace: pace, sound: sound)
+        return Game(islands: nil, defaults: defaults, pace: pace, sound: sound)
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, offer: Offer = .nothing, carried: Stock = .none, noRoomFor: Supply? = nil,
@@ -74,7 +74,7 @@ struct GameTests {
         first.choose()
         #expect(first.phase == .arriving)
 
-        let second = Game(container: nil, defaults: defaults)
+        let second = Game(islands: nil, defaults: defaults)
         #expect(second.settings.who == .man)
         second.hear(news(isPlaying: false))
         second.begin()
@@ -103,7 +103,7 @@ struct GameTests {
         first.hear(news(hour: 0))
         #expect(first.moment == .first)
         #expect(first.hasPlayed)
-        #expect(Game(container: nil, defaults: defaults).hasPlayed)
+        #expect(Game(islands: nil, defaults: defaults).hasPlayed)
         #expect(playing().moment == .morning)
     }
 
@@ -406,7 +406,7 @@ struct GameTests {
 
     /// The game as the app opens it, and not as a test does.
     @Test func theGameHasItsSound() {
-        #expect(FarshoreRootView.game(keptIn: nil).sound is Soundscape)
+        #expect(FarshoreRootView.game().sound is Soundscape)
     }
 
     /// Where it was left the last time, from the first title on.

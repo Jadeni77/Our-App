@@ -137,8 +137,9 @@ struct Timber {
     /// - Parameters:
     ///   - wood: what was there before that notch.
     ///   - size: how many times as big it is as in its file.
-    func fell(_ wood: [Mesh], behind notch: Notch, size: Float) -> Felled {
-        let (stump, stem) = felled(wood, notch), (logs, rest) = logs(of: stem, above: notch, count: logs(above: notch, size: size))
+    ///   - least: how many logs there are in it in any case: see `FelledTree.logs`.
+    func fell(_ wood: [Mesh], behind notch: Notch, size: Float, atLeast least: Int = 0) -> Felled {
+        let (stump, stem) = felled(wood, notch), (logs, rest) = logs(of: stem, above: notch, count: max(logs(above: notch, size: size), least))
         return Felled(notch: notch, stump: stump, stem: stem, logs: logs, rest: rest)
     }
 

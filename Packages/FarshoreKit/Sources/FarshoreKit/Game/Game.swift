@@ -1,6 +1,5 @@
 import Observation
 import SceneKit
-import SwiftData
 import UIKit
 
 /// The game around the island: what is on the screen, what the player has
@@ -26,15 +25,23 @@ final class Game {
 
     /// Screens that lie over the game, and over each other. A stack and not a
     /// set of flags: "back" is always the one underneath.
-    enum Page: Equatable { case pause, settings, guide, credits, licences }
+    enum Page: Equatable { case pause, settings, guide, credits, licences, sharing }
 
     private(set) var phase = Phase.loading {
-        didSet { sound?.put(cover) }
+        didSet {
+            sound?.put(cover)
+            sharing.isHere = phase == .arriving || phase == .playing
+            if phase == .title { answer() }
+        }
     }
     private(set) var engine: IslandEngine?
     private(set) var island = IslandReport()
     private(set) var pages: [Page] = [] {
-        didSet { sound?.put(cover) }
+        didSet {
+            sound?.put(cover)
+            // Whoever puts it away has nothing more to do with what it was about.
+            if oldValue.last == .sharing, pages.last != .sharing { sharing.turnAway() }
+        }
     }
     /// The lesson whose card is on the screen, **latched**: the card that appears
     /// is the card that gets put away. A second need running out while the first
@@ -129,10 +136,13 @@ final class Game {
         didSet { passOn() }
     }
 
+    /// Which island they are on, and who else is.
+    let sharing: Sharing
     @ObservationIgnored let haptics = Haptics()
     @ObservationIgnored let sound: Loudspeaker?
     @ObservationIgnored private let defaults: UserDefaults
-    @ObservationIgnored private let container: ModelContainer?
+    /// Whether anything is kept. A test may want none of that.
+    @ObservationIgnored private let isKept: Bool
     /// Times as long as everything takes. Only a test is in a hurry.
     @ObservationIgnored private let pace: Double
     @ObservationIgnored private(set) var look = (heading: 0.0, pitch: FollowCamera.restingPitch)
@@ -150,15 +160,26 @@ final class Game {
     @ObservationIgnored var ask: (IslandEngine.Request) -> Void = { _ in }
     /// Whether the app is the one in front, and not behind a call.
     @ObservationIgnored private var isInFront = true
+    /// How many islands there have been so far.
+    @ObservationIgnored private var loads = 0
+    /// Whether somebody has opened a link and has not been told yet where it leads.
+    @ObservationIgnored private var isAsked = false
+    /// Does what takes longer than the phone gives an app that is put away.
+    @ObservationIgnored var finish: (@escaping @MainActor () async -> Void) -> Void = { work in Task { await work() } }
     @ObservationIgnored private var pushed: (stick: SIMD2<Double>, since: Date)?
     /// Whether a script is choosing what is on the screen (`Stage`), in which
     /// case nothing else gets to.
     @ObservationIgnored private var isRehearsing = false
 
     private static let playedKey = "farshore.landed"
+    private static let asset = IslandDefinition.farshore02
 
-    init(container: ModelContainer?, defaults: UserDefaults = .standard, pace: Double = 1, sound: Loudspeaker? = nil) {
-        self.container = container
+    /// - Parameters:
+    ///   - islands: `nil` if nothing is to be kept.
+    ///   - account: `nil` if there is nothing to be shared.
+    init(islands: Islands?, account: (any CloudAccount)? = nil, defaults: UserDefaults = .standard, pace: Double = 1, sound: Loudspeaker? = nil) {
+        isKept = islands != nil
+        sharing = Sharing(islands ?? Islands(in: .temporaryDirectory.appending(path: "nowhere")), with: account, defaults: defaults, asset: Self.asset.assetName, Sharing.Rhythm().at(pace))
         self.pace = pace
         self.defaults = defaults
         self.sound = sound
@@ -175,22 +196,27 @@ final class Game {
     /// is therefore done somewhere the loading screen is not.
     func load() async {
         guard engine == nil, phase == .loading else { return }
-        sound?.begin()
-        let container = container, who = settings.who ?? .woman, sound = sound
+        if loads == 0 {
+            sound?.begin()
+            heed(.default)
+        }
+        loads += 1
+        let number = loads, file = isKept ? sharing.island.store : nil, who = settings.who ?? .woman, sound = sound, definition = Self.asset
         let built = await Task.detached(priority: .userInitiated) { [weak self] () -> IslandEngine? in
-            let definition = IslandDefinition.farshore02
             guard let field = try? HeightFieldLoader.load(definition, from: .module) else { return nil }
             // One world, named by the same definition the ground came from. No
             // store is not an error: the island can still be walked, there is
             // just nowhere to keep what is built on it.
-            let kept = container.flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
+            let kept = file.flatMap(FarshoreStore.openContainer).flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
             return SCNTransaction.workedOff {
                 IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
-                             who: who, opening: .title, dawn: Date(), sound: sound) { news in self?.hear(news) }
+                             who: who, opening: .title, dawn: Date(), sound: sound) { news in
+                    // The last pictures of an island can still be on their way when there is another one.
+                    if let self, self.loads == number { self.hear(news) }
+                }
             }
         }.value
         guard let built else { phase = .failed; return }
-        heed(.default)
         adopt(built)
     }
 
@@ -200,6 +226,7 @@ final class Game {
         ask = built.ask
         look = (built.outlook, FollowCamera.restingPitch)
         passOn()
+        if built.isKept { sharing.open(IslandOnScreen(engine: built)) }
         #if DEBUG
         rehearse()
         #endif
@@ -226,7 +253,15 @@ final class Game {
 
     /// A call, or a swipe down from the top of the screen. Coming back to a game
     /// that has been running without you is how you find yourself dead.
+    ///
+    /// And when it is put away altogether, whoever else is on the island hears of it.
     func heed(_ center: NotificationCenter) {
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finish { [sharing = self?.sharing] in await sharing?.goAway() } }
+        }
+        center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sharing.comeBack() }
+        }
         for (name, isInFront) in [(UIApplication.willResignActiveNotification, false), (UIApplication.didBecomeActiveNotification, true)] {
             center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -241,6 +276,7 @@ final class Game {
     func hear(_ news: IslandReport) {
         let before = island
         island = news
+        if news.edition != before.edition { sharing.noticeChange() }
         Haptics.felt(from: before, to: news).forEach(haptics.play)
         if phase == .loading, news.isDrawn { phase = .title }
         if phase == .arriving, news.isPlaying { settle() }
@@ -312,6 +348,7 @@ final class Game {
         nextHint(after: 4)
         // They were called away while the camera was on its way here.
         if !isInFront { pause() }
+        if isAsked { Task { await leave() } }
     }
 
     /// Back to the title. The session is over, the way it is when the app is
@@ -341,6 +378,49 @@ final class Game {
         // Long enough for the island to have been drawn from over there.
         try? await Task.sleep(for: .seconds(0.25 * pace))
         isDark = false
+    }
+
+    // MARK: - From one island to another
+
+    /// Somebody has opened a link. Where it leads is said on the title, so that is where they have to be.
+    func invited(_ invitation: Invitation) {
+        sharing.receive(invitation)
+        // That is where they are, and maybe in the middle of something.
+        if sharing.problem == .alreadyThere, phase != .title { return sharing.turnAway() }
+        isAsked = true
+        switch phase {
+        case .title: answer()
+        case .playing: Task { await leave() }
+        case .choosing:
+            phase = .title
+            frame(.title, over: Cinema.turn)
+        // As soon as they are there.
+        case .loading, .arriving, .failed: break
+        }
+    }
+
+    private func answer() {
+        guard isAsked else { return }
+        isAsked = false
+        pages = [.sharing]
+    }
+
+    /// They have said yes to it.
+    func join() async { if let there = await sharing.join() { await go(to: there) } }
+
+    /// To another one of their islands, by way of the dark. The one that they were on is let go of before that: a phone has no room for two.
+    func go(to there: KeptIsland) async {
+        guard phase == .title, !isDark else { return }
+        guard there.id != sharing.island.id else { return pages = [] }
+        isDark = true
+        try? await Task.sleep(for: .seconds(Self.darkening * pace))
+        pages = []
+        sharing.close()
+        (ask, engine, island) = ({ _ in }, nil, IslandReport())
+        phase = .loading
+        sharing.use(there)
+        isDark = false
+        await load()
     }
 
     /// Seconds.
@@ -829,7 +909,7 @@ final class Game {
     #if DEBUG
     /// Goes straight to whatever screen a script wants a picture of.
     private func rehearse() {
-        guard Stage.current != nil else { return }
+        guard Stage.current != nil, !isRehearsing else { return }
         isRehearsing = true
         Task { [weak self] in
             // A pose at a time, for as long as the script goes on.
@@ -838,6 +918,7 @@ final class Game {
                 if stage.number != shown, island.isDrawn {
                     shown = stage.number
                     show(stage)
+                    Task { await share(stage) }
                     // Long enough for whatever it brought up to have faded in.
                     try? await Task.sleep(for: .seconds(stage["wait"] ?? (phase == .title ? 2.6 : 1.1)))
                     Stage.sayReady()
@@ -845,6 +926,15 @@ final class Game {
                 try? await Task.sleep(for: .milliseconds(60))
             }
         }
+    }
+
+    /// What they do on the page about sharing.
+    private func share(_ stage: Stage) async {
+        if let name = stage.word("name") { sharing.name = name }
+        if stage["invite"] == 1 { _ = await sharing.invite() }
+        if stage["link"] == 1, let link = PretendAccount.staged()?.server.all({ $0.values.compactMap(\.link).first }).flatMap(URL.init) { await sharing.look(at: link) }
+        if stage["join"] == 1 { await join() }
+        if stage["end"] == 1 { await sharing.end() }
     }
 
     private func show(_ stage: Stage) {
@@ -859,10 +949,11 @@ final class Game {
         hintTask?.cancel()
         momentTask?.cancel()
         switch screen {
-        case "title", "choose", "titlesettings", "titlecredits", "titlelicences":
+        case "title", "choose", "titlesettings", "titlecredits", "titlelicences", "sharing":
             phase = screen == "choose" ? .choosing : .title
             frame(screen == "choose" ? .portrait : .title, over: 0)
             if screen == "titlesettings" { pages = [.settings] }
+            if screen == "sharing" { pages = [.sharing] }
             if screen == "titlecredits" { pages = [.settings, .credits] }
             if screen == "titlelicences" { pages = [.settings, .credits, .licences] }
         case "bare":

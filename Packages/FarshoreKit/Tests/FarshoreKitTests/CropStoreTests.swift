@@ -66,16 +66,16 @@ struct CropStoreTests {
         var counted: Set<Date?> = []
         for isFirst in [true, false] {
             let container = try container(), context = ModelContext(container)
-            let two = [0.0, later].enumerated().map { n, more in FarshoreCrop(worldID: Self.world, crop: Crop(Self.home, plantedAt: Self.now - 500 + Double(n)), updatedAt: Self.now + more) }
+            let two = [0.0, later].enumerated().map { n, more in FarshoreCrop(worldID: Self.world, crop: Crop(Self.home, plantedAt: Self.now - 500 + Double(n), since: Self.now + more)) }
             if isPulled { two[1].pulledAt = Self.now + later }
             for row in isFirst ? two : two.reversed() { context.insert(row); try context.save() }
             let crops = try store(container).crops(worldID: Self.world, within: 512)
             counted.insert(crops.first?.plantedAt)
             if later > 0 { #expect(crops.map(\.plantedAt) == (isPulled ? [] : [Self.now - 499])) }
 
-            // By a clock that has been set back since.
-            let another = Crop(Self.home, plantedAt: Self.now - 900)
-            try store(container).plant(another, worldID: Self.world, now: Self.now - 900)
+            // By a clock that has been set back since. The one that was planted last counts, and so this one was.
+            let another = try store(container).plant(Crop(Self.home, plantedAt: Self.now - 900), worldID: Self.world, now: Self.now - 900)
+            #expect(another == Crop(Self.home, plantedAt: Self.now - 497, since: Self.now - 900))
             #expect(try store(container).crops(worldID: Self.world, within: 512) == [another])
             try store(container).pullUp(another, for: Stock(root: 1), worldID: Self.world, now: Self.now - 800)
             #expect(try store(container).crops(worldID: Self.world, within: 512).isEmpty)
@@ -83,12 +83,23 @@ struct CropStoreTests {
         #expect(counted.count == 1, "it depends on which of them came first")
     }
 
+    /// They had their clock ten days ahead when they planted one there, and have set it back. Nothing comes of that one for as long. **What they plant in its place
+    /// grows like anything else.**
+    @Test func aClockThatWasAheadSpoilsNoPlace() throws {
+        let container = try container(), store = try store(container, having: 1), ahead = Crop(Self.home, plantedAt: Self.now + 864_000)
+        try store.plant(ahead, worldID: Self.world, now: ahead.plantedAt)
+        try store.pullUp(ahead, for: Stock(root: 1), worldID: Self.world, now: Self.now)
+        let planted = try store.plant(Crop(Self.home, plantedAt: Self.now + 60), worldID: Self.world, now: Self.now + 60)
+        #expect(planted.grown(at: Self.now + 60) == 0 && !planted.isRipe(at: Self.now + 50 + CropRules.ripe) && planted.isRipe(at: Self.now + 60 + CropRules.ripe))
+        #expect(try self.store(container).crops(worldID: Self.world, within: 512) == [planted])
+    }
+
     /// The ids are what makes it one record on both, and what comes of it one harvest.
     @Test func eachHasANameOfItsOwn() {
         func id(_ x: Int, _ z: Int, _ world: UUID = Self.world) -> UUID { FarshoreCrop.derivedID(of: CellIndex(x: x, z: z), worldID: world) }
         #expect(id(12, 3) == id(12, 3))
         #expect(Set([id(12, 3), id(1, 23), id(3, 12), id(12, 3, UUID()), FarshoreTerrainEdit.derivedID(of: CellIndex(x: 12, z: 3), worldID: Self.world)]).count == 5)
-        #expect(FarshoreCrop(worldID: Self.world, crop: Crop(CellIndex(x: 12, z: 3), plantedAt: Self.now), updatedAt: Self.now).id == id(12, 3))
+        #expect(FarshoreCrop(worldID: Self.world, crop: Crop(CellIndex(x: 12, z: 3), plantedAt: Self.now)).id == id(12, 3))
         let harvests = [(id(12, 3), 0.0), (id(12, 3), 90), (id(3, 12), 0)].map { FarshoreGather.harvestID(from: $0.0, plantedAt: Self.now + $0.1) }
         #expect(Set(harvests).count == 3 && FarshoreGather.harvestID(from: id(12, 3), plantedAt: Self.now) == harvests[0])
     }
@@ -97,7 +108,7 @@ struct CropStoreTests {
     @Test(arguments: [(512, 3, "sweetpotato"), (3, -1, "sweetpotato"), (Int.max, 40, "sweetpotato"), (40, 40, "taro"), (40, 40, "")]) func aRecordThatMakesNoSenseCountsForNothing(_ record: (x: Int, z: Int, kind: String)) throws {
         let container = try container(), crop = Crop(Self.home, plantedAt: Self.now), context = ModelContext(container)
         try store(container, having: 1).plant(crop, worldID: Self.world, now: Self.now)
-        let odd = FarshoreCrop(worldID: Self.world, crop: Crop(CellIndex(x: record.x, z: record.z), plantedAt: Self.now), updatedAt: Self.now)
+        let odd = FarshoreCrop(worldID: Self.world, crop: Crop(CellIndex(x: record.x, z: record.z), plantedAt: Self.now))
         odd.kind = record.kind
         context.insert(odd)
         try context.save()

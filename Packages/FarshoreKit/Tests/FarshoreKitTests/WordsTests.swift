@@ -29,7 +29,7 @@ struct WordsTests {
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }
         let guide = [false, true].flatMap { GuideList.lines(isLeftHanded: $0) }.map { "farshore.guide." + $0.key }
-        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide + [false, true].map(Self.wakingUp)
+        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide + [false, true].map(Self.wakingUp) + Sharing.Step.allCases.map(\.line)
     }
     /// What somebody reads who has passed out.
     private static func wakingUp(atAShelter isHome: Bool) -> String {
@@ -67,14 +67,84 @@ struct WordsTests {
         #expect(files.count > 60)
         var named = Set(composed)
         for file in files {
-            for name in try String(contentsOf: file, encoding: .utf8).matches(of: /"(farshore\.[A-Za-z.]*[A-Za-z])"/).map({ String($0.1) }) {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for name in Self.namesWithRoomForSomething(in: text) {
+                #expect(words[name] != nil, "\(name) in \(file.lastPathComponent)")
+                named.insert(name)
+            }
+            for name in text.matches(of: /"(farshore\.[A-Za-z.]*[A-Za-z])"/).map({ String($0.1) }) {
                 // How a picture is asked for, what the phone remembers, and queues.
-                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.timber", "farshore.yard", "farshore.sound"].contains(name) else { continue }
+                guard !["farshore.stage.ready", "farshore.stage.next", "farshore.landed", "farshore.settings", "farshore.wardrobe", "farshore.timber", "farshore.yard", "farshore.sound", "farshore.name", "farshore.island", "farshore.news"].contains(name) else { continue }
                 #expect(words[name] != nil, "\(name) in \(file.lastPathComponent)")
                 named.insert(name)
             }
         }
         #expect(Set(words.keys).subtracting(named).sorted() == [], "said nowhere")
+    }
+
+    /// Somebody's name is put into some of them. What the words are looked up by then has `%@` in every such place, and one too few or too many is as bad as another name.
+    private static func namesWithRoomForSomething(in code: String) -> [String] {
+        code.matches(of: /"farshore\.[A-Za-z.]*[A-Za-z] \\\(/).map { match in
+            var name = "", depth = 0, rest = code[match.range.lowerBound...].dropFirst()
+            while let letter = rest.first, depth > 0 || letter != "\"" {
+                if depth == 0, rest.hasPrefix("\\(") {
+                    name += "%@"
+                    (depth, rest) = (1, rest.dropFirst(2))
+                    continue
+                }
+                if depth == 0 { name.append(letter) } else if letter == "(" { depth += 1 } else if letter == ")" { depth -= 1 }
+                rest = rest.dropFirst()
+            }
+            return name
+        }
+    }
+
+    /// If something has to be done before an island goes on being kept the same, that is what is said. Everything else comes right by itself.
+    @Test(arguments: [(CloudTrouble, Bool)]([(.noAccount, true), (.otherAccount, true), (.full, true), (.offline, false), (.busy(3), false), (.gone, false), (.other("?"), false)]))
+    func whatOnlyTheyCanDoIsSaid(_ trouble: CloudTrouble, isTheirs: Bool) {
+        for isHost in [true, false] { #expect(trouble.waiting(isHost: isHost) == (isTheirs ? trouble.line(isHost: isHost) : "farshore.share.waiting")) }
+    }
+
+    /// **Somebody's name goes into the sentence, and not into what that is looked up by.** What would be there then is "farshore.share.from Mei".
+    @Test func aNameIsPartOfTheSentence() throws {
+        func somebody(_ name: String, isHere: Bool, minutes: Double) -> SharedRecord.Member { .init(author: name, name: name, isHost: false, isHere: isHere, seenAt: now - minutes * 60) }
+        let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        #expect(SharingList.invited(by: "Mei") == "Mei has invited you")
+        #expect(CompanyLine.words([], now: now) == nil)
+        #expect(CompanyLine.words([somebody("Mei", isHere: true, minutes: 1), somebody("Kim", isHere: false, minutes: 2)], now: now) == "Also on the island: Mei")
+        #expect(CompanyLine.words([somebody("Mei", isHere: true, minutes: 1), somebody("Kim", isHere: true, minutes: 0)], now: now) == "Also on the island: Mei and Kim")
+        // That was the game of somebody whose phone has gone flat.
+        #expect(CompanyLine.words([somebody("Mei", isHere: true, minutes: 20), somebody("Kim", isHere: false, minutes: 30)], now: now) == "Mei was here 20 minutes ago")
+        // The ones to choose from.
+        let islands = Islands(in: try TemporaryStores.newStoreURL().deletingLastPathComponent())
+        var other = try islands.new()
+        #expect(islands.first.title == "Your own island" && other.title == "Another island")
+        try other.keep(Share(place: .new(for: IslandDefinition.farshore02.assetName), host: "Mei"))
+        #expect(other.title == "Mei's island")
+    }
+
+    /// Nobody writes a Chinese name with a gap after it, and nobody writes any other one in Chinese without.
+    @Test(arguments: [("zh-Hans", "小梅的岛", "Jade 的岛", "小梅昨天来过", "小梅 5分钟前来过"), ("zh-Hant", "小梅的島", "Jade 的島", "小梅昨天來過", "小梅 5分鐘前來過")])
+    func thereIsNoHoleBesideAName(_ language: String, chinese: String, other: String, yesterday: String, minutes: String) throws {
+        let bundle = try #require(Bundle.module.url(forResource: language, withExtension: "lproj").flatMap(Bundle.init(url:))), locale = Locale(identifier: language), now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        func island(_ name: String) -> String { SharingList.line("farshore.island.of \(name)", from: bundle) }
+        func last(_ seconds: Double) -> String { SharingList.line("farshore.pause.company.last \("小梅") \(SharingList.ago(now - seconds, now: now, in: locale))", from: bundle) }
+        #expect(island("小梅") == chinese)
+        #expect(island("Jade") == other)
+        #expect(last(86_400) == yesterday)
+        #expect(last(300) == minutes)
+    }
+
+    /// Who is on the island with them, and when somebody was there last. A name and a time are put into it, and it is one sentence all the same.
+    @Test(arguments: [("en", "Mei was here 5 minutes ago", "Mei was here yesterday"), ("zh-Hans", "Mei 5分钟前来过", "Mei 昨天来过"), ("zh-Hant", "Mei 5分鐘前來過", "Mei 昨天來過")])
+    func whenSomebodyWasThereIsASentence(_ language: String, minutes: String, yesterday: String) throws {
+        let words = try #require(try words(language)["farshore.pause.company.last %@ %@"]), now = Date(timeIntervalSinceReferenceDate: 800_000_000), locale = Locale(identifier: language)
+        func said(_ seconds: Double) -> String { String(format: words, "Mei", SharingList.ago(now - seconds, now: now, in: locale)) }
+        #expect(said(5 * 60 + 20) == minutes)
+        #expect(said(86_400) == yesterday)
+        // The other phone's clock may be ahead of this one, and nobody was there in a minute from now.
+        #expect(said(-30) == said(60))
+        #expect(said(2) == said(60))
     }
 
     /// The guide has numbers in it, and they are the rules' own.

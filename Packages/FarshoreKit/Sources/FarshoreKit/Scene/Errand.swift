@@ -238,7 +238,7 @@ struct Errand {
 
     /// Setting one of those into the ground there, and heaping the earth up over it.
     static func planting(_ crop: Crop, isSand: Bool) -> Errand {
-        let point = crop.point(at: crop.plantedAt), noises = Planting.noises.map { (what: Noise.earth(isSand: isSand), at: $0 / Planting.seconds) }
+        let point = crop.point(at: crop.since), noises = Planting.noises.map { (what: Noise.earth(isSand: isSand), at: $0 / Planting.seconds) }
         return Errand(act: .plant, spot: crop.spot, edge: point.edge, reach: point.reach, noises: noises, uses: CropRules.price, plants: crop.cell)
     }
 

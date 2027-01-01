@@ -345,6 +345,25 @@ import Testing
         #expect(try garden.wide(next) < 0.35)
     }
 
+    /// **The other one's clock may be ahead of this one,** and by that they have had one out of there an hour from now. What is planted there today comes out all the same,
+    /// and once.
+    @Test func itComesOutWhateverTheOtherClockSays() throws {
+        let garden = try garden(with: .one(.root)), engine = garden.engine, crop = try garden.plant(), world = garden.camp.worldID
+        func takeOut(_ one: Crop) throws {
+            engine.ask(.take(one.point(at: engine.wallClock())))
+            try garden.work()
+        }
+        try takeOut(crop)
+        let ahead = engine.wallClock() + 3_600, theirs = SharedRecord.Plant(x: crop.cell.x, z: crop.cell.z, kind: Supply.root.rawValue, plantedAt: ahead, updatedAt: ahead + 9, pulledAt: ahead + 9)
+        try garden.camp.store.take(in: [SharedRecord(id: FarshoreCrop.derivedID(of: crop.cell, worldID: world), worldID: world, content: .crop(theirs))])
+        let next = try garden.plant()
+        try #require(next.cell == crop.cell)
+        #expect(try garden.written().crops == [next])
+        try takeOut(next)
+        #expect(try engine.crops.isEmpty && garden.written().crops.isEmpty)
+        #expect(try garden.camp.stock() == .one(.root))
+    }
+
     /// Whoever walks across a bed is not asked to plant anything. It would be somewhere else by the time that they had pushed the button.
     @Test func whoWalksPlantsNothing() async throws {
         let garden = try garden(), engine = garden.engine

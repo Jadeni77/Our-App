@@ -48,8 +48,6 @@ final class Shelters: SCNNode, Grounded {
     }
 
     private var standing: [Standing] = []
-    /// Those that there are, and whose logs are still being worked out, and what there is of those so far.
-    private var awaited: [BuiltShelter] = [], found: [LogName: Logs.Log] = [:]
     /// One that there is not yet, as far as it has been worked out, and how the next log goes into each of the others.
     private var plan: Plan?, nexts: [UUID: (log: LogName, isThinRight: Bool, count: Int, joint: Joint)] = [:]
     /// What is in the way as soon as nobody stands in the middle of it any more.
@@ -70,8 +68,8 @@ final class Shelters: SCNNode, Grounded {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    /// All of them. One that is still being worked out has no logs so far.
-    var all: [Shelter] { standing.map(\.shelter) + awaited.map { Shelter(id: $0.id, place: $0.place, logs: []) } }
+    /// All of them, oldest first.
+    var all: [Shelter] { standing.map(\.shelter) }
     /// What they are made of, each of them where it is.
     var logs: [Logs.Log] { standing.flatMap { $0.logs.map(\.log) } }
     /// The ground under their roofs.
@@ -79,23 +77,33 @@ final class Shelters: SCNNode, Grounded {
     /// How fast it changes, in metres of a roof a second. Nobody sees a whole patch of grass be gone from one picture to the next.
     private static let rate = 0.5
 
-    // MARK: - What was built before
+    // MARK: - What was built before, or by somebody else
 
-    /// Those were built on another day. They stand as soon as all of their logs have been handed in.
-    func expect(_ built: [BuiltShelter]) { awaited += built }
-
-    /// That is one of their logs. - Returns: what is in the way now.
-    func handIn(_ logs: [Logs.Log]) -> [Obstacle] {
-        for log in logs { found[log.name] = log }
-        var pieces: [Obstacle] = []
-        for built in awaited where built.logs.allSatisfy({ found[$0.name] != nil }) {
-            var it = Standing(id: built.id, carpentry: Carpentry(built.place, on: terrain), shelter: Shelter(id: built.id, place: built.place, logs: []))
-            for one in built.logs { if let log = found.removeValue(forKey: one.name) { pieces += put(log, SCNNode(geometry: log.shape), isThinUp: one.isThinUp, into: &it) } }
-            it.known = it.isRoofed
-            standing.append(it)
+    /// Every one of those stands there, out of its logs in that order. Of one that stands already only what is missing is put there.
+    /// - Parameter log: hands that one out. If there is no such log the rest of the shelter is not there either: what a log is in it is up to those that came before.
+    func raise(_ built: [BuiltShelter], of log: (LogName) -> (log: Logs.Log, node: SCNNode)?) {
+        for it in built {
+            for part in it.logs.dropFirst(standing.first { $0.id == it.id }?.logs.count ?? 0) {
+                guard let one = log(part.name) else { break }
+                add(one.log, one.node, Logs.Built(shelter: it.id, place: it.place, isThinUp: part.isThinUp))
+            }
         }
-        awaited.removeAll { built in standing.contains { $0.id == built.id } }
-        return pieces
+        let order = built.map(\.id)
+        standing.sort { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
+    }
+
+    /// Takes them apart, from the last log on, until none of them has anything in it that it has not got there.
+    /// - Parameter isOther: whether that log of it has to be put there once more, whatever it is there.
+    /// - Returns: what has come out of them.
+    func takeApart(to built: [BuiltShelter], isOther: (Shelter, LogName) -> Bool, among obstacles: inout Obstacles) -> [(log: Logs.Log, node: SCNNode)] {
+        // What would come next was worked out for what was there.
+        nexts = [:]
+        let standing = standing
+        return standing.flatMap { it in
+            let there = built.first { $0.id == it.id && $0.place == it.shelter.place }?.logs ?? []
+            let same = zip(it.logs, there).prefix { $0.log.name == $1.name && $0.isThinUp == $1.isThinUp && !isOther(it.shelter, $1.name) }.count
+            return it.logs.dropFirst(same).reversed().compactMap { log in take(log.log.name, among: &obstacles).map { ($0.log, $0.node) } }
+        }
     }
 
     // MARK: - Building one
@@ -211,10 +219,11 @@ final class Shelters: SCNNode, Grounded {
         for each in standing { for log in each.logs { TimberNodes.show(log.node, from: eye) } }
     }
 
-    /// Whoever was there is about to be somewhere else.
+    /// Another day. Whoever was there is about to be somewhere else, and nothing grows under a roof any more.
     func settle(among obstacles: inout Obstacles) {
         for (_, piece) in coming { obstacles.add(piece) }
         coming = []
+        for i in standing.indices { standing[i].known = standing[i].isRoofed }
     }
 }
 

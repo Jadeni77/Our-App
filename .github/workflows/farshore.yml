@@ -20,9 +20,9 @@ jobs:
   check:
     name: Build the app, run the game's tests
     runs-on: macos-26
-    # The machines there take about three times as long for the tests as an M4 does: 26 minutes for
-    # all of it, before there was a spade.
-    timeout-minutes: 45
+    # The machines there take about three times as long for the tests as an M4 does: 34 minutes for
+    # all of it, before an island could be shared.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Check

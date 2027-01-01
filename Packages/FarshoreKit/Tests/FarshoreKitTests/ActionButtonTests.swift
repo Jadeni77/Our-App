@@ -78,7 +78,7 @@ struct ActionButtonTests {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 200))
 
         init(_ offer: Offer) throws {
-            game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: 1)
+            game = Game(islands: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: 1)
             game.hear(IslandReport(offer: offer, carried: Stock(wood: 8, stone: 8), isPlaying: true, isDrawn: true))
             window.rootViewController = UIHostingController(rootView: ActionButton(game: game, offer: offer, isLeftHanded: false))
             window.isHidden = false
@@ -137,7 +137,7 @@ struct ActionButtonTests {
         /// - Parameter pace: how many times as long as in the game whatever has to be held has to
         ///   be held. It has to be for longer than a button takes to go.
         init(_ offer: Offer, pace: Double) throws {
-            game = Game(container: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: pace)
+            game = Game(islands: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: pace)
             (game.settings.who, game.settings.learned) = (.woman, Set(Lesson.allCases))
             // There is a picture, they go to the island, and they are there.
             show(offer)
