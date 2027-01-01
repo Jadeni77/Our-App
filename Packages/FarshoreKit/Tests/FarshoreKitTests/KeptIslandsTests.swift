@@ -60,14 +60,17 @@ struct KeptIslandsTests {
     }
 
     /// It is shared once more. **What was remembered of iCloud is from another place or another time,** or maybe from somebody else, and is of no use for that.
-    @Test(arguments: [false, true]) func itBeginsAnew(isSamePlace: Bool) throws {
+    ///
+    /// If this phone has not heard that it was over there is still the old link, which leads nowhere by now.
+    @Test(arguments: [false, true], [false, true]) func itBeginsAnew(isSamePlace: Bool, hasHeard: Bool) throws {
         let islands = try islands(), old = Self.place("a"), new = isSamePlace ? old : old.next
         var one = try islands.new()
         try one.begin(at: old)
         #expect(one.share == Share(place: old) && islands.all() == [islands.first])
         var share = Self.share("a", since: 3)
-        (share.link, share.endedAt) = (nil, Self.day + 70)
+        if hasHeard { (share.link, share.endedAt) = (nil, Self.day + 70) }
         try one.keep(share)
+        #expect(one.share?.isOn == !hasHeard)
         try Data("?".utf8).write(to: one.notes)
         try Data("!".utf8).write(to: one.store)
         try one.begin(at: new)

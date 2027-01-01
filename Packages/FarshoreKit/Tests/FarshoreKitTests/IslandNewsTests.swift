@@ -660,8 +660,12 @@ import Testing
         try two.other.store.move(site.names[2], to: .init(x: away.x, z: away.y, yaw: 2), worldID: two.world, now: Date())
         try two.other.store.build(.init(name: site.names[4], isThinUp: false), into: shelter, worldID: two.world, now: Date())
         try two.listen()
+        // And that is where they are shown that it goes.
+        let outline = try #require(two.wood.outlines(.nothing, for: two.player, isHolding: false, at: nil).first { $0.of == .next(shelter) })
         try putItIn(site, two, shelter)
         #expect(two.shelters.logs.map(\.name) == [site.names[0], site.names[1], site.names[4], log])
+        let apart = try #require(two.shelters.logs.last).lie - outline.lie, far = (0..<4).map { simd_length(apart[$0]) }.max()!
+        #expect(far < 0.002, "it is somewhere else than they were shown, by \(far)")
         let off = try differences(two, again(two))
         #expect(off.isEmpty, "\(off.count): \(off.prefix(5))")
     }

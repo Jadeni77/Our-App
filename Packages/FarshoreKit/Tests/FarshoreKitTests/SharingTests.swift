@@ -697,13 +697,17 @@ struct SharingTests {
     @Test func aGoodbyeIsTheLastThing() async throws {
         let (host, guest) = try await both()
         #expect(await soon { host.sharing.others.map(\.name) == ["Jade"] })
+        let hasSpoken = OSAllocatedUnfairLock(initialState: false)
         guest.weather.turn { call, when in
+            if call == .put, when == .after { hasSpoken.withLock { $0 = true } }
             guard call == .close, when == .before else { return nil }
+            hasSpoken.withLock { $0 = false }
             Task { @MainActor in
                 await guest.sharing.goAway()
                 guest.sharing.comeBack()
             }
-            usleep(100_000)
+            // If they were to say anything there is time for it.
+            for _ in 0..<100 where !hasSpoken.withLock({ $0 }) { usleep(10_000) }
             return nil
         }
         await guest.sharing.end()
