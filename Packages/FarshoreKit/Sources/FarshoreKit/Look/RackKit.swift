@@ -94,7 +94,7 @@ final class RackKit {
     }()
 
     /// A stick from there to there, with its bark on.
-    private static func laid(_ stick: MeshPack.Mesh, from: SIMD3<Float>, to: SIMD3<Float>, thick: Float, roll: Float = 0) -> simd_float4x4 {
+    static func laid(_ stick: MeshPack.Mesh, from: SIMD3<Float>, to: SIMD3<Float>, thick: Float, roll: Float = 0) -> simd_float4x4 {
         let way = to - from, turn = simd_quatf(from: SIMD3(0, 0, 1), to: simd_normalize(way)) * simd_quatf(angle: roll, axis: SIMD3(0, 0, 1))
         var m = simd_float4x4(turn)
         m.columns.0 *= thick
@@ -228,14 +228,14 @@ final class RackKit {
         }
     }
 
-    /// Cord along a path that stays in the plane of x and y.
-    private static func string(_ path: [SIMD3<Float>], thick: Float) -> MeshPack.Mesh {
+    /// Cord along a path that stays in one plane, and which way is out of that.
+    static func string(_ path: [SIMD3<Float>], thick: Float, out flat: SIMD3<Float> = SIMD3(0, 0, 1)) -> MeshPack.Mesh {
         var mesh = MeshPack.Mesh(), along: Float = 0
         for (i, at) in path.enumerated() {
-            let way = simd_normalize(path[min(i + 1, path.count - 1)] - path[max(i - 1, 0)] + SIMD3(1e-5, 0, 0)), side = simd_normalize(simd_cross(way, SIMD3(0, 0, 1)))
+            let way = simd_normalize(path[min(i + 1, path.count - 1)] - path[max(i - 1, 0)] + SIMD3(1e-5, 0, 0)), side = simd_normalize(simd_cross(way, flat))
             if i > 0 { along += simd_distance(path[i - 1], at) }
             for k in 0...4 {
-                let angle = Float(k) * .pi / 2, out = side * cos(angle) + SIMD3(0, 0, 1) * sin(angle)
+                let angle = Float(k) * .pi / 2, out = side * cos(angle) + flat * sin(angle)
                 mesh.points.append(at + out * thick)
                 mesh.normals.append(out)
                 mesh.uvs.append(SIMD2(Float(k) * 0.004, along) / PackKit.weave)
@@ -275,7 +275,7 @@ final class RackKit {
         return ([.points(all.points), .normals(all.normals), .uvs(all.uvs), .uvs(all.extras)], moved)
     }
 
-    private static func geometry(_ parts: [MeshPack.Mesh], _ paints: [SCNMaterial]) -> SCNGeometry {
+    static func geometry(_ parts: [MeshPack.Mesh], _ paints: [SCNMaterial]) -> SCNGeometry {
         let (sources, moved) = joined(parts), geometry = SCNGeometry(sources: sources, elements: moved.map { SCNGeometryElement(indices: $0.indices, primitiveType: .triangles) })
         geometry.materials = paints
         return geometry

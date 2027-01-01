@@ -119,12 +119,15 @@ import Testing
         case .eat: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground)))
         case .lay, .clear, .gather: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), wide: Self.apart))
         case .putUp, .takeApart, .stow: return (nil, Hands.Aim(at: SIMD3(0, 0, Self.rack.columns.3.z), lie: Self.rack))
+        case .set, .fold: return (nil, Hands.Aim(at: SIMD3(0, 0, Self.trap.columns.3.z), lie: Self.trap, isGoing: act == .fold))
         default: return (nil, Hands.Aim(at: Self.spot(for: act, away, ground), along: SIMD3(0, -0.25, 1)))
         }
     }
     static let stone = SIMD3<Float>(0.25, 0.17, 0.37), apart: Float = 0.15
     /// How a rack stands there that they are at, as they see it: see `Racking`. Its right is theirs, and it faces them.
     static let rack = simd_float4x4(translation: SIMD3(0, 0, Float(Rack.front))) * simd_float4x4(simd_quatf(angle: .pi, axis: SIMD3(0, 1, 0)))
+    /// And a trap that they kneel before.
+    static let trap = simd_float4x4(translation: SIMD3(0, 0, Float(Trap.front))) * simd_float4x4(simd_quatf(angle: .pi, axis: SIMD3(0, 1, 0)))
     static func spot(for act: Person.Act, _ away: Float, _ ground: Float) -> SIMD3<Float> {
         switch act {
         case .stick: SIMD3(0.03, 0.03 + ground, away)

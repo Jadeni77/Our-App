@@ -465,6 +465,10 @@ public final class PlayerNode: SCNNode {
             let lie = person.node.simdWorldTransform.inverse * Racks.lie(of: rack.view, level: RackRules.level(of: rack.rack.place, on: terrain))
             return Hands.Aim(at: simd_make_float3(lie.columns.3), lie: lie)
         }
+        if let trap = errand.trap, trap.what != .empties {
+            let lie = person.node.simdWorldTransform.inverse * Traps.lie(of: trap.trap, on: terrain)
+            return Hands.Aim(at: simd_make_float3(lie.columns.3), lie: lie, isGoing: trap.what == .folds)
+        }
         if let grasp = errand.grasp { return grasp.aim(for: person.node) }
         if let spear = errand.fetches {
             var aim = spear.aim(for: person.node)

@@ -108,7 +108,7 @@ struct Hares: Sendable {
     /// - Returns: those that have come down over one of them just now. By the next moment they have to be shut.
     @discardableResult
     mutating func step(_ seconds: Double, near somebody: Wildlife.Somebody?, traps: [Trap] = [], now: Date = .distantPast, on ground: DeerGround) -> [UUID] {
-        keep(to: traps, somebody, seconds)
+        keep(to: traps, seconds)
         let due = traps.filter { !$0.isShut && TrapRules.due($0) <= now && TrapRules.isWild($0, on: ground) }
         // While nobody is there it does not have to go anywhere first.
         for trap in due where isUnseen(trap.middle, by: somebody?.place) {
@@ -199,15 +199,13 @@ struct Hares: Sendable {
     // MARK: - Traps
 
     /// What the traps say goes. Whoever has taken one out of there has it, and there is one in each that is shut, whoever was about when that came down.
-    private mutating func keep(to traps: [Trap], _ somebody: Wildlife.Somebody?, _ seconds: Double) {
+    private mutating func keep(to traps: [Trap], _ seconds: Double) {
         for i in all.indices {
             if let bait = minds[i].bait, !traps.contains(where: { $0.id == bait.id && !$0.isShut }) { minds[i].bait = nil }
-            guard case .isCaught(let id, let isFlat) = all[i].doing, !minds[i].isNews else { continue }
+            guard case .isCaught(let id) = all[i].doing, !minds[i].isNews else { continue }
             guard let trap = traps.first(where: { $0.id == id && $0.isShut }) else { take(i); continue }
             let off = trap.middle - all[i].place, left = simd_length(off), leap = HareRules.leap * seconds
             all[i].place = left > leap ? all[i].place + off / left * leap : trap.middle
-            // It does not get up and lie down again with every step that somebody takes there.
-            all[i].doing = .isCaught(id, isFlat: somebody.map { simd_distance($0.place, trap.middle) < HareRules.flat(speed: $0.speed) + (isFlat ? 2 : 0) } ?? false)
         }
         for trap in traps where trap.isShut && !all.contains(where: { $0.trap == trap.id }) {
             guard let who = all.indices.filter({ isAbout($0) || all[$0].isGone }).min(by: { far(from: trap, $0) < far(from: trap, $1) }) else { continue }
@@ -263,7 +261,7 @@ struct Hares: Sendable {
 
     /// The cage comes down over it.
     private mutating func shut(_ trap: Trap, over i: Int) {
-        (all[i].doing, all[i].speed) = (.isCaught(trap.id, isFlat: false), 0)
+        (all[i].doing, all[i].speed) = (.isCaught(trap.id), 0)
         (minds[i].bait, minds[i].isNews) = (nil, true)
     }
     /// It is in there, and has been for a while.

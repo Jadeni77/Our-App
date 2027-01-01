@@ -100,6 +100,24 @@ struct MarksTests {
         }
     }
 
+    /// **Where a trap would stand there is the light,** low over the ground. Over one with a hare in it it hangs above the sticks, and round one that they are about to take down there is a ring, outside of it.
+    @Test func aTrapIsShownAsWell() throws {
+        let middle = SIMD2(20.0, 21), id = UUID()
+        func show(_ offer: Offer, isHolding: Bool = false) {
+            for n in 0..<90 { marks.show(offer, at: nowhere, fires: [fire], isHolding: isHolding, trap: middle, eye: .zero, seconds: Double(n) / 30, dt: 1.0 / 30) { x, _ in x / 10 } }
+        }
+        show(Offer(tap: .buildTrap, hold: .buildFire))
+        #expect(isOver(marks.glint, middle.x, middle.y) && marks.glint.simdPosition.y - 2 < 0.3 && marks.ring.opacity < 0.01)
+        show(Offer(tap: .takeFromTrap(id)))
+        let up = Double(marks.glint.simdPosition.y) - 2, top = Double(try #require(TrapKit.sticks.map { max($0.from.y, $0.to.y) }.max()))
+        #expect(isOver(marks.glint, middle.x, middle.y) && up > top + 0.1 && up < top + 0.3, "\(up) m up, and the top of it is at \(top) m")
+        show(Offer(hold: .takeTrapDown(id)))
+        #expect(marks.glint.opacity < 0.01 && marks.ring.opacity < 0.01)
+        show(Offer(hold: .takeTrapDown(id)), isHolding: true)
+        let far = try #require(marks.ring.geometry?.sources(for: .vertex).first).places.map { hypot(Double($0.x) - middle.x, Double($0.z) - middle.y) }
+        #expect(marks.ring.opacity > 0.9 && far.allSatisfy { $0 > Trap.half * 2.0.squareRoot() + 0.1 && $0 < 1.1 })
+    }
+
     /// Ashes are easily lost in the grass, so it is over them for whoever comes with a log as well.
     @Test func aLogIsShownTheAshesThatItWouldLight() {
         show(Offer(tap: .burn(fire.id, isOut: true)))

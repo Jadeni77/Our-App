@@ -20,7 +20,7 @@ struct HareTrapTests {
         return ground
     }
     private static func middle(of trap: Trap) -> SIMD2<Double> { SIMD2(trap.place.x, trap.place.z) }
-    private static func isIn(_ trap: Trap, _ hare: Hare) -> Bool { if case .isCaught(trap.id, _) = hare.doing { true } else { false } }
+    private static func isIn(_ trap: Trap, _ hare: Hare) -> Bool { if case .isCaught(trap.id) = hare.doing { true } else { false } }
 
     /// What goes on round those traps for so long, with somebody standing there or walking, and whatever comes down stays down. `nil` ends it.
     /// - Returns: which of them have come down, and after how many seconds.
@@ -182,18 +182,18 @@ struct HareTrapTests {
 
     // MARK: - In it
 
-    /// It stays in there, whatever goes on round it, and lies down flat when somebody comes near. Nobody hits it with a spear.
+    /// It stays in there, whatever goes on round it and however near somebody comes. Nobody hits it with a spear.
     @Test func itStaysInThere() {
-        var traps = [Self.trap(isShut: true)], flat: [Double] = [], up: [Double] = []
+        var traps = [Self.trap(isShut: true)], pictures = 0
         let trap = traps[0], ground = Self.ground(traps), at = Self.middle(of: trap)
         var hares = Hares([Self.middle], day: 1, on: ground)
         for racket in [DeerRules.Racket.tree, .spear, .chopping, .digging] { hares.hear(racket, at: at + SIMD2(0, 2)) }
         Self.live(&hares, &traps, seconds: 60, now: Self.set, on: ground) { _, seconds in .init(place: at + SIMD2(0, abs(30 - seconds) + 1), speed: 1) } each: { hares in
-            guard case .isCaught(trap.id, let isFlat) = hares.all[0].doing, hares.all[0].place == at else { return false }
-            if isFlat { flat.append(0) } else { up.append(0) }
+            guard Self.isIn(trap, hares.all[0]), hares.all[0].place == at else { return false }
+            pictures += 1
             return true
         }
-        #expect(flat.count + up.count == 1_800 && flat.count > 300 && up.count > 900, "\(flat.count) pictures flat, \(up.count) not")
+        #expect(pictures == 1_800, "only for \(pictures) pictures")
         #expect(hares.all[0].parts(on: ground.terrain).isEmpty && !hares.all[0].isDown && hares.nearest(to: at) == nil)
     }
 

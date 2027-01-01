@@ -48,6 +48,10 @@ import Testing
             return (try store.traps(worldID: camp.worldID), try store.stock(worldID: camp.worldID))
         }
         func isOpen(_ spot: SIMD2<Double>) -> Bool { engine.obstacles.isClear(x: spot.x, z: spot.y, radius: Obstacles.body - 0.02) }
+        /// How far the front of the one that stands there is up, as it is to be seen.
+        var front: Float { get throws { -asin(try #require(engine.cages.childNodes.first?.childNodes.first).simdTransform.columns.1.z) } }
+        /// From where they have heard one of them come down, each time.
+        var falls: [SoundMix.Source?] { sound.sources(of: .pole) }
     }
 
     /// Where one goes at the place of that hare.
@@ -92,7 +96,18 @@ import Testing
         let trap = try lawn.trap, after = try lawn.written()
         #expect(after.traps == [trap] && after.carried == Stock(wood: 1, stone: 2) && !trap.isShut && abs(trap.since.timeIntervalSince(lawn.now)) < 1)
         #expect(simd_distance(trap.middle, lawn.home) < 2.2 && player.errands.count == 1 && !lawn.isOpen(trap.middle))
+        // It comes out of their hands, stick by stick.
+        let cage = try #require(lawn.engine.cages.childNodes.first)
+        #expect(!cage.childNodes.contains { !$0.isHidden }, "nobody has touched it")
+        try #require(lawn.isle.wait(8) { player.errands.first?.isReached == true } != nil)
+        lawn.isle.wait(0.5) { false }
+        let some = cage.childNodes.filter { !$0.isHidden }, hands = try #require(player.person?.hands?.grips).map { simd_make_float3($0.columns.3) }
+        #expect(some.count >= 4 && cage.childNodes[0].isHidden, "\(some.count) of them are there")
+        #expect(hands.allSatisfy { hand in simd_distance(hand, cage.simdWorldPosition) < 1.2 })
+        #expect(player.errands.reduce(Stock.none) { $0 + $1.missing }.wood > -TrapRules.price.wood, "and they are not on their back any more")
         try lawn.work()
+        let built = try lawn.front
+        #expect(!cage.childNodes[0].isHidden && abs(built - TrapKit.open) < 0.01, "then it stands")
         let own = trap.own(lawn.isle.place)
         #expect(abs(own.x) < 0.3 && own.y > Trap.half && own.y < 1.5, "they are at \(own)")
         await landed()
@@ -156,6 +171,27 @@ import Testing
         #expect(lawn.engine.obstacles.built.filter { $0.isStone }.count == fires.count)
     }
 
+    /// **They are shown what the button is about:** where one would stand, which one they would take something out of, and round which one they would have to begin to take it down.
+    @Test(arguments: [nil, true, false]) func whatTheButtonIsAboutIsShown(_ isShut: Bool?) async throws {
+        let lawn = switch isShut {
+        case nil: try lawn(having: TrapRules.price)
+        case true?: try lawn(set: 800)
+        case false?: try lawn(set: 60)
+        }
+        if isShut == nil { lawn.stand(at: lawn.home, facing: 0.8) } else { try lawn.stand() }
+        lawn.isle.wait(1) { false }
+        let glint = lawn.engine.marks.glint, ring = lawn.engine.marks.ring, place = SIMD2(Double(glint.simdPosition.x), Double(glint.simdPosition.z)), isLit = glint.opacity > 0.5
+        #expect(ring.opacity < 0.01)
+        if isShut == nil { lawn.ask(.buildTrap) }
+        let trap = try lawn.trap
+        #expect(isShut == false ? !isLit : isLit && simd_distance(place, trap.middle) < 0.02, "the light is at \(place), and the trap at \(trap.middle)")
+        guard isShut == false else { return }
+        lawn.engine.write { $0.held = .takeTrapDown(trap.id) }
+        lawn.isle.wait(1) { false }
+        let box = try #require(ring.geometry).boundingBox, middle = SIMD2(Double(box.min.x + box.max.x) / 2, Double(box.min.z + box.max.z) / 2)
+        #expect(ring.opacity > 0.9 && simd_distance(middle, trap.middle) < 0.02)
+    }
+
     // MARK: - A hare goes in
 
     /// **Whoever comes back finds one in it,** and it is written down since when.
@@ -164,6 +200,10 @@ import Testing
         #expect(trap.isShut && hare.place == trap.middle && written.traps == [trap])
         #expect(trap.since < lawn.now && trap.since > lawn.now - 400, "it has been \(lawn.now.timeIntervalSince(trap.since)) s")
         #expect(lawn.engine.fauna.hares.all.filter { $0.trap != nil }.count == 1)
+        // That was too far away to be seen. What there was to hear of it came from there.
+        lawn.isle.wait(1) { false }
+        let front = try lawn.front, far = simd_distance(trap.middle, lawn.isle.place), falls = lawn.falls.map { $0?.away ?? 0 }
+        #expect(abs(front) < 1e-4 && falls.count == 1 && falls.allSatisfy { abs($0 - far) < 2 && $0 > 20 }, "\(front), \(falls) m away, and it stands \(far) m from them")
         // Whoever opens the island later finds the same.
         let again = try Isle(makeEngine(lawn.isle.terrain, camp: lawn.camp, isDressed: true), lawn.isle.terrain, lawn.isle.forage)
         #expect(again.engine.traps == [trap] && again.engine.fauna.hares.all.first { $0.trap == trap.id }?.id == hare.id)
@@ -183,7 +223,12 @@ import Testing
         let trap = try lawn.trap, written = try lawn.written()
         #expect(after != nil && lawn.now > due + 2 && trap.since == due && written.traps == [trap], "after \(after ?? -1) s, since \(trap.since.timeIntervalSince(due))")
         #expect(lawn.hare(in: trap)?.id == 0 && most < 0.06, "\(most) m from one picture to the next")
+        // It comes down before their eyes, and they hear it from there.
+        let front = try lawn.front
+        #expect(front > TrapKit.open * 0.9 && front < TrapKit.open && lawn.falls.isEmpty)
         lawn.isle.wait(5) { false }
+        let falls = lawn.falls, down = try lawn.front
+        #expect(abs(down) < 1e-4 && falls.count == 1 && falls.allSatisfy { $0 != nil }, "\(falls)")
         #expect(lawn.engine.traps == [trap] && lawn.hare(in: trap)?.place == trap.middle)
     }
 
@@ -198,6 +243,10 @@ import Testing
         lawn.isle.frame()
         let trap = try lawn.trap
         #expect(trap.isShut && lawn.hare(in: trap) != nil && lawn.engine.clock.timeOfDay(at: lawn.now) < day + 0.01)
+        let front = try lawn.front
+        #expect(abs(front) < 1e-4)
+        lawn.isle.wait(1) { false }
+        #expect(lawn.falls.isEmpty)
     }
 
     /// **In the morning there is one in each of them,** however short the night was. Only where people live none has come.
@@ -227,6 +276,8 @@ import Testing
         try #require(site.isle.wait(12) { engine.player.isAsleep } != nil, "they are not asleep")
         #expect(engine.traps.allSatisfy { !$0.isShut })
         try #require(site.isle.wait(25) { !engine.player.isAsleep } != nil, "they are asleep still")
+        let cages = engine.cages.childNodes.map { -asin($0.childNodes[0].simdTransform.columns.1.z) }.sorted()
+        #expect(cages.count == 2 && abs(cages[0]) < 1e-4 && abs(cages[1] - TrapKit.open) < 1e-3, "one of them has been down for a while: \(cages)")
         let trap = try #require(engine.traps.first { $0.id == there }), store = WorldStore(context: ModelContext(site.camp.container))
         let caught: [Hare] = engine.fauna.hares.all.filter { $0.trap != nil }
         #expect(trap.isShut && trap.since > evening && caught.count == 1)
@@ -245,6 +296,10 @@ import Testing
         lawn.isle.frame()
         let trap = try lawn.trap, written = try lawn.written()
         #expect(trap.isShut && lawn.hare(in: trap) != nil && written.traps == [trap])
+        let front = try lawn.front
+        #expect(abs(front) < 1e-4)
+        lawn.isle.wait(1) { false }
+        #expect(lawn.falls.isEmpty)
     }
 
     // MARK: - Taking it
@@ -263,6 +318,8 @@ import Testing
         #expect(!trap.isShut && trap.id == before.id && trap.place == before.place && abs(trap.since.timeIntervalSince(lawn.now)) < 1 && written.traps == [trap])
         await landed()
         #expect(lawn.heard.last.isDim && lawn.heard.reports.allSatisfy { $0.isDim || $0.carried == .none }, "they would see it done")
+        let front = try lawn.front
+        #expect(abs(front - TrapKit.open) < 1e-3, "and it stands again before they see anything")
         let own = trap.own(lawn.isle.place)
         #expect(abs(own.x) < 0.3 && own.y > Trap.half && own.y < 1.5, "they are at \(own), and not at its mouth")
         lawn.isle.frame()
@@ -320,8 +377,15 @@ import Testing
         let written = try lawn.written()
         #expect(lawn.engine.traps.isEmpty && written.traps.isEmpty && written.carried == Stock(wood: PackRules.most) && lawn.engine.driver.belongings.carried == written.carried)
         #expect(lawn.player.errands.count == 1)
+        #expect(lawn.engine.cages.childNodes.count == 1, "until they have got to it")
+        // Where it still is to be seen there is no light for the next one.
+        try #require(lawn.isle.wait(8) { lawn.player.errands.first?.isReached == true } != nil)
+        lawn.isle.wait(1) { false }
+        await landed()
+        #expect(lawn.heard.last.offer.tap == nil && lawn.engine.marks.glint.opacity < 0.1, "\(lawn.heard.last.offer)")
         try lawn.work()
-        #expect(lawn.isOpen(trap.middle))
+        lawn.isle.wait(0.5) { false }
+        #expect(lawn.isOpen(trap.middle) && lawn.engine.cages.childNodes.isEmpty)
         await landed()
         #expect(lawn.heard.last.offer.tap == .buildTrap, "there can be another one: \(lawn.heard.last.offer)")
     }
