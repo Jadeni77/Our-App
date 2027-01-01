@@ -61,6 +61,16 @@ struct HareTrapTests {
         }
     }
 
+    /// Nor does it happen at once for somebody who sees the trap and not the hare, or the hare and not the trap. Something would vanish there, or come down over nothing.
+    @Test(arguments: [true, false]) func whoSeesOneOfTheTwoSeesIt(isTheTrap: Bool) {
+        var traps = [Self.trap()]
+        let trap = traps[0], ground = Self.ground(traps)
+        var hares = Hares([Self.middle], day: 1, on: ground)
+        let (near, far) = isTheTrap ? (trap.middle, hares.all[0].place) : (hares.all[0].place, trap.middle), eye = near + simd_normalize(near - far) * (HareRules.unseen - 0.5)
+        #expect(simd_distance(eye, far) > HareRules.unseen + 0.2)
+        #expect(Self.live(&hares, &traps, seconds: 0.1, now: TrapRules.due(trap), on: ground) { _, _ in .init(place: eye, speed: 0) }.isEmpty)
+    }
+
     /// None that is being carried off or lies there, and none that lives somewhere else.
     @Test func onlyOneThatLivesThereAndIsAbout() {
         var traps = [Self.trap()]
@@ -135,6 +145,22 @@ struct HareTrapTests {
         }
     }
 
+    /// **One that does not find its way home does not come for it either:** somebody has lit a fire where it ran. It is back when nobody sees that, and then there is one in there.
+    @Test func oneThatCannotGetHomeDoesNotComeForIt() {
+        var traps = [Self.trap()], ground = Self.ground(traps)
+        let due = TrapRules.due(traps[0]), watch = Self.middle - SIMD2(0, 25)
+        var hares = Hares([Self.middle], day: 1, on: ground)
+        // Somebody runs at it before it is time, and looks on from farther away then.
+        Self.live(&hares, &traps, seconds: 12, now: due - 12, on: ground, somebody: { _, at in
+            at < 6 ? .init(place: Self.middle - SIMD2(0, 12 - 2 * at), speed: 2 * LocomotionRules.walkSpeed) : .init(place: watch, speed: 0)
+        })
+        let off = hares.all[0].place
+        ground.camps = [(off + Self.middle) / 2]
+        #expect(simd_distance(off, Self.middle) > 2 * HareRules.shy + 1 && TrapRules.isWild(traps[0], on: ground), "it is only \(simd_distance(off, Self.middle)) m away")
+        #expect(Self.live(&hares, &traps, seconds: 240, now: due, on: ground, somebody: { _, _ in .init(place: watch, speed: 0) }).isEmpty)
+        #expect(Self.live(&hares, &traps, seconds: 1, now: due + 240, on: ground, somebody: { _, _ in nil }).count == 1)
+    }
+
     /// Nor does it go there with somebody near the trap. They would only see it turn back again and again.
     @Test func withSomebodyAtTheTrapItStaysAway() {
         var traps = [Self.trap(SIMD2(4, 0))], nearest = Double.infinity
@@ -146,6 +172,19 @@ struct HareTrapTests {
             return true
         }
         #expect(down.isEmpty && nearest > 0.5, "it was \(nearest) m from its mouth")
+    }
+
+    /// **Where something lies before the mouth of it, it tries a few times and goes on eating then,** and does not run up and down beside it all day.
+    @Test func whereItDoesNotGetInItGoesOnEating() {
+        var traps = [Self.trap()], ground = Self.ground(traps), eats = 0.0
+        let due = TrapRules.due(traps[0]), front = traps[0].spot(0, Trap.half + 0.55), watch = Self.middle - SIMD2(0, 25)
+        ground.obstacles.built += (0..<8).map { let way = Double($0) * .pi / 4; return Obstacle(x: front.x + 0.25 * cos(way), z: front.y + 0.25 * sin(way), radius: 0.25) }
+        var hares = Hares([Self.middle], day: 1, on: ground)
+        let down = Self.live(&hares, &traps, seconds: 120, now: due, on: ground, somebody: { _, _ in .init(place: watch, speed: 0) }) { all in
+            if case .nibbles = all.all[0].doing { eats += Self.picture }
+            return true
+        }
+        #expect(down.isEmpty && eats > 20, "it eats for \(eats) s of 120")
     }
 
     /// **Once it is under the cage there is no way back.** It jumps up, and the stick is gone.
@@ -166,6 +205,56 @@ struct HareTrapTests {
         Self.live(&again, &others, seconds: 0.2, now: TrapRules.due(trap), on: ground) { _, _ in .init(place: Self.middle + SIMD2(0, 22), speed: 0) }
         isHeard = others[0].isShut
         #expect(isHeard && simd_length(trap.own(again.all[0].place)) < 0.3)
+    }
+
+    /// From wherever it was under there it is in the middle with a leap, and not from one picture to the next.
+    @Test func itLeapsIntoTheMiddle() {
+        var traps = [Self.trap()], isUnder = false, most = 0.0
+        let trap = traps[0], ground = Self.ground(traps)
+        var hares = Hares([Self.middle], day: 1, on: ground), was = hares.all[0].place
+        Self.live(&hares, &traps, seconds: 60, now: TrapRules.due(trap), on: ground) { hares, _ in
+            isUnder = isUnder || simd_length(trap.own(hares.all[0].place)) < 0.38
+            return .init(place: Self.middle + SIMD2(0, isUnder ? 6 : 22), speed: 0)
+        } each: { hares in
+            (most, was) = (max(most, simd_distance(hares.all[0].place, was)), hares.all[0].place)
+            return true
+        }
+        #expect(traps[0].isShut && hares.all[0].place == trap.middle && most < HareRules.leap * Self.picture + 0.01, "\(most) m from one picture to the next")
+    }
+
+    /// What is going on when one of them has just got to the mouth of it, with somebody looking on from far away. That one is not in there yet.
+    private static func atTheMouth(_ homes: [SIMD2<Double>], of traps: inout [Trap], on ground: DeerGround) throws -> (hares: Hares, id: Int) {
+        var hares = Hares(homes, day: 1, on: ground), id: Int?
+        let trap = traps[0], front = trap.spot(0, Trap.half + 0.55)
+        live(&hares, &traps, seconds: 90, now: TrapRules.due(trap), on: ground, somebody: { _, _ in .init(place: middle + SIMD2(0, 24), speed: 0) }) { all in
+            id = all.all.first { simd_distance($0.place, front) < 0.2 }?.id
+            return id == nil
+        }
+        return (hares, try #require(id, "none of them has come"))
+    }
+
+    /// One that a spear hits before it is in there goes nowhere. The other one that lives there goes then.
+    @Test func whenOneIsHitTheOtherOneGoes() throws {
+        var traps = [Self.trap()]
+        let trap = traps[0], ground = Self.ground(traps)
+        var (hares, id) = try Self.atTheMouth([Self.middle, Self.middle + SIMD2(3, 1)], of: &traps, on: ground)
+        hares.strike(id)
+        let down = Self.live(&hares, &traps, seconds: 120, now: TrapRules.due(trap) + 90, on: ground) { _, _ in .init(place: Self.middle + SIMD2(0, 24), speed: 0) }
+        #expect(down.count == 1 && !Self.isIn(trap, hares.all[id]) && hares.all.contains { Self.isIn(trap, $0) })
+    }
+
+    /// Somebody takes the trap down, or there is another hare in it by now, when one is about to go in there. It goes on eating.
+    @Test(arguments: [false, true]) func whenThereIsNoneToGoIntoItGoesOnEating(isShut: Bool) throws {
+        var traps = [Self.trap()], most = 0.0
+        let trap = traps[0], ground = Self.ground(traps)
+        var (hares, id) = try Self.atTheMouth([Self.middle, Self.middle + SIMD2(3, 1)], of: &traps, on: ground)
+        if isShut { traps[0].isShut = true } else { traps = [] }
+        let down = Self.live(&hares, &traps, seconds: 60, now: TrapRules.due(trap) + 90, on: Self.ground(traps)) { _, _ in .init(place: Self.middle + SIMD2(0, 24), speed: 0) } each: { all in
+            most = max(most, Double(all.all.filter(\.isGone).count))
+            return true
+        }
+        #expect(down.isEmpty && most == 0 && hares.all.filter { $0.trap != nil }.count == (isShut ? 1 : 0))
+        if !isShut { #expect(hares.all[id].trap == nil && !hares.all[id].isGone) }
     }
 
     /// Of two that live side by side one goes, and the other one goes on with what it was at.
