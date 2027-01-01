@@ -177,6 +177,8 @@ struct SharingList: View {
             }
             .font(.body.weight(.medium)).multilineTextAlignment(.trailing).focused($isNaming)
             .submitLabel(.done).textInputAutocapitalization(.words).autocorrectionDisabled()
+            .onChange(of: isNaming) { sharing.isNaming = isNaming }
+            .onDisappear { sharing.isNaming = false }
         }
         .frame(minHeight: 42)
         .contentShape(Rectangle())

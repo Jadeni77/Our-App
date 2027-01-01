@@ -16,8 +16,8 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case axe, spear, spade
     /// That meat has to be roasted, and what a sweet potato is good for.
     case meat, root
-    /// That logs can be a shelter.
-    case shelter
+    /// That logs can be a shelter, and that there can be a rack beside the fire.
+    case shelter, rack
 
     init(_ need: Need) {
         switch need {
@@ -56,7 +56,7 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .root, .shelter: return false
+        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack: return false
         }
     }
 
@@ -70,7 +70,8 @@ enum LessonRules {
         let isAtADeer = if case .takeMeat? = offer.tap { true } else { false }
         if isAtADeer || carried.meat > 0, !learned.contains(.meat) { return .meat }
         if carried.root > 0, !learned.contains(.root) { return .root }
-        return offer.hold == .buildShelter && !learned.contains(.shelter) ? .shelter : nil
+        if offer.hold == .buildShelter, !learned.contains(.shelter) { return .shelter }
+        return offer.hold == .buildRack && carried.covers(RackRules.price) && !learned.contains(.rack) ? .rack : nil
     }
 
     /// What to show now, if anything. Somebody who does things out of order is

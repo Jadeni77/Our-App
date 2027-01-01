@@ -155,7 +155,7 @@ public final class PlacementNodes: SCNNode, Grounded {
     /// of degrades to nothing rather than crashing or guessing at a picture
     /// for it — the only case this switch has to add over `ForageNodes`'s,
     /// since foraging has no equivalent of a row from a future build.
-    /// What is left of a tree is drawn by `TimberNodes`.
+    /// What is left of a tree is drawn by `TimberNodes`, and a rack by `Racks`.
     ///
     /// Positioning is `CampfireNode`'s own job, not this function's: its
     /// `init(x:z:on:)` already calls `terrain.height(atX:z:)`, so there is
@@ -163,7 +163,7 @@ public final class PlacementNodes: SCNNode, Grounded {
     private func makeNode(kind: PlacementKind, x: Double, z: Double) -> SCNNode? {
         switch kind {
         case .campfire: return CampfireNode(x: x, z: z, on: terrain, kit: kit, isNew: isTold)
-        case .felled, .log, .shelter, .built, .bed, .unknown: return nil
+        case .felled, .log, .shelter, .built, .rack, .bed, .unknown: return nil
         }
     }
 }

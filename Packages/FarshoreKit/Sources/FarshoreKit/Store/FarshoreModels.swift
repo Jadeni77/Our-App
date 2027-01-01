@@ -10,6 +10,8 @@ public enum PlacementKind: String, Sendable, CaseIterable {
     case felled, log
     /// A shelter, and a log that is part of one. That is the same row as when it lay there.
     case shelter, built
+    /// Where they keep what neither of them carries. What is in it is written down in `FarshoreTally`.
+    case rack
     /// Where whoever has this phone sleeps. It is nobody else's business: see `WorldStore.sleep`.
     case bed
     /// A placement written by a build that knew something this one does not.
@@ -159,7 +161,7 @@ public final class FarshorePlacement {
     ///
     /// Version 5 in a namespace of its own, so no world id can ever equal a
     /// spawn fire's. Frozen forever: changing the namespace strands every spawn
-    /// fire anyone has written. The next derived thing takes `…000E`.
+    /// fire anyone has written. The next derived thing takes `…000F`.
     public static func spawnFireID(worldID: UUID, after gone: Int = 0) -> UUID {
         let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000002")!
         return uuidV5(namespace: namespace, name: worldID.uuidString + (gone > 0 ? "/" + String(gone) : ""))
@@ -362,13 +364,47 @@ public final class FarshoreCrop {
     }
 }
 
+/// How many of one kind of thing one phone has put into a rack, and how many it has taken out.
+///
+/// **Two sums that only ever go up, and nobody but that phone changes them** (F7). What is in the rack is what everybody has put in less what everybody has taken out. A
+/// total would be changed on two phones at once and be wrong on one of them, and one record for everything that anybody ever did there would never come to an end: each of
+/// them goes to iCloud.
+///
+/// Of two versions of one of these the one with the higher sums is the newer one.
+///
+/// The same CloudKit rules as the rest: defaults everywhere and nothing unique.
+@Model
+public final class FarshoreTally {
+    public var id: UUID = UUID()
+    public var worldID: UUID = UUID()
+    /// Which rack, by the id of its placement.
+    public var rackID: UUID = UUID()
+    /// `Supply.rawValue`. One that this build has never heard of stays in the store and is counted as nothing.
+    public var kind: String = ""
+    public var put: Int = 0
+    public var took: Int = 0
+    /// So much more had been taken out by everybody than had been put in, when somebody last put some in here after that. It does not count any more. Two can have found the same
+    /// missing, so of all that there is of this in one rack only the largest counts.
+    public var writtenOff: Int = 0
+    /// How much was left of what was put in when somebody last looked into the rack on this phone. It stays here: nobody else hears of it.
+    public var seen: Int = 0
+
+    init(id: UUID, worldID: UUID, rackID: UUID, kind: String) { (self.id, self.worldID, self.rackID, self.kind) = (id, worldID, rackID, kind) }
+
+    /// **Derived from which rack it is, which phone, and what** (F14). Which phone that is cannot be told from it.
+    static func derivedID(rack: UUID, phone: UUID, _ supply: Supply) -> UUID {
+        let namespace = UUID(uuidString: "F0A25000-0000-4000-8000-00000000000E")!
+        return uuidV5(namespace: namespace, name: rack.uuidString + "/" + phone.uuidString + "/" + supply.rawValue)
+    }
+}
+
 /// What this package persists — **all of it**.
 ///
 /// The newest version of the store has to be made of these, and says so itself: see
 /// `FarshoreSchemaV1`. The F3 tripwire test asserts against them.
 public enum FarshoreStore {
     public static let models: [any PersistentModel.Type] = [
-        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self, FarshoreTerrainEdit.self, FarshoreCrop.self
+        FarshoreWorld.self, FarshorePlacement.self, FarshoreGather.self, FarshoreSpend.self, FarshoreTerrainEdit.self, FarshoreCrop.self, FarshoreTally.self
     ]
 }
 

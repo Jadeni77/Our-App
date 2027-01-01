@@ -339,6 +339,80 @@ struct LeanTo: Shape {
     }
 }
 
+/// The rack beside the fire, from in front: two pairs of legs, the pole over them, and the floor.
+struct StorageRack: Shape {
+    /// With stones on the floor, or with room over it for what goes in there, or struck out.
+    var look = Look.full
+    enum Look { case full, open, gone }
+
+    func path(in box: CGRect) -> Path {
+        let side = min(box.width, box.height), corner = CGPoint(x: box.midX - side / 2, y: box.midY - side / 2)
+        func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: corner.x + x * side, y: corner.y + y * side) }
+        func line(_ from: CGPoint, _ to: CGPoint, _ wide: CGFloat) -> Path {
+            var line = Path()
+            line.addLines([from, to])
+            return line.strokedPath(StrokeStyle(lineWidth: wide * side, lineCap: .round))
+        }
+        // Two legs on either side, one of them a little farther away. They cross where the pole lies.
+        var all = Path()
+        for (foot, top) in [(0.17, 0.11), (0.05, 0.23)] as [(CGFloat, CGFloat)] {
+            for isRight in [false, true] {
+                func x(_ x: CGFloat) -> CGFloat { isRight ? 1 - x : x }
+                all = all.union(line(at(x(foot), 0.955), at(x(top), 0.05), 0.072))
+            }
+        }
+        if look != .open { all = all.union(line(at(0.05, 0.20), at(0.95, 0.20), 0.072)) }
+        all = all.union(line(at(0.02, 0.665), at(0.98, 0.665), 0.085))
+        if look == .gone { return all.subtracting(line(at(0.04, 0.98), at(0.96, 0.02), 0.31)).union(line(at(0.04, 0.98), at(0.96, 0.02), 0.085)) }
+        guard look == .full else { return all }
+        for (x, wide) in [(0.245, 0.235), (0.49, 0.225), (0.735, 0.24)] as [(CGFloat, CGFloat)] {
+            let low = at(x - wide / 2, 0.60), box = CGRect(x: low.x, y: low.y - wide * side * 0.80, width: wide * side, height: wide * side * 0.80)
+            all = all.union(Stone().path(in: box))
+        }
+        return all
+    }
+}
+
+/// The same with an arrow onto the floor of it.
+struct IntoTheRack: View {
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height)
+            ZStack {
+                StorageRack(look: .open).frame(width: side, height: side)
+                Image(systemName: "arrow.down").resizable().fontWeight(.bold).scaledToFit().frame(height: side * 0.50).offset(y: -side * 0.20)
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+}
+
+/// One of them, as large as there is room for it, or as many as there are to be had.
+struct FromTheRack: View {
+    let supply: Supply, isAll: Bool
+
+    var body: some View {
+        GeometryReader { box in
+            let side = min(box.size.width, box.size.height)
+            ZStack {
+                if !isAll { one(side) } else if supply == .wood { SticksInABundle() } else {
+                    ForEach([SIMD2(-0.28, 0.24), SIMD2(0.27, 0.22), SIMD2(0, -0.25)], id: \.self) { at in one(side * 0.54).offset(x: side * at.x, y: side * at.y) }
+                }
+            }
+            .frame(width: box.size.width, height: box.size.height)
+        }
+    }
+
+    @ViewBuilder private func one(_ side: CGFloat) -> some View {
+        switch supply {
+        case .wood: Stick().frame(width: side * 0.42, height: side).rotationEffect(.degrees(38))
+        case .stone: Stone(hasEdge: !isAll).frame(width: side, height: side / 1.18)
+        case .meat: Haunch().frame(width: side * 1.14, height: side * 1.14 / Haunch.shape).rotationEffect(.degrees(32))
+        case .root: Root(hasCreases: true).frame(width: side * 1.06 * Root.shape, height: side * 1.06).rotationEffect(.degrees(36))
+        }
+    }
+}
+
 /// Sticks tied together. What somebody was carrying, where they fell.
 struct SticksInABundle: Shape {
     func path(in box: CGRect) -> Path {
@@ -550,6 +624,8 @@ struct StockRow: View {
     let have: Stock
     /// How many there are places for.
     let places: Stock
+    /// The side from which the lines begin, where there may be two of them.
+    private var side: HorizontalAlignment?
 
     /// Everything they have, and no more than could be carried.
     init(_ carried: Stock) {
@@ -559,25 +635,45 @@ struct StockRow: View {
 
     /// What the button has to show for what it uses up. For something that is built from so
     /// many of each, that many places. For a stick on a fire, all the sticks there are to put
-    /// on it, or the one that is missing. For something to eat over it, or to go into the ground, all that there is of that.
+    /// on it, or the one that is missing. For something to eat over it, or to go into the ground, all that there is of that. And what goes into a rack.
     init?(about action: ContextualAction, carried: Stock) {
         switch action {
-        case .buildFire, .make: (have, places) = (carried, action.price)
+        case .buildFire, .make, .buildRack: (have, places) = (carried, action.price)
+        case .putIn(_, let load):
+            guard load != .none else { return nil }
+            (have, places) = (load, load)
         case .feed: (have, places) = (Stock(wood: carried.wood), Stock(wood: min(max(carried.wood, action.price.wood), PackRules.most)))
         case .roast(_, let food):
             have = carried
             places = Supply.allCases.reduce(into: .none) { $0[$1] = $1 == food ? min(carried[$1], PackRules.most) : 0 }
         case .plant: (have, places) = (carried, Stock(root: min(carried.root, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, .uproot: return nil
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .takeOut, .takeLots, .takeDown, .sleep, .getUp, .dig, .level, .uproot: return nil
         }
     }
 
+    /// The same in two lines if there are many of them: what one builds with, and what one eats. All that somebody can carry is as wide in one line as the smallest phone.
+    func inTwo(from side: HorizontalAlignment) -> StockRow {
+        var row = self
+        row.side = side
+        return row
+    }
+
+    var isLong: Bool { Supply.allCases.reduce(0) { $0 + places[$1] } > 10 }
+    var lines: [[Supply]] {
+        let all = Supply.allCases.filter { places[$0] > 0 }, food = all.filter { $0 == .meat || $0 == .root }
+        return side == nil || !isLong || food.isEmpty || food == all ? [all] : [all.filter { !food.contains($0) }, food]
+    }
+
     var body: some View {
-        HStack(alignment: .bottom, spacing: 10) {
-            ForEach(Supply.allCases.filter { places[$0] > 0 }, id: \.self) { supply in
-                HStack(alignment: .bottom, spacing: supply == .wood ? 2.5 : 3) {
-                    ForEach(0..<places[supply], id: \.self) { i in
-                        SupplyMark(supply: supply, isThere: i < have[supply]).transition(.scale(scale: 0.3).combined(with: .opacity))
+        VStack(alignment: side ?? .center, spacing: 7) {
+            ForEach(lines, id: \.self) { line in
+                HStack(alignment: .bottom, spacing: 10) {
+                    ForEach(line, id: \.self) { supply in
+                        HStack(alignment: .bottom, spacing: supply == .wood ? 2.5 : 3) {
+                            ForEach(0..<places[supply], id: \.self) { i in
+                                SupplyMark(supply: supply, isThere: i < have[supply]).transition(.scale(scale: 0.3).combined(with: .opacity))
+                            }
+                        }
                     }
                 }
             }

@@ -64,7 +64,7 @@ struct UnwritableStore {
     /// One that there may be in it.
     static let felled = FelledTree(tree: 7, mark: SIMD2(41, 40), way: 0.4, logs: [.init(x: 42, z: 42, yaw: 0.4)])
 
-    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5), tools: Set<Tool> = [], felled: FelledTree? = nil, dug earth: Earthwork = Earthwork(), crops: [Crop] = []) throws {
+    init(fireAtX x: Double, z: Double, with stock: Stock = Stock(wood: 5, stone: 5), tools: Set<Tool> = [], felled: FelledTree? = nil, dug earth: Earthwork = Earthwork(), crops: [Crop] = [], rack: (place: Rack.Place, holds: Stock)? = nil) throws {
         let url = try TemporaryStores.newStoreURL()
         let schema = Schema(FarshoreStore.models)
 
@@ -83,6 +83,10 @@ struct UnwritableStore {
             if let felled { try seeding.fell(felled, worldID: world.id, now: Date()) }
             if !earth.plots.isEmpty { try seeding.dig(earth, at: Set(earth.plots.keys), worldID: world.id, now: Date()) }
             for crop in crops { try seeding.plant(crop, worldID: world.id, now: Date()) }
+            if let rack {
+                try seeding.gather(RackRules.price + rack.holds, worldID: world.id, now: Date())
+                try seeding.put(rack.holds, into: try seeding.build(rackAt: rack.place, worldID: world.id, now: Date()), by: UUID(), worldID: world.id, now: Date())
+            }
         }
 
         let readOnly = try oneAtATime { try ModelContainer(for: schema, configurations: [

@@ -181,8 +181,8 @@ struct ShelterRulesTests {
     // MARK: - Where one can stand
 
     private func place(from player: SIMD2<Double> = SIMD2(30, 30), facing: Double = 0.7, on terrain: Terrain = Ground.flat(), among obstacles: [Obstacle] = [], fires: [SIMD2<Double>] = [],
-                       shelters: [Shelter] = [], food: [ForagePoint] = [], where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> Shelter? {
-        ShelterRules.place(from: player, facing: facing, on: terrain, among: Obstacles(obstacles), fires: fires.map { FirePosition(id: UUID(), x: $0.x, z: $0.y) }, shelters: shelters, clearOf: food, where: isOpen)
+                       shelters: [Shelter] = [], racks: [Rack] = [], food: [ForagePoint] = [], where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> Shelter? {
+        ShelterRules.place(from: player, facing: facing, on: terrain, among: Obstacles(obstacles), fires: fires.map { FirePosition(id: UUID(), x: $0.x, z: $0.y) }, shelters: shelters, racks: racks, clearOf: food, where: isOpen)
             .map { Shelter(id: UUID(), place: $0, logs: []) }
     }
     /// How far something round is from everything that it can take up.
@@ -305,6 +305,23 @@ struct ShelterRulesTests {
         #expect(ShelterRules.hasRoom(fireAt: off, beside: [here]))
         #expect(ShelterRules.hasRoom(fireAt: before, beside: []))
         #expect(place(fires: [off])?.place == here.place)
+    }
+
+    /// Nor in a rack, and somebody can stand between them.
+    @Test func aRackAndAShelterKeepOffEachOther() throws {
+        let here = try #require(place()), at = here.spot(0.4, -0.3)
+        var moved = 0, least = Double.infinity
+        for x in stride(from: -3.5, through: 3.5, by: 0.5) {
+            for z in stride(from: -3.0, through: 1, by: 0.5) {
+                let spot = here.spot(x, z), rack = Rack(id: UUID(), place: Rack.Place(x: spot.x, z: spot.y, yaw: 0.3), holds: .none)
+                guard let other = place(racks: [rack]) else { continue }
+                if other.place != here.place { moved += 1 }
+                least = min(least, rack.away(from: other.nearest(to: spot)))
+            }
+        }
+        #expect(moved > 10 && least >= RackRules.toAShelter - 0.15, "\(moved) of 135 stand somewhere else, \(least) m from it")
+        #expect(place(racks: [Rack(id: UUID(), place: Rack.Place(x: at.x + 9, z: at.y, yaw: 0), holds: .none)])?.place == here.place)
+        #expect(RackRules.toAShelter > 2 * Obstacles.body + 0.2)
     }
 
     /// Sticks and stones it may stand on, for as long as it is there. Not on a bush, and not in a spring.

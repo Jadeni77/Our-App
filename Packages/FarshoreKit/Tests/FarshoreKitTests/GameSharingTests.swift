@@ -1,6 +1,7 @@
 import Foundation
 import SceneKit
 import SwiftData
+import SwiftUI
 import Testing
 import UIKit
 @testable import FarshoreKit
@@ -187,6 +188,23 @@ struct GameSharingTests {
         #expect(await eventually { host.sharing.others.first?.isHere == false })
     }
 
+    /// **What the other one has left in a rack is from them,** all the way from their phone to the line on this one.
+    @Test func whatTheyHaveLeftIsFromThem() async throws {
+        let (host, guest) = try await playing(pace: 0.2), engine = try #require(guest.game.engine), player = engine.player
+        // Beside the one fire that still burns there, and in front of whoever plays here.
+        let place = Rack.Place(x: 240, z: 258.6, yaw: .pi), world = host.stored.worldID, store = WorldStore(context: ModelContext(host.stored.container))
+        player.place(x: place.x, z: place.z - 1.4, facing: 0, on: engine.heap.terrain)
+        try store.put(Stock(wood: 3, meat: 1), into: try store.build(rackAt: place, worldID: world, now: Date()), by: UUID(), worldID: world, now: Date())
+        host.sharing.noticeChange()
+        for _ in 0..<200 where guest.game.gift == nil {
+            await guest.go(0.1)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(guest.game.gift == Game.Gift(Stock(wood: 3, meat: 1), others: host.sharing.others.map { _ in .init(author: "", name: "Mei", isHost: true, isHere: true, seenAt: Date()) }))
+        #expect(guest.game.gift?.from == "Mei")
+        await guest.game.leave()
+    }
+
     /// It goes there soon after that, and does not wait until it is time to ask again what is new: that is every nine seconds here, as the other one is not playing.
     @Test func whatIsBuiltGoesThereSoon() async throws {
         let (host, guest) = try await playing(pace: 0.2)
@@ -252,5 +270,36 @@ struct GameSharingTests {
         #expect(await eventually { host.sharing.others.first?.isHere == false })
         center.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         #expect(await eventually { host.sharing.others.first?.isHere == true })
+    }
+
+    /// **Whoever rubs out their name on the page and writes no other one has it again,** and that is what the others read. This is the line itself, with somebody at its keys.
+    @Test func theirNameComesBack() async throws {
+        let guest = try Guest(PretendServer()), sharing = guest.game.sharing, window = UIWindow(frame: CGRect(x: 0, y: 0, width: 844, height: 390))
+        sharing.open(try StoredIsland(at: guest.islands.first.store, asset: Self.asset))
+        window.rootViewController = UIHostingController(rootView: SharingList(game: guest.game))
+        window.isHidden = false
+        window.layoutIfNeeded()
+        func line(in view: UIView) -> UITextField? { view as? UITextField ?? view.subviews.lazy.compactMap(line).first }
+        let line = try #require(line(in: window))
+        /// The key that takes a letter away. There is no app here that would pass it on to whoever wants to know.
+        func rubOut() {
+            line.deleteBackward()
+            for target in line.allTargets { for action in line.actions(forTarget: target, forControlEvent: .editingChanged) ?? [] { (target as AnyObject).perform(Selector(action), with: line) } }
+        }
+        try #require(line.becomeFirstResponder())
+        try #require(await eventually { sharing.isNaming }, "nobody hears that they are at it")
+        for left in ["Jad", "Ja", "J", ""] {
+            rubOut()
+            try #require(await eventually { sharing.name == left })
+        }
+        line.resignFirstResponder()
+        #expect(await eventually { sharing.name == "Jade" && line.text == "Jade" }, "they are called \(sharing.name)")
+        // And if the page is closed meanwhile.
+        line.becomeFirstResponder()
+        try #require(await eventually { sharing.isNaming })
+        for _ in 0..<4 { rubOut() }
+        try #require(await eventually { sharing.name.isEmpty })
+        window.rootViewController = nil
+        #expect(await eventually { sharing.name == "Jade" }, "they are called \(sharing.name)")
     }
 }

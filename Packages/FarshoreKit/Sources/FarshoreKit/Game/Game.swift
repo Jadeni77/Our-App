@@ -74,6 +74,17 @@ final class Game {
     @ObservationIgnored private(set) var finger: Finger?
     /// Whether a finger is on their spear: see `aim`.
     private(set) var isAiming = false
+    /// What somebody else has left for them in the rack, for a moment.
+    private(set) var gift: Gift?
+    struct Gift: Equatable {
+        /// Whoever that was. `nil` if it can have been more than one, or nobody knows.
+        let from: String?, what: Stock
+
+        init(_ what: Stock, others: [SharedRecord.Member]) { (self.what, from) = (what, others.count == 1 ? others[0].name : nil) }
+        @MainActor var said: String { from.map { SharingList.line("farshore.gift.from \($0)") } ?? SharingList.line("farshore.gift.new") }
+    }
+    @ObservationIgnored private var giftTask: Task<Void, Never>?
+
     /// What the button has to say for itself, for a moment after a press that did nothing.
     private(set) var reply: Reply?
     enum Reply: Hashable {
@@ -87,12 +98,25 @@ final class Game {
         case missing(Missing)
         /// They would only lie awake.
         case awake(SleepRules.Awake)
+        /// Nothing of what they have goes into the rack any more.
+        case full
+        /// It takes a while to take as many out of it as they can carry, and it was let go of before that. Or they cannot carry one more.
+        case lots, noRoom
 
-        /// Whether it is said beside one of the buttons that their tools have.
-        var isAboutATool: Bool {
+        /// Whether it is said beside one of the small buttons, and not beside the big one.
+        var isBesideASmallOne: Bool {
             switch self {
-            case .aim, .level: return true
-            case .hold, .missing, .awake: return false
+            case .aim, .level, .lots, .noRoom: return true
+            case .hold, .missing, .awake, .full: return false
+            }
+        }
+
+        /// What there is to be said to whoever has let go of that too soon.
+        init(tooSoonFor held: ContextualAction?) {
+            switch held {
+            case .level: self = .level(nil)
+            case .takeLots: self = .lots
+            default: self = .hold
             }
         }
 
@@ -111,8 +135,11 @@ final class Game {
         }
     }
     /// Whether what they carry is on the screen: for a moment after there is more of it, and
-    /// for as long as they stand at something there is no room for.
-    var isPackShown: Bool { hasMore || island.noRoomFor != nil }
+    /// for as long as they stand at something there is no room for. Not if all of it is beside the big button already.
+    var isPackShown: Bool {
+        if case .putIn(_, island.carried)? = island.offer.tap { return false }
+        return hasMore || island.noRoomFor != nil
+    }
     private var hasMore = false
     /// Whether this island has been played before: the title offers to go on
     /// with it, and nobody is told twice what the game is about.
@@ -201,7 +228,7 @@ final class Game {
             heed(.default)
         }
         loads += 1
-        let number = loads, file = isKept ? sharing.island.store : nil, who = settings.who ?? .woman, sound = sound, definition = Self.asset
+        let number = loads, file = isKept ? sharing.island.store : nil, who = settings.who ?? .woman, sound = sound, definition = Self.asset, phone = UIDevice.current.identifierForVendor ?? UUID()
         let built = await Task.detached(priority: .userInitiated) { [weak self] () -> IslandEngine? in
             guard let field = try? HeightFieldLoader.load(definition, from: .module) else { return nil }
             // One world, named by the same definition the ground came from. No
@@ -209,7 +236,7 @@ final class Game {
             // just nowhere to keep what is built on it.
             let kept = file.flatMap(FarshoreStore.openContainer).flatMap { WorldStore.resolve(in: $0, islandAsset: definition.assetName) }
             return SCNTransaction.workedOff {
-                IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID,
+                IslandEngine(terrain: Terrain(field: field, definition: definition), store: kept?.store, worldID: kept?.worldID, phone: phone,
                              who: who, opening: .title, dawn: Date(), sound: sound) { news in
                     // The last pictures of an island can still be on their way when there is another one.
                     if let self, self.loads == number { self.hear(news) }
@@ -304,9 +331,11 @@ final class Game {
             letGo()
         }
         // What it says is about what is on it. Their tools have buttons of their own.
-        if news.offer != before.offer, reply?.isAboutATool != true, !isRehearsing { reply = nil }
+        if news.offer != before.offer, reply?.isBesideASmallOne != true, !isRehearsing { reply = nil }
         goOnHolding(for: news)
+        if !before.shelf.isEmpty, news.shelf.isEmpty { toolsFrom = .now + .seconds(0.6 * pace) }
         if before.isPlaying, Supply.allCases.contains(where: { news.carried[$0] > before.carried[$0] }) { showThePack() }
+        if news.isPlaying, let gift = news.gift, gift != before.gift { show(Gift(gift.what, others: sharing.others)) }
         listenToHeart()
     }
 
@@ -365,11 +394,13 @@ final class Game {
         pages = []
         card = nil
         moment = nil
+        gift = nil
         hint = nil
         reply = nil
         hasMore = false
         hintTask?.cancel()
         momentTask?.cancel()
+        giftTask?.cancel()
         isOut = false
         isComingRound = false
         phase = .title
@@ -537,8 +568,12 @@ final class Game {
 
     // MARK: - Their spear
 
+    /// From when on a finger on their tools is meant for them. They lie where the last of what was on the rack was, and whoever taps once more than there was does not want to dig.
+    @ObservationIgnored private var toolsFrom = ContinuousClock.now
+
     /// A finger comes down on it. As long as that stays on the glass they aim, and wherever it goes it turns the view.
     func aim() {
+        guard .now >= toolsFrom else { return }
         letGoOfTheButton()
         reply = nil
         isAiming = true
@@ -583,6 +618,7 @@ final class Game {
         reply = nil
         let finger = Finger(n: (self.finger?.n ?? 0) + 1)
         self.finger = finger
+        guard offer != island.spade || .now >= toolsFrom else { return finger }
         guard offer.hold != nil || offer.tap?.waits == true else { offer.tap.map(press); return finger }
         tapped = offer.tap
         if let held = offer.hold { count(held) } else { haptics.play(.light) }
@@ -631,7 +667,7 @@ final class Game {
     func lift(_ finger: Finger) {
         let tapped = tapped, held = held
         guard finger == self.finger, letGoOfTheButton() else { return }
-        if let tapped { press(tapped) } else { answer(held == .level ? .level(nil) : .hold) }
+        if let tapped { press(tapped) } else { answer(Reply(tooSoonFor: held)) }
     }
     /// It was taken off the glass, or slid off the button. Whatever it had begun is not done.
     func takeOff(_ finger: Finger) {
@@ -714,6 +750,21 @@ final class Game {
         case .takeLog(let shelter):
             haptics.play(.heavy)
             ask(.takeLog(shelter))
+        case .buildRack:
+            haptics.play(.heavy)
+            ask(.buildRack)
+        case .putIn(let rack, _):
+            haptics.play(.done)
+            ask(.putIn(rack))
+        case .takeOut(let rack, let supply):
+            haptics.play(.done)
+            ask(.takeOut(rack, supply, isAll: false))
+        case .takeLots(let rack, let supply):
+            haptics.play(.heavy)
+            ask(.takeOut(rack, supply, isAll: true))
+        case .takeDown(let rack):
+            haptics.play(.heavy)
+            ask(.takeDown(rack))
         case .sleep(let shelter):
             haptics.play(.done)
             ask(.sleep(shelter))
@@ -743,8 +794,13 @@ final class Game {
         return true
     }
     private func whyNot(_ action: ContextualAction) -> Reply? {
-        if case .sleep = action, let awake = island.awake { return .awake(awake) }
-        if case .level = action, let why = island.notLevelled { return .level(why) }
+        switch action {
+        case .sleep: if let awake = island.awake { return .awake(awake) }
+        case .level: if let why = island.notLevelled { return .level(why) }
+        case .putIn(_, let load): if load == .none { return .full }
+        case .takeOut(_, let supply), .takeLots(_, let supply): if !PackRules.hasRoom(for: supply, beside: island.carried) { return .noRoom }
+        default: break
+        }
         return Reply.Missing(for: action.price, of: island.carried).map(Reply.missing)
     }
 
@@ -862,6 +918,17 @@ final class Game {
         }
     }
 
+    private func show(_ gift: Gift) {
+        giftTask?.cancel()
+        self.gift = gift
+        haptics.play(.light)
+        giftTask = Task { [weak self] in
+            await self?.wait(5)
+            guard !Task.isCancelled else { return }
+            self?.gift = nil
+        }
+    }
+
     var isHeartFelt: Bool { heartTask != nil }
 
     /// Near the end it can be felt, and heard. Going out, it is the last thing to
@@ -919,6 +986,7 @@ final class Game {
                     shown = stage.number
                     show(stage)
                     Task { await share(stage) }
+                    Task { await press(for: stage) }
                     // Long enough for whatever it brought up to have faded in.
                     try? await Task.sleep(for: .seconds(stage["wait"] ?? (phase == .title ? 2.6 : 1.1)))
                     Stage.sayReady()
@@ -926,6 +994,14 @@ final class Game {
                 try? await Task.sleep(for: .milliseconds(60))
             }
         }
+    }
+
+    /// A finger on one of the buttons, once the island has said what there is on them: `press tap`, `press hold`, or `press wood` for the sticks on a rack.
+    private func press(for stage: Stage) async {
+        guard let what = stage.word("press") else { return }
+        try? await Task.sleep(for: .seconds(0.7))
+        let offer = Supply(rawValue: what).flatMap { island.shelf[$0] } ?? island.offer
+        (what == "hold" ? offer.hold : offer.main).map(press)
     }
 
     /// What they do on the page about sharing.
@@ -981,12 +1057,16 @@ final class Game {
             case "axe": card = .axe
             case "spade": card = .spade
             case "shelter": card = .shelter
+            case "rack": card = .rack
             case "out": isOut = true
             default: break
             }
-            if let said = stage.word("reply") { reply = Reply.Missing(rawValue: said).map(Reply.missing) ?? DiggingRules.NotLevelled(rawValue: said).map(Reply.level) ?? .hold }
+            if let said = stage.word("reply") {
+                reply = ["full": Reply.full, "lots": .lots, "noRoom": .noRoom][said] ?? Reply.Missing(rawValue: said).map(Reply.missing) ?? DiggingRules.NotLevelled(rawValue: said).map(Reply.level) ?? .hold
+            }
             hint = stage.word("hint").flatMap(Lesson.init)
             moment = stage.word("moment").flatMap(Moment.init)
+            gift = stage.word("gift").map { Gift(stage["much"] == 1 ? RackRules.room : Stock(wood: 3, meat: 2), others: [.init(author: "", name: $0, isHost: false, isHere: false, seenAt: Date())]) }
         }
     }
     #endif

@@ -86,6 +86,20 @@ struct MarksTests {
         #expect(marks.ring.opacity < 0.01)
     }
 
+    /// So has the place where a rack would be, or the one that they are about to take down. It is about as wide as that, and not beside the fire.
+    @Test func aRackHasARingAroundIt() throws {
+        let middle = SIMD2(20.0, 21)
+        for offer in [Offer(hold: .buildRack), Offer(hold: .takeDown(UUID()))] {
+            for isHolding in [true, false] {
+                for n in 0..<90 { marks.show(offer, at: nowhere, fires: [fire], isHolding: isHolding, rack: middle, eye: .zero, seconds: Double(n) / 30, dt: 1.0 / 30) { x, _ in x / 10 } }
+                #expect(isHolding ? marks.ring.opacity > 0.9 : marks.ring.opacity < 0.01, "\(offer)")
+                guard isHolding else { continue }
+                let far = try #require(marks.ring.geometry?.sources(for: .vertex).first).places.map { hypot(Double($0.x) - middle.x, Double($0.z) - middle.y) }
+                #expect(far.allSatisfy { $0 > Rack.half && $0 < Rack.half + 0.5 }, "\(offer)")
+            }
+        }
+    }
+
     /// Ashes are easily lost in the grass, so it is over them for whoever comes with a log as well.
     @Test func aLogIsShownTheAshesThatItWouldLight() {
         show(Offer(tap: .burn(fire.id, isOut: true)))

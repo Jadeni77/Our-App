@@ -49,15 +49,10 @@ public final class CampfireNode: SCNNode {
         /// take it. `nil` if there was nobody.
         var palm: SIMD3<Float>?
 
-        /// So much of the way from their hand to where it belongs, as anything goes that is let go of.
+        /// So much of the way from their hand to where it belongs.
         func go(_ part: Float) {
             node.isHidden = part < 0
-            guard part < 1, let whole = node.parent else { return node.simdTransform = matrix_identity_float4x4 }
-            // Put there by nobody, it comes down there.
-            let up = SIMD3<Float>(0, 1, 0), away = palm.map { whole.simdConvertPosition($0, from: nil) - middle } ?? up * 0.1
-            let left = 1 - part, high = min(simd_length(away) * 0.15, 0.08) * 4 * part * left, axis = simd_cross(up, away), much = simd_length(axis)
-            let turn = simd_quatf(angle: min(much, most) * left, axis: much > 1e-3 ? axis / much : up)
-            node.simdTransform = simd_float4x4(translation: middle + away * left + up * high) * simd_float4x4(turn) * simd_float4x4(translation: -middle)
+            node.simdTransform = Laying.flight(part, to: middle, from: node.parent.flatMap { whole in palm.map { whole.simdConvertPosition($0, from: nil) - middle } }, turned: most)
         }
     }
     /// Seconds in which the rest is laid, or gone, once nobody is at it any more.

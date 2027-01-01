@@ -116,6 +116,15 @@ final class PackKit {
     }
     private let whole: MeshPack.Mesh?
 
+    /// So many sticks as somebody has them in their hand, with no cord round them: along z, and with the lowest of them on y = 0.
+    static func handful(_ count: Int) -> MeshPack.Mesh {
+        var sticks = bundles[min(max(count, 1), Load.bundle.most) - 1][0]
+        sticks.move(simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(1, 0, 0))))
+        let xs = sticks.points.map(\.x), low = sticks.points.map(\.y).min()!
+        sticks.move(simd_float4x4(translation: SIMD3(-(xs.min()! + xs.max()!) / 2, -low, 0)))
+        return sticks
+    }
+
     /// Where every point is of a bundle of so many, for what lies on it.
     static func points(_ count: Int) -> [SIMD3<Float>] { count > 0 ? bundles[min(count, Load.bundle.most) - 1].flatMap(\.points) : [] }
     private static let bundles = (1...Load.bundle.most).map { bundle($0) }
@@ -183,10 +192,13 @@ final class PackKit {
     private static let bark = (sheet: Float(4), left: Float(0.66)...0.79, top: Float(0.27)...0.36, long: Float(0.36), around: Float(102) / 512)
 
     /// One stick: not quite straight, not quite round, thinner at one end, with a knot or two
-    /// where there was a twig, and broken off at both ends.
-    private static func stick(_ random: inout SeededRandom) -> MeshPack.Mesh {
+    /// where there was a twig, and broken off at both ends. It lies along z, from −1 to 1, and is one thick.
+    /// - Parameters:
+    ///   - long: how many times as long as one of theirs it is to be.
+    ///   - sides, rings: how finely it is made.
+    static func stick(_ random: inout SeededRandom, long: Float = 1, sides: Int = 9, rings: Int = 25) -> MeshPack.Mesh {
         func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }
-        let sides = 9, rings = 25, tint = between(0, 1)
+        let tint = between(0, 1)
         let corner = SIMD2(between(bark.left.lowerBound, bark.left.upperBound), between(bark.top.lowerBound, bark.top.upperBound))
         let bow = (at: between(0, 6.28), much: between(0.06, 0.24)), wave = (at: between(0, 6.28), much: between(0.02, 0.06), often: between(3, 5))
         // On a ring, or between two of them they would be missed.
@@ -204,8 +216,9 @@ final class PackKit {
                 let at = line + way * out
                 mesh.points.append(SIMD3(at.x, at.y, t + jag * (sin(angle + wave.at) * 0.022 + sin(angle * 3 + bow.at) * 0.006)))
                 mesh.normals.append(SIMD3(way.x, way.y, 0))
-                // Down the strip and up it again: one stick is longer than it.
-                mesh.uvs.append(corner + SIMD2(Float(k) / Float(sides) * bark.around, abs(t) * bark.long))
+                // Down the strip and up it again, as often as it takes: one stick is longer than it.
+                let far = (abs(t) * long).truncatingRemainder(dividingBy: 2)
+                mesh.uvs.append(corner + SIMD2(Float(k) / Float(sides) * bark.around, min(far, 2 - far) * bark.long))
                 mesh.extras.append(SIMD2(shade + 2 * bark.sheet, tint))
             }
         }

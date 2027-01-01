@@ -29,8 +29,8 @@ public struct Obstacles: Sendable {
     /// into, so finding out what is near a spot is one look-up.
     private static let square = 4.0
     private var standing: [SIMD2<Int>: [Obstacle]] = [:]
-    /// Fires come and go, and there are never more than three.
-    public var fires: [Obstacle] = []
+    /// What somebody has built and can take away again: the stones round a fire, and the feet of a rack. There are never more than three of either.
+    public var built: [Obstacle] = []
     /// Whoever else is about. For somebody those are the animals that are near, and for an animal it is them.
     public var others: [Obstacle] = []
 
@@ -79,16 +79,16 @@ public struct Obstacles: Sendable {
 
     /// What there is at that spot, so far off the ground.
     func things(atX x: Double, z: Double, above: Double) -> [Obstacle] {
-        ((standing[Self.cell(x, z)] ?? []) + fires).filter { $0.top > above && hypot(x - $0.x, z - $0.z) < $0.radius }
+        ((standing[Self.cell(x, z)] ?? []) + built).filter { $0.top > above && hypot(x - $0.x, z - $0.z) < $0.radius }
     }
 
     /// Whether that one is still there.
     func has(_ obstacle: Obstacle) -> Bool { standing[Self.cell(obstacle.x, obstacle.z)]?.contains(obstacle) == true }
 
-    /// Every one of them that reaches as near as that to a spot, and the fires. Not whoever else is about: they walk off again.
+    /// Every one of them that reaches as near as that to a spot, and what somebody has built. Not whoever else is about: they walk off again.
     func near(_ spot: SIMD2<Double>, within far: Double) -> [Obstacle] {
         let low = Self.cell(spot.x - far - Self.square, spot.y - far - Self.square), high = Self.cell(spot.x + far + Self.square, spot.y + far + Self.square)
-        var all = fires
+        var all = built
         for i in low.x...high.x {
             // One that reaches into several squares is in each of them, and here it counts once.
             for j in low.y...high.y { all += (standing[SIMD2(i, j)] ?? []).filter { Self.cell($0.x, $0.z) == SIMD2(i, j) } }
@@ -112,7 +112,7 @@ public struct Obstacles: Sendable {
     /// The one it is deepest inside, so that sorting out the worst of them
     /// comes first.
     private func blocking(_ at: SIMD2<Double>, _ body: Double, _ above: Double = 0) -> Obstacle? {
-        let near = (standing[Self.cell(at.x, at.y)] ?? []) + fires + others
+        let near = (standing[Self.cell(at.x, at.y)] ?? []) + built + others
         return near
             .map { ($0, $0.radius + body - hypot(at.x - $0.x, at.y - $0.z)) }
             .filter { $0.1 > 0 && $0.0.top > above }

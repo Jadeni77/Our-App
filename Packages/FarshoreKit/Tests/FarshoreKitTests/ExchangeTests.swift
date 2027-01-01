@@ -307,7 +307,7 @@ struct ExchangeTests {
         // It can be changed as well.
         one.island.set(Self.log(2, x: 3, moved: 99))
         try await one.round()
-        #expect(server.with { $0.kept[known.id.uuidString]?.format } == SharedRecord.format)
+        #expect(server.with { $0.kept[known.id.uuidString]?.body } == (try Self.log(2, x: 3, moved: 99).packed().body))
     }
 
     /// Somebody with a newer version may put something in its place that this one can read.
@@ -505,6 +505,7 @@ struct ExchangeTests {
             Exchange(with: PretendCloud(server: server, name: "_\(n)", trouble: { _, _ in isRough.withLock { $0 } && dice.withLock { Int.random(in: 0..<8, using: &$0) } == 0 ? .offline : nil }),
                      worldID: world, island: phone, notes: try TemporaryStores.newStoreURL())
         }
+        try phones[0].begin(at: clock)
         for _ in 0..<60 {
             clock += Double.random(in: 1...60, using: &chance)
             let i = Int.random(in: 0..<2, using: &chance)

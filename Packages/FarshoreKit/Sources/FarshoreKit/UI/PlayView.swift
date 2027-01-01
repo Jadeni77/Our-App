@@ -6,6 +6,8 @@ struct PlayView: View {
     let game: Game
 
     private var isLeftHanded: Bool { game.settings.isLeftHanded }
+    /// With something in it that they could take.
+    private var isAtARack: Bool { !game.island.shelf.isEmpty }
 
     var body: some View {
         ZStack {
@@ -20,6 +22,7 @@ struct PlayView: View {
         }
         .animation(.easeInOut(duration: 0.6), value: game.hint)
         .animation(.easeInOut(duration: 0.9), value: game.moment)
+        .animation(.easeInOut(duration: 0.6), value: game.gift)
         .animation(.easeInOut(duration: 0.45), value: game.card)
         .animation(.easeOut(duration: 0.2), value: game.island.aim)
     }
@@ -34,7 +37,7 @@ struct PlayView: View {
                         // A new thing to do is a new button: it comes in as one,
                         // and a press begun on the last one is not a press on it.
                         // One more that can be held for is not: a finger may be there already.
-                        .id(game.island.offer.main)
+                        .id(game.island.offer.main?.button)
                         .transition(.scale(scale: 0.7).combined(with: .opacity))
                 }
             }
@@ -48,16 +51,17 @@ struct PlayView: View {
                     PackView(carried: game.island.carried, isFull: game.island.noRoomFor != nil, isLeftHanded: isLeftHanded).transition(.opacity)
                 }
             }
-            .padding(.horizontal, 30)
-            // Over whatever there can be under it. The button of their spade comes and goes with every step.
-            .padding(.bottom, 20 + ActionButton.size + 18 + (game.island.aim == .none && !game.island.tools.contains(.spade) ? 0 : ToolButtons.size + 14))
+            .padding(.horizontal, isAtARack ? 30 + ShelfButtons.size.width + 14 : 30)
+            // Over whatever there can be under it. The button of their spade comes and goes with every step. At a rack there is no room over the buttons.
+            .padding(.bottom, 20 + ActionButton.size + 18 + (isAtARack || game.island.aim == .none && !game.island.tools.contains(.spade) ? 0 : ToolButtons.size + 14))
             .allowsHitTesting(false)
             .animation(.easeInOut(duration: 0.35), value: game.isPackShown)
 
             ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
                 Color.clear
-                ToolButtons(game: game, isLeftHanded: isLeftHanded)
+                if isAtARack { ShelfButtons(game: game, isLeftHanded: isLeftHanded).transition(.opacity) } else { ToolButtons(game: game, isLeftHanded: isLeftHanded).transition(.opacity) }
             }
+            .animation(.easeInOut(duration: 0.25), value: isAtARack)
             // The middle of the outer one is over the middle of the big one.
             .padding(.horizontal, 22 + (ActionButton.size - ToolButtons.size) / 2)
             .padding(.bottom, 20 + ActionButton.size + 12)
@@ -69,7 +73,9 @@ struct PlayView: View {
             if let hint = game.hint {
                 HintView(lesson: hint, isLeftHanded: isLeftHanded).transition(.opacity).allowsHitTesting(false)
             }
-            if let moment = game.moment {
+            if let gift = game.gift {
+                GiftView(gift: gift).transition(.opacity).allowsHitTesting(false)
+            } else if let moment = game.moment {
                 MomentView(moment: moment).transition(.opacity).allowsHitTesting(false)
             }
 
@@ -127,6 +133,33 @@ struct MomentLine: View {
             .padding(.horizontal, 72)
             .padding(.top, 54)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// What somebody else has left for them, where the hours are announced.
+struct GiftView: View {
+    let gift: Game.Gift
+
+    /// What it is, larger than beside the buttons, but not so large that it gets under them on the smallest phone.
+    static func row(_ what: Stock) -> (row: StockRow, scale: CGFloat) {
+        let row = StockRow(what).inTwo(from: .center)
+        return (row, row.isLong ? 1.1 : 1.3)
+    }
+
+    var body: some View {
+        let (row, scale) = Self.row(gift.what)
+        VStack(spacing: 12) {
+            // A name can be in any letters, and the font of the game has only those that the game itself needs.
+            Text(verbatim: gift.said).font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
+            row.scaleEffect(scale, anchor: .top)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .foregroundStyle(Theme.bone)
+        .smoked(0.8)
+        .padding(.horizontal, 72)
+        .padding(.top, 50)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear { AccessibilityNotification.Announcement(gift.said + ". " + row.said).post() }
     }
 }
 
@@ -210,6 +243,7 @@ struct LessonCard: View {
         case .meat: Haunch().stroke(lineWidth: 1).aspectRatio(Haunch.shape, contentMode: .fit).frame(width: 54).rotationEffect(.degrees(32))
         case .root: RootWithLeaves().stroke(lineWidth: 1).frame(width: 50)
         case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)
+        case .rack: StorageRack().stroke(lineWidth: 1).frame(width: 46)
         default: symbol("drop")
         }
     }

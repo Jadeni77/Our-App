@@ -128,29 +128,11 @@ public struct Shelter: Equatable, Sendable {
 
     // MARK: - Where it is
 
-    /// Out of its own space into the world, and back.
-    func spot(_ x: Double, _ z: Double) -> SIMD2<Double> {
-        let (sine, cosine) = (sin(place.yaw), cos(place.yaw))
-        return SIMD2(place.x + x * cosine + z * sine, place.z - x * sine + z * cosine)
-    }
-    func own(_ spot: SIMD2<Double>) -> SIMD2<Double> {
-        let (sine, cosine) = (sin(place.yaw), cos(place.yaw)), way = spot - SIMD2(place.x, place.z)
-        return SIMD2(way.x * cosine - way.y * sine, way.x * sine + way.y * cosine)
-    }
-
     /// The spot of it that is nearest to there. Somebody behind it is at it as much as somebody in front of it.
     func nearest(to spot: SIMD2<Double>) -> SIMD2<Double> {
         let own = own(spot)
         return self.spot(min(max(own.x, -Self.half), Self.half), min(max(own.y, -Self.deep), 0))
     }
-
-    // MARK: - What makes way for it
-
-    /// Whether a plant would be standing in it. Whatever can be walked through makes way, as for a fire.
-    func covers(_ plant: IslandThing) -> Bool { isNear(plant.x, plant.z, within: plant.spread) }
-    /// And whether that would be lying in it. A branch is about a metre long.
-    func covers(_ point: ForagePoint) -> Bool { point.makesWay && isNear(point.x, point.z, within: point.supply == .wood ? 0.5 : 0.15) }
-    private func isNear(_ x: Double, _ z: Double, within far: Double) -> Bool { simd_distance(nearest(to: SIMD2(x, z)), SIMD2(x, z)) < far }
 
     // MARK: - Building it
 
@@ -257,7 +239,7 @@ public enum ShelterRules {
     }
 
     /// Whether there is room for a fire there, as far as this one goes.
-    static func hasRoom(fireAt spot: SIMD2<Double>, beside shelters: [Shelter]) -> Bool { shelters.allSatisfy { simd_distance($0.nearest(to: spot), spot) >= toAFire } }
+    static func hasRoom(fireAt spot: SIMD2<Double>, beside shelters: [Shelter]) -> Bool { shelters.allSatisfy { $0.away(from: spot) >= toAFire } }
 
     /// How far ahead of them the middle of it is: they walk up to it with the first log, and see all of it until then.
     private static let ahead = 1.9
@@ -299,19 +281,20 @@ public enum ShelterRules {
     /// - Parameters:
     ///   - food: what it does not stand on, unless that only lies about.
     ///   - isOpen: whether nothing else is about to be there.
-    static func place(from player: SIMD2<Double>, facing: Double, on terrain: Terrain, among obstacles: Obstacles, fires: [FirePosition], shelters: [Shelter],
+    static func place(from player: SIMD2<Double>, facing: Double, on terrain: Terrain, among obstacles: Obstacles, fires: [FirePosition], shelters: [Shelter], racks: [Rack] = [],
                       clearOf food: [ForagePoint] = [], where isOpen: (SIMD2<Double>) -> Bool = { _ in true }) -> Shelter.Place? {
         guard shelters.count < most else { return nil }
         let sea = terrain.definition.seaLevel, near = food.filter { !$0.makesWay && hypot($0.x - player.x, $0.z - player.y) < 7 }
         func height(_ spot: SIMD2<Double>) -> Double { terrain.height(atX: spot.x, z: spot.y) }
         func isFree(_ shelter: Shelter) -> Bool {
             let middle = SIMD2(shelter.place.x, shelter.place.z)
-            guard shelters.allSatisfy({ hypot($0.place.x - middle.x, $0.place.z - middle.y) >= between }), fires.allSatisfy({ hasRoom(fireAt: SIMD2($0.x, $0.z), beside: [shelter]) }) else { return false }
+            guard shelters.allSatisfy({ hypot($0.place.x - middle.x, $0.place.z - middle.y) >= between }), fires.allSatisfy({ hasRoom(fireAt: SIMD2($0.x, $0.z), beside: [shelter]) }),
+                  RackRules.hasRoom(shelterAt: shelter, beside: racks) else { return false }
             guard spots.allSatisfy({ spot in
                 let at = shelter.spot(spot.x, spot.y)
                 return obstacles.isClear(x: at.x, z: at.y, radius: room) && height(at) > sea + 0.1 && isOpen(at)
             }) else { return false }
-            guard near.allSatisfy({ let at = SIMD2($0.x, $0.z); return simd_distance(shelter.nearest(to: at), at) > $0.ground + room }) else { return false }
+            guard near.allSatisfy({ shelter.away(from: SIMD2($0.x, $0.z)) > $0.ground + room }) else { return false }
             let left = height(shelter.spot(Shelter.apart / 2, 0)), right = height(shelter.spot(-Shelter.apart / 2, 0)), level = (left + right) / 2
             guard abs(left - right) <= aslant else { return false }
             guard Shelter.feet.allSatisfy({ let off = height(shelter.spot($0.x, $0.y)) - level; return off >= -lower && off <= higher }) else { return false }

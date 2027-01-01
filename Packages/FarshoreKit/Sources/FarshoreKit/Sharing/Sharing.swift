@@ -54,7 +54,7 @@ final class Sharing {
     private(set) var island: KeptIsland
     var share: Share? { island.share }
     /// What the island is called after, for whoever is sent the link.
-    var keeper: String { share?.place.owner == nil ? name : share?.host ?? "" }
+    var keeper: String { share?.place.owner == nil ? called : share?.host ?? "" }
     /// Who else is on it.
     private(set) var others: [SharedRecord.Member] = []
     /// Whether one of them has a newer version of the game.
@@ -68,14 +68,25 @@ final class Sharing {
     /// What they have asked for last. That is what `problem` is about, and where it is to be said.
     private(set) var asked: Step?
 
-    /// What they want to be called.
+    /// What they want to be called, as they write it.
     var name: String {
         didSet {
-            guard name != oldValue else { return }
-            defaults.set(name, forKey: Self.nameKey)
+            let written = Self.trimmed(name), new = written.isEmpty ? before : written
+            guard new != called else { return }
+            called = new
+            defaults.set(new, forKey: Self.nameKey)
             hurry(in: rhythm.soon)
         }
     }
+    /// Whether they are at the line in which they write it.
+    @ObservationIgnored var isNaming = false {
+        didSet { if isNaming { before = called } else { name = called } }
+    }
+    /// What the others call them.
+    private var called: String
+    /// And what that was when they came to the line. **Whoever has emptied that is called what they were:** on the way there each letter that was left of their name was one.
+    @ObservationIgnored private var before: String
+    private static func trimmed(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Whether they are walking about on it.
     @ObservationIgnored var isHere = false {
         didSet { if isHere != oldValue { hurry(in: 0) } }
@@ -105,7 +116,8 @@ final class Sharing {
     init(_ kept: Islands, with account: (any CloudAccount)?, defaults: UserDefaults, asset: String, _ rhythm: Rhythm = Rhythm()) {
         (self.kept, self.account, self.defaults, self.asset, self.rhythm) = (kept, account, defaults, asset, rhythm)
         (islands, island) = (kept.all(), kept.named(defaults.string(forKey: Self.islandKey)))
-        name = defaults.string(forKey: Self.nameKey) ?? ""
+        let name = Self.trimmed(defaults.string(forKey: Self.nameKey) ?? "")
+        (self.name, called, before) = (name, name, name)
     }
 
     // MARK: - Where they are
@@ -179,7 +191,7 @@ final class Sharing {
     }
 
     private func presence(isHere: Bool, hasLeft: Bool = false, isHost: Bool? = nil) -> Presence {
-        Presence(name: name.trimmingCharacters(in: .whitespacesAndNewlines), isHost: isHost ?? (share?.place.owner == nil), isHere: isHere, at: Date(), hasLeft: hasLeft)
+        Presence(name: called, isHost: isHost ?? (share?.place.owner == nil), isHere: isHere, at: Date(), hasLeft: hasLeft)
     }
 
     /// One round, if it is time for one.

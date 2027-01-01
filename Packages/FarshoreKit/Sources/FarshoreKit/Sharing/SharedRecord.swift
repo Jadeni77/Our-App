@@ -1,8 +1,8 @@
 import CryptoKit
 import Foundation
 
-/// One thing about an island, as it goes from one phone to another: something that stands or lies there, a square metre of its ground, something planted, or
-/// somebody who is on it.
+/// One thing about an island, as it goes from one phone to another: something that stands or lies there, a square metre of its ground, something planted, what somebody
+/// has put into a rack, or somebody who is on it.
 ///
 /// **It says how that is and not what somebody did.** So nothing is wrong if it arrives twice, or late, or after a newer one: see `counts(over:)`.
 struct SharedRecord: Equatable, Sendable {
@@ -12,7 +12,7 @@ struct SharedRecord: Equatable, Sendable {
     let content: Content
 
     enum Content: Equatable, Sendable {
-        case placement(Placement), ground(Ground), crop(Plant), member(Member)
+        case placement(Placement), ground(Ground), crop(Plant), tally(Tally), member(Member)
     }
 
     /// See `FarshorePlacement`.
@@ -36,6 +36,14 @@ struct SharedRecord: Equatable, Sendable {
         var kind: String
         var plantedAt: Date, updatedAt: Date
         var pulledAt: Date?
+    }
+
+    /// See `FarshoreTally`. Every phone writes only its own.
+    struct Tally: Codable, Equatable, Sendable {
+        var rack: UUID
+        var kind: String
+        var put: Int, took: Int
+        var writtenOff: Int
     }
 
     /// Somebody who is on the island. Everybody writes only their own (F7).
@@ -70,6 +78,7 @@ struct SharedRecord: Equatable, Sendable {
     /// - What both of them made, the first fire or the same stump, is as it was made first.
     /// - The ground is as it was dug last.
     /// - The plant that was planted last is the one that stands there, unless somebody has pulled up that one.
+    /// - What somebody has put into a rack and taken out of it only ever gets more.
     func counts(over other: SharedRecord) -> Bool {
         let order: Order
         switch (content, other.content) {
@@ -112,6 +121,8 @@ struct SharedRecord: Equatable, Sendable {
         case .placement(let it): return Rest(numbers: [0, -seconds(it.updatedAt), -it.x, -it.z, -it.yaw], words: [it.kind, world])
         case .ground(let it): return Rest(numbers: [1, Double(it.x), Double(it.z)], words: [world], bytes: it.points)
         case .crop(let it): return Rest(numbers: [2, Double(it.x), Double(it.z), seconds(it.updatedAt)], words: [it.kind, world])
+        // None of them ever gets less, so of two the later one is not behind in any.
+        case .tally(let it): return Rest(numbers: [4, Double(it.put), Double(it.took), Double(it.writtenOff)], words: [it.kind, it.rack.uuidString, world])
         case .member(let it): return Rest(numbers: [3, it.isHost ? 1 : 0, it.isHere ? 1 : 0, it.hasLeft ? 1 : 0], words: [it.name, it.author, world])
         }
     }
@@ -138,19 +149,30 @@ extension SharedRecord {
     /// **To be raised with everything that is new in a record,** and with every new kind of one. A phone with the version before leaves all of those alone, instead of
     /// sending them back without what it has never heard of, and reads them when it has the new version: see `Exchange`. What is new has to be optional: whatever was
     /// written before that is without it.
-    static let format = 1
+    static let format = 2
+
+    /// **Which version somebody needs to read it,** and not which one has written it: with that, a phone that has not had the next version of the game yet would not hear of
+    /// anything any more. What there was from the beginning is 1. A rack is 2, and what is in it.
+    var format: Int {
+        switch content {
+        case .placement(let it): return it.kind == PlacementKind.rack.rawValue ? 2 : 1
+        case .tally: return 2
+        case .ground, .crop, .member: return 1
+        }
+    }
 
     /// All of it but its id. The keys are in the order of the alphabet: written twice it is the same twice.
     func packed() throws -> Parcel {
         func write(_ kind: String, _ content: some Encodable) throws -> Parcel {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-            return Parcel(id: id, kind: kind, format: Self.format, body: try encoder.encode(OnIsland(world: worldID, content: content)))
+            return Parcel(id: id, kind: kind, format: format, body: try encoder.encode(OnIsland(world: worldID, content: content)))
         }
         switch content {
         case .placement(let content): return try write("placement", content)
         case .ground(let content): return try write("ground", content)
         case .crop(let content): return try write("crop", content)
+        case .tally(let content): return try write("tally", content)
         case .member(let content): return try write("member", content)
         }
     }
@@ -166,6 +188,7 @@ extension SharedRecord {
         case "placement": known = read(Content.placement)
         case "ground": known = read(Content.ground)
         case "crop": known = read(Content.crop)
+        case "tally": known = read(Content.tally)
         case "member": known = read(Content.member)
         default: known = nil
         }
@@ -204,6 +227,7 @@ private extension SharedRecord.Content {
         case .placement(let it): return PlacementKind.shared.contains(.init(storing: it.kind)) && isNear(it.x, it.z, it.yaw) && isSometime(it.createdAt, it.updatedAt, it.deletedAt)
         case .ground(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && it.points.count == 32 && isSometime(it.updatedAt)
         case .crop(let it): return (0..<10_000).contains(it.x) && (0..<10_000).contains(it.z) && isSometime(it.plantedAt, it.updatedAt, it.pulledAt)
+        case .tally(let it): return [it.put, it.took, it.writtenOff].allSatisfy { (0..<1_000_000_000).contains($0) }
         case .member(let it): return isSometime(it.seenAt)
         }
     }

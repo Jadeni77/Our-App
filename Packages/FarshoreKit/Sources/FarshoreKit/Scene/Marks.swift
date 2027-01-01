@@ -73,10 +73,11 @@ final class Marks: SCNNode {
     ///   - whole: where the animal is that they could carry off.
     ///   - bed: where they would plant something.
     ///   - spear: where theirs is, if that is not on them: the middle of it, and how high its upper end is.
+    ///   - rack: where one would be, or where the one is that they would take down.
     ///   - level: where they stand who are about to make the ground round them level.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
     func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, log: (at: SIMD2<Double>, thick: Double)? = nil, dropped: SIMD2<Double>? = nil,
-              prey: Prey? = nil, whole: SIMD2<Double>? = nil, bed: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool, level: SIMD2<Double>? = nil,
+              prey: Prey? = nil, whole: SIMD2<Double>? = nil, bed: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool, rack: SIMD2<Double>? = nil, level: SIMD2<Double>? = nil,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
         var around: (at: SIMD2<Double>, far: Double)?
@@ -97,7 +98,7 @@ final class Marks: SCNNode {
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
         case .takeSpear: about = lying.map { (SIMD2($0.x, $0.z), $0.y - ground($0.x, $0.z) + Self.overASpear.glint) }
         // And of a shelter there is more to be seen than a light: see `Outlines`.
-        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .sleep, .getUp, .dig, .level, .uproot, nil: break
+        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .sleep, .getUp, .dig, .level, .uproot, nil: break
         }
         // One that is not ripe comes out for whoever means it, and it is good to know which one that is. As long as a tap is about something else, that is what is shown.
         if case .uproot(let point)? = offer.hold, isHolding || offer.tap == nil { about = (SIMD2(point.x, point.z), Self.height(over: point.kind)) }
@@ -119,6 +120,7 @@ final class Marks: SCNNode {
         switch offer.hold {
         case .buildFire where isHolding: around = (SIMD2(spot.x, spot.z), Self.roundAFire)
         case .putOut(let id, _) where isHolding: around = fires.first { $0.id == id }.map { (SIMD2($0.x, $0.z), Self.roundAFire) }
+        case .buildRack where isHolding, .takeDown where isHolding: around = rack.map { ($0, Self.roundARack) }
         default: break
         }
         if let level { around = (level, DiggingRules.round) }
@@ -198,7 +200,7 @@ final class Marks: SCNNode {
         return StoneSpear().path(in: CGRect(x: -wide / 2, y: -long / 2, width: wide, height: long)).applying(CGAffineTransform(translationX: box.midX, y: box.midY).rotated(by: 0.72)).cgPath
     }
 
-    private static let roundAFire = FireKit.radius + 0.12
+    private static let roundAFire = FireKit.radius + 0.12, roundARack = Rack.half + 0.30
 
     /// A hoop laid on whatever shape the ground is.
     private static func band(at middle: SIMD2<Double>, _ radius: Double, _ ground: (Double, Double) -> Double) -> SCNGeometry {

@@ -44,7 +44,7 @@ enum SpearRules {
             let part = over <= 0 ? max(before, 0) / max(before - over, 1e-9) : .infinity
             if let (soon, into) = skins.hit(from, to, among: obstacles, in: terrain.earth), soon <= part { return into }
             if let thing = obstacles.things(atX: to.x, z: to.z, above: over).first(where: { !skins.knows($0) }) {
-                let what = obstacles.fires.contains(thing) ? Hit.stone : .wood, middle = SIMD2(thing.x, thing.z), off = SIMD2(from.x, from.z) - middle
+                let what = obstacles.built.contains(thing) ? Hit.stone : .wood, middle = SIMD2(thing.x, thing.z), off = SIMD2(from.x, from.z) - middle
                 // From above onto a stump, or against the side of it.
                 guard before < thing.top, simd_length(off) > 0 else { return Landing(what: what, at: SIMD3(to.x, to.y - over + thing.top, to.z), out: SIMD3(0, 1, 0)) }
                 let out = simd_normalize(off), edge = middle + out * thing.radius

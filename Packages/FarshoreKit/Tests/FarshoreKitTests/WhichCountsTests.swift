@@ -22,6 +22,7 @@ struct WhichCountsTests {
         record(.placement(Placement(kind: kind, x: x, z: 7, yaw: 0, createdAt: now + made, updatedAt: now + (moved ?? made), deletedAt: down.map { now + $0 })))
     }
     private static func plant(_ planted: Double, pulled: Double? = nil, kind: String = "sweetpotato") -> SharedRecord { record(.crop(.init(x: 5, z: 7, kind: kind, plantedAt: now + planted, updatedAt: now + (pulled ?? planted), pulledAt: pulled.map { now + $0 }))) }
+    private static func sums(_ put: Int, _ took: Int, kind: String = "wood") -> SharedRecord { record(.tally(.init(rack: world, kind: kind, put: put, took: took, writtenOff: 0))) }
     private static func ground(_ dug: Double, _ first: UInt8 = 0) -> SharedRecord { record(.ground(.init(x: 5, z: 7, points: Data([first] + [UInt8](repeating: 0, count: 31)), updatedAt: now + dug))) }
     private static func somebody(_ name: String, _ seen: Double, isHere: Bool = false) -> SharedRecord { record(.member(.init(author: "a", name: name, isHost: false, isHere: isHere, seenAt: now + seen))) }
 
@@ -45,6 +46,9 @@ struct WhichCountsTests {
         ("somebody has pulled it up", plant(9, pulled: 90), plant(9)),
         ("both have", plant(9, pulled: 80), plant(9, pulled: 90)),
         ("a new one is a new one", plant(200), plant(9, pulled: 90)),
+        ("somebody has put more in since", sums(9, 2), sums(4, 2)),
+        ("or taken more out", sums(4, 4), sums(4, 2)),
+        ("or both", sums(5, 9), sums(4, 2)),
         ("what somebody said of themselves last", somebody("M", 20), somebody("Mei", 9, isHere: true))
     ]
 
@@ -66,6 +70,7 @@ struct WhichCountsTests {
         switch kind {
         case 0: return record(.placement(Placement(kind: ["campfire", "log", "built", "raft"].randomElement(using: &dice)!, x: place(), z: place(), yaw: place(), createdAt: moment(), updatedAt: moment(), deletedAt: Bool.random(using: &dice) ? moment() : nil)))
         case 1: return record(.ground(.init(x: 5, z: 7, points: Data((0..<32).map { _ in UInt8.random(in: 0...1, using: &dice) }), updatedAt: moment())))
+        case 3: return record(.tally(.init(rack: Bool.random(using: &dice) ? world : id, kind: ["wood", "taro"].randomElement(using: &dice)!, put: Int.random(in: 0...3, using: &dice), took: Int.random(in: 0...3, using: &dice), writtenOff: Int.random(in: 0...1, using: &dice))))
         case 2: return record(.crop(.init(x: 5, z: 7, kind: ["sweetpotato", "taro"].randomElement(using: &dice)!, plantedAt: moment(), updatedAt: moment(), pulledAt: Bool.random(using: &dice) ? moment() : nil)))
         default: return record(.member(.init(author: "a", name: ["", "M", "Mei"].randomElement(using: &dice)!, isHost: Bool.random(using: &dice), isHere: Bool.random(using: &dice), seenAt: moment(), hasLeft: Bool.random(using: &dice))))
         }
@@ -73,7 +78,7 @@ struct WhichCountsTests {
 
     /// **It does not matter in which order they arrive, how often, or who put which of them together before.** That is all that two phones need to agree without
     /// asking each other. Told by what is written into iCloud: of two that are only written differently both would be sent for ever.
-    @Test(arguments: 0..<4) func whateverTheOrderItComesToTheSame(_ kind: Int) throws {
+    @Test(arguments: 0..<5) func whateverTheOrderItComesToTheSame(_ kind: Int) throws {
         var dice = Chance(seed: kind + 77), wrong = 0, undecided = 0, seen: Set<String> = []
         for _ in 0..<4_000 {
             let all = (0..<5).map { _ in Self.any(kind, &dice) }

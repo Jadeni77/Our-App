@@ -8,19 +8,21 @@ struct Survey {
     let fires: [FirePosition]
     /// What somebody has done to the ground, without the heaps over what is planted.
     let earth: Earthwork
-    let crops: [Crop], felled: [FelledTree], built: [BuiltShelter]
+    let crops: [Crop], felled: [FelledTree], built: [BuiltShelter], racks: [Rack]
     /// The shelter that whoever plays on this phone sleeps in.
     let bed: UUID?
 
     /// - Parameters:
     ///   - trees: all those that can be cut down.
     ///   - far: how many metres it is from one side of the island to the other.
-    init(_ store: WorldStore, _ worldID: UUID, among trees: [Int], within far: Int) throws {
+    ///   - phone: which one this is: see `WorldStore.racks`.
+    init(_ store: WorldStore, _ worldID: UUID, among trees: [Int], within far: Int, for phone: UUID? = nil) throws {
         fires = try Self.fires(store, worldID)
         earth = try store.earth(worldID: worldID, within: far)
         crops = try store.crops(worldID: worldID, within: far)
         felled = try store.felled(among: trees, worldID: worldID)
         built = try store.shelters(among: trees, worldID: worldID)
+        racks = try store.racks(worldID: worldID, for: phone)
         bed = try store.bed(worldID: worldID)
     }
 

@@ -208,7 +208,7 @@ struct RaisingTests {
         for built in [1, 4] {
             let plot = try Plot(built: built, from: SIMD2(2.8, 2.2), next: SIMD2(2.9, 3.3)), fire = plot.bare.spot(0, far)
             #expect(ShelterRules.hasRoom(fireAt: fire, beside: [plot.bare]))
-            plot.obstacles.fires = [Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius, top: 0.3)]
+            plot.obstacles.built = [Obstacle(x: fire.x, z: fire.y, radius: FireKit.radius, top: 0.3)]
             try plot.lift()
             for spot in [SIMD2(1.6, 1.2), SIMD2(2.2, 2.4), SIMD2(1.0, 3.6), SIMD2(-1.0, 3.6), SIMD2(-2.2, 2.4), SIMD2(-1.6, 1.2)] {
                 try plot.carry(to: spot)
