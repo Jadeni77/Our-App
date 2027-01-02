@@ -53,6 +53,6 @@ else
     echo "The test program stopped in the middle."
     why_it_stopped "$LOGS/tests"
   fi
-  errors_in "$LOGS/tests"; grep -E "✘ Test [a-z]|Test run with" "$LOGS/tests" | sort -u | head -30
+  errors_in "$LOGS/tests"; failed_in "$LOGS/tests"
 fi
 exit $STATUS

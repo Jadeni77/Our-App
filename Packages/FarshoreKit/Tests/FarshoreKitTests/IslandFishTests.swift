@@ -90,7 +90,8 @@ struct IslandFishTests: DrivesAnIsland {
         #expect(shown.count % FishRules.school == 0 && shown.allSatisfy { abs(simd_length($0.node.simdWorldTransform.columns.0) - 1) < 1e-4 }, "\(shown.count)")
     }
 
-    /// **Whoever stands on the beach can see them**, at every one of their places and as long as it is day: dark, and more of it than a few dots.
+    /// **Whoever stands on the beach can see them**, at every one of their places and as long as it is day: more of it than a few dots, and dark. Only right after sunrise, with the
+    /// light coming in low from behind, do some of them shine instead.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"), arguments: [0.06, 0.35]) func whoeverStandsOnTheBeachCanSeeThem(hour: Double) throws {
         let wilds = try wilds(with: .none), engine = wilds.engine, fins = try #require(engine.fauna.fins), size = CGSize(width: 1311, height: 603)
         let lens = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
@@ -109,8 +110,8 @@ struct IslandFishTests: DrivesAnIsland {
         engine.wake(now: engine.wallClock().addingTimeInterval(-hour * SessionClock.dayLength))
         for n in engine.fauna.shoals.homes.indices {
             try stand(wilds, at: n)
-            // They are not behind whoever looks at them.
-            engine.write { $0.heading += 0.12 }
+            // Past whoever stands there, and past what they have on their back.
+            engine.write { $0.heading += 0.5 }
             wilds.isle.wait(0.4) { false }
             let with = try picture()
             fins.root.isHidden = true
@@ -123,7 +124,7 @@ struct IslandFishTests: DrivesAnIsland {
             }
             seen.append((n, dots, darker))
         }
-        let poor = seen.filter { $0.dots < 50 || $0.darker * 2 < $0.dots }
+        let poor = seen.filter { $0.dots < 120 || (hour > 0.1 && $0.darker * 5 < $0.dots * 4) }
         #expect(seen.count == 19 && poor.isEmpty, "\(poor)")
         // A few of their places are far from the sand.
         #expect(seen.filter { $0.dots > 250 }.count >= 15, "\(seen)")

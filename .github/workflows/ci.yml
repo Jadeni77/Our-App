@@ -12,6 +12,13 @@ name: CI
 on:
   push:
     branches: [main, develop]
+    # Farshore is an app of its own, and nothing in Our-App is built from it. It has its own job.
+    paths-ignore:
+      - "Farshore/**"
+      - "Packages/FarshoreKit/**"
+      - "scripts/farshore-*.sh"
+      - "Tools/farshore-assets/**"
+      - ".github/workflows/farshore.yml"
   workflow_dispatch:
 
 concurrency:
