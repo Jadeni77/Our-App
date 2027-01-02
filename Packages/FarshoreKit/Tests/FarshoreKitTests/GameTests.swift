@@ -789,13 +789,15 @@ struct GameTests {
 
     /// **They pull for as long as there is a finger on it**, and not once it has been there for long enough. Letting go is half of it, and nobody is told that it was too soon.
     @Test func aFishIsPulledInForAsLongAsTheyHold() async {
-        let (game, asked) = standing(at: Self.withAFish)
-        for _ in 0..<2 {
+        let (game, asked) = standing(at: Self.withAFish), (other, built) = standing(at: Offer(hold: .buildFire))
+        for n in 1...2 {
             game.lean(on: Self.withAFish)
             #expect(game.heldFor == .haul && game.isHolding(Self.withAFish))
-            // As long as a fire takes, and five times as long after that.
-            try? await Task.sleep(for: .milliseconds(90))
-            #expect(game.heldFor == .haul && asked.all.isEmpty)
+            // Somebody else who has held for a fire since then has held for long enough by now, and so would they have.
+            other.lean(on: Offer(hold: .buildFire))
+            let isBuilt = await eventually { built.all.count == n }
+            #expect(isBuilt && game.heldFor == .haul && asked.all.isEmpty)
+            other.lift()
             game.lift()
             #expect(!game.isHolding && game.reply == nil && asked.all.isEmpty)
         }

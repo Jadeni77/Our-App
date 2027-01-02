@@ -282,6 +282,13 @@ struct ProvenanceTests {
         #expect(said.contains("https://creativecommons.org/licenses/by/4.0/") && said.contains("changed"))
     }
 
+    /// Whoever scanned the fish gives it away and asks for nothing. They are on that page all the same.
+    @Test func whoeverScannedTheFishIsThanked() throws {
+        let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
+        let row = try #require(list.split(separator: "\n").first { $0.hasPrefix("| `fish.mesh`") }), found = try #require(row.firstMatch(of: /" by ([^ ,|]+)/)), by = found.1.lowercased()
+        #expect(CreditsList.animals.contains { $0.lowercased() == by }, "\(by)")
+    }
+
     /// The strokes of an axe are theirs, and this is all that they ask for.
     @Test func carnegieMellonIsThanked() throws {
         let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
