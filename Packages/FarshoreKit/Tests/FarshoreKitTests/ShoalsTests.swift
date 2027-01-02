@@ -247,7 +247,76 @@ struct ShoalsTests {
         #expect(next == many && shoals.all.count == many + 1)
     }
 
+    /// One that came by and has no business there any more swims off again, and is gone where nobody sees it go. Until then no other one comes.
+    @Test func whoeverCameByGoesBackToTheDeep() throws {
+        var shoals = some()
+        let hook = SIMD2(144.5, 155.0), stray = shoals.stray(to: hook, on: Self.beach), id = try #require(stray)
+        shoals.lure(id, to: hook, under: 0.5)
+        pass(&shoals, 20, near: SIMD2(150.2, 155))
+        #expect(shoals.isThere(id))
+        shoals.forget(id, on: Self.beach)
+        var was = shoals.all[id].place, most = 0.0, seconds = 0.0
+        pass(&shoals, 1, near: SIMD2(150.2, 155)) { shoals in
+            most = max(most, simd_distance(shoals.all[id].place, was))
+            was = shoals.all[id].place
+        }
+        #expect(shoals.all[id].doing != .isGone && most < 0.15, "it is gone from one picture to the next")
+        let another = shoals.stray(to: hook, on: Self.beach)
+        #expect(another == nil)
+        while shoals.all[id].doing != .isGone, seconds < 20 {
+            pass(&shoals, Self.picture, near: SIMD2(150.2, 155))
+            seconds += Self.picture
+        }
+        #expect(seconds < 12 && water(shoals.all[id].place) > 1.6, "after \(seconds) s, \(water(shoals.all[id].place)) m deep")
+        let next = shoals.stray(to: hook, on: Self.beach)
+        #expect(next == id)
+    }
+
+    /// Whoever stands in the water up to their knees and pulls one of them in has not driven the others away with that. The one on the hook is no sign of anybody.
+    @Test func theOneOnTheHookFrightensNobody() {
+        var shoals = some()
+        let stands = SIMD2(148.8, 124.4), others = 1..<FishRules.school
+        pass(&shoals, 1, near: stands)
+        #expect(water(stands) > FishRules.wades && shoals.all.prefix(5).allSatisfy { $0.doing == .swims }, "they are far enough from there for that")
+        for k in 0..<120 {
+            let way = stands - Self.homes[0], place = Self.homes[0] + way * (0.8 * Double(k) / 120)
+            shoals.pull(0, to: place, under: 0.16, heading: atan2(way.x, way.y), pitch: 0, speed: 0.9, Self.picture)
+            pass(&shoals, Self.picture * 1.01, near: stands)
+        }
+        #expect(simd_distance(shoals.all[0].place, stands) < 1.5 && others.allSatisfy { shoals.all[$0].doing == .swims })
+    }
+
     // MARK: - The island
+
+    /// **Wherever somebody can fish, one comes by.** There is no bay that is so wide that none of them would ever get there, and nobody waits longer than it takes.
+    @Test func oneComesByWhereverTheyFish() throws {
+        let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02), obstacles = Obstacles(IslandThings.load(.farshore02, from: .module).map(\.obstacle))
+        let shore = Shore(terrain: terrain, obstacles: obstacles), shoals = Shoals(terrain.definition.shoals, day: 1, on: shore)
+        var count = 0, alone: [SIMD2<Double>] = [], farthest = (far: 0.0, stands: SIMD2<Double>.zero, spot: SIMD2<Double>.zero)
+        for x in stride(from: 1.0, to: 512, by: 2) {
+            for z in stride(from: 1.0, to: 512, by: 2) {
+                let at = SIMD2(x, z), high = shore.ground(at) - shore.sea
+                guard high > -AnglingRules.wet, high < AnglingRules.dry, obstacles.isClear(x: x, z: z, radius: Obstacles.body) else { continue }
+                for k in 0..<8 {
+                    guard let spot = AnglingRules.spot(from: at, toward: at + SIMD2(sin(Double(k) * .pi / 4), cos(Double(k) * .pi / 4)) * 5, on: shore), shoals.curious(about: spot) == nil else { continue }
+                    var some = shoals
+                    count += 1
+                    guard let id = some.stray(to: spot, on: shore) else { alone.append(spot); continue }
+                    let far = simd_distance(some.all[id].place, spot)
+                    if far > farthest.far { farthest = (far, at, spot) }
+                }
+            }
+        }
+        #expect(count > 1_000 && alone.isEmpty, "\(alone.count) of \(count), as at \(alone.prefix(3))")
+        // And where it has the longest way it gets there as well.
+        var some = shoals, angling = Angling(at: farthest.spot, from: farthest.stands, seed: 1), long = 0.0, isUnder = false
+        while !isUnder, long < 120 {
+            some.step(Self.picture, near: .init(place: farthest.stands, speed: 0), on: shore)
+            long += Self.picture
+            for event in angling.step(Self.picture, isPulling: false, &some, on: shore) { if case .goesUnder = event { isUnder = true } }
+        }
+        #expect(isUnder && long < 60, "after \(long) s, from \(farthest.far) m")
+    }
 
     /// **At every one of their places they can be seen from the shore, and fished for.** The water there is as shallow as that takes, nothing sticks out of it, and from somewhere near
     /// somebody can throw a float right in among them.

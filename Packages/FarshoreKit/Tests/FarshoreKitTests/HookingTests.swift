@@ -6,7 +6,7 @@ import Testing
 
 /// Somebody at the edge of the sea with their rod, and with one of the places in front of them where there are fish.
 @MainActor private struct Angler {
-    let wilds: Wilds, home: SIMD2<Double>
+    let wilds: Wilds, home: SIMD2<Double>, stands: SIMD2<Double>
     var engine: IslandEngine { wilds.engine }
     var isle: Isle { wilds.isle }
     var news: IslandReport { engine.reported }
@@ -41,6 +41,11 @@ import Testing
         engine.write { ($0.heading, $0.pitch) = (heading, pitch) }
         wait(1.5) { false }
     }
+    /// They stand there, and look at where the fish are.
+    func stand() {
+        engine.player.place(x: stands.x, z: stands.y, facing: atan2(home.x - stands.x, home.y - stands.y), on: isle.terrain)
+        look(at: home)
+    }
     /// The float is out, and one has taken it.
     func hook() -> Bool {
         engine.ask(.fish)
@@ -65,11 +70,15 @@ import Testing
 @Suite(.fewAtATime)
 struct HookingTests: DrivesAnIsland {
     /// At the edge of the sea, with one of those places as far off as a float goes, and looking at it.
-    /// - Parameter isFarUp: as far from the edge of the water as the cord is long enough for, and not right at it.
-    private func ashore(_ n: Int = 0, with stock: Stock = .none, tools: Set<Tool> = Set(Tool.allCases), isFarUp: Bool = false) throws -> Angler {
+    /// - Parameters:
+    ///   - n: `nil` for a place where none of them live.
+    ///   - isFarUp: as far from the edge of the water as the cord is long enough for, and not right at it.
+    private func ashore(_ n: Int? = 0, with stock: Stock = .none, tools: Set<Tool> = Set(Tool.allCases), isFarUp: Bool = false) throws -> Angler {
         let wilds = try wilds(with: stock, tools: tools), engine = wilds.engine, terrain = wilds.isle.terrain
         engine.fauna.settle(dawn: Date(timeIntervalSinceReferenceDate: 0), hour: 0.3, among: engine.obstacles, camps: [])
-        let home = engine.fauna.shoals.homes[n], shore = engine.fauna.angle { _, shore in shore }
+        let homes = engine.fauna.shoals.homes, shore = engine.fauna.angle { _, shore in shore }
+        // As deep as where they live, and nearly forty metres from the nearest of them.
+        let home = n.map { homes[$0] } ?? SIMD2(468, 92)
         func high(_ place: SIMD2<Double>) -> Double { terrain.height(atX: place.x, z: place.y) - terrain.definition.seaLevel }
         var best = (much: -1.0, place: SIMD2<Double>.zero)
         for turn in stride(from: 0, to: 2 * Double.pi, by: 0.1) {
@@ -81,9 +90,8 @@ struct HookingTests: DrivesAnIsland {
             }
         }
         try #require(best.much > -AnglingRules.wet, "nobody gets a float in there")
-        engine.player.place(x: best.place.x, z: best.place.y, facing: atan2(home.x - best.place.x, home.y - best.place.y), on: terrain)
-        let angler = Angler(wilds: wilds, home: home)
-        angler.look(at: home)
+        let angler = Angler(wilds: wilds, home: home, stands: best.place)
+        angler.stand()
         return angler
     }
 
@@ -160,12 +168,14 @@ struct HookingTests: DrivesAnIsland {
         for (turn, far) in [(0.0, 4.6), (0.3, 5.2), (-0.3, 4.2), (0.1, 9)] as [(Double, Double)] {
             let to = SIMD2(ahead.x * cos(turn) + ahead.y * sin(turn), ahead.y * cos(turn) - ahead.x * sin(turn))
             angler.look(at: here + to * far)
-            let middle = angler.middle - here, casts = angler.news.line.casts
+            let middle = angler.middle - here, casts = angler.news.line.casts, light = angler.engine.marks.glint, lit = SIMD2(Double(light.simdPosition.x), Double(light.simdPosition.z)) - here
+            #expect(light.opacity > 0.5)
             angler.engine.ask(.fish)
             #expect(angler.wait(6) { angler.news.line.casts == casts + 1 })
             let float = angler.engine.hooking.cord.float, at = SIMD2(Double(float.x), Double(float.z)) - here
             let meant = simd_normalize(middle) * min(max(simd_length(middle), AnglingRules.reach.lowerBound), AnglingRules.reach.upperBound)
             #expect(simd_distance(at, meant) < 0.1, "\(simd_distance(at, meant)) m off, \(turn) round and \(far) m out")
+            #expect(simd_distance(at, lit) < 0.1, "\(simd_distance(at, lit)) m from where the light was that shows them where it will be")
             went.append((simd_length(at), atan2(at.x, at.y) - atan2(ahead.x, ahead.y)))
             angler.engine.ask(.strike)
             #expect(angler.wait(9) { angler.fisher == nil })
@@ -185,8 +195,8 @@ struct HookingTests: DrivesAnIsland {
         #expect(angler.news.offer.tap == .fish)
         // Nobody is asked that in passing.
         engine.write { $0.input = SIMD2(1, 0) }
-        angler.wait(0.7) { false }
-        #expect(angler.news.offer.tap != .fish)
+        angler.wait(0.2) { false }
+        #expect(!angler.wait(0.6) { angler.news.offer.tap == .fish })
         engine.write { $0.input = .zero }
         // And from up there the cord does not get there.
         let terrain = angler.isle.terrain, off = simd_normalize(here - angler.home)
@@ -244,7 +254,14 @@ struct HookingTests: DrivesAnIsland {
         #expect(angler.wait(60) { angler.news.line.losses == 2 || angler.news.line.catches == 1 })
         engine.write { $0.held = nil }
         #expect(angler.news.line.losses == 2 && angler.wait(3) { angler.state == .isIdle }, "whoever pulls all the time has torn it off")
-        #expect(angler.hook() && angler.wait(30) { angler.news.line.losses == 3 } && angler.wait(3) { angler.state == .isIdle }, "whoever does not pull at all is rid of it")
+        #expect(angler.hook())
+        var notes: [Fight.Note] = []
+        func isRid() -> Bool {
+            if case .fights(_, let note?) = angler.state { notes.append(note) }
+            return angler.news.line.losses == 3
+        }
+        #expect(angler.wait(30, until: isRid) && angler.wait(3) { angler.state == .isIdle }, "whoever does not pull at all is rid of it")
+        #expect(!notes.isEmpty && notes.allSatisfy { $0 == .hold }, "nobody pulls for them")
         #expect(angler.news.carried == .none && angler.news.line.catches == 0 && angler.gone == 0)
     }
 
@@ -282,6 +299,8 @@ struct HookingTests: DrivesAnIsland {
         try #require(come(to: moment, angler), "they never got there")
         engine.write { $0.input = SIMD2(0, -1) }
         #expect(angler.wait(0.2) { angler.news.offer.main != .strike && angler.news.offer.main != .haul })
+        // Nothing has to do with the hook any more from when it is out of the water, and not only once all of it is on their back.
+        #expect(angler.wait(0.6) { engine.hooking.angling == nil && angler.taken == 0 } && angler.fisher != nil)
         #expect(angler.wait(6) { angler.fisher == nil && engine.player.errands.isEmpty }, "\(angler.fisher?.stage as Any)")
         #expect(simd_distance(angler.isle.place, from) > 1, "\(simd_distance(angler.isle.place, from)) m")
         engine.write { $0.input = .zero }
@@ -292,8 +311,44 @@ struct HookingTests: DrivesAnIsland {
         #expect(angler.news.carried == (hasOne ? .one(.fish) : .none) && angler.gone == (hasOne ? 1 : 0))
     }
 
+    /// Where none of them live one comes by from the deep, and that is one more than there are. Whoever leaves for the title while it has to do with the hook has all of them as they were.
+    @Test(arguments: [Moment.waits, .isUnder, .fights, .hangs]) func theOneThatCameByIsGoneWhenTheyAre(_ moment: Moment) throws {
+        let angler = try ashore(nil), engine = angler.engine, all = engine.fauna.shoals.homes.count * FishRules.school
+        try #require(come(to: moment, angler), "they never got there")
+        #expect(angler.wait(30) { angler.wilds.fish.count == all + 1 }, "none has come by")
+        engine.write { ($0.framing, $0.glide) = (.title, 0) }
+        angler.wait(1) { false }
+        #expect(engine.hooking.angling == nil && angler.wilds.fish.count == all && angler.taken == 0)
+    }
+
+    /// Whoever walks off with it in their hand puts it away first, and is not asked whether they want to go on before they have a hand for that. That is so without the view that comes round as well.
+    @Test(arguments: [false, true]) func theyAreAskedAgainOnceItIsInTheirSack(isStill: Bool) throws {
+        let angler = try ashore(), engine = angler.engine
+        engine.write { $0.isStill = isStill }
+        try #require(come(to: .hangs, angler), "they never got there")
+        engine.write { $0.input = SIMD2(0, -1) }
+        angler.wait(0.2) { false }
+        engine.write { $0.input = .zero }
+        let casts = angler.news.line.casts
+        #expect(angler.wait(12) { angler.news.offer.tap == .fish })
+        engine.ask(.fish)
+        #expect(angler.wait(8) { angler.news.line.casts == casts + 1 }, "they were asked, and nothing came of it")
+        #expect(angler.news.carried == .one(.fish))
+    }
+
+    /// As soon as they have walked off they can do everything else again, and do not have to wait until the rod is on their back.
+    @Test func whoeverWalksOffHasTheirHandsFreeForSomethingElse() throws {
+        let angler = try ashore(), engine = angler.engine
+        try #require(come(to: .waits, angler))
+        #expect(engine.reported.offer == Offer(tap: .strike))
+        engine.write { $0.input = SIMD2(0, -1) }
+        #expect(angler.wait(1) { simd_length(engine.player.velocity) > 1 })
+        engine.write { $0.input = .zero }
+        #expect(angler.wait(1) { angler.news.offer.main != nil } && angler.fisher != nil, "\(angler.news.offer), \(angler.fisher?.stage as Any)")
+    }
+
     /// Whoever passes out, and whoever leaves for the title, has it on their back, and nothing is on it any more.
-    @Test(arguments: [Moment.flies, .isUnder, .fights, .looks], [false, true]) func whoeverIsGoneHasItOnTheirBack(_ moment: Moment, isOut: Bool) throws {
+    @Test(arguments: [Moment.flies, .isUnder, .fights, .hangs, .looks], [false, true]) func whoeverIsGoneHasItOnTheirBack(_ moment: Moment, isOut: Bool) throws {
         let angler = try ashore(), engine = angler.engine, harness = angler.isle.harness
         try #require(come(to: moment, angler), "they never got there")
         if isOut {
@@ -306,6 +361,9 @@ struct HookingTests: DrivesAnIsland {
         #expect(engine.hooking.root.childNodes.allSatisfy { $0.isHidden } && !harness.rod.isHidden && angler.news.line.state == .none)
         let off = simd_distance(harness.rod.simdTransform.columns.3, harness.shouldered.columns.3)
         #expect(off < 0.01, "\(off) m off")
+        // What was out of the water by then is theirs.
+        let hasOne = moment == .hangs || moment == .looks
+        #expect(engine.driver.belongings.carried == (hasOne ? .one(.fish) : .none), "\(engine.driver.belongings.carried)")
     }
 
     // MARK: - Where the view goes
@@ -417,6 +475,7 @@ struct HookingTests: DrivesAnIsland {
     @Test func theNextOneIsInTheMiddleAsWell() throws {
         let angler = try ashore(), engine = angler.engine
         try #require(come(to: .idles, angler), "they never got there")
+        var last = SIMD3<Float>.zero
         for turn in [0.35, -0.3, 0] {
             engine.write { $0.heading += turn }
             angler.wait(1) { false }
@@ -431,6 +490,10 @@ struct HookingTests: DrivesAnIsland {
             angler.wait(1) { false }
             let at = seen(engine.hooking.cord.float, by: angler)
             #expect(abs(at.x) < 0.08 && (-0.35...0.05).contains(at.y), "\(at)")
+            // Whoever has not turned the view since gets it to where the last one was.
+            let off = simd_distance(engine.hooking.cord.float, last)
+            #expect(turn != 0 || off < 0.15, "\(off) m from the last one")
+            last = engine.hooking.cord.float
             engine.ask(.strike)
             #expect(angler.wait(3) { angler.state == .isIdle })
         }
@@ -447,6 +510,13 @@ struct HookingTests: DrivesAnIsland {
         #expect(angler.wait(6) { angler.news.line.casts == 1 } && rings() == 1)
         let float = engine.hooking.cord.float, ring = try #require(engine.splashes.ripples.all.first)
         #expect(simd_distance(SIMD2(Double(float.x), Double(float.z)), ring.at) < 0.05)
+        // And the sea is drawn with it.
+        var sea: SCNMaterial?
+        engine.scene.rootNode.enumerateHierarchy { node, _ in
+            for paint in node.geometry?.materials ?? [] where paint.value(forKey: "seaRings") != nil { sea = paint }
+        }
+        let drawn = try #require(sea?.value(forKey: "seaRings") as? NSValue).scnMatrix4Value
+        #expect(simd_distance(SIMD2(Double(drawn.m11), Double(drawn.m12)), ring.at) < 0.01)
     }
 
     // MARK: - What is to be heard
@@ -543,6 +613,34 @@ struct HookingTests: DrivesAnIsland {
         }
         for _ in 0..<3 { wilds.isle.frame() }
         #expect(tackle.root.isHidden && body.node.isHidden && hooking.root.parent === wilds.engine.scene.rootNode)
+    }
+
+    /// **The feather is what they look at, and it can be seen by day and by night**, wherever the light comes from: it is white, and so thin that light comes through it.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with"), arguments: [2, 9]) func theFeatherIsSeenAtAnyHour(_ n: Int) throws {
+        let angler = try ashore(n), engine = angler.engine, size = CGSize(width: 1562, height: 720), lens = SCNRenderer(device: MTLCreateSystemDefaultDevice(), options: nil)
+        let float = try #require(engine.hooking.tackle?.float)
+        (lens.scene, lens.pointOfView) = (engine.scene, engine.camera)
+        for hour in [0.08, 0.3, 0.5, 0.66, 0.9] {
+            engine.wake(now: engine.wallClock().addingTimeInterval(-hour * SessionClock.dayLength))
+            angler.stand()
+            engine.ask(.fish)
+            #expect(angler.wait(6) { angler.state == .waits(isUnder: false) }, "at \(hour)")
+            angler.wait(1.2) { false }
+            let (wide, high) = (Int(size.width), Int(size.height))
+            let bytes: [UInt8] = try autoreleasepool {
+                SCNTransaction.flush()
+                let image = try #require(lens.snapshot(atTime: 0, with: size, antialiasingMode: .multisampling4X).cgImage)
+                var bytes = [UInt8](repeating: 0, count: wide * high * 4)
+                CGContext(data: &bytes, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+                    .draw(image, in: CGRect(x: 0, y: 0, width: wide, height: high))
+                return bytes
+            }
+            // Half way up the white of it.
+            let at = seen(float.simdConvertPosition(SIMD3(0.006, 0.10, 0), to: nil), by: angler), x = Int((1 + at.x) / 2 * Double(wide)), y = Int((1 - at.y) / 2 * Double(high))
+            func bright(_ x: Int, _ y: Int) -> Double { let i = (min(max(y, 0), high - 1) * wide + min(max(x, 0), wide - 1)) * 4; return 0.21 * Double(bytes[i]) + 0.72 * Double(bytes[i + 1]) + 0.07 * Double(bytes[i + 2]) }
+            let white = (-1...1).map { bright(x + $0, y) }.max()!, sea = (20...40).flatMap { [bright(x - $0, y), bright(x + $0, y)] }.sorted()[21]
+            #expect(white > 1.25 * sea, "at \(hour): \(white), and the sea beside it \(sea)")
+        }
     }
 
     /// It has the light and the air of the hour.

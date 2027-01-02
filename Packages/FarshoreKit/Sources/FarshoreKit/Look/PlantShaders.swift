@@ -288,11 +288,12 @@ extension Shaders {
     _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
     """
 
-    /// A float: light wood at the one end of `fsLook.y`, and a white feather at the other.
+    /// A float: light wood at the one end of `fsLook.y`, and a white feather at the other. coatSun: as in `coat`.
     static let float = """
     #pragma arguments
     texture2d<float> roastNoise;
     float4 personSun;
+    float4 coatSun;
     #pragma declaration
     \(fold)
     #pragma body
@@ -304,6 +305,9 @@ extension Shaders {
     _surface.metalness = 0.0;
     float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
     _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
+    // A feather is as thin as paper, and the light comes through it. With its back to the sun it would be as grey as the sea behind it. (The stone on the hook is darker than that.)
+    float3 fsFrom = (scn_frame.viewTransform * float4(coatSun.xyz, 0.0)).xyz;
+    _surface.normal = normalize(mix(_surface.normal, fsFrom, 0.75 * in.fsLook.y * smoothstep(0.4, 0.8, in.fsLook.x)));
     """
 
     /// A piece of meat, dark red with a little fat in it, and over a fire brown, and black where it sticks out. What a bite has left is lighter.

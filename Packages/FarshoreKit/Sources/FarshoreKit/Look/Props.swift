@@ -112,7 +112,7 @@ final class Props {
         let material = IslandLook.outdoors(surface: Shaders.float, geometry: Shaders.carriedShape)
         material.lightingModel = .physicallyBased
         material.setValue(noise, forKey: "roastNoise")
-        material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
+        for key in ["personSun", "coatSun"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: key) }
         return material
     }
 

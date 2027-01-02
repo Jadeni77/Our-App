@@ -1197,7 +1197,8 @@ final class Hands {
                 let arm = upper.act(SIMD3(1, 0, 0)), down = arm - way * simd_dot(arm, way)
                 across += (down - up * simd_dot(down, up)) * easy
             }
-            let fingers = simd_normalize(across / max(simd_length(across), 1e-3) + up * min(max(lean / long, -bent), along)), palm = simd_normalize(simd_cross(thumb, fingers))
+            let level: SIMD3<Float> = across / max(simd_length(across), 1e-3), rise: Float = min(max(lean / long, -bent), along)
+            let fingers = simd_normalize(level + up * rise), palm = simd_normalize(simd_cross(thumb, fingers))
             hold = Hold(at: spot, turn: simd_quatf(simd_float3x3(fingers, palm, simd_cross(fingers, palm))), elbow: elbow)
         }
         return hold

@@ -109,6 +109,20 @@ struct RoastingTests {
         }
     }
 
+    /// A fish is on the stick lengthwise too, with its head up, and the stick does not come out of it anywhere.
+    @Test func aFishIsOnItLengthwise() throws {
+        let fish = try #require(MeshPack(named: "fish", in: .module)?.mesh("fish")), whole = Spit.fish(fish)[0]
+        let low = whole.points.reduce(whole.points[0], simd_min), high = whole.points.reduce(whole.points[0], simd_max), size = high - low
+        #expect(size.y > 2 * max(size.x, size.z) && (0.25...0.31).contains(size.y), "\(size)")
+        #expect(Spit.meat + high.y > Spit.long && Spit.meat + high.y < Spit.long + 0.04)
+        func thick(_ from: Float, _ to: Float) -> Float { whole.points.filter { $0.y >= from && $0.y < to }.map { abs($0.z) }.max() ?? 0 }
+        #expect(thick(0.02, 0.10) > 2 * thick(-0.16, -0.08), "\(thick(0.02, 0.10)) m at the front and \(thick(-0.16, -0.08)) m at the back")
+        for step in -6..<4 {
+            let from = Float(step) * 0.02, slice = whole.points.filter { $0.y >= from && $0.y < from + 0.02 }.map(\.x)
+            #expect((slice.min() ?? 0) < -Spit.thick / 2 && (slice.max() ?? 0) > Spit.thick / 2, "\(slice.min() ?? 0) to \(slice.max() ?? 0) m, \(from) m from the middle")
+        }
+    }
+
     // MARK: - One thing after the other
 
     /// **First it is red, then it is brown, and then there is less and less of it.** After the last bite there is nothing on the stick, and in the end no stick.

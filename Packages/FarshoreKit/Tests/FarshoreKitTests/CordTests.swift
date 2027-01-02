@@ -54,6 +54,22 @@ struct CordTests {
 
     // MARK: - Over the ground
 
+    /// Two pictures at the same moment are one: nothing about it changes from the one to the other, whatever has hold of it, and it goes on as before.
+    @Test func aPictureWithoutTimeChangesNothing() {
+        let ends: [Cord.End] = [.air, .water(Self.out, hook: nil), .fish(Self.out - SIMD3(0, 0.2, 0)), .over(SIMD3(0.3, 1.2, 0.6)), .hand(SIMD3(0.1, 1.3, 0.5)), .rod]
+        for end in ends {
+            var swung = Swung()
+            swung.cast(to: Self.out)
+            swung.wait(1, .water(Self.out, hook: nil))
+            swung.wait(0.3, end)
+            let was = swung.cord
+            _ = swung.cord.step(0, rod: swung.lie, end)
+            #expect(simd_distance(swung.cord.float, was.float) < 1e-4 && simd_distance(swung.cord.hook, was.hook) < 1e-4, "\(end)")
+            swung.step(end)
+            #expect(simd_distance(swung.cord.float, was.float) < 0.3 && simd_distance(swung.cord.hook, was.hook) < 0.3, "\(end)")
+        }
+    }
+
     /// **Off the rod, the float hangs from its tip, and the hook from the float.**
     @Test func itHangsFromTheTip() {
         var it = Swung()

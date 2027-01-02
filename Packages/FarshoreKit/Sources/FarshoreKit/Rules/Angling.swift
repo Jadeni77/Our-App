@@ -42,8 +42,9 @@ struct Angling: Sendable {
     mutating func step(_ seconds: Double, isPulling: Bool, _ shoals: inout Shoals, on shore: Shore) -> [Event] {
         if isNew {
             isNew = false
-            shoals.startle(at: spot, on: shore)
+            // Those right beside it make room for it first, and are there all the same.
             stage = .waits(between(shoals.curious(about: spot) == nil ? AnglingRules.lonely : AnglingRules.wait))
+            shoals.startle(at: spot, on: shore)
         }
         var events: [Event] = []
         switch stage {
@@ -59,12 +60,12 @@ struct Angling: Sendable {
             stage = .comes(long + seconds)
             guard let fish else { break }
             // Something has frightened it on its way, or it has not got there.
-            guard case .comes = shoals.all[fish].doing, long < 30 else { begin(again: &shoals); break }
+            guard case .comes = shoals.all[fish].doing, long < AnglingRules.overdue else { begin(again: &shoals, shore); break }
             guard shoals.isThere(fish) else { break }
             let isBold = random.nextDouble() < AnglingRules.bold
             stage = .nibbles(isBold ? 0 : AnglingRules.nibbles.lowerBound + Int(random.nextDouble() * Double(AnglingRules.nibbles.count)) % AnglingRules.nibbles.count, next: between(0.3...0.7))
         case .nibbles(let more, let next):
-            guard let fish, case .comes = shoals.all[fish].doing else { begin(again: &shoals); break }
+            guard let fish, case .comes = shoals.all[fish].doing else { begin(again: &shoals, shore); break }
             stage = .nibbles(more, next: next - seconds)
             guard next <= seconds else { break }
             if more > 0 {
@@ -106,8 +107,8 @@ struct Angling: Sendable {
     }
 
     /// Whoever it was is off. The next one comes after a while.
-    private mutating func begin(again shoals: inout Shoals) {
-        fish.map { shoals.forget($0) }
+    private mutating func begin(again shoals: inout Shoals, _ shore: Shore) {
+        fish.map { shoals.forget($0, on: shore) }
         (fish, tries) = (nil, nil)
         stage = .waits(between(AnglingRules.again))
     }
@@ -123,7 +124,7 @@ struct Angling: Sendable {
         }
         if case .fights = stage { return true }
         if let fish {
-            if simd_distance(shoals.all[fish].place, spot) < 1.5 { shoals.lose(fish, from: stands, on: shore) } else { shoals.forget(fish) }
+            if simd_distance(shoals.all[fish].place, spot) < 1.5 { shoals.lose(fish, from: stands, on: shore) } else { shoals.forget(fish, on: shore) }
         }
         (stage, fish, tries) = (.isOut, nil, nil)
         return false
@@ -134,7 +135,7 @@ struct Angling: Sendable {
         if let fish, stage != .isOut {
             switch stage {
             case .under, .fights: shoals.lose(fish, from: stands, on: shore)
-            default: shoals.forget(fish)
+            default: shoals.forget(fish, on: shore)
             }
         }
         (stage, fish, tries) = (.isOut, nil, nil)

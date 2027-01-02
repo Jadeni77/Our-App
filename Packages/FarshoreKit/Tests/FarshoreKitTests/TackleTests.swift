@@ -63,7 +63,10 @@ struct TackleTests {
         let picture = try drawn(node, Shaders.rodShape, from: SIMD3(0, 1.1, 4), to: SIMD3(0, 1.1, 0)), tip = Rod.end + Rod.bent(bend, along: SIMD3(0, 1, 0))
         #expect(picture.isWhite(tip - SIMD3(0, 0.004, 0), 2), "there is nothing at \(tip)")
         #expect(!picture.isWhite(tip + simd_normalize(SIMD3(bend.x, 0.6, 0)) * 0.03, 3), "and it goes on after that")
-        #expect(picture.isWhite(SIMD3(0, Rod.right, 0), 1) && picture.isWhite(SIMD3(0, 0.02, 0), 1))
+        // Their hands have it as it was. A finger's breadth there would be a gap in them.
+        let straight = try drawn(SCNNode(geometry: Rod.bare.geometry()), "", from: SIMD3(0, 1.1, 4), to: SIMD3(0, 1.1, 0))
+        let moved = ([0.02, Rod.left, 0.18, Rod.right] as [Float]).map { up in (-15...15).filter { picture.isWhite(SIMD3(Float($0) * 0.002, up, 0), 0) != straight.isWhite(SIMD3(Float($0) * 0.002, up, 0), 0) }.count }
+        #expect(moved.max()! < 2 && picture.isWhite(SIMD3(0, Rod.right, 0), 1), "it is bent where they have it: \(moved)")
         #expect(bend == .zero || !picture.isWhite(Rod.end, 4), "it is not straight any more")
         // It is as long as before.
         var long: Float = 0, last = SIMD3<Float>(0, Rod.stiff, 0)

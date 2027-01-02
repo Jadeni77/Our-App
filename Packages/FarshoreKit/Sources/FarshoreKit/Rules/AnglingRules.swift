@@ -18,6 +18,8 @@ enum AnglingRules {
     static let hook = 0.50, tried = 0.014...0.030, taken = 0.24
     /// Seconds that somebody has to pull. Then it has let go again.
     static let bite = 1.5
+    /// Seconds after which one that is on its way has not got there and never will.
+    static let overdue = FishRules.wander / FishRules.curious + 8
 
     /// Metres a second that somebody pulls it nearer while it rests, and that it gets away while it fights, if they let it. And how far off it is when they have it.
     static let pull = 1.5, dash = 0.42, near = 1.35

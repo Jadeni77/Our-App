@@ -240,11 +240,12 @@ final class RackKit {
         let row = RackRules.room.fish / 2
         return [Float(1), -1].flatMap { side in
             inward(row).map { n in
-                let long = between(0.045, 0.085), size = between(0.90, 1.04), x = (Float(n) - Float(row - 1) / 2) * 0.140 + between(-0.008, 0.008)
+                let long = between(0.045, 0.085), size = between(0.90, 1.04), x = (Float(n) - Float(row - 1) / 2) * 0.140 + between(-0.005, 0.005)
                 let over = (long + 0.040) / size, wide = 0.024 / size
                 let path = [SIMD3<Float>(0, 0, 0), SIMD3(0, over * 0.68, wide), SIMD3(0, over, wide * 0.75), SIMD3(0, over, -wide * 0.75), SIMD3(0, over * 0.68, -wide), SIMD3(0, 0, 0)]
                 let at = SIMD3(x, 0.700 + 0.021 - over * size, side * 0.245)
-                return ([fish, Self.string(path, thick: 0.0030 / size, out: SIMD3(1, 0, 0))], stood(at, size, turned: (n % 2 == 0 ? 0 : .pi) + between(-0.35, 0.35), leant: 0))
+                // With its fins out each of them is wider than the room there is. Side by side like slats none of them is in the next.
+                return ([fish, Self.string(path, thick: 0.0030 / size, out: SIMD3(1, 0, 0))], stood(at, size, turned: (n % 2 == 0 ? 0 : .pi) + side * between(0.92, 1.04), leant: 0))
             }
         }
     }

@@ -124,6 +124,27 @@ struct SplashesTests {
         #expect(wide / metre > 0.15 && wide / metre < 0.6, "\(wide / metre) m to either side")
     }
 
+    /// The sea is a mirror, and a ring bends what is seen in it. That is all there is to see of one that has no side in the sun, as by night or with the sun high up.
+    @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with")) func aRingBendsWhatIsSeenInTheSea() throws {
+        let level = Float(Bay.level), bay = Bay(from: SIMD3(32, level + 2, 38), to: SIMD3(32, level, 32), high: 900)
+        func sunIsOverhead() {
+            bay.scene.rootNode.enumerateHierarchy { node, _ in
+                for paint in node.geometry?.materials ?? [] where paint.value(forKey: "seaKey") != nil {
+                    paint.setValue(NSValue(scnVector4: SCNVector4(0, 1, 0, 0)), forKey: "seaKey")
+                    paint.setValue(NSValue(scnVector4: SCNVector4(0, 0, 0, 0)), forKey: "seaKeyColor")
+                }
+            }
+        }
+        sunIsOverhead()
+        let before = try bay.picture()
+        bay.splashes.rise(from: SIMD2(32, 32), hard: 0.1, sea: Bay.level)
+        for _ in 0..<24 { bay.splashes.step(1.0 / 60) }
+        bay.atmosphere.spread(bay.splashes.ripples)
+        sunIsOverhead()
+        let seen = bay.changes(before, try bay.picture())
+        #expect(seen.count > 40, "\(seen.count) dots")
+    }
+
     /// **Drops fly up and come down again.** The harder it was the higher they get, none of them is seen under the sea, and something light throws none up.
     @Test(.enabled(if: MTLCreateSystemDefaultDevice() != nil, "nothing here to draw with")) func dropsFlyUp() throws {
         let level = Float(Bay.level)
@@ -139,6 +160,9 @@ struct SplashesTests {
         #expect(soon.count > 20 && (soon.max() ?? 0) < 0.25, "\(soon.count) dots, up to \(soon.max() ?? 0) m")
         #expect((later.max() ?? 0) > 0.30 && (later.max() ?? 9) < 0.62, "up to \(later.max() ?? 0) m")
         #expect((low.max() ?? 0) < 0.22 && low.count < later.count, "up to \(low.max() ?? 0) m, \(low.count) and \(later.count) dots")
+        // And there are fewer of them.
+        let (few, many) = (try heights(hard: 0.3, after: 0.15), try heights(hard: 1, after: 0.15))
+        #expect(few.count * 3 < many.count * 1, "\(few.count) and \(many.count) dots")
         #expect((soon + later + low).allSatisfy { $0 > -0.06 }, "\((soon + later + low).min() ?? 0) m over the sea")
         #expect(last.isEmpty, "\(last.count) dots are still there")
         let none = try heights(hard: Splashes.least, after: 0.1)

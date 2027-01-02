@@ -43,7 +43,8 @@ struct Cord: Sendable {
         /// Something has it from now on.
         mutating func hold(_ place: SIMD3<Float>) { (off, drift) = (at - place, speed) }
         mutating func stay(at place: SIMD3<Float>, soon: Float, _ seconds: Float) {
-            drift -= (off * soon * soon + drift * 2 * soon) * seconds
+            let pull: SIMD3<Float> = off * (soon * soon), brake: SIMD3<Float> = drift * (2 * soon)
+            drift -= (pull + brake) * seconds
             off += drift * seconds
             at = place + off
         }
@@ -95,6 +96,8 @@ struct Cord: Sendable {
     ///   - hard: how far that is bent by what pulls at it, in metres.
     /// - Returns: whether the float has just come down.
     mutating func step(_ seconds: Float, rod: simd_float4x4, _ end: End, hard: Float = 0) -> Bool {
+        // How fast it goes is how far it has gone in that time.
+        guard seconds > 0 else { return false }
         let straight = simd_make_float3(rod * SIMD4(Rod.end, 1)), home = simd_make_float3(rod * SIMD4(Rod.home, 1)), along = simd_normalize(simd_make_float3(rod.columns.1))
         // Somebody who is somewhere else all of a sudden has all of it with them.
         let before = was.flatMap { simd_distance($0, straight) < 3 ? $0 : nil } ?? straight
@@ -179,6 +182,7 @@ struct Cord: Sendable {
                 // There is a stone on the hook, and only a feather on the float.
                 if far > Self.hook { (drop.at, lure.at) = (drop.at + way * (0.75 * (1 - Self.hook / far)), lure.at - way * (0.25 * (1 - Self.hook / far))) }
             }
+            // As it is thrown that is not enough, and the float would be held back with a jerk as they let go.
             drop.at = held(drop.at, from: tip, out)
             lure.at = held(lure.at, from: drop.at, Self.hook)
         case .water(let at, let hook):
@@ -250,7 +254,8 @@ struct Cord: Sendable {
     private mutating func hang(through h: Float, _ moved: SIMD3<Float>) {
         let deep = Self.sag(of: out, over: simd_distance(tip, drop.at))
         belly -= moved * 0.5
-        slide -= ((belly - SIMD3(0, -deep, 0)) * 70 + slide * 6) * h
+        let pull: SIMD3<Float> = (belly + SIMD3(0, deep, 0)) * 70, brake: SIMD3<Float> = slide * 6
+        slide -= (pull + brake) * h
         belly += slide * h
         let far = simd_length(belly)
         if far > deep { (belly, slide) = (far > 1e-6 ? belly * (deep / far) : .zero, slide * 0.9) }

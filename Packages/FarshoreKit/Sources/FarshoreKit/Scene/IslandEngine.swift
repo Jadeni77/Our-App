@@ -701,6 +701,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     private func settleAnimals(_ now: Date, isMorning: Bool = true) {
         // What they were on their way to is theirs already.
         if driver.belongings.thrown == nil { spearing.take() } else { spearing.drop().map(driver.spearCameDown) }
+        // One that only came by is not among those that are there again.
+        hooking.leave(fauna)
         fauna.settle(dawn: now, hour: cinema.hour ?? clock.timeOfDay(at: now), isMorning: isMorning, among: obstacles, camps: camps)
     }
     /// Where somebody lives, as far as an animal can tell.
@@ -1045,9 +1047,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     // MARK: - Their rod
 
-    /// Whether they have it, both hands for it and nothing else to do with them, and stand still.
+    /// Whether they have it, both hands for it and nothing else to do with them. A fish that they have in one of them they put away first.
     private var isFreeToFish: Bool {
-        atHand.contains(.rod) && player.person?.hands != nil && isStanding && !player.isHauling && night == nil && player.errands.allSatisfy(\.isFishing) && !hooking.isAside
+        atHand.contains(.rod) && player.person?.hands.map { $0.fisher?.stage != .lands } == true && !player.isHauling && night == nil && player.errands.allSatisfy(\.isFishing) && !hooking.isAside
     }
     /// Where their float would come down if they swung it out now: where the middle of the picture is on the sea, or as near to that as it gets. `nil` if they cannot fish there.
     private var water: SIMD2<Double>? {

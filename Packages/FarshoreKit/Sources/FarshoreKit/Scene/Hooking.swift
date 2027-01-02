@@ -173,13 +173,11 @@ final class Hooking {
         person.harness?.bent = cord.isBound ? nil : simd_make_float3(rod.inverse * SIMD4(cord.bend, 0))
         tackle?.show(cord, sea: Float(sea(SIMD2(Double(cord.float.x), Double(cord.float.z))).high), eye: eye)
 
-        // Whoever passes out with it has it no more.
+        // It is theirs once it is out of the water, also if they pass out with it in their hand. Nothing is heard of it then.
         if caught != nil, fisher.stage != .lands {
             caught = nil
-            if player.heard.isAtIt {
-                news.append(.isTheirs)
-                noises.append((.cord, here))
-            }
+            news.append(.isTheirs)
+            if player.heard.isAtIt { noises.append((.cord, here)) }
         }
         let middle = show(seconds, person, palm, fisher, eye, sea)
         // For the next picture: where they look, and where their other hand gets hold of the cord.
@@ -293,20 +291,22 @@ final class Hooking {
         return middle
     }
 
-    private func leave(_ fauna: Fauna) {
+    /// Nothing is on the hook any more, and nothing is on its way there.
+    func leave(_ fauna: Fauna) {
         guard let angling else { return }
         hit(angling.float, 0.12, .nibble)
         fauna.angle { shoals, shore in self.angling!.leave(&shoals, on: shore) }
         self.angling = nil
     }
-    /// The rod is on their back.
+    /// The rod is on their back, and what they had out of the water by then is theirs.
     private func stop(_ player: PlayerNode, _ fauna: Fauna) -> [News] {
         leave(fauna)
+        let news: [News] = caught == nil ? [] : [.isTheirs]
         (caught, grip, player.angles, state) = (nil, nil, nil, .none)
         if !cord.isBound { cord = Cord() }
         player.person?.harness?.bent = nil
         tackle?.root.isHidden = true
         body?.node.isHidden = true
-        return []
+        return news
     }
 }

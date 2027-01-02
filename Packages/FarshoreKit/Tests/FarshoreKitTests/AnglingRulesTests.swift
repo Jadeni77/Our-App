@@ -117,6 +117,22 @@ struct AnglingRulesTests {
         #expect(fastest.free < 0.05 && fastest.on < 0.12, "\(fastest) m in a picture")
     }
 
+    /// Right in the middle of them it makes them start, and there is no better place for it: one of them has a look at it as soon as ever.
+    @Test func inTheMiddleOfThemIsTheBestPlace() {
+        var (starts, waits) = (0, [Double]())
+        for seed in 1...60 as ClosedRange<UInt64> {
+            var water = Water(seed)
+            let middle = water.shoals.all.prefix(FishRules.school).map(\.place).reduce(.zero, +) / Double(FishRules.school)
+            water.angling = Angling(at: middle, from: Self.stands, seed: seed)
+            water.step()
+            func isOff(_ fish: Fish) -> Bool { if case .starts = fish.doing { true } else { false } }
+            if water.shoals.all.prefix(FishRules.school).allSatisfy(isOff) { starts += 1 }
+            if case .waits(let left) = water.angling.stage { waits.append(left) }
+        }
+        #expect(starts > 5, "they never were so close together")
+        #expect(waits.count == 60 && waits.max()! <= AnglingRules.wait.upperBound, "up to \(waits.max() ?? 0) s")
+    }
+
     /// Where no school is it takes about three times as long, and then one comes as well.
     @Test func elsewhereItTakesLonger() {
         func middle(_ stands: SIMD2<Double>, _ spot: SIMD2<Double>) -> Double {
