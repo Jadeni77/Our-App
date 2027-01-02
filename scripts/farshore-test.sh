@@ -9,11 +9,12 @@
 #
 #   ./scripts/farshore-test.sh
 #   ./scripts/farshore-test.sh -only-testing:FarshoreKitTests/SessionClockTests
+#   DEVICE="iPhone 16e" ./scripts/farshore-test.sh
 set -euo pipefail
 cd "$(dirname "$0")/../Packages/FarshoreKit"
 set -o pipefail
 xcodebuild test \
   -scheme FarshoreKit \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination "platform=iOS Simulator,name=${DEVICE:-iPhone 17 Pro}" \
   CODE_SIGNING_ALLOWED=NO \
   "$@" | tail -30
