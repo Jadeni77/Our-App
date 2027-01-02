@@ -14,9 +14,16 @@ copy_game() {
 }
 
 # errors_in <log>: what went wrong, with the paths of the repo. A repair made in the copy is
-# gone with the next build. Xcode calls /private/tmp just /tmp.
+# gone with the next build. Xcode calls /private/tmp just /tmp. One test keeps the storage
+# from its file, and what CoreData has to say about that is no error.
 errors_in() {
-  grep -E "error:" "$1" | sed "s|\(/private\)\{0,1\}${SOURCE#/private}/||g" | sort -u | head -20
+  grep -E "error:" "$1" | grep -v "CoreData" | sed "s|\(/private\)\{0,1\}${SOURCE#/private}/||g" | sort -u | head -20
+}
+
+# failed_in <log>: the tests that failed, each with what it has to say about that. On a machine
+# that is thrown away after the run there is no other place to read it.
+failed_in() {
+  awk '/✘ Test [a-z]/ { print; said = 1; next } said && /↳/ { print; next } { said = 0 } /Test run with/' "$1" | cut -c 1-900 | head -60
 }
 
 # why_it_stopped <log>: what the system wrote down when the test program stopped in the middle of that log, and where it was just then. A
