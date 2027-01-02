@@ -18,8 +18,8 @@ enum FishRules {
     /// How deep it is where nobody sees them any more, seconds that they stay there, and metres from their place within which nobody may be in the water for
     /// them to come back.
     static let deep = 1.9, hiding = 14.0...26.0, alone = 5.0
-    /// How far from where they are such a place can be for them to flee there, and how far from a hook for one to come by from there: some of the bays are wide, and shallow all over.
-    static let refuge = 16.0, wander = 24.0
+    /// How far off such a place can be for them to flee there, and for one to come by from there: some of the bays are wide, and shallow all over.
+    static let wander = 24.0
     /// Metres from a float that comes down at which one starts.
     static let start = 1.1
 

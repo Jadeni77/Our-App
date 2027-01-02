@@ -288,24 +288,34 @@ struct ShoalsTests {
 
     // MARK: - The island
 
-    /// **Wherever somebody can fish, one comes by.** There is no bay that is so wide that none of them would ever get there, and nobody waits longer than it takes.
-    @Test func oneComesByWhereverTheyFish() throws {
+    /// The island with its fish, and where a float comes down in each of eight directions from every place at which somebody can stand with their rod, two metres apart.
+    private static func island() throws -> (shore: Shore, shoals: Shoals, casts: [(stands: SIMD2<Double>, spot: SIMD2<Double>)]) {
         let terrain = Terrain(field: try HeightFieldLoader.load(.farshore02, from: .module), definition: .farshore02), obstacles = Obstacles(IslandThings.load(.farshore02, from: .module).map(\.obstacle))
-        let shore = Shore(terrain: terrain, obstacles: obstacles), shoals = Shoals(terrain.definition.shoals, day: 1, on: shore)
-        var count = 0, alone: [SIMD2<Double>] = [], farthest = (far: 0.0, stands: SIMD2<Double>.zero, spot: SIMD2<Double>.zero)
+        let shore = Shore(terrain: terrain, obstacles: obstacles)
+        var casts: [(stands: SIMD2<Double>, spot: SIMD2<Double>)] = []
         for x in stride(from: 1.0, to: 512, by: 2) {
             for z in stride(from: 1.0, to: 512, by: 2) {
                 let at = SIMD2(x, z), high = shore.ground(at) - shore.sea
                 guard high > -AnglingRules.wet, high < AnglingRules.dry, obstacles.isClear(x: x, z: z, radius: Obstacles.body) else { continue }
                 for k in 0..<8 {
-                    guard let spot = AnglingRules.spot(from: at, toward: at + SIMD2(sin(Double(k) * .pi / 4), cos(Double(k) * .pi / 4)) * 5, on: shore), shoals.curious(about: spot) == nil else { continue }
-                    var some = shoals
-                    count += 1
-                    guard let id = some.stray(to: spot, on: shore) else { alone.append(spot); continue }
-                    let far = simd_distance(some.all[id].place, spot)
-                    if far > farthest.far { farthest = (far, at, spot) }
+                    let spot = AnglingRules.spot(from: at, toward: at + SIMD2(sin(Double(k) * .pi / 4), cos(Double(k) * .pi / 4)) * 5, on: shore)
+                    spot.map { casts.append((at, $0)) }
                 }
             }
+        }
+        return (shore, Shoals(terrain.definition.shoals, day: 1, on: shore), casts)
+    }
+
+    /// **Wherever somebody can fish, one comes by.** There is no bay that is so wide that none of them would ever get there, and nobody waits longer than it takes.
+    @Test func oneComesByWhereverTheyFish() throws {
+        let (shore, shoals, casts) = try Self.island()
+        var count = 0, alone: [SIMD2<Double>] = [], farthest = (far: 0.0, stands: SIMD2<Double>.zero, spot: SIMD2<Double>.zero)
+        for (at, spot) in casts where shoals.curious(about: spot) == nil {
+            var some = shoals
+            count += 1
+            guard let id = some.stray(to: spot, on: shore) else { alone.append(spot); continue }
+            let far = simd_distance(some.all[id].place, spot)
+            if far > farthest.far { farthest = (far, at, spot) }
         }
         #expect(count > 1_000 && alone.isEmpty, "\(alone.count) of \(count), as at \(alone.prefix(3))")
         // And where it has the longest way it gets there as well.
@@ -316,6 +326,35 @@ struct ShoalsTests {
             for event in angling.step(Self.picture, isPulling: false, &some, on: shore) { if case .goesUnder = event { isUnder = true } }
         }
         #expect(isUnder && long < 60, "after \(long) s, from \(farthest.far) m")
+    }
+
+    /// **Whoever gets away is off to where it is deep, from every hook and from the last metre of every fight.** The one that only came by is gone once it is there, and nobody is to see that.
+    /// Nothing is in their way. One of five thousand brushes against a rock, as each one of a school swims to a spot of its own.
+    @Test func whoeverGetsAwayIsOffToTheDeep() throws {
+        let (shore, shoals, casts) = try Self.island()
+        func water(_ at: SIMD2<Double>) -> Double { shore.sea - shore.ground(at) }
+        var count = 0, shallow: [(SIMD2<Double>, Double)] = [], blocked: [SIMD2<Double>] = []
+        for (at, spot) in casts {
+            let way = simd_normalize(at - spot), far = simd_distance(at, spot)
+            var last = 0.0
+            while last + 0.05 < far - AnglingRules.near, water(spot + way * (last + 0.05)) > AnglingRules.room { last += 0.05 }
+            for place in [spot, spot + way * last] {
+                var some = shoals
+                let one: Int? = some.curious(about: spot) ?? some.stray(to: spot, on: shore), id = try #require(one)
+                some.pull(id, to: place, under: 0.2, heading: 0, pitch: 0, speed: 0, Self.picture)
+                some.lose(id, from: at, on: shore)
+                guard case .flees(let goal) = some.all[id].doing else { continue }
+                count += 1
+                if water(goal) < 1.6 { shallow.append((place, water(goal))) }
+                let long = simd_distance(goal, place), there = (goal - place) / max(long, 0.01)
+                for gone in stride(from: 0.5, to: long, by: 0.5) where !shore.obstacles.isClear(x: place.x + there.x * gone, z: place.y + there.y * gone, radius: 0.1) || water(place + there * gone) < 0.25 {
+                    blocked.append(place)
+                    break
+                }
+            }
+        }
+        #expect(count > 4_000 && shallow.isEmpty, "\(shallow.count) of \(count), as from \(shallow.prefix(3))")
+        #expect(blocked.count < 2, "\(blocked.count) of \(count), as from \(blocked.prefix(3))")
     }
 
     /// **At every one of their places they can be seen from the shore, and fished for.** The water there is as shallow as that takes, nothing sticks out of it, and from somewhere near

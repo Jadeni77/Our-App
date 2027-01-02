@@ -92,7 +92,7 @@ struct Shoals: Sendable {
     /// One that lives nowhere near, out where it is deep. There is only one of that kind at a time, and no other one before the last one is out of sight.
     mutating func stray(to hook: SIMD2<Double>, on shore: Shore) -> Int? {
         let id = homes.count * FishRules.school
-        guard all.count <= id || all[id].doing == .isGone, let from = refuge(from: hook, past: nil, within: FishRules.wander, shore) else { return nil }
+        guard all.count <= id || all[id].doing == .isGone, let from = refuge(from: hook, past: nil, shore) else { return nil }
         let one = Fish(id: id, place: from, under: max(shore.sea - shore.ground(from) - FishRules.sand, 0.3), heading: atan2(hook.x - from.x, hook.y - from.y), doing: .hides(0))
         if all.count > id { all[id] = one } else { all.append(one); minds.append(Mind()) }
         return id
@@ -156,20 +156,22 @@ struct Shoals: Sendable {
 
     private mutating func flee(_ i: Int, from place: SIMD2<Double>, _ shore: Shore) {
         let away = all[i].place - place, far = simd_length(away)
-        var goal = refuge(from: all[i].place, past: place, within: FishRules.refuge, shore) ?? all[i].place + (far > 0.02 ? away / far : all[i].ahead) * 5
+        var goal = refuge(from: all[i].place, past: place, shore) ?? all[i].place + (far > 0.02 ? away / far : all[i].ahead) * 5
         // Not all of them to the same spot.
         if lives(i) { goal += minds[i].off * 1.1 }
         all[i].doing = .flees(to: goal)
     }
 
     /// The nearest place where it is deep enough for nobody to see a fish there, with nothing in the way, and not past whoever it runs from.
-    private func refuge(from place: SIMD2<Double>, past somebody: SIMD2<Double>?, within most: Double, _ shore: Shore) -> SIMD2<Double>? {
+    private func refuge(from place: SIMD2<Double>, past somebody: SIMD2<Double>?, _ shore: Shore) -> SIMD2<Double>? {
         var best: (spot: SIMD2<Double>, far: Double)?
+        // Somebody may have pulled it to where there is less than half a metre, and it has to get away from there as well.
+        let least = min(0.5, shore.sea - shore.ground(place) - 0.02)
         for k in 0..<32 {
             let angle = Double(k) * .pi / 16, way = SIMD2(sin(angle), cos(angle))
-            for far in stride(from: 1.0, through: most, by: 0.5) {
+            for far in stride(from: 0.5, through: FishRules.wander, by: 0.5) {
                 let spot = place + way * far
-                guard shore.sea - shore.ground(spot) > 0.5, shore.obstacles.isClear(x: spot.x, z: spot.y, radius: 0.2) else { break }
+                guard shore.sea - shore.ground(spot) > least, shore.obstacles.isClear(x: spot.x, z: spot.y, radius: 0.2) else { break }
                 guard far >= 4.5, shore.sea - shore.ground(spot) > FishRules.deep else { continue }
                 var long = far
                 if let somebody {
