@@ -92,6 +92,10 @@ public enum ContextualAction: Hashable, Sendable {
     /// A hole where they look. And the ground round them as high as it is under their feet.
     case dig
     case level
+    /// The float out to where they look. Up with it, before whatever has it lets go again. And that out of the water.
+    case fish
+    case strike
+    case haul
 
     /// **What you take or give is a tap; what you change is a hold.** Drinking twice costs
     /// nothing. A fire is one of three there will ever be, and so is a shelter. Putting out the one and
@@ -100,14 +104,20 @@ public enum ContextualAction: Hashable, Sendable {
     /// stroke at a time, and they can stop after each.
     public var isHeld: Bool {
         switch self {
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .putIn, .takeOut, .buildTrap, .takeFromTrap, .sleep, .getUp, .dig, .plant: return false
-        case .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .takeLots, .takeDown, .takeTrapDown, .level, .uproot: return true
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .putDown, .burn, .placeLog, .putIn, .takeOut, .buildTrap, .takeFromTrap, .sleep, .getUp, .dig, .plant, .fish, .strike: return false
+        case .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .takeLots, .takeDown, .takeTrapDown, .level, .uproot, .haul: return true
         }
     }
 
-    /// What makes it one button and not another. How much would go into a rack changes with everything that they take out of it, and the button is the same.
+    /// Whether it is done for as long as there is a finger on the button, and not once one has been there for long enough. Nobody has a fish out of the water by leaning on
+    /// something for a moment.
+    public var goesOn: Bool { self == .haul }
+
+    /// What makes it one button and not another. How much would go into a rack changes with everything that they take out of it, and the button is the same. And the finger that has
+    /// pulled up a fish is the one that pulls it in.
     var button: ContextualAction {
         if case .putIn(let rack, _) = self { return .putIn(rack, .none) }
+        if self == .haul { return .strike }
         return self
     }
 
@@ -117,7 +127,7 @@ public enum ContextualAction: Hashable, Sendable {
     public var waits: Bool {
         switch self {
         case .putDown, .burn, .dig: return true
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .buildTrap, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .level, .plant, .uproot: return false
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .feed, .roast, .make, .cutDown, .stop, .lift, .placeLog, .buildFire, .putOut, .buildShelter, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .buildTrap, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .level, .plant, .uproot, .fish, .strike, .haul: return false
         }
     }
 
@@ -131,7 +141,7 @@ public enum ContextualAction: Hashable, Sendable {
         case .make(let tool): return tool.price
         case .buildRack: return RackRules.price
         case .buildTrap: return TrapRules.price
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .putIn, .takeOut, .takeLots, .takeDown, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot: return .none
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .putIn, .takeOut, .takeLots, .takeDown, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot, .fish, .strike, .haul: return .none
         }
     }
 }
@@ -305,10 +315,11 @@ public enum PlacementRules {
     ///   - log: the nearest in reach that they can get beside.
     ///   - playerHeight: of the ground that they stand on, and `spot` is where a fire would go.
     ///   - hasRoomForARack: whether there is any ahead of them for one. The same for a trap.
+    ///   - hasWater: whether there is water ahead of them that they can fish in.
     ///   - isCutting: whether they are cutting down a tree already.
     ///   - isHungry: hungry enough for something roasted.
     public static func offer(_ point: ForagePoint?, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>?, prey: Prey?, whole: (what: Catch, spot: SIMD2<Double>)?, tree: Tree?, log: LyingLog?, playerX: Double, playerZ: Double, playerHeight: Double, spot: BuildSpot,
-                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, traps: [Trap] = [], hasRoomForATrap: Bool = false, carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
+                             seaLevel: Double, hearths: [Hearth], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, traps: [Trap] = [], hasRoomForATrap: Bool = false, hasWater: Bool = false, carried: Stock, tools: Set<Tool>, thrown: Belongings.Thrown?, isStanding: Bool, isCutting: Bool,
                              isHungry: Bool) -> Offer {
         guard !isCutting else { return Offer(tap: .stop) }
         func away(_ x: Double, _ z: Double) -> Double { hypot(playerX - x, playerZ - z) }
@@ -371,8 +382,9 @@ public enum PlacementRules {
         if let nearest = near.min(by: { $0.away < $1.away }) { return nearest.offer }
         // Nothing of what they have goes in there any more. Without a word about that they would only wonder.
         if let rack, carried != .none { return Offer(tap: .putIn(rack.id, .none), hold: held) }
+        // There are few places for that, and few for a trap. What they make for themselves they can make anywhere.
+        if isStanding, hasWater { return Offer(tap: .fish, hold: held) }
         guard isStanding, !ProximityRules.isInSea(playerHeight: playerHeight, seaLevel: seaLevel) else { return Offer(hold: held) }
-        // There are few places for that, and what they make for themselves they can make anywhere.
         if hasRoomForATrap, carried.covers(TrapRules.price) { return Offer(tap: .buildTrap, hold: held) }
         let made = isLeftBehind ? tools.subtracting([.spear]) : tools
         return Offer(tap: Tool.allCases.first { !made.contains($0) && carried.covers($0.price) }.map { .make($0) }, hold: held)

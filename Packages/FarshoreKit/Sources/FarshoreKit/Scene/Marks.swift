@@ -75,10 +75,11 @@ final class Marks: SCNNode {
     ///   - spear: where theirs is, if that is not on them: the middle of it, and how high its upper end is.
     ///   - rack: where one would be, or where the one is that they would take down.
     ///   - trap: where one would be, or where the one is that they are at.
+    ///   - water: where their float would come down.
     ///   - level: where they stand who are about to make the ground round them level.
     ///   - ground: how high the island is at a spot, or the sea where that is higher.
     func show(_ offer: Offer, at spot: BuildSpot, fires: [FirePosition], tree: IslandThing? = nil, log: (at: SIMD2<Double>, thick: Double)? = nil, dropped: SIMD2<Double>? = nil,
-              prey: Prey? = nil, whole: SIMD2<Double>? = nil, bed: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool, rack: SIMD2<Double>? = nil, trap: SIMD2<Double>? = nil, level: SIMD2<Double>? = nil,
+              prey: Prey? = nil, whole: SIMD2<Double>? = nil, bed: SIMD2<Double>? = nil, spear lying: SIMD3<Double>? = nil, isHolding: Bool, rack: SIMD2<Double>? = nil, trap: SIMD2<Double>? = nil, water: SIMD2<Double>? = nil, level: SIMD2<Double>? = nil,
               eye: SIMD3<Float>, seconds: Double, dt: Double, ground: (Double, Double) -> Double) {
         var wanted = (glint: 0.0, ring: 0.0, sign: 0.0, spear: 0.0)
         var around: (at: SIMD2<Double>, far: Double)?
@@ -98,11 +99,12 @@ final class Marks: SCNNode {
         // Where there is none yet it is the ground that is meant.
         case .buildTrap: about = trap.map { ($0, Self.overABed) }
         case .takeFromTrap: about = trap.map { ($0, Self.overATrap) }
+        case .fish: about = water.map { ($0, Self.overABed) }
         case .cutDown: about = tree.map { (SIMD2($0.x, $0.z), Self.onATrunk) }
         case .lift: about = log.map { ($0.at, 2 * $0.thick + Self.overALog) }
         case .takeSpear: about = lying.map { (SIMD2($0.x, $0.z), $0.y - ground($0.x, $0.z) + Self.overASpear.glint) }
         // And of a shelter there is more to be seen than a light: see `Outlines`.
-        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot, nil: break
+        case .feed, .roast, .buildFire, .putOut, .make, .stop, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .buildRack, .putIn, .takeOut, .takeLots, .takeDown, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot, .strike, .haul, nil: break
         }
         // One that is not ripe comes out for whoever means it, and it is good to know which one that is. As long as a tap is about something else, that is what is shown.
         if case .uproot(let point)? = offer.hold, isHolding || offer.tap == nil { about = (SIMD2(point.x, point.z), Self.height(over: point.kind)) }

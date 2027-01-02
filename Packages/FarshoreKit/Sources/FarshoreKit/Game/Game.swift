@@ -183,6 +183,8 @@ final class Game {
     /// What the finger on the button will have done if it leaves now, and if it stays.
     @ObservationIgnored private var tapped: ContextualAction?
     @ObservationIgnored private var held: ContextualAction?
+    /// Whether that finger is still there. It can be when there is nothing any more for it to do.
+    @ObservationIgnored private var isDown = false
     /// Where presses go: to the island, once there is one.
     @ObservationIgnored var ask: (IslandEngine.Request) -> Void = { _ in }
     /// Whether the app is the one in front, and not behind a call.
@@ -562,6 +564,7 @@ final class Game {
     /// Everything off the glass.
     private func letGo() {
         push(.zero)
+        isDown = false
         letGoOfTheButton()
         putItAway()
     }
@@ -617,7 +620,7 @@ final class Game {
         letGoOfTheButton()
         reply = nil
         let finger = Finger(n: (self.finger?.n ?? 0) + 1)
-        self.finger = finger
+        (self.finger, isDown) = (finger, true)
         guard offer != island.spade || .now >= toolsFrom else { return finger }
         guard offer.hold != nil || offer.tap?.waits == true else { offer.tap.map(press); return finger }
         tapped = offer.tap
@@ -626,9 +629,12 @@ final class Game {
     }
 
     /// With the finger on it something else has come to be on the button. What is not there any more is not held for, and what can be held for only
-    /// now begins to count.
+    /// now begins to count. And whoever has pulled up a fish goes on and pulls it in, with the same finger.
     private func goOnHolding(for news: IslandReport) {
-        guard let offer = (held ?? tapped).map(news.offer) else { return }
+        guard let offer = (held ?? tapped).map(news.offer) else {
+            if isDown, let more = news.offer.hold, more.goesOn { count(more) }
+            return
+        }
         if let held, offer.hold != held {
             let tapped = tapped
             letGoOfTheButton()
@@ -645,6 +651,7 @@ final class Game {
         }
         haptics.play(.light)
         self.held = held
+        guard !held.goesOn else { return }
         holdTask = Task { [weak self, pace, tapped] in
             if tapped != nil {
                 try? await Task.sleep(for: .seconds(Self.tapping * pace))
@@ -663,15 +670,19 @@ final class Game {
     }
 
     /// It leaves again. That was a tap, if it could have been one and was as short as one;
-    /// if not, it was too soon for anything to have been done.
+    /// if not, it was too soon for anything to have been done. What goes on for as long as it is there is only over.
     func lift(_ finger: Finger) {
         let tapped = tapped, held = held
-        guard finger == self.finger, letGoOfTheButton() else { return }
-        if let tapped { press(tapped) } else { answer(Reply(tooSoonFor: held)) }
+        guard finger == self.finger else { return }
+        isDown = false
+        guard letGoOfTheButton() else { return }
+        if let tapped { press(tapped) } else if held?.goesOn != true { answer(Reply(tooSoonFor: held)) }
     }
     /// It was taken off the glass, or slid off the button. Whatever it had begun is not done.
     func takeOff(_ finger: Finger) {
-        if finger == self.finger { letGoOfTheButton() }
+        guard finger == self.finger else { return }
+        isDown = false
+        letGoOfTheButton()
     }
 
     /// Whatever a finger had begun is not done, whichever it is.
@@ -679,7 +690,7 @@ final class Game {
     /// - Returns: whether there was anything.
     @discardableResult
     private func letGoOfTheButton() -> Bool {
-        guard holdTask != nil || tapped != nil else { return false }
+        guard held != nil || tapped != nil else { return false }
         holdTask?.cancel()
         (holdTask, tapped, held) = (nil, nil, nil)
         hold(for: nil)
@@ -792,6 +803,15 @@ final class Game {
         case .uproot(let point):
             haptics.play(.heavy)
             ask(.take(point))
+        case .fish:
+            haptics.play(.done)
+            ask(.fish)
+        case .strike:
+            haptics.play(.done)
+            ask(.strike)
+        case .haul:
+            // Whoever has the screen read to them can press a button and not stay on it: once to pull, and once more to let go.
+            if held == .haul { letGoOfTheButton() } else { count(.haul) }
         }
     }
 
@@ -996,6 +1016,7 @@ final class Game {
                     show(stage)
                     Task { await share(stage) }
                     Task { await press(for: stage) }
+                    await fish(for: stage)
                     // Long enough for whatever it brought up to have faded in.
                     try? await Task.sleep(for: .seconds(stage["wait"] ?? (phase == .title ? 2.6 : 1.1)))
                     Stage.sayReady()
@@ -1011,6 +1032,28 @@ final class Game {
         try? await Task.sleep(for: .seconds(0.7))
         let offer = Supply(rawValue: what).flatMap { island.shelf[$0] } ?? island.offer
         (what == "hold" ? offer.hold : offer.main).map(press)
+    }
+
+    /// A whole catch, as far as a picture needs it: the same button and the same finger, and somebody who never makes a mistake unless the picture is of one.
+    private func fish(for stage: Stage) async {
+        guard let there = stage.word("line") else { return }
+        func until(_ isThere: (IslandReport) -> Bool) async { while !isThere(island) { try? await Task.sleep(for: .milliseconds(15)) } }
+        await until { $0.offer.tap == .fish }
+        press(.fish)
+        await until { $0.line.state == .waits(isUnder: false) }
+        guard there != "waits" else { return }
+        await until { $0.line.state == .waits(isUnder: true) }
+        guard there != "bites" else { return }
+        var finger: Finger? = lean(on: island.offer)
+        while island.line.catches == 0 {
+            try? await Task.sleep(for: .milliseconds(15))
+            guard case .fights(let isDashing, let note) = island.line.state else { continue }
+            if there == "pulls", !isDashing, note == nil { return }
+            if there == "dashes", isDashing, finger == nil { return }
+            if there == "strains" ? note == .letGo : there == "slackens" && note == .hold { return }
+            let isToPull = there == "strains" || (there != "slackens" && !isDashing)
+            if isToPull, finger == nil { finger = lean(on: island.offer) } else if !isToPull, let down = finger { lift(down); finger = nil }
+        }
     }
 
     /// What they do on the page about sharing.
@@ -1065,6 +1108,8 @@ final class Game {
             case "fire": card = .fire
             case "axe": card = .axe
             case "spade": card = .spade
+            case "rod": card = .rod
+            case "fishing": card = .fishing
             case "shelter": card = .shelter
             case "rack": card = .rack
             case "trap": card = .trap

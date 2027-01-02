@@ -150,6 +150,27 @@ SHORT = {
     # Teeth in meat with a crust on it, and a bit of it that comes off.
     "bite": (0.42, [[("sound-cord", 0.6 * n + 0.02, 0.20, 3, 0, 700, 4200, 0.9, None, 0.05), ("sound-step-leaves", 0.5 * step + 0.05, 0.16, 0, 0.06, 900, 6500, 1.25), ("21933", 139.800, 0.12, 8, 0.10, 110, 700, 1.9)]
                     for n, step in ((0, 2), (1, 4), (3, 6))]),
+    # A float, and the stone under it, into the sea: pebbles, one after another into a lake where there was nothing else to be heard.
+    "plop": (0.85, [[("54816", t, 0.70, 0, 0, 150, None, speed)] for t, speed in ((33.985, 1.0), (42.040, 1.15), (58.635, 1.1))]),
+    # A fish that tries what is on the hook. Those are carp that were fed from a bridge, and whoever held the microphone had it right over the water: the small round sound is the
+    # mouth of one of them.
+    "nibble": (0.30, [[("71134", 39.232, 0.13, 0, 0, 250)], [("71134", 43.382, 0.09, 0, 0, 250, None, 1.1)], [("71134", 31.755, 0.13, 0, 0, 250, None, 1.25)]]),
+    # And one that takes it down with it. The same, only slower and so deeper, and the hollow that it leaves in the water.
+    "gulp": (0.85, [[("71134", mouth, 0.30, 0, 0, 120, None, 0.62), ("54816", stone, 0.50, 2, 0.08, 110, 1500, 0.9)] for mouth, stone in ((31.750, 42.040), (53.262, 58.635))]),
+    # One that fights. A large one threw itself about in a pond, once; its tail is one of those carp, over and over and softer every time, and what goes on after that are all of them
+    # at the same piece of bread, where nobody says anything.
+    "thrash": (1.15, [[("48684", 166.92, 0.46, 0, 0, 200), ("48684", 166.86, 0.52, 5, 0.36, 250, None, 1.2), ("71134", bread, 0.95, 9, 0.18, 250)]
+                      + [("71134", 24.082 + 0.066 * (n % 2), 0.11, 2 + 2.2 * n, at, 250, None, speed * (1 + 0.05 * (n % 3))) for n, at in enumerate(beats)]
+                      for bread, speed, beats in ((49.92, 1.0, (0.01, 0.17, 0.33, 0.52, 0.71)), (73.30, 1.12, (0.02, 0.14, 0.31, 0.45, 0.66)), (142.72, 0.92, (0.0, 0.19, 0.36, 0.56, 0.74)))]),
+    # One that breaks the water, or is back in it: flat on it, and the hollow behind that.
+    "leap": (0.80, [[("71134", 24.082, 0.14, 0, 0, 200, None, speed), ("48684", 166.90, 0.50, 3, 0.01, 200, None, speed), ("54816", stone, 0.50, 5, 0.03, 120, 1500)]
+                    for stone, speed in ((42.040, 1.0), (58.635, 1.15))]),
+    # One in the air, at the end of a cord: its tail, from one side to the other as it is seen to go, no two times alike, and what drips off it.
+    "flap": (0.80, [[piece for n, (at, down) in enumerate(zip(beats, (8, 3, 0, 2, 7))) for fast in (speed * (1, 0.94, 1.05, 0.97, 1.09)[n],)
+                     for piece in (("71134", 24.085 + 0.066 * (n % 2), 0.07, down, at, 400, None, fast), ("sound-struck", 0.02, 0.09, down + 5, at, 220, 2000, 1.5 * fast))]
+                    + [("54816", 42.40, 0.34, 12, 0.34, 900)] for speed, beats in ((1.2, (0.03, 0.15, 0.27, 0.40, 0.54)), (1.35, (0.02, 0.13, 0.26, 0.38, 0.53)))]),
+    # A long thin stick that has to bend, and the cord that is tied to it: a tree did so, slower, in the wind.
+    "creak": (0.55, [[("42775", t, long, 0, 0, 250, None, speed)] for t, long, speed in ((21.680, 0.62, 1.55), (27.560, 0.60, 1.60), (28.800, 0.62, 1.45))]),
     "light": (1.60, [[("475879", 0.0, 1.35), ("414767", 11.0, 1.40, 4, 0.15, 200)]]),
     "hiss": (3.40, [[("hot_stones", 0.42, 3.35, 0, 0, 200)]]),
     "gull": (4.60, [[("538016", 8.36, 4.40, 0, 0, 500, 6500)], [("538016", 14.42, 4.50, 0, 0, 500, 6500)]]),

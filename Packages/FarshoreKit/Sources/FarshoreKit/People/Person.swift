@@ -36,6 +36,8 @@ final class Person {
         case aim
         /// Getting it from where it is, on their feet, or off the ground.
         case fetch, pick
+        /// Swinging out their rod, and standing there with it until they are told what to do with what is on it.
+        case fish
         /// Going down and not getting up.
         case fall
         /// Getting down in front of a shelter, and staying there until they lie in it. And getting up there again.
@@ -148,9 +150,9 @@ final class Person {
     /// asked on the way up, they go back down from there.
     /// - Parameter isUpright: on their feet, and only leaning over as far as their arms need it.
     func perform(_ what: Act, isUpright: Bool = false) {
-        guard what != .chop, what != .dig, what != .aim, what != .fetch else {
+        guard what != .chop, what != .dig, what != .aim, what != .fetch, what != .fish else {
             // Whoever still has their spear in their hand goes on with it from there, and does not stop first. Nor does anybody who is at it already.
-            let goesOn = what == .chop || what == .dig ? act?.what == what : hands?.cast != nil
+            let goesOn = what == .chop || what == .dig || what == .fish ? act?.what == what : hands?.cast != nil
             if !goesOn, actWeight > 0, let body { (interrupted, actWeight, actSpeed) = ((body, 0), 1, 0) }
             act = (what, 0, 0, true)
             hands?.begin(what, in: 0)
@@ -196,6 +198,11 @@ final class Person {
     /// They let go of the spear, or put it back.
     func letGo() { hands?.letGo() }
     func lower() { hands?.lower() }
+
+    /// They pull up their rod, and there is a fish on it or not. It gets away. They have it out of the water.
+    func strike(_ isOn: Bool) { hands?.strike(isOn) }
+    func lose() { hands?.lose() }
+    func land() { hands?.land() }
 
     /// Where the middle of a tree is best that is so thick, to be felled from where they stand: how far
     /// to their left, and how far in front of them.
@@ -264,7 +271,7 @@ final class Person {
         case .roast: Roasting.seconds
         case .lift: 0.15
         case .wake: 0.5
-        case .chop, .dig, .aim, .fetch, .fall, .bed, .putUp, .takeApart, .stow: .infinity
+        case .chop, .dig, .aim, .fetch, .fish, .fall, .bed, .putUp, .takeApart, .stow: .infinity
         }
     }
 
@@ -416,8 +423,8 @@ final class Person {
         recorded = nil
         guard let kneeling else { return pose }
         var wanted: Float = 0
-        if act?.what == .chop || act?.what == .dig {
-            // For as long as the axe or the spade is anywhere but on their back.
+        if act?.what == .chop || act?.what == .dig || act?.what == .fish {
+            // For as long as the axe, the spade or the rod is anywhere but on their back.
             if let own = hands?.body(over: pose) {
                 wanted = 1
                 (recorded, actPose) = (hands?.stance, goingOn(to: own, seconds))
@@ -462,11 +469,15 @@ final class Person {
         if let hands, let cast = hands.cast, let throwing = hands.throwing, act?.what == .aim || act?.what == .fetch || act == nil && !cast.isFetching {
             actPose = goingOn(to: throwing.body(at: cast.picture, over: pose), seconds)
         }
+        // And so does the one with a rod that they were just swinging.
+        if act == nil, let hands, let fisher = hands.fisher, fisher.picture < Fishing.ends, let own = hands.body(over: pose) { actPose = goingOn(to: own, seconds) }
         // From rest and back to rest, in about a quarter of a second. At full speed from the first
         // picture on, whoever walked off from their knees jumped up.
-        let left = actWeight - wanted, push = actSpeed + 20 * left, fade = Float(exp(-20 * seconds))
+        // Whoever was swinging a rod is bent over much farther than anybody else, and takes a little longer for that.
+        let quick: Float = hands?.fisher == nil ? 20 : 14
+        let left = actWeight - wanted, push = actSpeed + quick * left, fade = exp(-quick * Float(seconds))
         actWeight = min(max(wanted + (left + push * Float(seconds)) * fade, 0), 1)
-        actSpeed = (actSpeed - 20 * push * Float(seconds)) * fade
+        actSpeed = (actSpeed - quick * push * Float(seconds)) * fade
         // At a hundredth it is not over yet: a leg that is almost straight makes centimetres at the
         // knee of millimetres at the hips. At a millionth it is. Left alone it would never quite be.
         if wanted == 0, actWeight < 1e-6 { (actWeight, actSpeed) = (0, 0) }

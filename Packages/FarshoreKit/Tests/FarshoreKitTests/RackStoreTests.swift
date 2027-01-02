@@ -253,7 +253,7 @@ struct RackStoreTests {
     /// Two phones are two, whoever has them, and so are two racks, and two kinds of thing. Nobody can tell from it which phone that was.
     @Test func everyPhoneHasItsOwn() {
         let racks = [UUID(), UUID()], ids = racks.flatMap { rack in [Self.mine, Self.theirs].flatMap { phone in Supply.allCases.map { FarshoreTally.derivedID(rack: rack, phone: phone, $0) } } }
-        #expect(Set(ids).count == 16 && ids.allSatisfy { !$0.uuidString.contains(Self.mine.uuidString.prefix(8)) })
+        #expect(Set(ids).count == 20 && ids.allSatisfy { !$0.uuidString.contains(Self.mine.uuidString.prefix(8)) })
         // By another implementation: Python's uuid5.
         let (rack, phone) = (UUID(uuidString: "E7138DD5-D74E-523D-A6CB-525BE9D4382D")!, UUID(uuidString: "157BC339-F56B-5B46-82D1-01BB3CBED99D")!)
         #expect(FarshoreTally.derivedID(rack: rack, phone: phone, .root).uuidString == "58FEE6E9-1849-5846-993D-2DB6EEFA0A20")

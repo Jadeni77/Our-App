@@ -89,20 +89,29 @@ final class Props {
     func burningLog() -> SCNMaterial { painted(.wood, surface: Shaders.charredLog, shape: Shaders.burningShape) }
 
     /// What somebody has picked up, and carries.
-    enum Carried { case bark, handle, stone }
+    enum Carried { case bark, handle, rod, stone }
 
     /// Bark is almost grey in its picture, and by moonlight, which is blue, that was the colour of
     /// iron. A handle has been in somebody's hands for a while, and is no longer the colour of wood
     /// that was cut just now.
     func carried(_ what: Carried) -> SCNMaterial {
-        let material = painted(what == .stone ? .stone : .wood, surface: Shaders.carried, shape: Shaders.carriedShape)
+        let material = painted(what == .stone ? .stone : .wood, surface: Shaders.carried, shape: what == .rod ? Shaders.rodShape : Shaders.carriedShape)
         let look = switch what {
         case .bark: SIMD4(0, -0.8, seaLevel, 0.35)
-        case .handle: SIMD4(0, -0.2, seaLevel, -0.12)
+        case .handle, .rod: SIMD4(0, -0.2, seaLevel, -0.12)
         case .stone: SIMD4(0, 0.75, seaLevel, 1.5)
         }
         material.setValue(NSValue(scnVector4: SCNVector4(look)), forKey: "solidLook")
         // Nowhere, until somebody says.
+        for key in ["personSun", "rodBend"] { material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: key) }
+        return material
+    }
+
+    /// A float: light wood, and a feather.
+    func float() -> SCNMaterial {
+        let material = IslandLook.outdoors(surface: Shaders.float, geometry: Shaders.carriedShape)
+        material.lightingModel = .physicallyBased
+        material.setValue(noise, forKey: "roastNoise")
         material.setValue(NSValue(scnVector4: SCNVector4Zero), forKey: "personSun")
         return material
     }

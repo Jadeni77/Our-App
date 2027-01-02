@@ -17,6 +17,7 @@ struct MakingTests {
             case .axe: (long, head, turns, right, isThumbUp, fast) = (Axe.long, Axe.head, Axe.turns.count, 0.08...0.25, true, 0.11)
             case .spear: (long, head, turns, right, isThumbUp, fast) = (Spear.long, Spear.head, Spear.turns.count, 1.0...1.2, false, 0.16)
             case .spade: (long, head, turns, right, isThumbUp, fast) = (Spade.long, Spade.head, Spade.turns.count, 0.68...0.82, true, 0.16)
+            case .rod: (long, head, turns, right, isThumbUp, fast) = (Rod.long, Rod.head, Rod.turns.count, 0.20...0.32, true, 0.16)
             }
         }
     }
@@ -38,7 +39,14 @@ struct MakingTests {
         var isAtIt: Bool { person.hands?.isAtWork == true }
         /// What they make, and how it hangs on their back.
         var node: SCNNode { harness.node(of: tool) }
-        var hung: simd_float4x4 { tool == .axe ? harness.hung : tool == .spear ? harness.slung : harness.stowed }
+        var hung: simd_float4x4 {
+            switch tool {
+            case .axe: harness.hung
+            case .spear: harness.slung
+            case .spade: harness.stowed
+            case .rod: harness.shouldered
+            }
+        }
 
         init(_ who: Person.Who, _ tool: Tool) throws {
             (somebody, self.tool, kind) = (try Handy(who), tool, Kind(tool))
@@ -105,7 +113,7 @@ struct MakingTests {
 
     /// **A stick does not become twice as long all at once.** In their hand it lies as it did, no longer than it was, and it gets longer on the
     /// way to the front: they draw it out of the bundle. By the time that the stone goes into it all of it is there.
-    @Test(arguments: Person.Who.allCases, [Tool.spear, .spade]) func aPoleComesOutOfTheBundle(who: Person.Who, tool: Tool) throws {
+    @Test(arguments: Person.Who.allCases, [Tool.spear, .spade, .rod]) func aPoleComesOutOfTheBundle(who: Person.Who, tool: Tool) throws {
         let maker = try Maker(who, tool)
         maker.make()
         let first = try #require(maker.looks.firstIndex { $0.making == 0 }), stick = try #require(maker.looks[first - 1].look.lie)
@@ -113,10 +121,10 @@ struct MakingTests {
         // The hand itself is on its way to the front, and turns.
         let hand = maker.somebody.bone("R Hand")
         func inHand(_ at: SIMD3<Float>, _ n: Int) -> SIMD3<Float> { let joints = maker.looks[n].look.joints; return joints.turns[hand].inverse.act(at - joints.places[hand]) }
-        let was = [-PackKit.half, PackKit.half].map { inHand(simd_make_float3(stick * SIMD4(0, $0, 0, 1)), first - 1) }, ends = [0, tool == .spear ? Spear.stick : Spade.stick].map { inHand(maker.looks[first].at($0), first) }
+        let was = [-PackKit.half, PackKit.half].map { inHand(simd_make_float3(stick * SIMD4(0, $0, 0, 1)), first - 1) }, ends = [0, tool == .spear ? Spear.stick : tool == .rod ? Rod.long : Spade.stick].map { inHand(maker.looks[first].at($0), first) }
         for end in ends { #expect(was.map { simd_distance($0, end) }.min()! < 0.05, "it has its ends at \(ends) in their hand, and had them at \(was)") }
         let growing = maker.looks[first...].prefix { $0.look.time < Making.stone }.map(long)
-        for (was, now) in zip(growing, growing.dropFirst()) { #expect(now > was - 0.001 && now - was < 0.08, "it grows from \(was) to \(now) m") }
+        for (was, now) in zip(growing, growing.dropFirst()) { #expect(now > was - 0.001 && now - was < max(0.08, maker.kind.long * 0.045), "it grows from \(was) to \(now) m") }
         #expect(try abs(long(maker.at(0.2)) - maker.kind.long) < 0.001)
     }
 
@@ -143,8 +151,9 @@ struct MakingTests {
             #expect(eyes.last! > 0.7, "they look \(face) after \(time) s")
         }
         let most = eyes.sorted()[eyes.count / 2]
-        // The others lie lower than the end of an axe, and that is for the eyes.
-        #expect(acos(most) < (tool == .axe ? 0.215 : 0.29), "most of the time they look \(acos(most)) past it")
+        // The others lie lower than the end of an axe, and that is for the eyes. A rod has its float nearer to the hand than they have their stone.
+        let past: Float = tool == .axe ? 0.215 : tool == .rod ? 0.35 : 0.29
+        #expect(acos(most) < past, "most of the time they look \(acos(most)) past it")
     }
 
     /// **The stone comes with the left hand**, out of the sack, and is in the same place in the picture in which it

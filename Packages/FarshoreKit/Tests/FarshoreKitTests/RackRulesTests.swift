@@ -14,6 +14,7 @@ struct RackRulesTests {
         let all = Stock(wood: 8, stone: 3, meat: 2, root: 1)
         #expect(RackRules.goesIn(all, beside: .none) == all)
         #expect(RackRules.goesIn(all, beside: Stock(wood: 20, stone: 24, meat: 15)) == Stock(wood: 4, meat: 1, root: 1))
+        #expect(RackRules.goesIn(Stock(fish: 5), beside: Stock(wood: 24, fish: 13)) == Stock(fish: 3) && RackRules.room[.fish] == 16)
         #expect(RackRules.goesIn(.none, beside: .none) == .none)
         // Two phones can have put in more than there is room for.
         #expect(RackRules.goesIn(all, beside: Stock(wood: 31, root: 15)) == Stock(stone: 3, meat: 2, root: 1))

@@ -33,7 +33,7 @@ struct LessonRulesTests {
     /// amount of walking about may use one up before it has been seen.
     @Test func walkingAboutTeachesNobodyAboutThirst() {
         let hours = Practice(walked: 9_999, ran: 9_999, turned: 9_999)
-        for card in Need.allCases.map({ Lesson($0) }) + [.fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack, .trap] {
+        for card in Need.allCases.map({ Lesson($0) }) + Tool.allCases.map({ Lesson($0) }) + [.fire, .meat, .root, .shelter, .rack, .trap] {
             #expect(!LessonRules.isLearned(card, by: hours))
             #expect(!LessonRules.newlyLearned(hours, learned: []).contains(card))
         }
@@ -89,6 +89,15 @@ struct LessonRulesTests {
         for other in [Offer(hold: .buildFire), Offer(hold: .takeTrapDown(UUID())), Offer(tap: .takeFromTrap(UUID()))] { #expect(card(other) == nil, "\(other)") }
     }
 
+    /// **What to do when a fish takes it they are told once the float is in the water**, and not before: until then there is nothing to be seen of what it is about. And what is
+    /// in the water is before their eyes, so that comes before what they have in their sack.
+    @Test func whatToLookForIsSaidOnceTheFloatIsOut() {
+        func card(_ offer: Offer, carried: Stock = .none, learned: Set<Lesson> = []) -> Lesson? { LessonRules.card(needs: .rested, isFireLow: false, offer: offer, carried: carried, learned: learned) }
+        #expect(card(Offer(tap: .fish)) == nil && card(Offer(hold: .haul)) == nil && card(.nothing, carried: Stock(fish: 1)) == nil)
+        #expect(card(Offer(tap: .strike)) == .fishing && card(Offer(tap: .strike), carried: Stock(meat: 2, root: 1)) == .fishing)
+        #expect(card(Offer(tap: .strike), learned: [.fishing]) == nil)
+    }
+
     /// With a log on their shoulder and no room for a shelter there is nothing to say about one.
     @Test func whereNothingCanBeMadeThereIsNoCard() {
         for offer in [Offer.nothing, Offer(tap: .putDown), Offer(tap: .cutDown(3), hold: .buildFire)] {
@@ -97,7 +106,7 @@ struct LessonRulesTests {
     }
 
     /// The first time that they have what it takes. That can wait, and the rest of it cannot.
-    @Test(arguments: [(Offer(tap: .make(.axe)), Lesson.axe), (Offer(tap: .make(.spear)), .spear), (Offer(tap: .make(.spade)), .spade), (Offer(tap: .takeMeat(3)), .meat), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsTheLastOfTheCards(_ offer: Offer, _ lesson: Lesson) {
+    @Test(arguments: [(Offer(tap: .make(.axe)), Lesson.axe), (Offer(tap: .make(.spear)), .spear), (Offer(tap: .make(.spade)), .spade), (Offer(tap: .make(.rod)), .rod), (Offer(tap: .takeMeat(3)), .meat), (Offer(tap: .strike), .fishing), (Offer(tap: .putDown, hold: .buildShelter), .shelter)]) func whatCanBeMadeIsTheLastOfTheCards(_ offer: Offer, _ lesson: Lesson) {
         func card(_ needs: SurvivalState = .rested, isFireLow: Bool = false, learned: Set<Lesson> = []) -> Lesson? {
             LessonRules.card(needs: needs, isFireLow: isFireLow, offer: offer, learned: learned)
         }

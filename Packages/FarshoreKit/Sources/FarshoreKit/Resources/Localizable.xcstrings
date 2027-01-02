@@ -134,6 +134,48 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做鏟子" } }
       }
     },
+    "farshore.action.makeRod" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Make fishing rod" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做鱼竿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做魚竿" } }
+      }
+    },
+    "farshore.action.fish" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fish" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "钓鱼" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "釣魚" } }
+      }
+    },
+    "farshore.action.strike" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pull up" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "提竿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "提竿" } }
+      }
+    },
+    "farshore.action.haul" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Pull in" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "拉上来" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "拉上來" } }
+      }
+    },
+    "farshore.fishing.letGo" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Let go" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "松手" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "鬆手" } }
+      }
+    },
+    "farshore.fishing.hold" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Hold" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "按住" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "按住" } }
+      }
+    },
     "farshore.action.dig" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Dig hole" } },
@@ -337,6 +379,13 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取一塊肉" } }
       }
     },
+    "farshore.action.takeOut.fish" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Take a fish" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "取一条鱼" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "取一條魚" } }
+      }
+    },
     "farshore.action.takeOut.sweetpotato" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Take a sweet potato" } },
@@ -484,6 +533,20 @@
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "肉：%1$lld/%2$lld" } }
       }
     },
+    "farshore.pack.fish" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fish: %lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "鱼：%lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "魚：%lld" } }
+      }
+    },
+    "farshore.pack.fish.of" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fish: %1$lld of %2$lld" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "鱼：%1$lld/%2$lld" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "魚：%1$lld/%2$lld" } }
+      }
+    },
     "farshore.pack.sweetpotato" : {
       "localizations" : {
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Sweet potatoes: %lld" } },
@@ -517,6 +580,13 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Spade" } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "铲子" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "鏟子" } }
+      }
+    },
+    "farshore.pack.rod" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Fishing rod" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "鱼竿" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "魚竿" } }
       }
     },
     "farshore.pack.full" : {
@@ -573,6 +643,20 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make a spade from two sticks and two stones. Tap its button to dig a hole. Hold it to level the ground." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用两根树枝和两块石头可以做一把铲子。\n点一下铲子按钮挖坑，长按可以平整周围的地面。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用兩根樹枝和兩塊石頭可以做一把鏟子。\n點一下鏟子按鈕挖坑，長按可以平整周圍的地面。" } }
+      }
+    },
+    "farshore.need.rod.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "You can make a fishing rod from three sticks and a stone. Look for fish in the shallow water along the shore, and tap the button there to fish." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "用三根树枝和一块石头可以做一根鱼竿。\n在岸边浅水处找鱼，点一下按钮就能钓。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "用三根樹枝和一塊石頭可以做一根魚竿。\n在岸邊淺水處找魚，點一下按鈕就能釣。" } }
+      }
+    },
+    "farshore.need.fishing.first" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When the feather goes under, tap the button right away. Hold it to pull the fish in, and let go while the fish fights. Roast your catch at a burning fire." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "羽毛沉下去时，马上点一下按钮。\n按住按钮把鱼拉上来，鱼挣扎时先松手。\n钓到的鱼可以在燃烧的火堆旁烤着吃。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "羽毛沉下去時，馬上點一下按鈕。\n按住按鈕把魚拉上來，魚掙扎時先鬆手。\n釣到的魚可以在燃燒的火堆旁烤著吃。" } }
       }
     },
     "farshore.need.meat.first" : {
@@ -1532,6 +1616,20 @@
         "en" : { "stringUnit" : { "state" : "translated", "value" : "Crabs sit on the wet sand by the sea and run into the water when you come close. Run up to one and tap the button to take it." } },
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "螃蟹待在海边的湿沙上，有人靠近就会逃进水里。快步跑过去，点一下按钮就能抓住。" } },
         "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "螃蟹待在海邊的濕沙上，有人靠近就會逃進水裡。快步跑過去，點一下按鈕就能抓住。" } }
+      }
+    },
+    "farshore.guide.rod" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "A fishing rod takes 3 sticks and 1 stone. Fish swim in small groups in the shallow water around the island, and now and then one jumps. Stand at the edge of the water, look at them and tap the button to cast." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "做一根鱼竿需要 3 根树枝和 1 块石头。鱼儿成群游在岛边的浅水里，偶尔会有一条跃出水面。站在水边，看向鱼群，点一下按钮抛竿。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "做一根魚竿需要 3 根樹枝和 1 塊石頭。魚兒成群游在島邊的淺水裡，偶爾會有一條躍出水面。站在水邊，看向魚群，點一下按鈕拋竿。" } }
+      }
+    },
+    "farshore.guide.fish" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "When the feather goes under, tap the button right away. Hold it to pull the fish in, and let go while it fights. You can carry 8 fish. When you're hungry, roast one at a burning fire." } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "羽毛沉下去时，马上点一下按钮。按住按钮把鱼拉上来，鱼挣扎时先松手。最多带 8 条鱼。饿了的时候，可以在燃烧的火堆旁烤着吃。" } },
+        "zh-Hant" : { "stringUnit" : { "state" : "translated", "value" : "羽毛沉下去時，馬上點一下按鈕。按住按鈕把魚拉上來，魚掙扎時先鬆手。最多帶 8 條魚。餓了的時候，可以在燃燒的火堆旁烤著吃。" } }
       }
     },
     "farshore.guide.supplies" : {

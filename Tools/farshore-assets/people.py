@@ -9,8 +9,9 @@ feet stay where they land, and where the lowest foot is in every frame.
 
 Needs Blender as a module (`bpy`), numpy and pillow. The figures and nearly all
 of the motion are Microsoft Rocketbox, MIT. Nobody in there swings an axe, digs,
-throws a spear or lies down to sleep. Those are recordings of Carnegie Mellon's,
-`80_71.bvh`, `79_04.bvh`, `111_33.bvh` and `114_02.bvh`; see Resources/ASSETS.md.
+throws a spear, fishes or lies down to sleep. Those are recordings of Carnegie
+Mellon's, `80_71.bvh`, `79_04.bvh`, `111_33.bvh`, `80_12.bvh` and `114_02.bvh`; see
+Resources/ASSETS.md.
 """
 import json, math, os, sys
 import bpy
@@ -30,8 +31,11 @@ MOVES = {
 }
 # Out of another library: file, first and last frame, keep every nth, how many of them go by in a
 # second. The strokes go round from the moment the axe hits, or the spade is in the ground, through two of them, to that moment again.
-# Whoever throws stands, takes a step back, throws, and stands where they stood, on the same left foot.
-BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84), "throw": ("111_33.bvh", (604, 994), 2, 120), "dig": ("79_04.bvh", (298, 580), 2, 120)}
+# Whoever throws stands, takes a step back, throws, and stands where they stood, on the same left foot. Whoever fishes stands there
+# with their hands down, swings a rod back and out over the water, and waits with it: that one does not end as it begins.
+BORROWED = {"chop": ("80_71.bvh", (741, 958), 2, 84), "throw": ("111_33.bvh", (604, 994), 2, 120), "dig": ("79_04.bvh", (298, 580), 2, 120),
+            "fish": ("80_12.bvh", (120, 540), 2, 120)}
+ONCE = {"fish"}
 # A recording of somebody lying on their right side, and the frame in which they lie as if asleep.
 ASLEEP = ("114_02.bvh", 270)
 # Which joint there turns which bone here.
@@ -277,8 +281,8 @@ def lent(file):
         return wr
     return places, there, pose
 
-def borrowed(file, span, nth):
-    """A stretch of such a recording that begins as it ends."""
+def borrowed(file, span, nth, is_round):
+    """A stretch of such a recording, and one that begins as it ends if it goes round."""
     places, there, pose = lent(file)
     def tipped(side, frames=slice(None)):
         """How far the toes point up, compared with the first frame."""
@@ -296,8 +300,10 @@ def borrowed(file, span, nth):
         quats.append(own(wr)); hips.append(places[there["Hips"], f] * legs / long)
     # It ends a little off how it began. Shared out over all of it that is not seen.
     from mathutils import Matrix, Quaternion
-    count = len(quats) - 1; hips = np.array(hips); hips -= np.outer(np.arange(count + 1) / count, hips[-1] - hips[0])
-    for i in range(len(names)):
+    count = len(quats) - 1; hips = np.array(hips)
+    if is_round: hips -= np.outer(np.arange(count + 1) / count, hips[-1] - hips[0])
+    else: count += 1
+    for i in range(len(names) if is_round else 0):
         off = Matrix((quats[-1][i].T @ quats[0][i]).tolist()).to_quaternion()
         for f in range(count): quats[f][i] = quats[f][i] @ np.array(Quaternion().slerp(off, f / count).to_matrix())
     for f in range(count):
@@ -431,10 +437,10 @@ for move, (file, span, nth, loops) in MOVES.items():
     print(f"  {move}: {len(quats)} frames, {seconds:.2f} s, {speed:.2f} m/s, feet {low.min():+.3f} to {low.max():+.3f} m", flush=True)
 
 for move, (file, span, nth, rate) in BORROWED.items():
-    quats, places = borrowed(file, span, nth); places = np.array(places); places[:, [0, 2]] -= places.mean(0)[[0, 2]]
-    # Whoever does either has at least one foot on the ground.
+    quats, places = borrowed(file, span, nth, move not in ONCE); places = np.array(places); places[:, [0, 2]] -= places.mean(0)[[0, 2]]
+    # Whoever does any of it has at least one foot on the ground.
     low = np.array([lowest(q, p) for q, p in zip(quats, places)]); places[:, 1] -= low
-    write(move, quats, places, rate / nth, True, 0.0)
+    write(move, quats, places, rate / nth, move not in ONCE, 0.0)
     print(f"  {move}: {len(quats)} frames, {len(quats) * nth / rate:.2f} s, feet {low.min():+.3f} to {low.max():+.3f} m before", flush=True)
 
 # In a little faster than out, and then nothing for a moment.

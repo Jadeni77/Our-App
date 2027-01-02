@@ -97,9 +97,11 @@ import Testing
         #expect(high < 0.3 && simd_distance(places[0], SIMD3(Float(vine.x), places[0].y, Float(vine.z))) < 1, "\(high)")
     }
 
-    /// **They roast one of theirs, and are less hungry.** It is a root that is on the stick then, and there is one less in the sack.
-    @Test func theyRoastOne() async throws {
-        let heard = Heard(), camp = try camp(with: Stock(wood: 2, root: 2)), terrain = try island(), isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true, heard: heard), terrain, forage(on: terrain))
+    /// **They roast one of theirs, and are less hungry.** It is a root that is on the stick then, and there is one less in the sack. The same with a fish.
+    @Test(arguments: [Supply.root, .fish]) func theyRoastOne(_ food: Supply) async throws {
+        var had = Stock(wood: 2)
+        had[food] = 2
+        let heard = Heard(), camp = try camp(with: had), terrain = try island(), isle = try Isle(makeEngine(terrain, camp: camp, isDressed: true, heard: heard), terrain, forage(on: terrain))
         let engine = isle.engine, home = try #require(engine.driver.hearths.first).fire
         engine.driver.step(playerX: 5_000, playerZ: 5_000, playerHeight: 100, dt: 1_100, isNight: false, now: Date())
         engine.driver.gain(Stock(wood: 5))
@@ -107,13 +109,14 @@ import Testing
         try isle.stand(2.3, from: SIMD2(home.x, home.z))
         isle.frame()
         await landed()
-        #expect(heard.last.offer.tap == .roast(home.id, .root))
-        let food = engine.driver.state.food, meat = isle.harness.meat.geometry
-        engine.ask(.roast(home.id, .root))
+        #expect(heard.last.offer.tap == .roast(home.id, food))
+        let full = engine.driver.state.food, meat = isle.harness.meat.geometry
+        engine.ask(.roast(home.id, food))
         isle.frame()
-        #expect(food < 0.8 && abs(engine.driver.state.food - min(food + RoastRules.fills(.root), 1)) < 0.001)
-        #expect(try engine.driver.belongings.carried.root == 1 && camp.stock().root == 1)
-        #expect(isle.wait(6) { !isle.harness.meat.isHidden } != nil && isle.harness.meat.geometry !== meat && isle.harness.shown.root == 1)
+        #expect(full < 0.8 && abs(engine.driver.state.food - min(full + RoastRules.fills(food), 1)) < 0.001)
+        #expect(try engine.driver.belongings.carried[food] == 1 && camp.stock()[food] == 1)
+        #expect(isle.wait(6) { !isle.harness.meat.isHidden } != nil && isle.harness.meat.geometry !== meat && isle.harness.shown[food] == 1)
+        #expect(isle.harness.food == food)
         #expect(isle.harness.meat.geometry?.firstMaterial?.value(forKey: "fires") != nil, "it is black")
         #expect(isle.wait(14) { engine.player.errands.isEmpty } != nil)
     }

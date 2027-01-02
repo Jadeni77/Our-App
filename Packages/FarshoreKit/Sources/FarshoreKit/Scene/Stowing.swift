@@ -80,6 +80,7 @@ struct Stowing: Equatable {
         case .wood: SIMD3(0.375, 1.00, 0.30)
         case .stone: SIMD3(-0.035, 0.93, 0.26)
         case .meat: SIMD3(-0.16, 1.27, 0.14)
+        case .fish: SIMD3(-0.16, 0.78, 0.33)
         case .root: SIMD3(-0.405, 0.93, 0.26)
         }
         let right: Float = Self.hand(for: supply) == 0 ? 1 : -1
@@ -94,7 +95,7 @@ struct Stowing: Equatable {
             switch trip.supply {
             case .wood: return [(trip.many > 1 ? .wood : .feed, first)]
             case .stone: return stride(from: 0, to: trip.many, by: 3).map { (.clack, first + Double($0) * Self.apart) }
-            case .meat: return [(.cord, first)]
+            case .meat, .fish: return [(.cord, first)]
             case .root: return [(.stone, first)]
             }
         }

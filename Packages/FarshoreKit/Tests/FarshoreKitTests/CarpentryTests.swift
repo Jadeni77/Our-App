@@ -111,6 +111,33 @@ struct CarpentryTests {
         }
     }
 
+    /// **And their rod leans there as well**, between the spear and the spade: on the wood and not in it, and in neither of those two.
+    @Test func aRodLeansBesideTheSpear() throws {
+        let points = Rod.parts.flatMap(\.points), others = (spear: Spear.parts.flatMap(\.points), spade: Spade.parts.flatMap(\.points))
+        for (i, terrain) in Self.grounds.enumerated() {
+            for seed in 0..<4 {
+                let built = try built(UInt64(i * 70 + seed), on: terrain), logs = built.parts.map { (load: $0.log.load, lie: $0.lie) }, there = built.carpentry.rod(on: logs)
+                let corners = points.map { simd_make_float3(there * SIMD4($0, 1)) }, over = corners.map { Double($0.y) - terrain.height(atX: Double($0.x), z: Double($0.z)) }
+                #expect(over.min()! > -0.03 && over.min()! < 0.004, "it is \(over.min()!) m over the ground")
+                var wood = Float.infinity
+                for corner in corners { for n in built.parts.indices { wood = min(wood, built.off(corner, n)) } }
+                #expect(wood > -0.004 && wood < 0.025, "it is \(wood) m from the wood")
+                let own: simd_float4x4 = built.carpentry.frame.inverse * there, foot = simd_make_float3(own.columns.3), along = simd_make_float3(own.columns.1)
+                #expect(along.y > 0.9 && along.z < -0.2 && foot.z > 0.25 && foot.z < 0.8 && foot.x > 0.6, "from \(foot), \(along)")
+                // From its middle line to every corner of the other two.
+                let base = simd_make_float3(there.columns.3), up = simd_make_float3(there.columns.1)
+                func off(_ shape: [SIMD3<Float>], _ lie: simd_float4x4) -> Float {
+                    shape.map { point in
+                        let from = simd_make_float3(lie * SIMD4(point, 1)) - base
+                        return simd_length(from - up * min(max(simd_dot(from, up), 0), Rod.long))
+                    }.min()!
+                }
+                let spear = off(others.spear, built.carpentry.spear(on: logs)), spade = off(others.spade, built.carpentry.spade())
+                #expect(spear > 0.08 && spade > 0.08, "\(spear) m from their spear, \(spade) m from their spade")
+            }
+        }
+    }
+
     /// **A spade stands in the ground beside it,** where they have pushed it in: the stone nearly all the way down, and the cord dry. It is out of the way of
     /// the roof, of their spear, and of whoever comes out between the posts.
     @Test func aSpadeStandsBesideIt() throws {

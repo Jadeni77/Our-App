@@ -44,11 +44,24 @@ public final class FollowCamera: SCNNode {
     /// much of the way, and so many metres lower than their collarbone is when they stand.
     var near = 0.0
     private static let closer = 0.45, lower = 0.58
-    /// How much of the view is over their right shoulder, along what they throw their spear at, 0 to 1: see `Spearing`. It is so far from there then, and
-    /// so far to their right, sees so much, and is so much higher than otherwise. And looks no farther down than that: there is nothing to be aimed at between their feet.
-    var aims = 0.0
-    private static let aimed = (distance: 2.05, shoulder: 0.62, fov: 37.0, higher: 0.13)
+
+    /// Another way to look at them than the usual one: so far from what it looks at, and that so far to their right and so much higher than their collarbone. It sees so much, and looks
+    /// no farther down than that.
+    struct View { let distance, shoulder, fov, higher, lowest: Double }
+    /// Over their right shoulder, along what they throw their spear at: see `Spearing`. There is nothing to be aimed at between their feet.
+    static let mark = View(distance: 2.05, shoulder: 0.62, fov: 37, higher: 0.13, lowest: lowestAim)
+    /// Past them out to their float, at one that they pull at and all of the rod over that, and from their side at what they have caught: see `Hooking`.
+    static let float = View(distance: 2.3, shoulder: 0.85, fov: 33, higher: 0.25, lowest: lowestAim), fight = View(distance: 3.0, shoulder: 0.9, fov: 42, higher: 0.25, lowest: lowestAim)
+    static let haul = View(distance: 2.3, shoulder: -0.25, fov: 40, higher: -0.27, lowest: lowestAim)
     static let lowestAim = 0.6
+    /// How much of each of those it is, 0 to 1. What comes later is over what was there.
+    var views: [(view: View, part: Double)] = []
+
+    /// Which way that view has to go to have something in the middle. Something that is right at their feet stays to the left of that: the view would be all the way round them otherwise.
+    static func way(to spot: SIMD3<Double>, past player: PlayerNode, in view: View) -> (heading: Double, pitch: Double) {
+        let off = SIMD2(spot.x - player.worldX, spot.z - player.worldZ), far = max(simd_length(off), 1e-6), aside = asin(min(view.shoulder / far, 0.35))
+        return (atan2(off.x, off.y) + aside, atan2(Double(player.position.y) + lookAtHeight + view.higher - spot.y, far * cos(aside)))
+    }
     /// What it sees from the player's shoulder, whether or not that is what it
     /// is showing.
     private(set) var shot = Shot(eye: .zero, aim: SIMD3(0, 0, 1))
@@ -68,9 +81,9 @@ public final class FollowCamera: SCNNode {
     /// it belongs, which is what a cut wants.
     public func follow(_ player: PlayerNode, heading: Double, pitch: Double = FollowCamera.restingPitch,
                        dt: Double? = nil, over terrain: Terrain? = nil, around obstacles: Obstacles = .none) {
-        func with(_ usual: Double, _ aimed: Double) -> Double { usual + (aimed - usual) * aims }
-        let pitch = min(pitch, with(Self.pitchRange.upperBound, Self.lowestAim)), shoulder = with(Self.shoulder, Self.aimed.shoulder)
-        let height = Double(player.position.y) + Self.lookAtHeight - Self.lower * near + Self.aimed.higher * aims, distance = with(self.distance * (1 - Self.closer * near), Self.aimed.distance)
+        func with(_ usual: Double, _ other: KeyPath<View, Double>) -> Double { views.reduce(usual) { $0 + ($1.view[keyPath: other] - $0) * $1.part } }
+        let pitch = min(pitch, with(Self.pitchRange.upperBound, \.lowest)), shoulder = with(Self.shoulder, \.shoulder)
+        let height = Double(player.position.y) + Self.lookAtHeight - Self.lower * near + with(0, \.higher), distance = with(self.distance * (1 - Self.closer * near), \.distance)
         let from = dt == nil ? height : aimHeight ?? height
         let eased = from + (height - from) * (1 - exp(-(dt ?? 0) * 12))
         aimHeight = eased
@@ -99,7 +112,7 @@ public final class FollowCamera: SCNNode {
 
         var spot = aim + back * reach
         if let terrain { spot.y = max(spot.y, Self.lowest(atX: spot.x, z: spot.z, over: terrain)) }
-        shot = Shot(eye: spot, aim: aim, fov: with(Shot.playing, Self.aimed.fov))
+        shot = Shot(eye: spot, aim: aim, fov: with(Shot.playing, \.fov))
         show(shot)
     }
 

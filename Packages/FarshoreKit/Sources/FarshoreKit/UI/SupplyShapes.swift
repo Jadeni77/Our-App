@@ -433,6 +433,7 @@ struct FromTheRack: View {
         case .wood: Stick().frame(width: side * 0.42, height: side).rotationEffect(.degrees(38))
         case .stone: Stone(hasEdge: !isAll).frame(width: side, height: side / 1.18)
         case .meat: Haunch().frame(width: side * 1.14, height: side * 1.14 / Haunch.shape).rotationEffect(.degrees(32))
+        case .fish: Bass(hasMarks: !isAll).frame(width: side * 1.22, height: side * 1.22 / Bass.shape).rotationEffect(.degrees(38))
         case .root: Root(hasCreases: true).frame(width: side * 1.06 * Root.shape, height: side * 1.06).rotationEffect(.degrees(36))
         }
     }
@@ -622,7 +623,7 @@ struct RootInTheEarth: View {
     }
 }
 
-/// What is done with either of them.
+/// What is done with each of them.
 struct OverAFire: View {
     let food: Supply
 
@@ -632,8 +633,10 @@ struct OverAFire: View {
             ZStack {
                 Image(systemName: "flame.fill").resizable().scaledToFit().frame(height: side * 0.48).offset(x: -side * 0.13, y: side * 0.33)
                 Group {
-                    if food == .root { Root(hasCreases: true).frame(width: wide * Root.shape, height: wide).rotationEffect(.degrees(-82)) } else {
-                        Haunch().frame(width: wide, height: wide / Haunch.shape).rotationEffect(.degrees(-6))
+                    switch food {
+                    case .root: Root(hasCreases: true).frame(width: wide * Root.shape, height: wide).rotationEffect(.degrees(-82))
+                    case .fish: Bass(hasMarks: true).frame(width: wide * 1.06, height: wide * 1.06 / Bass.shape).rotationEffect(.degrees(-6))
+                    case .meat, .wood, .stone: Haunch().frame(width: wide, height: wide / Haunch.shape).rotationEffect(.degrees(-6))
                     }
                 }
                 .offset(y: -side * 0.25)
@@ -643,7 +646,7 @@ struct OverAFire: View {
     }
 }
 
-/// So many sticks, stones, pieces of meat and roots, drawn and not counted: one for each that is there, and
+/// So many sticks, stones, pieces of meat, fish and roots, drawn and not counted: one for each that is there, and
 /// the outline of one for each that is wanting.
 struct StockRow: View {
     let have: Stock
@@ -672,12 +675,12 @@ struct StockRow: View {
             have = carried
             places = Supply.allCases.reduce(into: .none) { $0[$1] = $1 == food ? min(carried[$1], PackRules.most) : 0 }
         case .plant: (have, places) = (carried, Stock(root: min(carried.root, PackRules.most)))
-        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .takeOut, .takeLots, .takeDown, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .dig, .level, .uproot: return nil
+        case .take, .takeBack, .takeSpear, .takeMeat, .takeWhole, .putOut, .cutDown, .stop, .lift, .putDown, .burn, .buildShelter, .placeLog, .takeLog, .takeOut, .takeLots, .takeDown, .takeFromTrap, .takeTrapDown, .fish, .strike, .haul, .sleep, .getUp, .dig, .level, .uproot: return nil
         }
     }
 
-    /// The same in two lines if there are many of them: what one builds with, and what one eats. All that somebody can carry is as wide in one line as the smallest phone.
-    func inTwo(from side: HorizontalAlignment) -> StockRow {
+    /// The same in more than one line if there are many of them: what one builds with, and what one eats. All that somebody can carry is wider in one line than the smallest phone.
+    func inLines(from side: HorizontalAlignment) -> StockRow {
         var row = self
         row.side = side
         return row
@@ -685,16 +688,27 @@ struct StockRow: View {
 
     var isLong: Bool { Supply.allCases.reduce(0) { $0 + places[$1] } > 10 }
     var lines: [[Supply]] {
-        let all = Supply.allCases.filter { places[$0] > 0 }, food = all.filter { $0 == .meat || $0 == .root }
-        return side == nil || !isLong || food.isEmpty || food == all ? [all] : [all.filter { !food.contains($0) }, food]
+        let all = Supply.allCases.filter { places[$0] > 0 }
+        guard side != nil, isLong else { return [all] }
+        var lines: [[Supply]] = []
+        for supply in all {
+            if let last = lines.last, last[0].isFood == supply.isFood, width(of: last + [supply]) <= Self.widest { lines[lines.count - 1].append(supply) } else { lines.append([supply]) }
+        }
+        return lines
+    }
+    /// How wide a line can be: with more in it, it would get under the small buttons of a rack on the smallest phone.
+    private static let widest: CGFloat = 295, apart: CGFloat = 10
+    private static func apart(_ supply: Supply) -> CGFloat { supply == .wood ? 2.5 : 3 }
+    private func width(of line: [Supply]) -> CGFloat {
+        line.reduce(-Self.apart) { $0 + Self.apart + CGFloat(places[$1]) * (SupplyMark.size(of: $1).width + Self.apart($1)) - Self.apart($1) }
     }
 
     var body: some View {
         VStack(alignment: side ?? .center, spacing: 7) {
             ForEach(lines, id: \.self) { line in
-                HStack(alignment: .bottom, spacing: 10) {
+                HStack(alignment: .bottom, spacing: Self.apart) {
                     ForEach(line, id: \.self) { supply in
-                        HStack(alignment: .bottom, spacing: supply == .wood ? 2.5 : 3) {
+                        HStack(alignment: .bottom, spacing: Self.apart(supply)) {
                             ForEach(0..<places[supply], id: \.self) { i in
                                 SupplyMark(supply: supply, isThere: i < have[supply]).transition(.scale(scale: 0.3).combined(with: .opacity))
                             }
@@ -723,13 +737,29 @@ private struct SupplyMark: View {
     let supply: Supply
     let isThere: Bool
 
-    var body: some View {
+    static func size(of supply: Supply) -> CGSize {
         switch supply {
-        case .wood: mark(Stick()).frame(width: 7.5, height: 18)
-        case .stone: mark(Stone()).frame(width: 14, height: 12)
-        case .meat: mark(Haunch()).frame(width: 12.5 * Haunch.shape, height: 12.5)
-        case .root: mark(Root()).frame(width: 17 * Root.shape, height: 17)
+        case .wood: CGSize(width: 7.5, height: 18)
+        case .stone: CGSize(width: 14, height: 12)
+        case .meat: CGSize(width: 12.5 * Haunch.shape, height: 12.5)
+        // As it hangs there. Eight of them side by side would be wider than all the rest.
+        case .fish: CGSize(width: 16.5, height: 18)
+        case .root: CGSize(width: 17 * Root.shape, height: 17)
         }
+    }
+
+    var body: some View {
+        let size = Self.size(of: supply)
+        Group {
+            switch supply {
+            case .wood: mark(Stick())
+            case .stone: mark(Stone())
+            case .meat: mark(Haunch())
+            case .fish: mark(Bass()).frame(width: 22, height: 22 / Bass.shape).rotationEffect(.degrees(48))
+            case .root: mark(Root())
+            }
+        }
+        .frame(width: size.width, height: size.height)
     }
 
     private func mark(_ shape: some Shape) -> some View {

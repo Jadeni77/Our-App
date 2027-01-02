@@ -32,15 +32,21 @@ struct ActionButton: View {
         switch offer.main {
         case .buildFire: return island.hour < Moment.lowSunHour && island.needs.warmth > 0.6
         case .buildRack: return !island.carried.covers(RackRules.price)
+        // They watch the float, and not this.
+        case .strike: return !isCalling(island)
         default: return false
         }
     }
     private var isQuiet: Bool { Self.isQuiet(offer, game.island, reply: game.reply, isDown: isDown) }
+    /// Whether there is a fish on the line that has to be pulled up before it lets go. That is over in a moment, and nothing else here is.
+    static func isCalling(_ island: IslandReport) -> Bool { island.line.state == .waits(isUnder: true) }
+    private var isCalling: Bool { Self.isCalling(game.island) }
     /// Whether they have what it takes. The button is there all the same, or it could not say
-    /// what is missing.
-    private var isWithinReach: Bool {
+    /// what is missing. And whether it is right to go on with it: not while a fish is off to one side.
+    static func isWithinReach(_ action: ContextualAction?, _ island: IslandReport) -> Bool {
         if case .putIn(_, let load) = action, load == .none { return false }
-        return action.map { game.island.carried.covers($0.price) } ?? true
+        if action == .haul, case .fights(isDashing: true, _) = island.line.state { return false }
+        return action.map { island.carried.covers($0.price) } ?? true
     }
     private var size: CGFloat { isQuiet ? 62 : 78 }
 
@@ -49,11 +55,13 @@ struct ActionButton: View {
             if !isLeftHanded { words }
             ZStack {
                 GlassDisc(isPressed: isDown)
-                HoldRing(isHeld: isHolding)
+                // Nothing fills up where there is nothing to wait for.
+                HoldRing(isHeld: isHolding && offer.hold?.goesOn != true)
+                Circle().strokeBorder(Theme.ember, lineWidth: 3.5).opacity(isCalling ? 1 : 0)
                 if let action {
                     ActionGlyph(action: action)
-                        .foregroundStyle(isDown ? Theme.ember : Theme.bone)
-                        .opacity(isWithinReach ? 1 : 0.5)
+                        .foregroundStyle(isDown || isCalling ? Theme.ember : Theme.bone)
+                        .opacity(Self.isWithinReach(action, game.island) ? 1 : 0.5)
                         .frame(width: size * 0.42, height: size * 0.42)
                         .id(action.button)
                         .transition(.opacity)
@@ -61,16 +69,21 @@ struct ActionButton: View {
             }
             .frame(width: size, height: size)
             .opacity(isQuiet ? 0.72 : 1)
-            .scaleEffect(isDown ? 0.92 : 1)
+            .scaleEffect(isDown ? 0.92 : isCalling ? 1.06 : 1)
             .frame(width: Self.size, height: Self.size)
             .overlay { PressPad(isDown: { finger = game.lean(on: offer) }, isLifted: { finger.map(game.lift); finger = nil }, isTaken: letGo) }
             if isLeftHanded { words }
         }
         .animation(.spring(duration: 0.25), value: isDown)
-        .animation(.easeInOut(duration: 0.5), value: isQuiet)
+        .animation(isCalling ? .spring(duration: 0.18, bounce: 0.4) : .easeInOut(duration: 0.5), value: isQuiet)
         .animation(.easeInOut(duration: 0.18), value: isHolding)
+        .animation(.easeInOut(duration: 0.12), value: game.island.line.state)
         // It takes a while to go, and by then they may be leaning on the next one.
         .onDisappear(perform: letGo)
+        // Nobody finds it in time who has to look for it first.
+        .onChange(of: calls) { _, calls in
+            if let calls { AccessibilityNotification.Announcement(Bundle.module.localizedString(forKey: calls, value: nil, table: nil)).post() }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(named: "farshore.action." + (offer.main?.name ?? "")))
         .accessibilityValue(Text(verbatim: offer.main.flatMap { StockRow(about: $0, carried: game.island.carried)?.said } ?? ""))
@@ -86,13 +99,16 @@ struct ActionButton: View {
         finger = nil
     }
 
+    /// What there is to be done at once, if anything.
+    private var calls: String? { isCalling ? "farshore.action.strike" : Self.note(onTheLine: game.island.line.state) }
+
     private var words: some View {
         VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 6) {
             Text(named: "farshore.action." + (action?.name ?? "")).lettering(18, .medium, relativeTo: .headline).tracking(1)
                 .contentTransition(.opacity)
             // It keeps its place while something else is said, or the words would jump.
-            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.inTwo(from: isLeftHanded ? .leading : .trailing).opacity(isHolding && offer.tap != nil ? 0 : 1) }
-            if let note = Self.note(for: offer, reply: game.reply, isDown: isDown, carried: game.island.carried) {
+            if let row = offer.main.flatMap({ StockRow(about: $0, carried: game.island.carried) }) { row.inLines(from: isLeftHanded ? .leading : .trailing).opacity(isHolding && offer.tap != nil ? 0 : 1) }
+            if let note = Self.note(for: offer, game.island, reply: game.reply, isDown: isDown) {
                 ButtonNote(name: note.name, isLoud: note.isLoud).id(note.name).transition(.opacity)
             }
         }
@@ -104,8 +120,13 @@ struct ActionButton: View {
         .allowsHitTesting(false)
     }
 
+    /// What somebody is told who does the wrong thing with a fish on the hook.
+    private static func note(onTheLine state: Hooking.State) -> String? {
+        if case .fights(_, let note?) = state { "farshore.fishing." + note.rawValue } else { nil }
+    }
+
     /// The small line under what it does: why it did not, or what else it can do.
-    static func note(for offer: Offer, reply: Game.Reply?, isDown: Bool, carried: Stock) -> (name: String, isLoud: Bool)? {
+    static func note(for offer: Offer, _ island: IslandReport, reply: Game.Reply?, isDown: Bool) -> (name: String, isLoud: Bool)? {
         switch reply {
         case .missing(let what): return ("farshore.missing." + what.rawValue, true)
         case .awake(let why): return ("farshore.awake." + why.rawValue, true)
@@ -115,8 +136,9 @@ struct ActionButton: View {
         }
         if case .putIn(_, let load)? = offer.tap, load == .none { return ("farshore.rack.full", isDown) }
         guard let held = offer.hold else { return nil }
+        if held == .haul { return note(onTheLine: island.line.state).map { ($0, true) } }
         // Nobody who is about to make an axe has to be told of a fire that they have too little for.
-        if offer.tap != nil, !carried.covers(held.price) { return nil }
+        if offer.tap != nil, !island.carried.covers(held.price) { return nil }
         if offer.tap != nil { return ("farshore.action.\(held.name).hold", isDown || reply == .hold) }
         if isDown { return ("farshore.action.hold", true) }
         // Why it takes more than a tap.
@@ -172,6 +194,10 @@ extension ContextualAction {
         case .make(.axe): return "makeAxe"
         case .make(.spear): return "makeSpear"
         case .make(.spade): return "makeSpade"
+        case .make(.rod): return "makeRod"
+        case .fish: return "fish"
+        case .strike: return "strike"
+        case .haul: return "haul"
         case .cutDown: return "cutDown"
         case .stop: return "stop"
         case .lift: return "lift"
@@ -310,28 +336,32 @@ struct ShelfButtons: View {
 
     @State private var fingers: [Supply: Game.Finger] = [:]
 
-    /// From the top down, and from the middle of the picture to the thumb.
-    private static let places: [[Supply]] = [[.meat, .root], [.wood, .stone]]
-    /// Without the upper ones while there is no food, or the word over them would be far from the buttons that it belongs to.
-    private var rows: ArraySlice<[Supply]> { Self.places.suffix(Self.places[0].contains { game.island.shelf[$0] != nil } ? 2 : 1) }
-    /// All of them together.
-    static let size = CGSize(width: ToolButtons.size * 2 + ToolButtons.between, height: ToolButtons.size * 2 + ToolButtons.between)
+    /// How large each of them is, and how far from the next one. They are smaller than those of their tools: on the smallest phone three of them have to go on top of one another
+    /// between the big one and the one that stops the game.
+    static let one: CGFloat = 54, between: CGFloat = 10
+    /// From the top down, and from the middle of the picture to the thumb. Over the topmost is the one that stops the game.
+    private static let places: [[Supply?]] = [[.fish, nil], [.meat, .root], [.wood, .stone]]
+    /// Without the upper ones while there is nothing there, or the word over them would be far from the buttons that it belongs to.
+    private var rows: ArraySlice<[Supply?]> {
+        let first = Self.places.firstIndex { $0.contains { $0.map { game.island.shelf[$0] != nil } ?? false } }
+        return Self.places[(first ?? Self.places.count - 1)...]
+    }
 
     var body: some View {
         // What they have on them is shown beside these: see `PlayView`.
         VStack(alignment: isLeftHanded ? .leading : .trailing, spacing: 8) {
-            note
-            VStack(spacing: ToolButtons.between) {
+            note.padding(isLeftHanded ? .leading : .trailing, rows.first?.contains(nil) == true ? Self.one + Self.between : 0)
+            VStack(spacing: Self.between) {
                 ForEach(rows, id: \.self) { row in
-                    HStack(spacing: ToolButtons.between) {
+                    HStack(spacing: Self.between) {
                         ForEach(isLeftHanded ? row.reversed() : row, id: \.self) { supply in
                             ZStack {
                                 Color.clear
-                                if let offer = game.island.shelf[supply] {
-                                    SmallButton(game: game, offer: offer, isWithinReach: PackRules.hasRoom(for: supply, beside: game.island.carried), finger: $fingers[supply]).transition(.opacity)
+                                if let supply, let offer = game.island.shelf[supply] {
+                                    SmallButton(game: game, offer: offer, isWithinReach: PackRules.hasRoom(for: supply, beside: game.island.carried), size: Self.one, finger: $fingers[supply]).transition(.opacity)
                                 }
                             }
-                            .frame(width: ToolButtons.size, height: ToolButtons.size)
+                            .frame(width: Self.one, height: Self.one)
                         }
                     }
                 }
@@ -364,6 +394,7 @@ struct SmallButton: View {
     let offer: Offer
     /// Whether it can be done. It is there all the same, or it could not say why not.
     var isWithinReach = true
+    var size = ToolButtons.size
     @Binding var finger: Game.Finger?
     private var isDown: Bool { finger != nil }
 
@@ -375,7 +406,7 @@ struct SmallButton: View {
             HoldRing(isHeld: isHolding)
             if let action = isHolding ? offer.hold : offer.main {
                 ActionGlyph(action: action).foregroundStyle(isDown ? Theme.ember : Theme.bone).opacity(isWithinReach ? 1 : 0.5)
-                    .frame(width: ToolButtons.size * 0.46, height: ToolButtons.size * 0.46).id(action).transition(.opacity)
+                    .frame(width: size * 0.46, height: size * 0.46).id(action).transition(.opacity)
             }
         }
         .opacity(isDown ? 1 : 0.72)
@@ -444,6 +475,9 @@ struct ActionGlyph: View {
         case .make(.axe): StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .make(.spear): SpearAcross()
         case .make(.spade), .dig: SpadeAcross()
+        case .make(.rod), .fish: FishingRod()
+        case .strike: RodPulledUp()
+        case .haul: FishingRod(end: .fish)
         case .level: SpadeOnALine()
         case .plant: RootInTheEarth()
         case .uproot: RootWithLeaves()

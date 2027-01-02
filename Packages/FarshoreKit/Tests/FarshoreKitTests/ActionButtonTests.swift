@@ -29,23 +29,38 @@ struct ActionButtonTests {
         #expect(row(.buildRack, 3, 7) == [Stock(wood: 3, stone: 7), RackRules.price])
         #expect(row(.putIn(fire, Stock(wood: 2, meat: 1)), 5, 7) == [Stock(wood: 2, meat: 1), Stock(wood: 2, meat: 1)])
         #expect(row(.buildTrap, 7, 2) == [Stock(wood: 7, stone: 2), TrapRules.price] && row(.takeFromTrap(fire), 5, 7) == nil && row(.takeTrapDown(fire), 5, 7) == nil)
+        #expect(row(.make(.rod), 3, 7) == [Stock(wood: 3, stone: 7), Tool.rod.price] && row(.fish, 5, 7) == nil && row(.strike, 5, 7) == nil && row(.haul, 5, 7) == nil)
         #expect(row(.putIn(fire, .none), 5, 7) == nil && row(.takeOut(fire, .wood), 5, 7) == nil && row(.takeDown(fire), 5, 7) == nil)
     }
 
     /// **However much it is, there is room for it on the smallest phone:** what somebody has left does not get under the small buttons, and what goes in stays on the side of the button.
-    @Test(arguments: [Stock(wood: 3, meat: 2), Stock(stone: 2, meat: 8), Stock(wood: 1, stone: 2, meat: 8), Stock(meat: 16, root: 16), RackRules.room]) func howeverMuchItIsThereIsRoomForIt(what: Stock) throws {
+    @Test(arguments: [Stock(wood: 3, meat: 2), Stock(stone: 2, meat: 8), Stock(wood: 1, stone: 2, meat: 8), Stock(meat: 16, root: 16), Stock(wood: 2, fish: 8), Stock(fish: 16, root: 16), Stock(meat: 7, fish: 4),
+                      Stock(meat: 16, fish: 16), Stock(meat: 5, fish: 5, root: 5), RackRules.room]) func howeverMuchItIsThereIsRoomForIt(what: Stock) throws {
         func width(_ row: StockRow) -> CGFloat { UIHostingController(rootView: row.fixedSize()).sizeThatFits(in: CGSize(width: 2_000, height: 400)).width }
-        let phone: CGFloat = 667, buttons = 22 + (ActionButton.size - ToolButtons.size) / 2 + ShelfButtons.size.width, (gift, scale) = GiftView.row(what)
+        let phone: CGFloat = 667, buttons = 22 + (ActionButton.size + ShelfButtons.one) / 2 + ShelfButtons.between + ShelfButtons.one, (gift, scale) = GiftView.row(what)
         #expect(width(gift) * scale < phone - 2 * buttons, "\(width(gift)) times \(scale)")
         #expect(scale > 1)
-        let all = Supply.allCases.reduce(into: Stock.none) { $0[$1] = min(what[$1], PackRules.most) }, load = try #require(StockRow(about: .putIn(fire, all), carried: all)).inTwo(from: .trailing)
+        let all = Supply.allCases.reduce(into: Stock.none) { $0[$1] = min(what[$1], PackRules.most) }, load = try #require(StockRow(about: .putIn(fire, all), carried: all)).inLines(from: .trailing)
         #expect(width(load) < phone / 2 - 30, "\(width(load))")
         for row in [gift, load] {
             #expect(row.lines.flatMap { $0 } == Supply.allCases.filter { what[$0] > 0 }, "something is left out, or is there twice")
-            // What is not much is in one.
-            #expect(row.lines.count == (what.wood + what.stone > 2 && what.meat > 2 ? 2 : 1), "\(row.lines)")
+            // What one eats is not in a line with what one builds with, unless it is not much.
+            let many = Supply.allCases.reduce(0) { $0 + row.places[$1] }, mixed = row.lines.filter { line in line.contains { $0.isFood } && line.contains { !$0.isFood } }
+            #expect(many > 10 ? mixed.isEmpty : row.lines.count == 1, "\(row.lines)")
+            #expect(row.lines.count <= 3, "\(row.lines)")
         }
         #expect(StockRow(what).lines.count == 1)
+    }
+
+    /// **All that they have fits beside one another on the page that they stop at**, on the smallest phone too, and as far from that edge as from the other one: what has no room there is not
+    /// to be seen at all.
+    @Test func whatTheyHaveHasRoomWhereTheyStop() {
+        func size(_ tools: Set<Tool>, _ carried: Stock, isSmall: Bool = false) -> CGSize { UIHostingController(rootView: HavingsRow(tools: tools, carried: carried, isSmall: isSmall)).sizeThatFits(in: CGSize(width: 2_000, height: 375)) }
+        let all = Supply.allCases.reduce(into: Stock.none) { $0[$1] = PackRules.most }, most = size(Set(Tool.allCases), all, isSmall: true), little = size([.axe], Stock(wood: 3, stone: 2))
+        #expect(most.width <= 667 - 2 * 34 && most.width > 500 && most.height < 30, "\(most)")
+        #expect(little.width > 60 && little.width < 130, "\(little)")
+        // Each of the tools is in it.
+        for tool in Tool.allCases { #expect(size(Set(Tool.allCases).subtracting([tool]), Stock(wood: 3)).width < size(Set(Tool.allCases), Stock(wood: 3)).width - 4, "\(tool)") }
     }
 
     /// For whoever has the screen read to them there is no way round a number.
@@ -55,8 +70,8 @@ struct ActionButtonTests {
     }
 
     @Test func theSmallLineSaysWhyNotOrWhatElse() {
-        func note(_ offer: Offer, _ reply: Game.Reply? = nil, isDown: Bool = false, carried: Stock = .none) -> String? {
-            ActionButton.note(for: offer, reply: reply, isDown: isDown, carried: carried).map { ($0.isLoud ? "!" : "") + $0.name }
+        func note(_ offer: Offer, _ reply: Game.Reply? = nil, isDown: Bool = false, carried: Stock = .none, line: Hooking.State = .none) -> String? {
+            ActionButton.note(for: offer, IslandReport(carried: carried, line: .init(state: line)), reply: reply, isDown: isDown).map { ($0.isLoud ? "!" : "") + $0.name }
         }
         let build = Offer(hold: .buildFire)
         #expect(note(build) == nil)
@@ -82,6 +97,13 @@ struct ActionButtonTests {
         let full = Offer(tap: .putIn(fire, .none)), store = Offer(tap: .putIn(fire, Stock(wood: 1)), hold: .takeDown(fire))
         #expect(note(full) == "farshore.rack.full" && note(full, isDown: true) == "!farshore.rack.full" && note(full, .full) == "!farshore.rack.full")
         #expect(note(store) == "farshore.action.takeDown.hold" && note(Offer(tap: store.tap)) == nil)
+        // Only whoever does the wrong thing with a fish on the hook is told something. That it has to be held they know by then, or are told just that.
+        let haul = Offer(hold: .haul)
+        for isDown in [false, true] {
+            #expect(note(haul, isDown: isDown, line: .fights(isDashing: isDown, note: nil)) == nil)
+            #expect(note(haul, isDown: isDown, line: .fights(isDashing: true, note: .letGo)) == "!farshore.fishing.letGo" && note(haul, isDown: isDown, line: .fights(isDashing: false, note: .hold)) == "!farshore.fishing.hold")
+        }
+        #expect(note(Offer(tap: .strike), line: .waits(isUnder: true)) == nil && note(Offer(tap: .fish), line: .isIdle) == nil)
         // What is said beside the small buttons is not said here too.
         #expect(note(store, .noRoom) == "farshore.action.takeDown.hold" && note(store, .lots) == "farshore.action.takeDown.hold" && note(build, .noRoom) == nil)
     }
@@ -98,6 +120,26 @@ struct ActionButtonTests {
         let rack = Offer(hold: .buildRack)
         #expect(isQuiet(nil, rack) && isQuiet(nil, hour: 0.8, warmth: 0.5, rack) && isQuiet(.noRoom, rack) && isQuiet(.lots, rack))
         #expect(!isQuiet(nil, carried: RackRules.price, rack) && !isQuiet(.missing(.wood), rack) && !isQuiet(nil, isDown: true, rack))
+    }
+
+    /// **While they wait there is nothing beside the float that asks to be looked at.** The button is there, small, and says what it does when there is something to pull up.
+    @Test func aFloatIsWatchedInPeace() {
+        func island(_ line: Hooking.State) -> IslandReport { IslandReport(line: .init(state: line)) }
+        func isQuiet(_ line: Hooking.State, _ offer: Offer = Offer(tap: .strike), isDown: Bool = false) -> Bool { ActionButton.isQuiet(offer, island(line), reply: nil, isDown: isDown) }
+        #expect(isQuiet(.waits(isUnder: false)) && !isQuiet(.waits(isUnder: true)) && !isQuiet(.waits(isUnder: false), isDown: true))
+        #expect(!isQuiet(.fights(isDashing: false, note: nil), Offer(hold: .haul)) && !isQuiet(.isIdle, Offer(tap: .fish)) && !isQuiet(.none, Offer(tap: .fish)))
+        // And it is lit for as long as there is one on it that they have to pull up.
+        #expect(ActionButton.isCalling(island(.waits(isUnder: true))))
+        for line in [Hooking.State.none, .isBusy, .waits(isUnder: false), .fights(isDashing: true, note: nil), .isIdle] { #expect(!ActionButton.isCalling(island(line)), "\(line)") }
+    }
+
+    /// A fish that is off to one side is not to be pulled at, and the button looks like that.
+    @Test func whatWouldBeWrongLooksLikeIt() {
+        func isWithinReach(_ action: ContextualAction, carried: Stock = .none, line: Hooking.State = .none) -> Bool { ActionButton.isWithinReach(action, IslandReport(carried: carried, line: .init(state: line))) }
+        #expect(isWithinReach(.haul, line: .fights(isDashing: false, note: nil)) && !isWithinReach(.haul, line: .fights(isDashing: true, note: nil)))
+        #expect(isWithinReach(.fish) && isWithinReach(.strike, line: .waits(isUnder: false)))
+        #expect(isWithinReach(.buildFire, carried: FireRules.price) && !isWithinReach(.buildFire, carried: Stock(wood: 1)))
+        #expect(isWithinReach(.putIn(fire, .one(.wood))) && !isWithinReach(.putIn(fire, .none)))
     }
 
     // MARK: - A finger on it
@@ -165,9 +207,11 @@ struct ActionButtonTests {
         private(set) var asked: [IslandEngine.Request] = []
         let window: UIWindow
 
-        /// - Parameter pace: how many times as long as in the game whatever has to be held has to
-        ///   be held. It has to be for longer than a button takes to go.
-        init(_ offer: Offer, pace: Double, size: CGSize = CGSize(width: 844, height: 390)) throws {
+        /// - Parameters:
+        ///   - pace: how many times as long as in the game whatever has to be held has to be held. It has to be for longer than a button takes to go.
+        ///   - bar: what the bar at the lower edge takes of it. There is nothing at the upper one while a phone is on its side; the one that the tests run on stands upright,
+        ///     and has its clock there.
+        init(_ offer: Offer, pace: Double, size: CGSize = CGSize(width: 844, height: 390), bar: CGFloat = 21) throws {
             window = UIWindow(frame: CGRect(origin: .zero, size: size))
             game = Game(islands: nil, defaults: try #require(UserDefaults(suiteName: "farshore.test.\(UUID())")), pace: pace)
             (game.settings.who, game.settings.learned) = (.woman, Set(Lesson.allCases))
@@ -175,7 +219,9 @@ struct ActionButtonTests {
             show(offer)
             game.begin()
             show(offer)
-            window.rootViewController = UIHostingController(rootView: PlayView(game: game))
+            let host = UIHostingController(rootView: PlayView(game: game).safeAreaPadding(.bottom, bar))
+            host.safeAreaRegions = []
+            window.rootViewController = host
             window.isHidden = false
             window.layoutIfNeeded()
             game.ask = { [unowned self] in asked.append($0) }
@@ -183,8 +229,8 @@ struct ActionButtonTests {
 
         /// It is there at once. Whoever waited for the next picture would let all the other tests
         /// go first that are waiting for the main thread, and the button before it would be gone.
-        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none, spade: Offer = .nothing, shelf: [Supply: Offer] = [:], carried: Stock = Stock(wood: 8, stone: 8)) {
-            game.hear(IslandReport(offer: offer, carried: carried, spade: spade, shelf: shelf, aim: aim, isPlaying: true, isDrawn: true))
+        func show(_ offer: Offer, _ aim: IslandReport.Aim = .none, spade: Offer = .nothing, shelf: [Supply: Offer] = [:], line: Hooking.State = .none, carried: Stock = Stock(wood: 8, stone: 8)) {
+            game.hear(IslandReport(offer: offer, carried: carried, spade: spade, shelf: shelf, aim: aim, line: .init(state: line), isPlaying: true, isDrawn: true))
             window.rootViewController?.view.setNeedsLayout()
             window.layoutIfNeeded()
         }
@@ -259,6 +305,27 @@ struct ActionButtonTests {
         #expect(glass.asked == [.buildShelter])
         glass.show(Offer(tap: .putDown))
         #expect(glass.pads.count == 1 && glass.pads.first === pad)
+    }
+
+    /// **With a fish on the hook it is the same button as before that**, and the finger that has pulled up the rod is still on it.
+    @Test func whatPullsUpPullsInAsWell() async throws {
+        let glass = try Glass(Offer(tap: .strike), pace: 0.05), pad = try #require(glass.pads.first)
+        glass.show(Offer(tap: .strike), line: .waits(isUnder: true))
+        #expect(glass.pads.count == 1 && glass.pads.first === pad)
+        let finger = glass.press(pad)
+        #expect(glass.asked == [.strike])
+        glass.show(Offer(hold: .haul), line: .fights(isDashing: false, note: nil))
+        #expect(glass.pads.count == 1 && glass.pads.first === pad && glass.game.heldFor == .haul)
+        // It can go on for much longer than any other button has to be held.
+        try? await Task.sleep(for: .milliseconds(250))
+        glass.show(Offer(hold: .haul), line: .fights(isDashing: true, note: nil))
+        #expect(glass.pads.count == 1 && glass.pads.first === pad && glass.game.heldFor == .haul && glass.asked == [.strike])
+        pad.touchesEnded([finger], with: nil)
+        #expect(!glass.game.isHolding && glass.game.reply == nil)
+        // It is out of the water. The button goes, and the next one is another one.
+        glass.show(.nothing, line: .isBusy)
+        glass.show(Offer(tap: .fish), line: .isIdle)
+        #expect(glass.pads.contains { $0 !== pad })
     }
 
     // MARK: - Their spear
@@ -386,24 +453,29 @@ struct ActionButtonTests {
     }
 
     /// **Every kind has its own place**, whether the others are there or not: nobody has to look for the button that they have just pressed. They are beside the big one and in
-    /// the place of their tools, on the smallest phone too.
-    @Test(arguments: [CGSize(width: 844, height: 390), CGSize(width: 667, height: 375)]) func everyKindHasItsPlace(size: CGSize) async throws {
+    /// the place of their tools, on the smallest phones too: one of them has no bar at its lower edge, and one that is no higher has.
+    @Test(arguments: [(CGSize(width: 844, height: 390), 21), (CGSize(width: 812, height: 375), 21), (CGSize(width: 667, height: 375), 0)] as [(CGSize, CGFloat)])
+    func everyKindHasItsPlace(size: CGSize, bar: CGFloat) async throws {
         let store = Offer(tap: .putIn(fire, Stock(wood: 1)), hold: .takeDown(fire))
         for isLeftHanded in [false, true] {
-            let glass = try Glass(store, pace: 5000, size: size)
+            let glass = try Glass(store, pace: 5000, size: size, bar: bar)
             glass.game.settings.isLeftHanded = isLeftHanded
             glass.show(store, .atHand, spade: Offer(tap: .dig, hold: .level), shelf: shelf(), carried: .none)
-            let all = await glass.places(5)
-            try #require(all.count == 5, "\(all)")
+            let all = await glass.places(6)
+            try #require(all.count == 6, "\(all)")
             #expect(glass.areApart(all), "\(all)")
+            // And none of them is under the one that stops the game, nor right below it.
+            let stop = CGRect(x: isLeftHanded ? 12 : size.width - 12 - 54, y: 10, width: 54, height: 54)
+            #expect(all.allSatisfy { !$0.insetBy(dx: -6, dy: -6).intersects(stop) }, "\(all)")
             /// By what a tap on it asks for.
             var own: [Supply: CGRect] = [:]
             for pad in glass.pads {
                 pad.touchesEnded([glass.press(pad)], with: nil)
                 if case .takeOut(fire, let supply, isAll: false)? = glass.asked.last { own[supply] = glass.place(pad) }
             }
-            let (wood, stone, meat, root) = (try #require(own[.wood]), try #require(own[.stone]), try #require(own[.meat]), try #require(own[.root]))
+            let (wood, stone, meat, root, fish) = (try #require(own[.wood]), try #require(own[.stone]), try #require(own[.meat]), try #require(own[.root]), try #require(own[.fish]))
             #expect(wood.midY == stone.midY && meat.midY == root.midY && meat.maxY < wood.minY && wood.midX == meat.midX && stone.midX == root.midX)
+            #expect(fish.midX == meat.midX && fish.maxY < meat.minY)
             #expect((wood.midX < stone.midX) != isLeftHanded)
             for kind in Supply.allCases {
                 glass.show(store, .atHand, shelf: shelf([kind]), carried: .none)
@@ -426,8 +498,8 @@ struct ActionButtonTests {
             glass.show(.nothing, shelf: shelf(kinds))
             return UIHostingController(rootView: ShelfButtons(game: glass.game, isLeftHanded: false)).sizeThatFits(in: CGSize(width: 1_000, height: 1_000)).height
         }
-        let (all, low, high) = (height(Supply.allCases), height([.wood, .stone]), height([.meat]))
-        #expect(abs(all - low - ToolButtons.size - ToolButtons.between) < 0.5 && high == all, "\(all), \(low), \(high)")
+        let (all, low, meat, root, fish) = (height(Supply.allCases), height([.wood, .stone]), height([.meat]), height([.wood, .root]), height([.fish])), step = ShelfButtons.one + ShelfButtons.between
+        #expect(abs(meat - low - step) < 0.5 && root == meat && abs(fish - low - 2 * step) < 0.5 && all == fish, "\(all), \(low), \(meat), \(root), \(fish)")
     }
 
     /// A tap takes one. A finger that stays takes as many as they can carry, and whoever walks off with a finger on it has taken nothing.

@@ -122,21 +122,27 @@ struct Carpentry {
     /// And where their spear is, next to the other post: its blunt end is on the ground out in front, and the point is up. As it goes back from there it
     /// comes to lean on whatever is in its way first: the beam, or a log of the roof that looks out over that.
     /// - Parameter logs: all of it, as it lies there in the world.
-    func spear(on logs: [(load: Carrying.Load, lie: simd_float4x4)]) -> simd_float4x4 {
+    func spear(on logs: [(load: Carrying.Load, lie: simd_float4x4)]) -> simd_float4x4 { leaning(at: 0.52, Spear.long, Spear.out, on: logs) }
+
+    /// Their rod leans there as well, on the far side of the post from that, with its float on the side away from the wood.
+    func rod(on logs: [(load: Carrying.Load, lie: simd_float4x4)]) -> simd_float4x4 { leaning(at: 0.74, Rod.long, Rod.out, on: logs) }
+
+    /// Something that long, which is that thick where: see `spear(on:)`.
+    private func leaning(at x: Float, _ long: Float, _ out: (Float) -> Float, on logs: [(load: Carrying.Load, lie: simd_float4x4)]) -> simd_float4x4 {
         let wood = logs.map { Joined(load: $0.load, lie: frame.inverse * $0.lie) }, way = simd_normalize(SIMD3<Float>(-0.1, 1, -0.3))
-        var foot = SIMD3<Float>(0.52, 0, 1)
+        var foot = SIMD3<Float>(x, 0, 1)
         for _ in 0..<20 {
             foot.y = Float(ground(Double(foot.x), Double(foot.z))) - 0.01
             var room = Float.infinity
             // The end of a log has an edge, and that finds its way between two places that are farther apart.
-            for log in wood { for up in stride(from: Float(0.6), through: Spear.long, by: 0.01) { room = min(room, log.off(foot + way * up) - Spear.out(at: up)) } }
+            for log in wood { for up in stride(from: Float(0.6), through: long, by: 0.01) { room = min(room, log.off(foot + way * up) - out(up)) } }
             foot.z -= room
             if room < 0.001 { break }
         }
         return frame * (simd_float4x4(translation: foot) * simd_float4x4(simd_quatf(from: SIMD3(0, 1, 0), to: way)))
     }
 
-    /// And their spade, on the far side of the spear: they have pushed it into the ground, and there it stands.
+    /// And their spade, on the far side of both of them: they have pushed it into the ground, and there it stands.
     func spade() -> simd_float4x4 {
         // The stone goes in about straight. It is bent up from the stick, so that leans, to where the hollow of the stone looks: out in front and away
         // from the roof.

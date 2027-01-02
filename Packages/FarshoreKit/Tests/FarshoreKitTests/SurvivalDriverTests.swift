@@ -502,6 +502,15 @@ struct SurvivalDriverTests {
         #expect(!full.takeMeat { _ in true } && full.belongings.carried.meat == 8)
     }
 
+    /// **One at a time**, as long as there is room for it. What could not be written down they do not have.
+    @Test func aFishGoesIntoTheirSack() {
+        let most = PackRules.most, driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 2, fish: most - 1))
+        var written: [Stock] = []
+        #expect(!driver.take(one: .fish) { _ in false } && driver.belongings.carried.fish == most - 1)
+        #expect(driver.take(one: .fish) { written.append($0); return true } && driver.belongings.carried == Stock(wood: 2, fish: most))
+        #expect(!driver.take(one: .fish) { written.append($0); return true } && driver.belongings.carried == Stock(wood: 2, fish: most) && written == [.one(.fish)])
+    }
+
     /// **One root at a time goes into the ground.** Whoever has none plants nothing, and nothing is written down.
     @Test func whatTheyPlantTheyHadBefore() {
         let driver = SurvivalDriver(fires: [], points: [], seaLevel: 0, owned: Stock(wood: 1, root: 1))
@@ -568,7 +577,9 @@ struct SurvivalDriverTests {
         #expect(PackRules.most % MeatRules.pieces == 0, "nobody leaves half a deer there")
         // One that only had to be pulled up is worth less than one that ran away from them, and more than a handful of berries.
         #expect(RoastRules.fills(.root) < RoastRules.fills(.meat) && RoastRules.fills(.root) > 1.5 * berries)
-        #expect(RoastRules.foods == [.meat, .root] && Supply.allCases.filter { RoastRules.fills($0) > 0 } == RoastRules.foods)
+        // A fish has to be waited for and pulled in: worth a little less than meat, and more than a root.
+        #expect(RoastRules.fills(.fish) < RoastRules.fills(.meat) && RoastRules.fills(.fish) > RoastRules.fills(.root))
+        #expect(RoastRules.foods == [.meat, .fish, .root] && Supply.allCases.filter { RoastRules.fills($0) > 0 } == RoastRules.foods)
     }
 
     /// Another one takes as much as the first did, and then the first is not to be found any more. While that

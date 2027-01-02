@@ -340,12 +340,26 @@ enum Shaders {
     #endif
     """
 
-    /// The whole sea rises and falls by a hand's breadth, once in eleven seconds. Up the
-    /// sand and back: the foam and the wet sand keep the same time.
-    static let breath = 0.55
+    /// The whole sea rises and falls by a hand's breadth, once in eleven seconds.
+    static let breath = Swell.breath
     /// How far it stands above its level at this moment, as a shader works it out from
     /// what it calls the time.
-    private static func tide(_ time: String) -> String { "0.05 * sin(\(time) * \(breath))" }
+    private static func tide(_ time: String) -> String { "\(Swell.tide) * sin(\(time) * \(breath))" }
+
+    /// How steep it is there, both ways, and how high it stands: see `Swell`. And how much of its waves there is, for where they are too far off to be drawn.
+    static let swell = """
+    static float3 fsSwell(float2 at, float deep, float time, float much) {
+        const float4 waves[\(Swell.waves.count)] = { \(Swell.waves.map { "float4(\($0.way.x), \($0.way.y), \($0.long), \($0.high))" }.joined(separator: ", ")) };
+        float3 sum = float3(0.0);
+        for (int i = 0; i < \(Swell.waves.count); i++) {
+            float2 way = normalize(waves[i].xy);
+            float k = 6.28318 / waves[i].z, phase = dot(way, at) * k + time * sqrt(9.8 * k) * \(Swell.pace), a = waves[i].w * saturate(deep / \(Swell.full)) * much;
+            sum += float3(way * (a * k * cos(phase)), a * sin(phase));
+        }
+        sum.z += \(tide("time"));
+        return sum;
+    }
+    """
 
     static let seaSwell = """
     #pragma arguments
@@ -356,30 +370,40 @@ enum Shaders {
     float fsLift;
     #pragma declaration
     \(heights)
+    \(swell)
     #pragma body
     float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;
     float fsBottom = fsHeight(swellFloor, fsAt.xz, swellShape.x, swellShape.y);
-    float fsDeep = saturate((swellShape.z - fsBottom) / 5.0);
-    float fsNear = saturate(1.0 - length(_geometry.position.xz) / 420.0);
-    float fsTime = swellShape.w;
-    float2 fsS = float2(0.0);
-    float fsY = 0.0;
-    const float4 fsWaves[4] = {
-        float4(0.94, 0.34, 31.0, 0.20), float4(0.80, -0.60, 19.0, 0.12),
-        float4(0.99, 0.12, 11.0, 0.065), float4(0.55, 0.83, 7.0, 0.035) };
-    for (int i = 0; i < 4; i++) {
-        float2 dir = normalize(fsWaves[i].xy);
-        float k = 6.28318 / fsWaves[i].z;
-        float phase = dot(dir, fsAt.xz) * k + fsTime * sqrt(9.8 * k) * 0.72;
-        float a = fsWaves[i].w * fsDeep * fsNear;
-        fsY += a * sin(phase);
-        fsS += dir * (a * k * cos(phase));
-    }
-    fsY += \(tide("fsTime"));
-    _geometry.position.y += fsY;
-    out.fsSlope = fsS;
-    out.fsLift = fsY;
+    float3 fsSea = fsSwell(fsAt.xz, swellShape.z - fsBottom, swellShape.w, saturate(1.0 - length(_geometry.position.xz) / 420.0));
+    _geometry.position.y += fsSea.z;
+    out.fsSlope = fsSea.xy;
+    out.fsLift = fsSea.z;
     """
+
+    /// The rings on it, see `Ripples`: how steep they are there, both ways, and how much froth there is. A ring gets wider and lower, and there is more than one of
+    /// them behind the first.
+    static let rings = """
+    static float3 fsRings(float2 at, float4x4 some, float4x4 more) {
+        float3 sum = float3(0.0);
+        for (int i = 0; i < \(Ripples.most); i++) {
+            float4 ring = i < 4 ? some[i] : more[i - 4];
+            if (ring.w <= 0.0) break;
+            float2 off = at - ring.xy;
+            float far = length(off), wide = mix(0.05, 0.10, sqrt(ring.w)) + 0.10 * ring.z, s = (far - 0.05 - 0.50 * ring.z) / wide;
+            if (s > 2.5) continue;
+            float last = 1.0 - smoothstep(0.6, 1.0, ring.z / \(Ripples.life));
+            // Nobody would see those of something small if they were as much lower as it is smaller.
+            sum.xy += off / max(far, 0.01) * (pow(ring.w, 0.35) * 0.70 * sin(s * 5.0) * exp(-s * s) * exp(-ring.z * 1.1) * smoothstep(0.0, 0.05, ring.z) * last);
+            float round = far / (0.10 + 0.16 * ring.w + 0.18 * ring.z);
+            sum.z = max(sum.z, saturate(ring.w * 1.5 - 0.35) * exp(-round * round) * exp(-ring.z * 1.3) * last);
+        }
+        return sum;
+    }
+    """
+
+    /// How much of what is under so much water is to be seen through it by somebody who looks at it that steeply, and how much of a mirror the top of it is.
+    static func clear(_ deep: String, _ steep: String) -> String { "exp(-\(deep) / max(\(steep), 0.10) * 0.24)" }
+    static func mirror(_ facing: String) -> String { "min(0.02 + 0.98 * pow(1.0 - \(facing), 5.0), 0.90)" }
 
     static let sea = """
     #pragma transparent
@@ -390,12 +414,15 @@ enum Shaders {
     float4 seaLight;
     float4 seaKey;
     float4 seaKeyColor;
+    float4x4 seaRings;
+    float4x4 seaRingsToo;
     texture2d<float> seaFloor;
     texture2d<float> seaRipples;
     #pragma declaration
     \(sky)
     \(heights)
     \(firelight)
+    \(rings)
     #pragma body
     float3 world = (scn_frame.inverseViewTransform * float4(_surface.position, 1.0)).xyz;
     float3 eye = scn_frame.inverseViewTransform[3].xyz;
@@ -409,7 +436,8 @@ enum Shaders {
     float2 r2 = seaRipples.sample(fsRepeat, p * 0.034 - t * float2(0.0042, -0.0035)).xy * 2.0 - 1.0;
     float2 r3 = seaRipples.sample(fsRepeat, p * 0.360 + t * float2(-0.028, 0.021)).xy * 2.0 - 1.0;
     float settle = 1.0 / (1.0 + away * 0.010);
-    float2 slope = in.fsSlope + (r1 * 0.20 + r2 * 0.17) * (0.35 + 0.65 * settle) + r3 * 0.11 * settle * settle;
+    float3 rings = fsRings(p, seaRings, seaRingsToo);
+    float2 slope = in.fsSlope + (r1 * 0.20 + r2 * 0.17) * (0.35 + 0.65 * settle) + r3 * 0.11 * settle * settle + rings.xy;
     float3 n = normalize(float3(-slope.x, 1.0, -slope.y));
 
     float2 uv = p / seaShape.x;
@@ -424,11 +452,12 @@ enum Shaders {
     float3 water = mix(shallow, open, 1.0 - exp(-deep * 0.30)), body = water * seaLight.rgb;
     float lift = saturate(in.fsLift * 2.2 + 0.25);
     body += shallow * seaLight.rgb * 0.22 * lift * saturate(dot(v, -float3(seaKey.x, 0.0, seaKey.z)) * 0.5 + 0.5) * saturate(deep * 0.4);
+    // The side of a ring that is turned to the sun is lighter than the other one.
+    body *= 1.0 + clamp(-dot(rings.xy, seaKey.xz) * 2.4, -0.5, 1.0);
 
     // Looking across it: it is a mirror of the sky.
     float facing = saturate(dot(n, v));
-    float mirror = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
-    mirror = min(mirror, 0.90);
+    float mirror = \(mirror("facing"));
     float3 r = reflect(-v, n);
     r.y = abs(r.y) + 0.015;
     r = normalize(r);
@@ -463,6 +492,7 @@ enum Shaders {
             * smoothstep(0.16, 0.46, skyNoise.sample(fsRepeat, p * 0.019 - t * 0.0021, level(2.0)).g);
         cover = max(cover, smoothstep(0.0, 0.012, roll) * max(exp(-roll * 18.0), 0.62 * exp(-roll * 7.0)) * breaks);
     }
+    cover = max(cover, rings.z);
     float foam = 0.0, froth = 0.0;
     float2 q = (p + r1 * 0.16) * 0.42 + t * float2(0.007, -0.004), qx = dfdx(q), qy = dfdy(q);
     if (cover > 0.01) {
@@ -478,7 +508,7 @@ enum Shaders {
 
     // By how much water is looked through, and not by how deep it is: along
     // the surface even the shallows are solid colour.
-    float clear = exp(-deep / max(v.y, 0.10) * 0.24);
+    float clear = \(clear("deep", "v.y"));
     float alpha = saturate(1.0 - clear * (1.0 - mirror));
     float3 c = mix(body, above, mirror) + glint * smoothstep(0.02, 0.35, deep);
     float3 white = float3(0.98, 0.97, 0.95);

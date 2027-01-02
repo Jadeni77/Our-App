@@ -40,7 +40,7 @@ import Testing
         var feet: [SCNNode] { Array(node?.childNodes.dropFirst().prefix(4) ?? []) }
         /// What they have in their right hand and in their left one.
         var hands: [SCNNode] { Array(racks.childNodes.prefix(2)) }
-        private var heaps: [SCNNode] { Array(node?.childNodes.dropFirst(5).prefix(4) ?? []) }
+        private var heaps: [SCNNode] { Array(node?.childNodes.dropFirst(1 + 4).prefix(Supply.allCases.count) ?? []) }
         static func triangles(_ shape: SCNGeometry?) -> Int { shape?.elements.map(\.primitiveCount).reduce(0, +) ?? 0 }
 
         /// How many of each lie there, and how many are on their way.
@@ -52,7 +52,7 @@ import Testing
         }
         /// Each of those that are on their way, and how far it is from the hand that it comes from, or goes to.
         var flights: [(node: SCNNode, supply: Supply, away: Float)] {
-            (node?.childNodes.dropFirst(9) ?? []).filter { !$0.isHidden }.flatMap { node in
+            (node?.childNodes.dropFirst(1 + 4 + Supply.allCases.count) ?? []).filter { !$0.isHidden }.flatMap { node in
                 Supply.allCases.filter { node.geometry?.firstMaterial === kit.piece($0, 0)?.shape.firstMaterial }.map { (node, $0, simd_distance(Self.middle(node), palms[Stowing.hand(for: $0)])) }
             }
         }
@@ -72,14 +72,14 @@ import Testing
         })
     }
 
-    private static let few = Stock(wood: 5, stone: 7, meat: 3, root: 4)
+    private static let few = Stock(wood: 5, stone: 7, meat: 3, fish: 3, root: 4)
 
     // MARK: - What is in it
 
     /// **As much is to be seen as there is in it,** and each time something comes in from the other phone it is there at once.
     @Test func whatIsInItIsToBeSeen() throws {
         let stand = try Stand(Self.few)
-        for holds in [Self.few, .none, RackRules.room, Stock(wood: 1, stone: 1, meat: 1, root: 1)] {
+        for holds in [Self.few, .none, RackRules.room, Stock(wood: 1, stone: 1, meat: 1, fish: 1, root: 1)] {
             stand.rack.holds = holds
             stand.show()
             let there = stand.things
@@ -93,7 +93,7 @@ import Testing
 
     /// **By hand it comes one after the other,** and each of them is either there, or on its way, or in the hand that brings it. Each of them goes that way once.
     @Test(arguments: [true, false], [true, false]) func oneAfterTheOther(isIn: Bool, isBehind: Bool) throws {
-        let stand = try Stand(Self.few), load = Stock(wood: 4, stone: 3, meat: 3, root: 2), at = stand.rack.spot(0, isBehind ? -1 : 1), before = stand.rack.holds
+        let stand = try Stand(Self.few), load = Stock(wood: 4, stone: 3, meat: 3, fish: 2, root: 2), at = stand.rack.spot(0, isBehind ? -1 : 1), before = stand.rack.holds
         stand.show()
         stand.rack.holds = isIn ? before + load : before - load
         let errand = Errand.stowing(load, isIn: isIn, at: stand.rack, from: at)

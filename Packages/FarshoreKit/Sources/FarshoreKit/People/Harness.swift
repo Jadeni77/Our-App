@@ -41,14 +41,19 @@ final class Harness {
     let spade: SCNNode
     /// How far from that end a hand takes it.
     static let low: Float = 0.12
-    /// How both of those hang there on so many sticks, from none on, and on how many they lie by now.
-    private let lies: (spear: [simd_float4x4], spade: [simd_float4x4])
+    /// The rod, beside the spear and on top of everything, with its tip high over their head.
+    let rod: SCNNode
+    /// How all of those hang there on so many sticks, from none on, and on how many they lie by now.
+    private let lies: (spear: [simd_float4x4], spade: [simd_float4x4], rod: [simd_float4x4], alone: [simd_float4x4])
     private var high: Float = 0
+    /// Whether there is a spear or a spade for the rod to lie on, and how far it has made room for them, 0 to 1.
+    private var isOnOthers = false, lifted: Float = 0
     func node(of tool: Tool) -> SCNNode {
         switch tool {
         case .axe: axe
         case .spear: spear
         case .spade: spade
+        case .rod: rod
         }
     }
     /// What it hangs in, on the strap of the sack, which goes over the same shoulder. It stays there
@@ -87,7 +92,7 @@ final class Harness {
 
     init?(_ props: Props, on person: Person, in bundle: Bundle) {
         kit = PackKit(props, in: bundle)
-        (axe, loop, spear, spade) = (SCNNode(geometry: kit.whole(.axe)), SCNNode(), SCNNode(geometry: kit.whole(.spear)), SCNNode(geometry: kit.whole(.spade)))
+        (axe, loop, spear, spade, rod) = (SCNNode(geometry: kit.whole(.axe)), SCNNode(), SCNNode(geometry: kit.whole(.spear)), SCNNode(geometry: kit.whole(.spade)), SCNNode(geometry: kit.whole(.rod)))
         (spit, meat) = (SCNNode(geometry: kit.spit), SCNNode(geometry: kit.pieces[.meat]?.first))
         strap = PackKit.sacking(in: bundle)
         let figure = person.figure
@@ -154,8 +159,19 @@ final class Harness {
             // The side that earth lies on looks away from them.
             return held.inverse * lie * simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 1, 0)))
         }
-        lies = (spears, spades)
-        for (node, lie) in [(axe, hung), (loop, hung), (spear, spears[0]), (spade, spades[0])] {
+        func lay(_ place: SIMD3<Float>, over what: [SIMD3<Float>]) -> simd_float4x4 {
+            var lie = torso.lying(along: up, at: place - up * 0.40, wide: 0.022, long: 0.55, over: what) { min(max($0 + 0.05, -0.05), 0.20) }
+            lie.columns.3 -= lie.columns.1 * (Self.taken - 0.40) + lie.columns.2 * (Rod.thick / 2 + 0.002)
+            return held.inverse * lie
+        }
+        // Beside the spear and as steep, over the spade and all the rest: it is the first that a hand finds there. Without the two of them it hangs where the spear would.
+        let beside = taken + SIMD3(0.045, 0, 0), blade = Spade.parts.flatMap(\.points)
+        let rods = zip(sticks, zip(spears, spades)).map { sticks, others in
+            let across = pole.map { simd_make_float3(held * others.0 * SIMD4($0, 1)) } + blade.map { simd_make_float3(held * others.1 * SIMD4($0, 1)) }
+            return lay(beside, over: tied + sticks + across)
+        }
+        lies = (spears, spades, rods, sticks.map { lay(taken, over: tied + $0) })
+        for (node, lie) in [(axe, hung), (loop, hung), (spear, spears[0]), (spade, spades[0]), (rod, lies.alone[0])] {
             node.simdTransform = lie
             node.isHidden = true
             person.bones[chest].addChildNode(node)
@@ -174,23 +190,41 @@ final class Harness {
     /// The same for the spade.
     var wielded: simd_float4x4? { didSet { spade.simdTransform = wielded ?? stowed } }
 
-    /// How the spear and the spade hang there now, in the space of the chest.
+    /// And for the rod.
+    var angled: simd_float4x4? { didSet { rod.simdTransform = angled ?? shouldered } }
+    /// How far the tip of that is bent, in its own space, as long as the cord is off it. `nil` with the float bound to it: then it is as straight as any stick.
+    var bent: SIMD3<Float>? {
+        didSet {
+            guard bent != oldValue else { return }
+            if (bent == nil) != (oldValue == nil) { rod.geometry = bent == nil ? kit.whole(.rod) : kit.bare }
+            kit.rod.setValue(NSValue(scnVector4: SCNVector4(SIMD4(bent ?? .zero, 0))), forKey: "rodBend")
+        }
+    }
+    /// What a float is made of, in the light that whoever has it stands in.
+    var float: SCNMaterial { kit.float }
+
+    /// How the spear, the spade and the rod hang there now, in the space of the chest.
     var slung: simd_float4x4 { now(lies.spear) }
     var stowed: simd_float4x4 { now(lies.spade) }
+    var shouldered: simd_float4x4 { Self.between(now(lies.alone), now(lies.rod), lifted) }
     private func now(_ lies: [simd_float4x4]) -> simd_float4x4 {
-        let low = min(Int(high), lies.count - 2), part = high - Float(low), (a, b) = (lies[low], lies[low + 1])
+        let low = min(Int(high), lies.count - 2)
+        return Self.between(lies[low], lies[low + 1], high - Float(low))
+    }
+    private static func between(_ a: simd_float4x4, _ b: simd_float4x4, _ part: Float) -> simd_float4x4 {
         guard part > 0 else { return a }
         var lie = simd_float4x4(simd_slerp(simd_quatf(a), simd_quatf(b), part))
         lie.columns.3 = simd_mix(a.columns.3, b.columns.3, SIMD4(repeating: part))
         return lie
     }
 
-    /// With one stick more under them, or one less, they are over there a moment later.
+    /// With one stick more under them, or one less, they are over there a moment later. So is the rod with another tool.
     /// - Returns: whether they have not been there yet.
     func settle(_ seconds: Double) -> Bool {
-        let there = Float(shown.wood), most = Float(seconds) * 8
-        guard high != there else { return false }
+        let there = Float(shown.wood), room: Float = isOnOthers ? 1 : 0, most = Float(seconds) * 8
+        guard high != there || lifted != room else { return false }
         high += min(max(there - high, -most), most)
+        lifted += min(max(room - lifted, -most / 2), most / 2)
         return true
     }
 
@@ -210,13 +244,18 @@ final class Harness {
             loads[load]?.isHidden = now == 0
             straps[load]?.isHidden = now == 0
         }
-        if spear.isHidden, spade.isHidden { high = Float(shown.wood) }
+        if spear.isHidden, spade.isHidden, rod.isHidden { high = Float(shown.wood) }
         if spear.isHidden { spear.simdTransform = held ?? slung }
         if spade.isHidden { spade.simdTransform = wielded ?? stowed }
+        isOnOthers = !tools.isDisjoint(with: [.spear, .spade])
+        if rod.isHidden {
+            lifted = isOnOthers ? 1 : 0
+            rod.simdTransform = angled ?? shouldered
+        }
         for each in Tool.allCases { node(of: each).isHidden = !tools.contains(each) || tool == each && making == nil }
         loop.isHidden = !tools.contains(.axe)
-        // What an axe hangs from, and what a spade is under.
-        straps[.sack]?.isHidden = PackKit.Load.sack.count(in: shown) == 0 && tools.isDisjoint(with: [.axe, .spade])
+        // That is what everything there hangs from.
+        straps[.sack]?.isHidden = PackKit.Load.sack.count(in: shown) == 0 && tools.isEmpty
     }
 
     // MARK: - The straps

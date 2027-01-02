@@ -195,6 +195,14 @@ public final class SurvivalDriver {
         return true
     }
 
+    /// One of those goes into their sack. `false`, and nothing at all has changed, if there is no room for it, or if it could not be written down: `keep` does that.
+    @discardableResult
+    public func take(one supply: Supply, keep: (Stock) -> Bool = { _ in true }) -> Bool {
+        guard PackRules.hasRoom(for: supply, beside: belongings.carried), keep(.one(supply)) else { return false }
+        gain(.one(supply))
+        return true
+    }
+
     /// They roast one of those on that fire, and eat it. `false`, and nothing at all has changed, if it is no food, if they have none, if they are not hungry,
     /// if it does not burn, or if it could not be written down that there is one less: `spend` does that.
     @discardableResult

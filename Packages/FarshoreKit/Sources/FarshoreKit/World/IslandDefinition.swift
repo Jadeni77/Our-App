@@ -30,10 +30,12 @@ public struct IslandDefinition: Sendable, Equatable {
     public let crabs: [SIMD2<Double>]
     /// Where each of the hares lives.
     public let hares: [SIMD2<Double>]
+    /// Where each of the schools of fish lives.
+    public let shoals: [SIMD2<Double>]
 
     public init(assetName: String, cellSize: Double, heightScale: Double, seaLevel: Double,
                 landing: SIMD2<Double>? = nil, outlook: Double = 0, herds: [Herd] = [], flocks: [Flock] = [], crabs: [SIMD2<Double>] = [],
-                hares: [SIMD2<Double>] = []) {
+                hares: [SIMD2<Double>] = [], shoals: [SIMD2<Double>] = []) {
         self.assetName = assetName
         self.cellSize = cellSize
         self.heightScale = heightScale
@@ -44,6 +46,7 @@ public struct IslandDefinition: Sendable, Equatable {
         self.flocks = flocks
         self.crabs = crabs
         self.hares = hares
+        self.shoals = shoals
     }
 
     /// A crescent bay that faces the sunset, a headland either side of it,
@@ -96,5 +99,13 @@ public struct IslandDefinition: Sendable, Equatable {
                                                         SIMD2(283, 267.5), SIMD2(286, 268.5), SIMD2(224.5, 205),
                                                         // Two inland, where the woods begin, and one in the south.
                                                         SIMD2(354, 249), SIMD2(354, 252), SIMD2(231, 352.5),
+                                                    ],
+                                                    shoals: [
+                                                        // One in the bay, close to the landing, and then all the way round: at the nearest place to the one before, more than sixty
+                                                        // metres on, that is just over a metre deep, even, and a few steps from the sand.
+                                                        SIMD2(198.5, 249.5), SIMD2(154.5, 201.5), SIMD2(198.5, 319.5), SIMD2(153.5, 372.5), SIMD2(130.5, 435.5),
+                                                        SIMD2(196.5, 448.5), SIMD2(252.5, 414.5), SIMD2(315.5, 394.5), SIMD2(378.5, 360.5), SIMD2(418.5, 303.5),
+                                                        SIMD2(98.5, 163.5), SIMD2(72.5, 103.5), SIMD2(138.5, 83.5), SIMD2(453.5, 239.5), SIMD2(220.5, 108.5),
+                                                        SIMD2(280.5, 75.5), SIMD2(370.5, 97.5), SIMD2(427.5, 76.5), SIMD2(481.5, 126.5),
                                                     ])
 }

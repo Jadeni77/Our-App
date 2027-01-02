@@ -42,6 +42,10 @@ struct IslandReport: Equatable, Sendable {
         /// They stand there with it. It would go off if they let go of it now, or not yet. And whether there is an animal in the middle of the picture.
         case aims(isReady: Bool, isOnQuarry: Bool)
     }
+    /// What there is to be done with their rod, as long as they have it in front of them. And how many times there was something of it to be felt since the island was there: the float
+    /// came down, one tried it, one had it, went off to one side, got away, and was out of the water.
+    var line = Line()
+    struct Line: Equatable, Sendable { var state = Hooking.State.none, casts = 0, nibbles = 0, bites = 0, dashes = 0, losses = 0, catches = 0 }
     /// What would keep them awake if they lay down now, where there is a shelter to do that in.
     var awake: SleepRules.Awake?
     /// Whether they are asleep: from when it gets dark before their eyes until they are up again. And what has woken them, if it was
@@ -130,6 +134,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         case make(Tool)
         /// A hole where they look, and all the ground round them as high as it is under their feet.
         case dig, level
+        /// Their float out to where they look, and up with it.
+        case fish, strike
         /// That tree (`Tree.name`), until it falls. And that is enough of it.
         case cutDown(Int)
         case stop
@@ -160,7 +166,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         var isWithALog: Bool {
             switch self {
             case .putDown, .burn, .buildShelter, .placeLog: return true
-            case .take, .plant, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .dig, .level, .cutDown, .stop, .lift, .takeLog, .buildRack, .putIn, .takeOut, .takeDown, .buildTrap, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .wake: return false
+            case .take, .plant, .takeBack, .takeSpear, .takeMeat, .takeWhole, .aim, .letGo, .lower, .feed, .roast, .build, .putOut, .make, .dig, .level, .cutDown, .stop, .lift, .takeLog, .buildRack, .putIn, .takeOut, .takeDown, .buildTrap, .takeFromTrap, .takeTrapDown, .sleep, .getUp, .wake, .fish, .strike: return false
             }
         }
     }
@@ -208,7 +214,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     let woodcutting: Woodcutting?
     /// Not `private`, for the same reason either.
     let fauna: Fauna
+    let splashes = Splashes()
     let spearing: Spearing
+    let hooking: Hooking
     let spadework: Spadework
     /// What cannot be walked through: the trunks and stones, which never
     /// change, and the fires, which do.
@@ -341,7 +349,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     private let inbox: OSAllocatedUnfairLock<Inbox>
     private let report: @MainActor (IslandReport) -> Void
-    private var reported = IslandReport()
+    /// Not `private`: a picture is over before whoever listens is told of it.
+    private(set) var reported = IslandReport()
     private var framesDrawn = 0
     private var governor = FrameGovernor(target: 1 / 30)
     /// Which way the title looks, and the first thing a player sees: out over
@@ -452,6 +461,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         shelves = Racks(props.map { RackKit($0, in: .module) }, on: terrain)
         cages = Traps(props.map { TrapKit($0, in: .module) }, on: terrain)
         spearing = Spearing(asleep?.whole(.spear), on: terrain, growing, props?.pack, cover: cover)
+        hooking = Hooking(props?.float(), isDressed ? FishKit(in: .module) : nil, luck: UInt64(bitPattern: Int64(SessionClock.number(of: dawn))) &* 1_000)
         spadework = Spadework(isDressed ? paint : nil, cover: cover)
         obstacles.built = Self.solid(fires, racks, traps)
         driver = SurvivalDriver(fires: fires, points: forage, seaLevel: terrain.definition.seaLevel, owned: Self.owned(kept), tools: Self.tools(kept))
@@ -491,6 +501,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             [hares.fur.sits, hares.fur.runs].forEach(atmosphere.dress)
             scene.rootNode.addChildNode(hares.root)
         }
+        if let fish = fauna.fins {
+            fish.bodies.map(\.paint).forEach(atmosphere.dress)
+            scene.rootNode.addChildNode(fish.root)
+        }
+        hooking.outdoors.forEach(atmosphere.dress)
+        scene.rootNode.addChildNode(hooking.root)
+        splashes.sprays.map(\.paint).forEach(atmosphere.lightPool)
+        scene.rootNode.addChildNode(splashes)
         kit?.outdoors.forEach(atmosphere.dress)
         forageNodes.outdoors.forEach(atmosphere.dress)
         (heap.outdoors + beside.outdoors + shelves.outdoors + cages.outdoors).forEach(atmosphere.dress)
@@ -970,7 +988,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Whether they could aim it now. That takes hands, and nothing in them that they need both for.
     private var canAim: Bool {
-        atHand.contains(.spear) && player.person?.hands != nil && !player.isHauling && !player.isFelling && !player.isDigging && night == nil && player.errands.allSatisfy { $0.bed == nil }
+        atHand.contains(.spear) && player.person?.hands != nil && !player.isHauling && !player.isFelling && !player.isDigging && !player.isToFish && night == nil && player.errands.allSatisfy { $0.bed == nil }
     }
 
     /// Where it is to be looked for.
@@ -984,7 +1002,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
 
     /// Out of their hand, and from then on it is where it flies and nowhere else.
     private func throwIt() {
-        guard player.heard.hasThrown, driver.throwSpear() else { return }
+        // A float leaves their hands as well.
+        guard player.heard.hasThrown, player.person?.hands?.fisher == nil, driver.throwSpear() else { return }
         spearing.fly(from: player)
         fauna.seeThrow(from: SIMD2(player.worldX, player.worldZ))
     }
@@ -1004,7 +1023,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
                 case .hare(let id):
                     fauna.strike(hare: id)
                     hits += 1
-                case .ground, .wood, .stone, .sea: break
+                case .sea: splash(at: SIMD2(into.at.x, into.at.z), hard: 0.7)
+                case .ground, .wood, .stone: break
                 }
             case .comesOff: driver.spearComesOff()
             case .drops: break
@@ -1022,6 +1042,58 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         }
         return canAim ? .atHand : .none
     }
+
+    // MARK: - Their rod
+
+    /// Whether they have it, both hands for it and nothing else to do with them, and stand still.
+    private var isFreeToFish: Bool {
+        atHand.contains(.rod) && player.person?.hands != nil && isStanding && !player.isHauling && night == nil && player.errands.allSatisfy(\.isFishing) && !hooking.isAside
+    }
+    /// Where their float would come down if they swung it out now: where the middle of the picture is on the sea, or as near to that as it gets. `nil` if they cannot fish there.
+    private var water: SIMD2<Double>? {
+        guard isFreeToFish else { return nil }
+        let here = SIMD2(player.worldX, player.worldZ), ahead = SIMD2(sin(look.heading), cos(look.heading)), shot = camera.shot, way = shot.aim - shot.eye
+        let down = atan2(-way.y, simd_length(SIMD2(way.x, way.z))) + hooking.over
+        // Whoever looks at the sky looks out to sea, and whoever looks at their feet as well. From what the view turns round, or the next one would not go to where the last one went:
+        // see `FollowCamera.way`.
+        let far = down > 0 ? min((shot.aim.y - terrain.definition.seaLevel) / tan(down), 1_000) : 1_000, seen = SIMD2(shot.aim.x, shot.aim.z) + ahead * far
+        return fauna.angle { _, shore in AnglingRules.spot(from: here, toward: simd_dot(seen - here, ahead) > 0.5 ? seen : here + ahead, on: shore) }
+    }
+    private var hasRoomForAFish: Bool { PackRules.hasRoom(for: .fish, beside: carried) }
+
+    /// What there is for them to do with it, once it is in front of them.
+    private var haul: Offer {
+        switch hooking.state {
+        case .waits: return Offer(tap: .strike)
+        case .fights: return Offer(hold: .haul)
+        case .isIdle: return Offer(tap: water != nil && hasRoomForAFish ? .fish : nil)
+        case .none, .isBusy: return .nothing
+        }
+    }
+
+    /// The player asked for that.
+    private func fish(_ inbox: Inbox) {
+        guard offer.tap == .fish, let water else { return }
+        hooking.begin(toward: water, player, looking: (inbox.heading + vantage.turned, inbox.pitch))
+    }
+
+    /// Their rod's share of a frame, once the fish are where they are in it.
+    private func angle(_ dt: Double, _ inbox: Inbox, _ now: Date) {
+        for news in hooking.step(dt, player, fauna, isPulling: inbox.held == .haul, isStill: inbox.isStill, eye: camera.simdWorldPosition, sea: sea) {
+            switch news {
+            case .isIn: line.casts += 1
+            case .nibbles: line.nibbles += 1
+            case .goesUnder: line.bites += 1
+            case .dashes: line.dashes += 1
+            case .isLate, .isOff: line.losses += 1
+            case .isOut: line.catches += 1
+            case .isTheirs: driver.take(one: .fish) { fish in written("a fish") { try $0.gather(fish, worldID: $1, now: now) } }
+            }
+        }
+        line.state = hooking.state
+        for each in hooking.splashes { splash(at: each.at, hard: each.hard) }
+    }
+    private var line = IslandReport.Line()
 
     // MARK: - Digging
 
@@ -1049,7 +1121,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// Whether they have the spade and their hands for it, and stand still. As long as they have it in their hands from the last time, one more stroke can
     /// be on its way in, also when they have been told to stop. The ground is another one after that. Once it is on their back all of the earth is down, too.
     private var isFreeToDig: Bool {
-        atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isToThrow && night == nil
+        atHand.contains(.spade) && player.person?.hands != nil && isStanding && !player.isHauling && !player.isFelling && !player.isToThrow && !player.isToFish && night == nil
             && player.errands.allSatisfy { $0.digs == nil && $0.bed == nil }
     }
 
@@ -1750,10 +1822,12 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         guard !player.isHauling else {
             return player.shouldered == nil ? .nothing : PlacementRules.offer(withLogAtX: player.worldX, z: player.worldZ, hearths: hearths, shelters: shelters, hasRoom: room != nil, hasRoomForAShelter: site != nil)
         }
+        // And with their rod in front of them only what that is good for.
+        guard !player.isToFish else { return haul }
         let point = driver.offer.flatMap { point in point.makesWay && seen.contains { point.isUnder(fireAtX: $0.fire.x, z: $0.fire.z) } ? nil : point }
         var offer = PlacementRules.offer(point, bed: bed.map(CropRules.spot), young: driver.young, dropped: dropped.map { SIMD2($0.x, $0.z) }, prey: prey, whole: whole, tree: tree, log: log, playerX: player.worldX, playerZ: player.worldZ,
                                          playerHeight: terrain.height(atX: player.worldX, z: player.worldZ), spot: buildSpot,
-                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: stall != nil, traps: traps, hasRoomForATrap: den != nil, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling || player.isDigging,
+                                         seaLevel: terrain.definition.seaLevel, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: stall != nil, traps: traps, hasRoomForATrap: den != nil, hasWater: water != nil && hasRoomForAFish, carried: carried, tools: tools, thrown: driver.belongings.thrown, isStanding: isStanding, isCutting: player.isFelling || player.isDigging,
                                          isHungry: RoastRules.isHungry(needs))
         if kept == nil { offer.hold = nil }
         return offer
@@ -1910,11 +1984,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if let night, night.isAsleep { return camera.show(night.view.shot(creep: inbox.isStill ? 0 : night.creep, over: terrain)) }
         let rate = isCut ? .infinity : dt * (inbox.isLooking ? 45 : 8)
         vantage.step(dt)
-        (camera.near, camera.aims) = (vantage.near, spearing.closeness)
+        (camera.near, camera.views) = (vantage.near, hooking.views + [(FollowCamera.mark, spearing.closeness)])
         jolt.step(dt)
         // Going to the title or away from it, the player's view is waiting
         // where the session will begin.
-        let wanted = cinema.isPlaying ? (inbox.heading + vantage.turned, inbox.pitch) : (outlook, FollowCamera.restingPitch)
+        let wanted = cinema.isPlaying ? hooking.look(inbox.heading + vantage.turned, inbox.pitch, past: player, sea: terrain.definition.seaLevel) : (outlook, FollowCamera.restingPitch)
         look.heading += (wanted.0 - look.heading) * (1 - exp(-rate))
         look.pitch += (wanted.1 - look.pitch) * (1 - exp(-rate))
         camera.follow(player, heading: look.heading, pitch: look.pitch, dt: isCut ? nil : dt, over: terrain, around: obstacles)
@@ -1938,6 +2012,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             fauna.birds?.rehearse(at: place)
             fauna.shells?.rehearse(at: place)
             fauna.furs?.rehearse(at: place)
+            fauna.fins?.rehearse(at: place)
+            splashes.rehearse(at: place)
+            hooking.rehearse(at: place)
             spearing.thrown.rehearse(at: place)
             spadework.spadefuls.forEach { $0.rehearse(at: place) }
             pulled?.rehearse(at: place, on: terrain)
@@ -1981,6 +2058,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             if let away = stage["gulls"] { visit(fauna.gulls.all.filter(\.isStanding).map(\.place), away, stage) }
             if let away = stage["crabs"] { visit(fauna.crabs.all.filter { $0.sunk == 0 }.map(\.place), away, stage) }
             if let away = stage["hares"] { visit(fauna.hares.all.filter { !$0.isGone }.map(\.place), away, stage) }
+            if let away = stage["shoal"] { visit(fauna.shoals.homes, away, stage) }
             if let many = stage["deer"] { herd(Int(many), stage) }
             if stage["aim"] != nil { driver.own(.spear) }
             if stage["make"] == 1 { driver.gain(Stock(wood: PackRules.most, stone: PackRules.most)) }
@@ -1993,8 +2071,9 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         if stage["log"] == 1, player.errands.isEmpty, case .lift(let log)? = offer.tap { ask(.lift(log)) }
         if stage["sleep"] == 1, player.errands.isEmpty, case .sleep(let shelter)? = offer.tap { ask(.sleep(shelter)) }
         if stage["make"] == 1, player.errands.isEmpty, case .make(let tool)? = offer.tap { ask(.make(tool)) }
-        if stage["roast"] == 1, player.errands.isEmpty {
-            if carried.meat == 0 { driver.gain(.one(.meat)) }
+        if let what = stage["roast"], player.errands.isEmpty {
+            let food: Supply = what == 2 ? .fish : .meat
+            if carried[food] == 0 { driver.gain(.one(food)) }
             driver.starve()
             if case .roast(let fire, let food)? = offer.tap { ask(.roast(fire, food)) }
         }
@@ -2164,14 +2243,14 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         // With the picture standing still for whoever wants that, the stars go by, and the clouds do not race.
         weather += inbox.isStill ? dt : max(dt * cinema.haste, spent)
         light(hour, seen, seconds: time - began, dt: dt, spent: spent)
-        live(hour, dt)
+        live(hour, inbox, dt)
         // After the animals, so that one comes down in the very picture in which there is something in it.
         cages.show(traps, with: player.errands, grips: player.person?.hands?.grips ?? [], dt)
         sound(hour, seen)
         let offer = isPlaying ? offer : .nothing, isHolding = inbox.held != nil && inbox.held == offer.hold
         marks.show(offer, at: buildSpot, fires: fires, tree: tree?.thing, log: log.map { (at: $0.nearest(to: SIMD2(player.worldX, player.worldZ)), thick: $0.thick) }, dropped: isPlaying ? dropped.map { SIMD2($0.x, $0.z) } : nil,
                    prey: prey, whole: whole?.spot, bed: offer.tap == .plant ? bed.map(CropRules.spot) : nil, spear: lostSpear, isHolding: isHolding,
-                   rack: (offer.hold == .buildRack ? stall : rack?.place).map { SIMD2($0.x, $0.z) }, trap: (offer.tap == .buildTrap ? den : trap?.place).map { SIMD2($0.x, $0.z) }, level: isPlaying && inbox.held == .level ? SIMD2(player.worldX, player.worldZ) : nil,
+                   rack: (offer.hold == .buildRack ? stall : rack?.place).map { SIMD2($0.x, $0.z) }, trap: (offer.tap == .buildTrap ? den : trap?.place).map { SIMD2($0.x, $0.z) }, water: offer.tap == .fish ? water : nil, level: isPlaying && inbox.held == .level ? SIMD2(player.worldX, player.worldZ) : nil,
                    eye: camera.simdWorldPosition, seconds: time, dt: dt, ground: terrain.surface)
         if let woodcutting {
             let outlines = isPlaying ? woodcutting.outlines(offer, for: player, isHolding: isHolding, at: site) : []
@@ -2189,9 +2268,10 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         seeToTheSpade(dt)
         tell(IslandReport(needs: IslandReport.rounded(needs),
                           offer: offer,
-                          carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor ?? (hasNoRoomForMeat ? .meat : nil) : nil, isFireLow: isPlaying && isFireLow,
+                          carried: carried, tools: tools, noRoomFor: isPlaying && isStanding && !player.isHauling && night == nil ? driver.noRoomFor ?? (hasNoRoomForMeat ? .meat : !hasRoomForAFish && water != nil ? .fish : nil) : nil, isFireLow: isPlaying && isFireLow,
                           hasDropped: dropped != nil, strokes: strokes, digs: digs, falls: falls, thuds: thuds,
                           spade: isPlaying ? spade.offer : .nothing, notLevelled: isPlaying ? spade.notLevelled : nil, shelf: isPlaying ? shelf : [:], gift: gift, aim: isPlaying ? aim : .none, hits: hits,
+                          line: line,
                           awake: awake(offer, hour), isAsleep: night?.isAsleep ?? false, wokenBy: night?.wokenBy, isDim: dark > 0,
                           isHomeAShelter: { if case .shelter = home { true } else { false } }(),
                           hour: (hour * 400).rounded(.down) / 400,
@@ -2217,9 +2297,18 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
     /// How little of it all there is to be seen, 0 to 1.
     private var dark: Double { max(night?.dark ?? 0, blink?.dark ?? 0) }
 
+    /// Something comes down in the sea there, or out of it.
+    private func splash(at place: SIMD2<Double>, hard: Double) { splashes.rise(from: place, hard: hard, sea: sea(at: place).high) }
+
+    /// How high the sea stands there in this picture, and how deep it is.
+    func sea(at place: SIMD2<Double>) -> (high: Double, deep: Double) {
+        let level = terrain.definition.seaLevel, ground = terrain.height(atX: place.x, z: place.y), high = level + Swell.height(at: place, over: level - ground, clock: Double(atmosphere.clock))
+        return (high, max(high - ground, 0))
+    }
+
     /// The animals' share of a frame. Nobody sees any of them asleep, and that night goes by in a few seconds: they are somewhere else when it is
     /// over.
-    private func live(_ hour: Double, _ dt: Double) {
+    private func live(_ hour: Double, _ inbox: Inbox, _ dt: Double) {
         guard framesDrawn >= Self.framesUnseen else { return }
         let isAsleep = night?.isAsleep ?? false, isThere = cinema.isPlaying && !driver.state.isDead
         let now = lastSeen ?? wallClock()
@@ -2241,7 +2330,11 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             }
         }
         let struck = hunt(dt)
-        fauna.show(seconds: dt, eye: camera.simdWorldPosition, held: player.held, isSeen: !isAsleep)
+        angle(dt, inbox, now)
+        if !isAsleep { for each in fauna.splashes { splash(at: each.at, hard: each.hard) } }
+        splashes.step(dt)
+        atmosphere.spread(splashes.ripples)
+        fauna.show(seconds: dt, eye: camera.simdWorldPosition, held: player.held, isSeen: !isAsleep, sea: sea)
         struck.flatMap { fauna.nodes?.body(of: $0) }.map(spearing.stay)
         spearing.thrown.follow()
         // One that was on the run when it was hit goes on for a bit, and the spear with it.
@@ -2274,7 +2367,7 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
         let place = SIMD2(player.worldX, player.worldZ), body = player.heard, heading = night.flatMap { $0.isAsleep ? $0.view.heading : nil } ?? look.heading
         for _ in 0..<body.feet { heard.by.play(.step(heard.from.underfoot(at: place), hurry: body.hurry)) }
         for noise in Set(player.noises) { heard.by.play(noise) }
-        for noise in fauna.noises + spearing.noises + cages.noises { heard.by.play(noise.what, from: heard.from.source(noise.at, at: place, looking: heading)) }
+        for noise in fauna.noises + spearing.noises + cages.noises + hooking.noises { heard.by.play(noise.what, from: heard.from.source(noise.at, at: place, looking: heading)) }
         heard.by.hear(heard.from.ear(at: place, looking: heading, hour: hour, hearths: seen,
                                      swimming: cinema.isPlaying ? NeedSignalRules.sight(needs).swimming : 0))
     }
@@ -2329,6 +2422,8 @@ final class IslandEngine: NSObject, SCNSceneRendererDelegate, @unchecked Sendabl
             case .make(let tool): make(tool, now: now)
             case .dig: dig(hole)
             case .level: dig(try? level.get())
+            case .fish: fish(inbox)
+            case .strike: hooking.strike(player, fauna)
             case .cutDown(let tree): cutDown(tree)
             case .stop: player.stop()
             case .lift(let log): lift(log)

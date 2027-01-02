@@ -150,10 +150,10 @@ extension SharedRecord {
     /// **To be raised with everything that is new in a record,** and with every new kind of one. A phone with the version before leaves all of those alone, instead of
     /// sending them back without what it has never heard of, and reads them when it has the new version: see `Exchange`. What is new has to be optional: whatever was
     /// written before that is without it.
-    static let format = 3
+    static let format = 4
 
     /// **Which version somebody needs to read it,** and not which one has written it: with that, a phone that has not had the next version of the game yet would not hear of
-    /// anything any more. What there was from the beginning is 1. A rack is 2, and what is in it, and a trap is 3.
+    /// anything any more. What there was from the beginning is 1. A rack is 2, and what is in it, a trap is 3, and fish in a rack are 4.
     var format: Int {
         switch content {
         case .placement(let it):
@@ -162,7 +162,7 @@ extension SharedRecord {
             case .trap, .sprung: return 3
             case .campfire, .felled, .log, .shelter, .built, .bed, .unknown: return 1
             }
-        case .tally: return 2
+        case .tally(let it): return it.kind == Supply.fish.rawValue ? 4 : 2
         case .ground, .crop, .member: return 1
         }
     }

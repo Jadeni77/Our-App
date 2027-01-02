@@ -175,6 +175,14 @@ struct SoundMixTests {
         #expect(walking > 0.05)
     }
 
+    /// **Nobody has to keep their eyes on the float:** that one has taken it is heard over that one has tried it, and both over somebody who walks there. And whoever is back in the sea
+    /// makes more of it than whoever leaves it.
+    @Test func aBiteIsHeardOverANibble() {
+        let level = SoundMix.level(of:) as (Noise) -> Double, nibble = level(.nibble), walks = level(.step(.sand, hurry: 0))
+        #expect(level(.gulp) > nibble * 1.5 && level(.thrash) > nibble * 1.5 && level(.plop) > nibble && nibble > walks)
+        #expect(level(.leap(isDown: true)) > level(.leap(isDown: false)) * 2)
+    }
+
     /// **A tree that comes down is the loudest thing there is on the island**, and gets louder until its trunk is on the ground.
     /// As every recording is cut to one loudness, this is what decides it. Nobody but themselves hears their heart.
     @Test func nothingIsLouderThanATreeThatComesDown() {

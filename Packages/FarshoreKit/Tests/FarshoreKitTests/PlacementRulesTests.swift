@@ -121,10 +121,10 @@ struct PlacementRulesTests {
 
     /// What the button says to somebody standing at the origin with open ground ahead of
     /// them, unless told otherwise. They have an axe and a spear, and are not looking for either.
-    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, traps: [Trap] = [], hasRoomForATrap: Bool = false, carried: Stock = Stock(wood: 8, stone: 8),
+    private func offer(_ point: ForagePoint? = nil, bed: SIMD2<Double>? = nil, young: ForagePoint? = nil, dropped: SIMD2<Double>? = nil, prey: Prey? = nil, whole: (what: Catch, spot: SIMD2<Double>)? = nil, tree: Tree? = nil, log: LyingLog? = nil, hearths: [Hearth] = [], shelters: [Shelter] = [], racks: [Rack] = [], hasRoomForARack: Bool = false, traps: [Trap] = [], hasRoomForATrap: Bool = false, hasWater: Bool = false, carried: Stock = Stock(wood: 8, stone: 8),
                        tools: Set<Tool> = Set(Tool.allCases), thrown: Belongings.Thrown? = nil, height: Double = 10, standing: Double = 10, isStanding: Bool = true, isCutting: Bool = false, isHungry: Bool = false) -> Offer {
         PlacementRules.offer(point, bed: bed, young: young, dropped: dropped, prey: prey, whole: whole, tree: tree, log: log, playerX: 0, playerZ: 0, playerHeight: standing, spot: BuildSpot(x: 0, z: BuildSpot.ahead, height: height),
-                             seaLevel: 0, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: hasRoomForARack, traps: traps, hasRoomForATrap: hasRoomForATrap, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
+                             seaLevel: 0, hearths: hearths, shelters: shelters, racks: racks, hasRoomForARack: hasRoomForARack, traps: traps, hasRoomForATrap: hasRoomForATrap, hasWater: hasWater, carried: carried, tools: tools, thrown: thrown, isStanding: isStanding, isCutting: isCutting, isHungry: isHungry)
     }
     private func tree(_ x: Double, _ z: Double) -> Tree { Tree(name: 7, thing: IslandThing(kind: .tall, x: x, z: z, turn: 0, scale: 2, variant: 0)) }
     private func hearth(_ x: Double, _ z: Double, id: UUID = UUID(), left: Double = FireRules.full) -> Hearth { Hearth(fire(x, z, id: id), left: left) }
@@ -253,6 +253,28 @@ struct PlacementRulesTests {
         #expect(offer(racks: [Rack(id: UUID(), place: Rack.Place(x: 2, z: 2.2, yaw: 0), holds: .none)], carried: .none).hold != .buildFire)
         let spot = BuildSpot(x: 0, z: 0, height: 10)
         #expect(!PlacementRules.canBuild(at: spot, seaLevel: 0, fires: [], racks: [self.rack(1.5)]) && PlacementRules.canBuild(at: spot, seaLevel: 0, fires: [], racks: [self.rack(4)]))
+    }
+
+    // MARK: - Fishing
+
+    /// What is pulled up and what is pulled in is one button, and nothing else with a rod is the same one.
+    @Test func theRodHasOneButtonForAFishOnTheHook() {
+        #expect(ContextualAction.haul.button == ContextualAction.strike.button)
+        #expect(ContextualAction.fish.button != ContextualAction.strike.button && ContextualAction.make(.rod).button != ContextualAction.fish.button)
+    }
+
+    /// **Where there is water ahead of them for it a tap swings their rod out,** also if they stand in it, and holding the button builds a fire as ever. What they have come up to comes before that.
+    @Test func whereThereIsWaterTheyFish() {
+        let here = berries(1)
+        #expect(offer(hasWater: true) == Offer(tap: .fish, hold: .buildFire))
+        #expect(offer(hasWater: true, height: -1, standing: -0.4) == Offer(tap: .fish), "up to their knees in it")
+        #expect(offer(hasRoomForATrap: true, hasWater: true, carried: TrapRules.price).tap == .fish && offer(hasWater: true, tools: [.rod]).tap == .fish, "anything else can be made elsewhere")
+        #expect(offer(hasWater: true, isStanding: false).tap != .fish, "they only walk past")
+        #expect(offer(here, hasWater: true).tap == .take(here) && offer(tree: tree(1.5, 0), hasWater: true).tap == .cutDown(7))
+        // Only the last of it goes on for as long as the finger is there.
+        let all = [ContextualAction.fish, .strike, .haul]
+        #expect(all.map(\.isHeld) == [false, false, true] && all.map(\.goesOn) == [false, false, true] && !ContextualAction.buildFire.goesOn)
+        #expect(!all.contains { $0.price != .none || $0.waits })
     }
 
     // MARK: - A trap

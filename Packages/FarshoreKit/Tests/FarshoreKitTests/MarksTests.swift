@@ -118,6 +118,13 @@ struct MarksTests {
         #expect(marks.ring.opacity > 0.9 && far.allSatisfy { $0 > Trap.half * 2.0.squareRoot() + 0.1 && $0 < 1.1 })
     }
 
+    /// **Where their float would come down there is the light,** low over the water.
+    @Test func whereAFloatWouldComeDownIsShown() {
+        let spot = SIMD2(20.0, 21)
+        for n in 0..<90 { marks.show(Offer(tap: .fish), at: nowhere, fires: [fire], isHolding: false, water: spot, eye: .zero, seconds: Double(n) / 30, dt: 1.0 / 30) { x, _ in x / 10 } }
+        #expect(isOver(marks.glint, spot.x, spot.y) && marks.glint.opacity > 0.3 && marks.glint.simdPosition.y > 2 && marks.glint.simdPosition.y < 2.3 && marks.ring.opacity < 0.01)
+    }
+
     /// Ashes are easily lost in the grass, so it is over them for whoever comes with a log as well.
     @Test func aLogIsShownTheAshesThatItWouldLight() {
         show(Offer(tap: .burn(fire.id, isOut: true)))

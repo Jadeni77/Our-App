@@ -132,7 +132,7 @@ struct ReadableWordsTests {
         for size in [DynamicTypeSize.large, Theme.largestText] {
             let cards = Lesson.allCases.filter { ![.walk, .look, .run].contains($0) }, seen = cards.map { Self.isCutOff(LessonCard(lesson: $0) {}, in: language, size: size) }
             let cut = zip(cards, seen).filter { $1 != false }.map { "\($0): \($1.map(String.init) ?? "nothing there")" }
-            #expect(cards.count == 12 && cut.isEmpty, "at \(size): \(cut)")
+            #expect(cards.count == 14 && cut.isEmpty, "at \(size): \(cut)")
         }
     }
 

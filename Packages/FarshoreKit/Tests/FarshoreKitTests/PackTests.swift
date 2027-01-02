@@ -50,7 +50,7 @@ struct PackKitTests {
         }
     }
 
-    /// Each stone makes the sack hang rounder, and so does each piece of meat and each root. **With all of them in it it is no wider than their back.**
+    /// Each stone makes the sack hang rounder, and so does each piece of meat, each fish and each root. **With all of them in it it is no wider than their back.**
     @Test func oneMoreStoneIsMoreInTheSack() throws {
         let kit = PackKit(try props(), in: .module)
         var before: Float = 0
@@ -66,9 +66,9 @@ struct PackKitTests {
 
     /// What goes where, and how much of it that can be.
     @Test func sticksGoIntoTheBundleAndTheRestIntoTheSack() {
-        let all = Stock(wood: 3, stone: 2, meat: 4, root: 5)
-        #expect(PackKit.Load.bundle.count(in: all) == 3 && PackKit.Load.sack.count(in: all) == 11)
-        #expect(PackKit.Load.bundle.most == PackRules.most && PackKit.Load.sack.most == 3 * PackRules.most)
+        let all = Stock(wood: 3, stone: 2, meat: 4, fish: 6, root: 5)
+        #expect(PackKit.Load.bundle.count(in: all) == 3 && PackKit.Load.sack.count(in: all) == 17)
+        #expect(PackKit.Load.bundle.most == PackRules.most && PackKit.Load.sack.most == 4 * PackRules.most)
     }
 
     /// **Nothing is made while somebody is looking.** What the first of them was made of is what
@@ -84,7 +84,7 @@ struct PackKitTests {
     }
 
     /// It is made to lie on a back, or on the ground.
-    @Test(arguments: PackKit.Load.allCases, [1, 4, 8, 16, 24]) func itLiesAgainstWhatIsBehindIt(_ load: PackKit.Load, _ count: Int) throws {
+    @Test(arguments: PackKit.Load.allCases, [1, 4, 8, 16, 24, 32]) func itLiesAgainstWhatIsBehindIt(_ load: PackKit.Load, _ count: Int) throws {
         let points = try places(PackKit(try props(), in: .module).geometry(load, count)), back = points.map(\.z).max()!
         #expect(back < 0.025 && back > -0.02, "\(back)")
         #expect(points.map(\.z).min()! < -0.03)
@@ -256,9 +256,11 @@ struct HarnessTests {
         #expect(seen() == [true, true, true, false])
         harness.show(Stock(stone: 2), tools: [.axe])
         #expect(seen() == [true, true, true, true])
-        // It holds a spade as well, which needs no loop.
-        harness.show(.none, tools: [.spade])
-        #expect(seen() == [false, false, true, false])
+        // It holds everything else as well, which needs no loop.
+        for tool in [Tool.spear, .spade, .rod] {
+            harness.show(.none, tools: [tool])
+            #expect(seen() == [false, false, true, false])
+        }
         harness.show(Stock(stone: 2), tools: [])
         #expect(seen() == [false, false, true, true])
         harness.show(.none, tools: [])
@@ -341,7 +343,7 @@ struct HarnessTests {
     }
 
     /// It is seen on whoever has one, and does not jump when they put a stick to the others: it is over there a moment later.
-    @Test(arguments: [Tool.spear, .spade]) func oneMoreStickLiftsIt(_ tool: Tool) throws {
+    @Test(arguments: [Tool.spear, .spade, .rod]) func oneMoreStickLiftsIt(_ tool: Tool) throws {
         let (person, harness) = try someone(.man), node = harness.node(of: tool)
         person.harness = harness
         #expect(node.isHidden)
@@ -363,6 +365,67 @@ struct HarnessTests {
         #expect(steps.suffix(20).allSatisfy { $0 == 0 })
         harness.show(.none, tools: [])
         #expect(node.isHidden)
+    }
+
+    // MARK: - The rod
+
+    /// **The rod lies over everything else that they have on their back**, and is in none of it, nor is its float. By itself it lies on their back. A hand gets round it over their
+    /// shoulder, as with the spear, and its lower end is well above the ground.
+    @Test(arguments: Person.Who.allCases, [0, 1, 4, PackRules.most]) func theRodIsOnWhatIsThere(_ who: Person.Who, _ many: Int) throws {
+        let own: [(stone: Int, tools: Set<Tool>)] = [(0, [Tool.rod]), (PackRules.most, [Tool.axe, Tool.rod]), (PackRules.most, Set(Tool.allCases))]
+        for (stone, tools) in own {
+            let (person, harness) = try someone(who)
+            harness.show(Stock(wood: many, stone: stone, meat: stone), tools: tools)
+            let lies = harness.rod.simdWorldTransform, foot = simd_make_float3(lies.columns.3), along = simd_make_float3(lies.columns.1)
+            let shoulder = person.bones[try #require(person.figure.bone("R UpperArm"))].simdWorldPosition, grip = foot + along * Harness.taken
+            #expect(grip.y > shoulder.y + 0.12 && grip.y < shoulder.y + 0.26 && grip.x > shoulder.x && grip.x < 0, "\(grip), and their shoulder is at \(shoulder)")
+            #expect(foot.y > Float(person.tall) * 0.3 && along.y > 0.9, "from \(foot) that way: \(along)")
+            // What is under it, and what is beside it.
+            let on = try posed(try body(person)) + posed(try #require(harness.straps[.sack]))
+            func all(of load: PackKit.Load) throws -> [SIMD3<Float>] { try harness.loads[load].flatMap { $0.isHidden ? nil : try some($0, every: 1) } ?? [] }
+            let sticks = try all(of: .bundle), sack = try all(of: .sack), others = try [harness.axe, harness.loop, harness.spear, harness.spade].filter { !$0.isHidden }.flatMap { try some($0, every: 1) }
+            let gaps = [on, sticks, others, sack].map { all in all.map { gap($0, foot, foot + along * Rod.long) }.min().map { $0 - Rod.thick / 2 } ?? .infinity }
+            #expect(gaps[..<3].min()! > -0.001 && gaps[..<3].min()! < 0.02 && gaps[3] > -0.02, "\(tools.count) tools: \(gaps) m off them, the sticks, what else is there and the sack")
+            let float = Rod.parts[1].points.enumerated().filter { $0.offset % 5 == 0 }.map { simd_make_float3(lies * SIMD4($0.element, 1)) }
+            let off = (on + sticks + others).map { spot in float.map { simd_distance_squared($0, spot) }.min()! }.min()!.squareRoot()
+            #expect(off > 0.004, "\(tools.count) tools: the float is \(off) m off what is there")
+        }
+    }
+
+    /// **It is in nobody's way**, neither in that of their arms and legs nor in that of their head, wherever they look.
+    @Test(arguments: Person.Who.allCases, [0.0, 1.4, LocomotionRules.walkSpeed]) func theRodIsInNobodysWay(_ who: Person.Who, at speed: Double) throws {
+        let own: [(wood: Int, tools: Set<Tool>)] = [(0, [Tool.rod]), (0, Set(Tool.allCases)), (PackRules.most, [Tool.rod])]
+        for (wood, tools) in own {
+            let (person, harness) = try someone(who)
+            harness.show(Stock(wood: wood), tools: tools)
+            let least = try room(for: person, at: speed) { lies in stride(from: Float(0), through: Rod.long, by: 0.05).map { simd_make_float3(lies * SIMD4(0, $0, 0, 1)) } } of: { harness.rod }
+            #expect(least.arm - Rod.thick / 2 > 0.05, "\(least.arm) m from the middle of an arm, with \(wood) sticks and \(tools.count) tools")
+            #expect(least.leg - Rod.thick / 2 > 0.065, "\(least.leg) m from the middle of a leg, with \(wood) sticks and \(tools.count) tools")
+            #expect(least.head - Rod.thick / 2 > 0.01, "\(least.head) m from their head, with \(wood) sticks and \(tools.count) tools")
+        }
+    }
+
+    /// Whoever has made a spear or a spade has it under the rod, and that makes room for it: it does not jump either.
+    @Test(arguments: [Tool.spear, .spade]) func theRodMakesRoomForTheOthers(_ tool: Tool) throws {
+        let (person, harness) = try someone(.woman)
+        person.harness = harness
+        harness.show(.none, tools: [.rod])
+        var was = harness.rod.simdTransform, steps: [Float] = []
+        func moved() -> Float {
+            let now = harness.rod.simdTransform
+            defer { was = now }
+            return [Float(0), Harness.taken, Rod.long].map { simd_distance(now * SIMD4(0, $0, 0, 1), was * SIMD4(0, $0, 0, 1)) }.max()!
+        }
+        harness.show(.none, tools: [.rod, tool])
+        for _ in 0..<60 {
+            person.live(travelled: 0, seconds: 1.0 / 30, gaze: 0) { _ in 0 }
+            steps.append(moved())
+        }
+        #expect(steps.max()! < 0.03 && steps.reduce(0, +) > 0.03 && steps.suffix(20).allSatisfy { $0 == 0 }, "\(steps.max()!) m in one picture, \(steps.reduce(0, +)) m in all")
+        // And back again, as if it had never been there.
+        let (_, other) = try someone(.woman)
+        other.show(.none, tools: [.rod, tool])
+        #expect(simd_distance(other.rod.simdTransform.columns.3, was.columns.3) < 0.001)
     }
 
     // MARK: - The spade
@@ -440,7 +503,7 @@ struct HarnessTests {
         }
     }
 
-    /// A piece of meat or a root instead of a stone is as much in the sack, and one more of any of them is more.
+    /// A piece of meat, a fish or a root instead of a stone is as much in the sack, and one more of any of them is more.
     @Test func whatIsInTheSackIsSeenOnIt() throws {
         let (_, harness) = try someone(.woman)
         func shape(_ stock: Stock) -> SCNGeometry? {
@@ -448,7 +511,7 @@ struct HarnessTests {
             return harness.loads[.sack]?.geometry
         }
         let two = shape(Stock(stone: 2)), three = shape(Stock(stone: 2, meat: 1))
-        #expect(two !== three && three === shape(Stock(meat: 3)) && two === shape(Stock(stone: 1, meat: 1)) && three === shape(Stock(stone: 1, meat: 1, root: 1)))
+        #expect(two !== three && three === shape(Stock(meat: 3)) && three === shape(Stock(stone: 1, fish: 2)) && two === shape(Stock(stone: 1, meat: 1)) && three === shape(Stock(stone: 1, meat: 1, root: 1)))
     }
 
     /// Two phones can use the last of it before they hear of each other, and old stores can hold

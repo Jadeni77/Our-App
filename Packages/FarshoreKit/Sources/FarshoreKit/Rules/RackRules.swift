@@ -71,7 +71,7 @@ public enum RackRules {
     /// All the sticks that one of them can carry, and a stone for each of its feet.
     public static let price = Stock(wood: 8, stone: 4)
     /// So many of each can be seen in it.
-    public static let room = Stock(wood: 24, stone: 24, meat: 16, root: 16)
+    public static let room = Stock(wood: 24, stone: 24, meat: 16, fish: 16, root: 16)
 
     /// What of all that they carry goes in beside what is there.
     static func goesIn(_ carried: Stock, beside held: Stock) -> Stock { Supply.allCases.reduce(into: .none) { $0[$1] = max(min(carried[$1], room[$1] - held[$1]), 0) } }
