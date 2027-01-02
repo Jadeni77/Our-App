@@ -305,7 +305,7 @@ struct IslandSuppliesTests: DrivesAnIsland {
         // The first pictures have all of it there can be in them, so that none of it is new later.
         engine.renderer(renderer, updateAtTime: 1)
         let harness = try #require(engine.player.person?.harness)
-        #expect(harness.shown == Stock(wood: PackRules.most, stone: PackRules.most, meat: PackRules.most, root: PackRules.most))
+        #expect(harness.shown == Stock(wood: PackRules.most, stone: PackRules.most, meat: PackRules.most, fish: PackRules.most, root: PackRules.most))
         #expect(!harness.spit.isHidden && !harness.meat.isHidden, "what they roast is new the first time")
         for frame in 1...IslandEngine.framesUnseen + 1 { engine.renderer(renderer, updateAtTime: 1 + Double(frame) / 30) }
         #expect(harness.shown == had && engine.heap.lying == nil && harness.spit.isHidden && harness.meat.isHidden)

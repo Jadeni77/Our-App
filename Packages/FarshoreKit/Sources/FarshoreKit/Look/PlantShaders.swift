@@ -288,6 +288,28 @@ extension Shaders {
     _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
     """
 
+    /// A float: light wood at the one end of `fsLook.y`, and a white feather at the other. coatSun: as in `coat`.
+    static let float = """
+    #pragma arguments
+    texture2d<float> roastNoise;
+    float4 personSun;
+    float4 coatSun;
+    #pragma declaration
+    \(fold)
+    #pragma body
+    constexpr sampler fsHard(filter::linear, mip_filter::linear, address::repeat);
+    float fsFine = roastNoise.sample(fsHard, in.fsUV.xy * float2(6.0, 0.8)).r;
+    float3 fsC = mix(float3(0.50, 0.33, 0.17) * (0.72 + 0.5 * fsFine), float3(0.84, 0.85, 0.84), in.fsLook.y) * in.fsLook.x;
+    _surface.diffuse = float4(fsC, 1.0);
+    _surface.roughness = 0.55;
+    _surface.metalness = 0.0;
+    float3 fsSun = (scn_frame.viewTransform * float4(personSun.xyz, 0.0)).xyz;
+    _surface.normal = normalize(mix(_surface.normal, _surface.view, fsHem(_surface.normal, _surface.view, fsSun, scn_frame.viewTransform[1].xyz)));
+    // A feather is as thin as paper, and the light comes through it. With its back to the sun it would be as grey as the sea behind it. (The stone on the hook is darker than that.)
+    float3 fsFrom = (scn_frame.viewTransform * float4(coatSun.xyz, 0.0)).xyz;
+    _surface.normal = normalize(mix(_surface.normal, fsFrom, 0.75 * in.fsLook.y * smoothstep(0.4, 0.8, in.fsLook.x)));
+    """
+
     /// A piece of meat, dark red with a little fat in it, and over a fire brown, and black where it sticks out. What a bite has left is lighter.
     ///
     /// roastLook: x how brown it is, 0 to 1.
@@ -351,6 +373,14 @@ extension Shaders {
     /// For wood that is carried about. Each stick has a shade of its own and keeps it: by where
     /// it is, as with a tree, it would change at every other step.
     static let carriedShape = solidShape(tint: "fsPack.y", heat: "0.0")
+    /// The same for a rod, which bends, and the more the nearer to its tip: see `Rod.bent`.
+    ///
+    /// rodBend: how far its tip is from where it would be.
+    static let rodShape = solidShape(tint: "fsPack.y", heat: "0.0", arguments: "float4 rodBend;", before: """
+    float fsUp = saturate((_geometry.position.y - \(Rod.stiff)) / \(Rod.long - Rod.stiff));
+    _geometry.position.xyz += rodBend.xyz * pow(fsUp, \(Rod.limber));
+    _geometry.position.y -= \(Rod.less) * dot(rodBend.xyz, rodBend.xyz) * pow(fsUp, \(2 * Rod.limber - 1));
+    """)
 
     /// For a stump, and for logs. They have the shade of the tree that they were part of, and thin out
     /// in the distance as it did.
@@ -370,12 +400,15 @@ extension Shaders {
     out.fsLine = plantFocus.xyz - fsEye;
     """
 
-    private static func solidShape(tint: String, heat: String) -> String { """
+    private static func solidShape(tint: String, heat: String, arguments: String = "", before: String = "") -> String { """
+    #pragma arguments
+    \(arguments)
     #pragma varyings
     \(plantVaryings)
     #pragma declaration
     \(dice)
     #pragma body
+    \(before)
     float2 fsPack = _geometry.texcoords[1];
     float fsSheet = floor(fsPack.x * 0.5);
     float3 fsAt = (scn_node.modelTransform * float4(_geometry.position.xyz, 1.0)).xyz;

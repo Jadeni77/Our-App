@@ -19,7 +19,7 @@ final class SoundGraph {
     static let everyNoise: [Noise] = GroundCover.Kind.allCases.map { .step($0, hurry: 0) }
         + [.pick, .drink, .stick, .stone, .clack, .feed, .wood, .light, .hiss, .chop, .crack, .crown, .thud, .log, .ram, .knock, .cord, .sizzle, .bite,
            .snort, .hooves, .swish, .thunk, .stab, .clatter, .splash, .struck, .pole, .pull, .dig(isSand: false), .dig(isSand: true), .earth(isSand: false),
-           .earth(isSand: true), .collapse, .gull, .wings, .owl, .tap, .heartOne, .heartTwo]
+           .earth(isSand: true), .collapse, .plop, .nibble, .gulp, .thrash, .flap, .leap(isDown: true), .creak, .gull, .wings, .owl, .tap, .heartOne, .heartTwo]
 
     let engine = AVAudioEngine()
     var cover = SoundMix.Cover.open
@@ -241,6 +241,13 @@ extension Noise {
         case .dig(let isSand): return isSand ? "sound-dig-sand" : "sound-dig-earth"
         case .earth(let isSand): return isSand ? "sound-load-sand" : "sound-load-earth"
         case .collapse: return "sound-collapse"
+        case .plop: return "sound-plop"
+        case .nibble: return "sound-nibble"
+        case .gulp: return "sound-gulp"
+        case .thrash: return "sound-thrash"
+        case .flap: return "sound-flap"
+        case .leap: return "sound-leap"
+        case .creak: return "sound-creak"
         case .gull: return "sound-gull"
         case .wings: return "sound-wings"
         case .owl: return "sound-owl"

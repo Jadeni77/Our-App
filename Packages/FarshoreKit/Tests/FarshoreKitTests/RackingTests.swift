@@ -60,7 +60,7 @@ import Testing
 
     // MARK: - Putting things into one, and taking them out
 
-    private static let loads = [Stock(wood: 1), Stock(wood: 8, stone: 8, meat: 8, root: 8), Stock(wood: 3, root: 2), Stock(stone: 1, meat: 5), Stock(meat: 1)]
+    private static let loads = [Stock(wood: 1), Stock(wood: 8, stone: 8, meat: 8, fish: 8, root: 8), Stock(wood: 3, root: 2), Stock(stone: 1, meat: 5), Stock(meat: 1), Stock(wood: 2, fish: 3)]
 
     /// **Nothing is in two places, and nothing is in none:** each of them is on their back, in their hand, on its way, or in the rack.
     @Test(arguments: [true, false]) func everyOneOfThemIsSomewhere(isIn: Bool) {

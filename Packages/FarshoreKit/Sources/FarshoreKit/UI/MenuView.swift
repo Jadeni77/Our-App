@@ -142,7 +142,8 @@ struct PauseView: View {
             // A small phone has no room for it beside a sheet, and half a word
             // is worse than none.
             ViewThatFits(in: .horizontal) {
-                standing
+                standing(isSmall: false)
+                standing(isSmall: true)
                 Color.clear.frame(width: 0, height: 0)
             }
             Spacer(minLength: 8)
@@ -159,35 +160,61 @@ struct PauseView: View {
         .padding(.vertical, 26)
     }
 
-    private var standing: some View {
+    /// - Parameter isSmall: with what they have drawn smaller, or there is no room for all that it can be.
+    private func standing(isSmall: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(named: "farshore.hour." + FeelingRules.Hour(timeOfDay: game.island.hour).rawValue)
                 .lettering(38, .light, relativeTo: .largeTitle)
                 .tracking(5)
             FeelingsLine(needs: game.island.needs)
             CompanyLine(others: game.sharing.others)
-            if game.island.carried != .none || !game.island.tools.isEmpty {
-                HStack(alignment: .bottom, spacing: 10) {
-                    if game.island.tools.contains(.axe) {
-                        StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 21).rotationEffect(.degrees(24)).padding(.trailing, 2)
-                            .accessibilityElement().accessibilityLabel(Text("farshore.pack.axe", bundle: .module))
-                    }
-                    if game.island.tools.contains(.spear) {
-                        StoneSpear().aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 27).rotationEffect(.degrees(24)).padding(.trailing, 4)
-                            .accessibilityElement().accessibilityLabel(Text("farshore.pack.spear", bundle: .module))
-                    }
-                    if game.island.tools.contains(.spade) {
-                        StoneSpade().aspectRatio(StoneSpade.shape, contentMode: .fit).frame(height: 25).rotationEffect(.degrees(24)).padding(.trailing, 4)
-                            .accessibilityElement().accessibilityLabel(Text("farshore.pack.spade", bundle: .module))
-                    }
-                    StockRow(game.island.carried)
-                }
-                .opacity(0.9).padding(.top, 4)
-            }
+            if game.island.carried != .none || !game.island.tools.isEmpty { HavingsRow(tools: game.island.tools, carried: game.island.carried, isSmall: isSmall).opacity(0.9).padding(.top, 4) }
         }
         .foregroundStyle(Theme.bone)
         .liftedOffTheScene(0.7)
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Their tools and everything that they carry, beside one another.
+struct HavingsRow: View {
+    let tools: Set<Tool>, carried: Stock
+    /// So that all that anybody can have is in one line on the smallest phone.
+    let isSmall: Bool
+
+    var body: some View {
+        let scale: CGFloat = isSmall ? 0.76 : 1
+        InLessRoom(scale: scale) { row.scaleEffect(scale, anchor: .topLeading) }
+    }
+
+    private var row: some View {
+        HStack(alignment: .bottom, spacing: 10) {
+            if tools.contains(.axe) {
+                StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 21).rotationEffect(.degrees(24)).padding(.trailing, 2)
+                    .accessibilityElement().accessibilityLabel(Text("farshore.pack.axe", bundle: .module))
+            }
+            if tools.contains(.spear) {
+                StoneSpear().aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 27).rotationEffect(.degrees(24)).padding(.trailing, 4)
+                    .accessibilityElement().accessibilityLabel(Text("farshore.pack.spear", bundle: .module))
+            }
+            if tools.contains(.spade) {
+                StoneSpade().aspectRatio(StoneSpade.shape, contentMode: .fit).frame(height: 25).rotationEffect(.degrees(24)).padding(.trailing, 4)
+                    .accessibilityElement().accessibilityLabel(Text("farshore.pack.spade", bundle: .module))
+            }
+            if tools.contains(.rod) { FishingRod().frame(width: 23, height: 23).padding(.trailing, 2).accessibilityElement().accessibilityLabel(Text("farshore.pack.rod", bundle: .module)) }
+            StockRow(carried)
+        }
+    }
+
+    /// What is drawn smaller takes as much room as before, unless somebody says otherwise.
+    private struct InLessRoom: Layout {
+        let scale: CGFloat
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let size = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+            return CGSize(width: size.width * scale, height: size.height * scale)
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { subviews.first?.place(at: bounds.origin, proposal: .unspecified) }
     }
 }
 

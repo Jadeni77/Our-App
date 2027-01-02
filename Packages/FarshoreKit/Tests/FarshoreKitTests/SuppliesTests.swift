@@ -25,6 +25,7 @@ struct SuppliesTests {
         #expect(stock - Stock(stone: 5) == Stock(wood: 3, stone: 2))
         #expect(stock + Stock(meat: 4) - Stock(meat: 1) == Stock(wood: 3, stone: 7, meat: 3))
         #expect(stock + Stock(root: 3) - Stock(root: 1) == Stock(wood: 3, stone: 7, root: 2))
+        #expect(stock + Stock(fish: 5) - Stock(fish: 2) == Stock(wood: 3, stone: 7, fish: 3))
         for supply in Supply.allCases {
             var one = Stock.none
             one[supply] += 1
@@ -39,6 +40,7 @@ struct SuppliesTests {
         #expect(Stock(wood: 1, stone: -1).atLeastNothing == Stock(wood: 1, stone: 0))
         #expect(Stock(wood: 1, meat: -1).atLeastNothing == Stock(wood: 1))
         #expect(Stock(meat: 1, root: -2).atLeastNothing == Stock(meat: 1))
+        #expect(Stock(fish: -3, root: 2).atLeastNothing == Stock(root: 2))
     }
 
     @Test func thereIsRoomForEightOfEach() {
@@ -48,6 +50,7 @@ struct SuppliesTests {
         #expect(!PackRules.hasRoom(for: .stone, beside: Stock(wood: 0, stone: 8)))
         #expect(PackRules.hasRoom(for: .meat, beside: Stock(wood: 8, stone: 8, meat: 7)) && !PackRules.hasRoom(for: .meat, beside: Stock(meat: 8)))
         #expect(PackRules.hasRoom(for: .root, beside: Stock(wood: 8, stone: 8, meat: 8, root: 7)) && !PackRules.hasRoom(for: .root, beside: Stock(root: 8)))
+        #expect(PackRules.hasRoom(for: .fish, beside: Stock(wood: 8, stone: 8, meat: 8, fish: 7, root: 8)) && !PackRules.hasRoom(for: .fish, beside: Stock(fish: 8)))
         // Two islands' worth of records can come together to more than that.
         #expect(!PackRules.hasRoom(for: .wood, beside: Stock(wood: 11)))
     }
@@ -55,7 +58,9 @@ struct SuppliesTests {
     /// **These words are in people's saved islands.** Another word for wood is a stock
     /// of nothing.
     @Test func theWordsInTheStoreAreForGood() {
-        #expect(Supply.allCases.map(\.rawValue) == ["wood", "stone", "meat", "sweetpotato"])
+        #expect(Supply.allCases.map(\.rawValue) == ["wood", "stone", "meat", "fish", "sweetpotato"])
+        #expect(Tool.allCases.map(\.rawValue) == ["axe", "spear", "spade", "rod"])
+        #expect(Set(Supply.allCases.map(\.rawValue)).isDisjoint(with: Tool.allCases.map(\.rawValue)), "they are kept in the same place")
     }
 
     // MARK: - What is theirs, and where it is

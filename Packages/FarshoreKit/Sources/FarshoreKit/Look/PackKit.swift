@@ -2,17 +2,19 @@ import Foundation
 import SceneKit
 import simd
 
-/// What somebody carries, as it looks: sticks in a bundle, and stones, meat and roots in a sack.
+/// What somebody carries, as it looks: sticks in a bundle, and stones, meat, fish and roots in a sack.
 ///
 /// **One more is one more.** On an island with no numbers this is where you see how much there
 /// is, so every stick that is carried is a stick in the bundle, and every stone, every piece of
-/// meat and every root a lump in the sack. Those that were there before stay as they are.
+/// meat, every fish and every root a lump in the sack. Those that were there before stay as they are.
 ///
 /// Both are made to lie against something, a back or the ground: that is at z = 0, and they
 /// rise from it toward −z. The bundle lies along y, and the sack hangs from its neck, down y.
 final class PackKit {
-    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial, meat: SCNMaterial, root: SCNMaterial, raw: SCNMaterial
-    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth, meat, root, raw] }
+    let wood: SCNMaterial, handle: SCNMaterial, stone: SCNMaterial, cloth: SCNMaterial, meat: SCNMaterial, root: SCNMaterial, raw: SCNMaterial, fish: SCNMaterial
+    /// The stick of a rod, which bends, and what is on the cord of it.
+    let rod: SCNMaterial, float: SCNMaterial
+    var outdoors: [SCNMaterial] { [wood, handle, stone, cloth, meat, root, raw, fish, rod, float] }
 
     /// What it is carried in.
     enum Load: CaseIterable {
@@ -45,8 +47,9 @@ final class PackKit {
         handle = props.carried(.handle)
         stone = props.carried(.stone)
         cloth = Self.sacking(in: bundle)
-        (meat, root, raw) = (props.roast(), props.root(), props.root())
-        whole = MeshPack(named: "root", in: bundle)?.mesh("root")
+        (meat, root, raw, fish) = (props.roast(), props.root(), props.root(), FishKit.paint(in: bundle))
+        (rod, float) = (props.carried(.rod), props.float())
+        (whole, bass) = (MeshPack(named: "root", in: bundle)?.mesh("root"), MeshPack(named: "fish", in: bundle)?.mesh("fish"))
     }
 
     /// What sacks and straps are made of. One for everything that is lit in the same way.
@@ -71,23 +74,31 @@ final class PackKit {
     }
 
     /// A tool, as there is more and more of it: its stick, the same with the stone in it, and then one more turn of
-    /// the cord each time. The last one is all of it. See `Axe`, `Spear` and `Spade`.
-    private(set) lazy var tools: [Tool: [SCNGeometry]] = Self.tools.mapValues { sources, elements in
-        elements.map { some in
-            let tool = SCNGeometry(sources: sources, elements: some)
-            tool.materials = Array([handle, stone, cloth].prefix(some.count))
+    /// the cord each time. The last one is all of it. See `Axe`, `Spear`, `Spade` and `Rod`.
+    private(set) lazy var tools: [Tool: [SCNGeometry]] = Dictionary(uniqueKeysWithValues: Self.tools.map { kind, parts in
+        (kind, parts.elements.map { some in
+            let tool = SCNGeometry(sources: parts.sources, elements: some)
+            tool.materials = Array(paints(kind).prefix(some.count))
             return tool
-        }
-    }
+        })
+    })
+    /// What the stick of it is made of, what is tied to that, and the cord.
+    private func paints(_ tool: Tool) -> [SCNMaterial] { tool == .rod ? [rod, float, cloth] : [handle, stone, cloth] }
     func whole(_ tool: Tool) -> SCNGeometry { tools[tool]!.last! }
-    /// The stone of each of them by itself.
-    private(set) lazy var chips: [Tool: SCNGeometry] = Self.tools.mapValues { sources, elements in
-        let chip = SCNGeometry(sources: sources, elements: [elements[1][1]])
-        chip.materials = [stone]
-        return chip
-    }
+    /// A rod with its float off it: see `Tackle`.
+    private(set) lazy var bare: SCNGeometry = {
+        let stick = Rod.bare.geometry()
+        stick.materials = [rod]
+        return stick
+    }()
+    /// The stone of each of them by itself, and of a rod the float.
+    private(set) lazy var chips: [Tool: SCNGeometry] = Dictionary(uniqueKeysWithValues: Self.tools.map { kind, parts in
+        let chip = SCNGeometry(sources: parts.sources, elements: [parts.elements[1][1]])
+        chip.materials = [paints(kind)[1]]
+        return (kind, chip)
+    })
     private static let tools: [Tool: (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]])] = [
-        .axe: stages(Axe.parts, Axe.turns), .spear: stages(Spear.parts, Spear.turns), .spade: stages(Spade.parts, Spade.turns)]
+        .axe: stages(Axe.parts, Axe.turns), .spear: stages(Spear.parts, Spear.turns), .spade: stages(Spade.parts, Spade.turns), .rod: stages(Rod.parts, Rod.turns)]
     private static func stages(_ parts: [MeshPack.Mesh], _ turns: [Int]) -> (sources: [SCNGeometrySource], elements: [[SCNGeometryElement]]) {
         let whole = shape(parts), solid = Array(whole.elements.prefix(2)), before = UInt32(parts[0].points.count + parts[1].points.count)
         let cord = parts[2].indices.map { $0 + before }
@@ -100,7 +111,7 @@ final class PackKit {
         stick.materials = [handle]
         return stick
     }()
-    private(set) lazy var pieces: [Supply: [SCNGeometry]] = [.meat: (Spit.pieces, meat), .root: (whole.map(Spit.roots) ?? [], root)].mapValues { (all: [MeshPack.Mesh], paint: SCNMaterial) in
+    private(set) lazy var pieces: [Supply: [SCNGeometry]] = [.meat: (Spit.pieces, meat), .fish: (bass.map(Spit.fish) ?? [], fish), .root: (whole.map(Spit.roots) ?? [], root)].mapValues { (all: [MeshPack.Mesh], paint: SCNMaterial) in
         all.map {
             let piece = $0.geometry()
             piece.materials = [paint]
@@ -114,7 +125,7 @@ final class PackKit {
         shape.materials = [raw]
         return (shape, whole.points.reduce(.zero) { simd_max($0, simd_abs($1)) })
     }
-    private let whole: MeshPack.Mesh?
+    private let whole: MeshPack.Mesh?, bass: MeshPack.Mesh?
 
     /// So many sticks as somebody has them in their hand, with no cord round them: along z, and with the lowest of them on y = 0.
     static func handful(_ count: Int) -> MeshPack.Mesh {
@@ -247,10 +258,10 @@ final class PackKit {
     // MARK: - The sack
 
     /// Cloth gathered at a neck with a cord round it. The more there is in it the
-    /// rounder it hangs, and above that it falls in folds. With a third of what goes into it it is round already, and the last third
+    /// rounder it hangs, and above that it falls in folds. With a quarter of what goes into it it is round already, and the last half
     /// goes mostly in between the rest.
     private static func sack(_ count: Int) -> MeshPack.Mesh {
-        let half = PackRules.most, full = Float(min(count, half) - 1) / Float(half - 1), over = Float(max(count - half, 0)) / Float(half), more = min(over, 1) + max(over - 1, 0) * 0.4, rows = 34, columns = 49
+        let half = PackRules.most, full = Float(min(count, half) - 1) / Float(half - 1), over = Float(max(count - half, 0)) / Float(half), more = min(over, 1) + max(over - 1, 0) * 0.25, rows = 34, columns = 49
         let belly = 0.060 + 0.044 * pow(full, 0.7) + 0.018 * more, level = 0.34 + 0.38 * full + 0.10 * more, neck: Float = 0.019
         var random = SeededRandom(seed: 0x5AC4)
         func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }

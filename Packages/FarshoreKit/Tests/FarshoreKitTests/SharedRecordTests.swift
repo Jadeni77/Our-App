@@ -15,6 +15,7 @@ struct SharedRecordTests {
         case "ground": content = .ground(.init(x: 255, z: 262, points: Data((0..<32).map { UInt8($0 * 7) }), updatedAt: moment))
         case "crop": content = .crop(.init(x: 255, z: 262, kind: "sweetpotato", plantedAt: moment + 2, updatedAt: moment, pulledAt: moment + 130_000))
         case "tally": content = .tally(.init(rack: id, kind: "wood", put: 37, took: 12, writtenOff: 5))
+        case "fish": content = .tally(.init(rack: id, kind: kind, put: 6, took: 2, writtenOff: 1))
         case "rack", "trap", "sprung": content = .placement(.init(kind: kind, x: 241.5, z: 262.25, yaw: 0.5, createdAt: moment, updatedAt: moment))
         default: content = .member(.init(author: "_8c1f", name: "小美 \"M\" 🌱", isHost: true, isHere: true, seenAt: moment))
         }
@@ -47,7 +48,7 @@ struct SharedRecordTests {
     /// **Those words are in iCloud, and another phone reads them,** maybe one that has not had the next version of the game yet. If this fails, it is not the
     /// words here that are to be changed: raise `SharedRecord.format`.
     @Test func whatIsWrittenThereIsWhatItWasFromTheBeginning() throws {
-        #expect(SharedRecord.format == 3)
+        #expect(SharedRecord.format == 4)
         let words = try Dictionary(uniqueKeysWithValues: Self.kinds.map { ($0, String(decoding: try Self.one($0, at: Date(timeIntervalSinceReferenceDate: 820_000_000.5)).packed().body, as: UTF8.self)) })
         #expect(words["placement"] == #"{"createdAt":820000000.5,"deletedAt":820000007.5,"kind":"log","updatedAt":820000000.8333334,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":241.7000000000003,"yaw":-1.25,"z":0.30000000000000004}"#)
         #expect(words["ground"] == #"{"points":"AAcOFRwjKjE4P0ZNVFtiaXB3foWMk5qhqK+2vcTL0tk=","updatedAt":820000000.5,"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","x":255,"z":262}"#)
@@ -61,14 +62,16 @@ struct SharedRecordTests {
         #expect(try ["placement", "ground", "crop", "member"].allSatisfy { try Self.one($0).packed().format == 1 })
         #expect(try ["rack", "tally"].allSatisfy { try Self.one($0).packed().format == 2 })
         #expect(try ["trap", "sprung"].allSatisfy { try Self.one($0).packed().format == 3 })
-        for kind in ["rack", "trap", "sprung"] { #expect(SharedRecord(try Self.one(kind).packed()) == Self.one(kind)) }
+        // The version before would show a rack with fish in it as one with an empty place, and take it for whole.
+        #expect(try Self.one("fish").packed().format == 4)
+        for kind in ["rack", "trap", "sprung", "fish"] { #expect(SharedRecord(try Self.one(kind).packed()) == Self.one(kind)) }
     }
 
     /// **What this version does not understand it leaves alone,** and what nobody can have written as well: a number that is far too big would end the game each time
     /// it is started, and for both of them.
     @Test(arguments: [
         ("raft", 1, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D"}"#),
-        ("placement", 4, ""),
+        ("placement", 5, ""),
         ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":-1,"took":0,"writtenOff":0}"#),
         ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":9000000000000000000,"writtenOff":0}"#),
         ("tally", 2, #"{"world":"157BC339-F56B-5B46-82D1-01BB3CBED99D","rack":"157BC339-F56B-5B46-82D1-01BB3CBED99D","kind":"wood","put":1,"took":0,"writtenOff":-3}"#),

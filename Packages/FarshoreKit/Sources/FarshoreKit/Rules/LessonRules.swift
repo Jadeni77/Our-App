@@ -12,8 +12,10 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
     case water, food, warmth
     /// That a fire has to be looked after.
     case fire
-    /// That an axe can be made, and what it is good for. The same for a spear and a spade.
-    case axe, spear, spade
+    /// That an axe can be made, and what it is good for. The same for each of the other tools.
+    case axe, spear, spade, rod
+    /// What to do once there is a float in the water.
+    case fishing
     /// That meat has to be roasted, and what a sweet potato is good for.
     case meat, root
     /// That logs can be a shelter, that there can be a rack beside the fire, and a trap where hares live.
@@ -32,6 +34,7 @@ enum Lesson: String, Codable, CaseIterable, Sendable {
         case .axe: self = .axe
         case .spear: self = .spear
         case .spade: self = .spade
+        case .rod: self = .rod
         }
     }
 }
@@ -56,16 +59,18 @@ enum LessonRules {
         case .look: return practice.turned > 0.7
         case .run: return practice.ran > 1.5
         // Those are read, on a card, and learned by being put away.
-        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .meat, .root, .shelter, .rack, .trap: return false
+        case .water, .food, .warmth, .fire, .axe, .spear, .spade, .rod, .fishing, .meat, .root, .shelter, .rack, .trap: return false
         }
     }
 
     /// Which of the cards is due, if any. What the body needs comes before what a fire does, and
     /// what can be made is the last of it. What to do with meat they are told at the first deer, or as soon as they have any: nobody reads while they run after a crab, or creep up on a hare.
+    /// And what to do with a float when it is in the water, where nothing has found it yet.
     static func card(needs: SurvivalState, isFireLow: Bool, offer: Offer = .nothing, carried: Stock = .none, learned: Set<Lesson>) -> Lesson? {
         let taught = Set(Need.allCases.filter { learned.contains(Lesson($0)) })
         if let need = NeedSignalRules.needForFirstTimeCard(state: needs, taught: taught) { return Lesson(need) }
         if isFireLow, !learned.contains(.fire) { return .fire }
+        if offer.tap == .strike, !learned.contains(.fishing) { return .fishing }
         if case .make(let tool)? = offer.tap, !learned.contains(Lesson(tool)) { return Lesson(tool) }
         let isAtADeer = if case .takeMeat? = offer.tap { true } else { false }
         if isAtADeer || carried.meat > 0, !learned.contains(.meat) { return .meat }

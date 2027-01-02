@@ -12,8 +12,10 @@ final class Haptics {
         case heavy
         /// One half of a heartbeat.
         case beat
-        /// An axe going into a tree or a spade into the ground, and a tree hitting the ground.
+        /// An axe going into a tree or a spade into the ground, and a tree hitting the ground. And a cord that goes slack all at once.
         case strike, crash
+        /// A fish that fights at the other end of it.
+        case tremble
     }
 
     var isOn = true
@@ -32,11 +34,22 @@ final class Haptics {
         case .beat: soft.impactOccurred(intensity: 0.55)
         case .strike: hard.impactOccurred(intensity: 0.8)
         case .crash: weight.impactOccurred(intensity: 1)
+        case .tremble:
+            Task {
+                for n in 0..<6 {
+                    hard.impactOccurred(intensity: 0.80 - 0.10 * Double(n))
+                    try? await Task.sleep(for: .milliseconds(65))
+                }
+            }
         }
     }
 
     /// What of the island's news is felt.
     static func felt(from before: IslandReport, to news: IslandReport) -> [Tap] {
-        (news.strokes > before.strokes || news.digs > before.digs ? [.strike] : []) + (news.falls > before.falls ? [.crash] : []) + (news.thuds > before.thuds || news.hits > before.hits ? [.heavy] : [])
+        let was = before.line, line = news.line
+        let felt: [(isSo: Bool, tap: Tap)] = [
+            (news.strokes > before.strokes || news.digs > before.digs, .strike), (news.falls > before.falls, .crash), (news.thuds > before.thuds || news.hits > before.hits, .heavy),
+            (line.nibbles > was.nibbles, .light), (line.bites > was.bites || line.catches > was.catches, .heavy), (line.dashes > was.dashes, .tremble), (line.losses > was.losses, .strike)]
+        return felt.filter(\.isSo).map(\.tap)
     }
 }

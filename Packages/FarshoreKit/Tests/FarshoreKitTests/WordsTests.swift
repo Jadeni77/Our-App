@@ -24,12 +24,12 @@ struct WordsTests {
         let actions = Self.actions.map { "farshore.action." + $0.name }, missing = Game.Reply.Missing.allCases.map { "farshore.missing." + $0.rawValue } + SleepRules.Awake.allCases.map { "farshore.awake." + $0.rawValue }
             + DiggingRules.NotLevelled.allCases.map { "farshore.level." + $0.rawValue }
         // What holding does is only said where a tap does something else.
-        let holds = Self.actions.filter(\.isHeld).map { "farshore.action.\($0.name).hold" }
+        let holds = Self.actions.filter { $0.isHeld && !$0.goesOn }.map { "farshore.action.\($0.name).hold" }, line = Fight.Note.allCases.map { "farshore.fishing." + $0.rawValue }
         let pack = Supply.allCases.flatMap { ["farshore.pack." + $0.rawValue, "farshore.pack.\($0.rawValue).of"] }
         let hours = FeelingRules.Hour.allCases.map { "farshore.hour." + $0.rawValue }
         let pictures = Settings.Picture.allCases.flatMap { ["farshore.picture." + $0.rawValue, "farshore.picture.\($0.rawValue).note"] }
         let guide = [false, true].flatMap { GuideList.lines(isLeftHanded: $0) }.map { "farshore.guide." + $0.key }
-        return moments + hints + needs + cards + actions + missing + holds + pack + hours + pictures + guide + [false, true].map(Self.wakingUp) + Sharing.Step.allCases.map(\.line)
+        return moments + hints + needs + cards + actions + missing + holds + line + pack + hours + pictures + guide + [false, true].map(Self.wakingUp) + Sharing.Step.allCases.map(\.line)
     }
     /// What somebody reads who has passed out.
     private static func wakingUp(atAShelter isHome: Bool) -> String {
@@ -43,7 +43,7 @@ struct WordsTests {
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .berries)), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .spring)),
         .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.wood))), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .loose(.stone))),
         .takeBack, .feed(UUID(), isOut: false), .feed(UUID(), isOut: true), .buildFire, .putOut(UUID(), isOut: false), .putOut(UUID(), isOut: true),
-        .make(.axe), .make(.spear), .make(.spade), .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID(), .meat), .roast(UUID(), .root), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .vine)), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
+        .make(.axe), .make(.spear), .make(.spade), .make(.rod), .fish, .strike, .haul, .takeSpear, .takeMeat(0), .takeWhole(.crab(0)), .takeWhole(.hare(0)), .roast(UUID(), .meat), .roast(UUID(), .root), .take(ForagePoint(id: 0, x: 0, z: 0, kind: .vine)), .cutDown(0), .stop, .lift(LogName(tree: 0, n: 0)), .putDown, .burn(UUID(), isOut: false), .burn(UUID(), isOut: true),
         .buildShelter, .placeLog(UUID()), .takeLog(UUID()), .buildRack, .putIn(UUID(), .one(.wood)), .takeDown(UUID()), .buildTrap, .takeFromTrap(UUID()), .takeTrapDown(UUID()), .sleep(UUID()), .getUp, .dig, .level, .plant, .uproot(ForagePoint(id: -1, x: 0, z: 0, kind: .crop(isRipe: false)))
     ] + Supply.allCases.flatMap { [.takeOut(UUID(), $0), .takeLots(UUID(), $0)] }
 
@@ -156,6 +156,7 @@ struct WordsTests {
         #expect(try numbers("axe") == [Tool.axe.price.wood, Tool.axe.price.stone])
         #expect(try numbers("spear") == [Tool.spear.price.wood, Tool.spear.price.stone])
         #expect(try numbers("spade") == [Tool.spade.price.wood, Tool.spade.price.stone])
+        #expect(try numbers("rod") == [Tool.rod.price.wood, Tool.rod.price.stone] && numbers("fish") == [PackRules.most])
         #expect(try numbers("meat") == [MeatRules.pieces, HareRules.pieces, CrabRules.pieces, PackRules.most])
         let meat = try #require(words["farshore.need.meat.first"])
         for pieces in [MeatRules.pieces, HareRules.pieces, CrabRules.pieces] { #expect(meat.contains(" \(pieces) "), "\(pieces)") }
@@ -279,6 +280,13 @@ struct ProvenanceTests {
             #expect(CreditsList.animals.contains(work.by), "\(work.by)")
         }
         #expect(said.contains("https://creativecommons.org/licenses/by/4.0/") && said.contains("changed"))
+    }
+
+    /// Whoever scanned the fish gives it away and asks for nothing. They are on that page all the same.
+    @Test func whoeverScannedTheFishIsThanked() throws {
+        let list = try String(contentsOf: try #require(Bundle.module.url(forResource: "ASSETS", withExtension: "md")), encoding: .utf8)
+        let row = try #require(list.split(separator: "\n").first { $0.hasPrefix("| `fish.mesh`") }), found = try #require(row.firstMatch(of: /" by ([^ ,|]+)/)), by = found.1.lowercased()
+        #expect(CreditsList.animals.contains { $0.lowercased() == by }, "\(by)")
     }
 
     /// The strokes of an axe are theirs, and this is all that they ask for.

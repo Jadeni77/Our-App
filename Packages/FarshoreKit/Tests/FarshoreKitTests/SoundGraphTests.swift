@@ -109,7 +109,7 @@ import Testing
 
     /// Sticks, stones, berries, one stick after the other on a fire, a dozen stones round one, and stroke after
     /// stroke at a tree: with one recording of it, that would soon be all there is to hear.
-    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord, .swish, .thunk, .stab, .clatter, .pull, .sizzle, .bite]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
+    @Test(arguments: [Noise.stick, .stone, .feed, .pick, .clack, .chop, .crack, .cord, .swish, .thunk, .stab, .clatter, .pull, .sizzle, .bite, .plop, .nibble, .gulp, .thrash, .flap, .creak]) func whatIsDoneOverAndOverSoundsDifferentEachTime(_ noise: Noise) throws {
         let takes = try samples(of: SoundGraph.takes(of: noise)), graph = try graph()
         #expect(takes.count > 1 && Set(takes).count == takes.count)
         let heard = try (0..<60).map { _ in try #require(graph.play(noise)) }
@@ -187,10 +187,28 @@ import Testing
         #expect((0.55...0.85).contains(Double(most) / SoundGraph.rate), "after \(Double(most) / SoundGraph.rate) s")
     }
 
+    /// **A fish on the cord is heard to flap when it is seen to.** One fit of it is one recording, and the loudest of that is in the middle of it.
+    @Test func itIsHeardToFlapWhenItIsSeenTo() throws {
+        let part = Int(SoundGraph.rate / 50)
+        for take in try samples(of: SoundGraph.takes(of: .flap)) {
+            let loud = stride(from: 0, to: take.count - part, by: part).map { from in (take[from..<(from + part)].reduce(0) { $0 + $1 * $1 } / Float(part)).squareRoot() }
+            let most = try #require(loud.indices.max { loud[$0] < loud[$1] })
+            #expect(abs(Double(most) / 50 + 0.01 - Hooking.slaps) < 0.05, "it is loudest after \(Double(most) / 50) s")
+        }
+    }
+
+    /// A float that is gone is gone at once, and so is one that is only tried: whoever hears that has a second and a half to do something about it.
+    @Test(arguments: [Noise.plop, .nibble, .gulp, .thrash, .leap(isDown: true), .creak]) func whatTheyWaitForIsHeardAtOnce(_ noise: Noise) throws {
+        for take in try samples(of: SoundGraph.takes(of: noise)) {
+            let peak = take.map(abs).max() ?? 0, begins = try #require(take.firstIndex { abs($0) > peak * 0.35 })
+            #expect(Double(begins) / SoundGraph.rate < 0.11, "\(noise) after \(Double(begins) / SoundGraph.rate) s")
+        }
+    }
+
     /// A heart is lower than a phone's own loudspeaker goes, which is to about two
     /// hundred hertz. Some of it has to be higher than that, or it is only heard by
-    /// whoever has headphones.
-    @Test(arguments: [Noise.heartOne, .heartTwo]) func aPhoneCanSoundTheHeart(_ half: Noise) throws {
+    /// whoever has headphones. And so it is with what goes under in the sea.
+    @Test(arguments: [Noise.heartOne, .heartTwo, .plop, .gulp]) func aPhoneCanSoundTheHeart(_ half: Noise) throws {
         for take in try samples(of: SoundGraph.takes(of: half)) {
             let left = Loudness.above(200, in: take)
             #expect(left > -8, "\(left) dB of it is left")

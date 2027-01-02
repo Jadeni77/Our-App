@@ -235,6 +235,7 @@ public final class FarshoreGather {
         case .axe: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000006")!
         case .spear: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000007")!
         case .spade: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-000000000009")!
+        case .rod: namespace = UUID(uuidString: "F0A25000-0000-4000-8000-00000000000F")!
         }
         return uuidV5(namespace: namespace, name: worldID.uuidString)
     }

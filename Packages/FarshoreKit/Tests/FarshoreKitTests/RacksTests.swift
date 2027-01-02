@@ -40,7 +40,7 @@ import Testing
         var feet: [SCNNode] { Array(node?.childNodes.dropFirst().prefix(4) ?? []) }
         /// What they have in their right hand and in their left one.
         var hands: [SCNNode] { Array(racks.childNodes.prefix(2)) }
-        private var heaps: [SCNNode] { Array(node?.childNodes.dropFirst(5).prefix(4) ?? []) }
+        private var heaps: [SCNNode] { Array(node?.childNodes.dropFirst(1 + 4).prefix(Supply.allCases.count) ?? []) }
         static func triangles(_ shape: SCNGeometry?) -> Int { shape?.elements.map(\.primitiveCount).reduce(0, +) ?? 0 }
 
         /// How many of each lie there, and how many are on their way.
@@ -52,7 +52,7 @@ import Testing
         }
         /// Each of those that are on their way, and how far it is from the hand that it comes from, or goes to.
         var flights: [(node: SCNNode, supply: Supply, away: Float)] {
-            (node?.childNodes.dropFirst(9) ?? []).filter { !$0.isHidden }.flatMap { node in
+            (node?.childNodes.dropFirst(1 + 4 + Supply.allCases.count) ?? []).filter { !$0.isHidden }.flatMap { node in
                 Supply.allCases.filter { node.geometry?.firstMaterial === kit.piece($0, 0)?.shape.firstMaterial }.map { (node, $0, simd_distance(Self.middle(node), palms[Stowing.hand(for: $0)])) }
             }
         }
@@ -72,14 +72,14 @@ import Testing
         })
     }
 
-    private static let few = Stock(wood: 5, stone: 7, meat: 3, root: 4)
+    private static let few = Stock(wood: 5, stone: 7, meat: 3, fish: 3, root: 4)
 
     // MARK: - What is in it
 
     /// **As much is to be seen as there is in it,** and each time something comes in from the other phone it is there at once.
     @Test func whatIsInItIsToBeSeen() throws {
         let stand = try Stand(Self.few)
-        for holds in [Self.few, .none, RackRules.room, Stock(wood: 1, stone: 1, meat: 1, root: 1)] {
+        for holds in [Self.few, .none, RackRules.room, Stock(wood: 1, stone: 1, meat: 1, fish: 1, root: 1)] {
             stand.rack.holds = holds
             stand.show()
             let there = stand.things
@@ -93,7 +93,7 @@ import Testing
 
     /// **By hand it comes one after the other,** and each of them is either there, or on its way, or in the hand that brings it. Each of them goes that way once.
     @Test(arguments: [true, false], [true, false]) func oneAfterTheOther(isIn: Bool, isBehind: Bool) throws {
-        let stand = try Stand(Self.few), load = Stock(wood: 4, stone: 3, meat: 3, root: 2), at = stand.rack.spot(0, isBehind ? -1 : 1), before = stand.rack.holds
+        let stand = try Stand(Self.few), load = Stock(wood: 4, stone: 3, meat: 3, fish: 2, root: 2), at = stand.rack.spot(0, isBehind ? -1 : 1), before = stand.rack.holds
         stand.show()
         stand.rack.holds = isIn ? before + load : before - load
         let errand = Errand.stowing(load, isIn: isIn, at: stand.rack, from: at)
@@ -238,6 +238,63 @@ import Testing
         while stand.errand != nil { stand.show(1.0 / 30, []) }
         for _ in 0..<12 { stand.show(1.0 / 30, []) }
         #expect(stand.node == nil)
+    }
+
+    /// **What hangs in it hangs from one of its poles,** on a loop that goes over that, and not down to the ground. And no fish is in the one beside it.
+    @Test(arguments: [Supply.meat, .fish]) func whatHangsInItHangsFromAPole(_ supply: Supply) throws {
+        let kit = try #require(Stand.kit)
+        var all: [[SIMD3<Float>]] = []
+        for n in 0..<RackRules.room[supply] {
+            let piece = try #require(kit.piece(supply, n))
+            all.append(piece.shape.sources(for: .vertex)[0].places.map { simd_make_float3(piece.lie * SIMD4($0, 1)) })
+        }
+        /// How far something is from the outside of the nearest pole that is lower than it.
+        func over(_ at: SIMD3<Float>) -> Float {
+            var least = Float.infinity
+            for pole in RackKit.poles {
+                let long = pole.to - pole.from, part = simd_clamp(simd_dot(at - pole.from, long) / simd_length_squared(long), 0, 1), way = at - pole.from - long * part
+                if way.y > 0 { least = min(least, abs(simd_length(way) - pole.thick / 2)) }
+            }
+            return least
+        }
+        let tops = all.map { piece in over(piece.max { $0.y < $1.y }!) }, low = all.map { piece in piece.map(\.y).min()! }
+        #expect(tops.max()! < 0.016, "\(tops.max()!) m off it")
+        #expect(low.min()! > 0.15, "\(low.min()!) m over the ground")
+    }
+
+    /// The fish hang close together, and no two of them are in each other, not even by the tip of a fin.
+    @Test func noFishIsInTheNext() throws {
+        let kit = try #require(Stand.kit)
+        /// What the outside of a fish is made of, and points all over it.
+        var all: [(sides: [[SIMD3<Float>]], skin: [SIMD3<Float>])] = []
+        for n in 0..<RackRules.room.fish {
+            let piece = try #require(kit.piece(.fish, n)), places = piece.shape.sources(for: .vertex)[0].places.map { simd_make_float3(piece.lie * SIMD4($0, 1)) }, part = piece.shape.elements[0]
+            let order = part.data.withUnsafeBytes { bytes in (0..<part.primitiveCount * 3).map { Int(bytes.loadUnaligned(fromByteOffset: $0 * 4, as: UInt32.self)) } }
+            let sides = stride(from: 0, to: order.count, by: 3).map { side in (0..<3).map { places[order[side + $0]] } }
+            all.append((sides, places + sides.map { ($0[0] + $0[1] + $0[2]) / 3 }))
+        }
+        /// Whether a point is inside one of them: whatever goes straight up from there comes out of it once more than it goes in.
+        func isIn(_ point: SIMD3<Float>, _ sides: [[SIMD3<Float>]]) -> Bool {
+            var ways = 0
+            for side in sides {
+                let a = side[0] - point, b = side[1] - point, c = side[2] - point
+                let ab = a.x * b.z - a.z * b.x, bc = b.x * c.z - b.z * c.x, ca = c.x * a.z - c.z * a.x, all = ab + bc + ca
+                guard (ab > 0) == (bc > 0), (bc > 0) == (ca > 0), abs(all) > 1e-12 else { continue }
+                let high = a.y * bc + b.y * ca + c.y * ab
+                if high / all > 0 { ways += 1 }
+            }
+            return ways % 2 == 1
+        }
+        var inside = 0, near = Float.infinity
+        for (n, one) in all.enumerated() {
+            for (m, other) in all.enumerated() where m != n && simd_distance(one.skin[0], other.skin[0]) < 0.25 {
+                for point in one.skin {
+                    if isIn(point, other.sides) { inside += 1 }
+                    for spot in other.skin { near = min(near, simd_distance_squared(point, spot)) }
+                }
+            }
+        }
+        #expect(inside == 0 && near.squareRoot() > 0.01, "\(inside) points of one are in another, and the nearest two are \(near.squareRoot()) m apart")
     }
 
     // MARK: - Where it stands

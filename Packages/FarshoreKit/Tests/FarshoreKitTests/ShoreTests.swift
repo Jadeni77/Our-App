@@ -389,6 +389,9 @@ struct DeepWaterTests {
             }
         }
         #expect(seen.max()! <= 1, "from above: \(seen) of 255 brighter")
+        // Once, with many other tests beside it, the very first picture from there was lighter than the next one.
+        shore.stand(at: Self.views[0].at, up: Self.views[0].up, way: Self.views[0].way, down: Self.views[0].down)
+        _ = try shore.picture(at: 0.688)
         seen = try Self.views.map { shore.stand(at: $0.at, up: $0.up, way: $0.way, down: $0.down); return try shore.difference(of: sheets.1, at: 0.688) }
         #expect(seen.max()! <= 1, "from the shore: \(seen) of 255 brighter")
     }

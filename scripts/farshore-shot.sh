@@ -29,8 +29,8 @@ SCRIPT="$(IFS=';'; echo "$*")"
 
 # The game says when a pose is on the screen, so nothing here has to guess. The
 # listener is there before the thing it listens for; `alarm` is for a game that
-# never gets that far.
-ready() { perl -e 'alarm 30; exec @ARGV' xcrun simctl spawn "$DEVICE" notifyutil -1 farshore.stage.ready >/dev/null & READY=$!; sleep 0.4; }
+# never gets that far. The longest pose, a whole catch, takes half a minute.
+ready() { perl -e 'alarm 90; exec @ARGV' xcrun simctl spawn "$DEVICE" notifyutil -1 farshore.stage.ready >/dev/null & READY=$!; sleep 0.4; }
 ready
 xcrun simctl launch --terminate-running-process "$DEVICE" $BUNDLE -stage "$SCRIPT" ${ARGS:-} >/dev/null
 for ((i = 1; i <= $#; i++)); do

@@ -211,6 +211,19 @@ public final class PlayerNode: SCNNode {
     var isReady: Bool { isAiming && person?.hands?.cast?.isReady == true }
     var isThrowing: Bool { person?.hands?.cast?.isThrowing == true }
 
+    // MARK: - With a rod
+
+    /// What they have to do with at the other end of the cord, and where that is: they look at it. `Hooking` knows both.
+    var angles: (at: SIMD3<Double>, line: Fishing.Line)?
+
+    /// They turn to there, and swing it out. If the rod is in their hands already they do that from there.
+    func fish(toward spot: SIMD2<Double>) {
+        errands.removeAll(where: \.isFishing)
+        see(to: .fishing(toward: spot))
+    }
+    /// Whether they have been asked to, and have not walked off from it. Whether the rod is still in their hands then is up to `Hands.fisher`.
+    var isToFish: Bool { errands.contains { $0.isFishing && !$0.isLeft } }
+
     /// Down, and staying there until they are put somewhere else.
     func fall() {
         (errands, noises, log, seat) = ([], [], nil, nil)
@@ -263,7 +276,7 @@ public final class PlayerNode: SCNNode {
     /// How quickly they get going and come to a stop, of how quickly they do for a thumb. Left to themselves nobody is in such a hurry, and with
     /// a log on their shoulder, or a spear out in front of them, nobody can be.
     private var nimble: Double {
-        if carried != nil || person?.hands?.cast?.isSwung == true { return 0.35 }
+        if carried != nil || person?.hands?.cast?.isSwung == true || (person?.hands?.fisher?.drawn ?? 0) > 0.5 { return 0.35 }
         return isPushed || errands.isEmpty ? 1 : 0.55
     }
     /// Where they look, from the way they face: at what they are going to do, or else where the camera does.
@@ -461,6 +474,7 @@ public final class PlayerNode: SCNNode {
             let way = SIMD3<Float>(SpearRules.Flight(from: hand, toward: mark).velocity)
             return Hands.Aim(at: person.node.simdConvertPosition(SIMD3<Float>(mark), from: nil), along: person.node.simdConvertVector(way, from: nil))
         }
+        if errand.isFishing { return angles.map { Hands.Aim(at: person.node.simdConvertPosition(SIMD3<Float>($0.at), from: nil), line: $0.line) } }
         if let rack = errand.rack {
             let lie = person.node.simdWorldTransform.inverse * Racks.lie(of: rack.view, level: RackRules.level(of: rack.rack.place, on: terrain))
             return Hands.Aim(at: simd_make_float3(lie.columns.3), lie: lie)
@@ -535,6 +549,11 @@ public final class PlayerNode: SCNNode {
             if person?.isBusy != true || person?.hands?.cast != nil { begin(terrain) }
             return .zero
         }
+        if next.isFishing {
+            // They swing it out to where they look, and with both feet on the ground.
+            if person?.isBusy != true || person?.hands?.fisher != nil, looks(at: next, within: 0.2), simd_length(velocity) < 0.2 { begin(terrain) }
+            return .zero
+        }
         let way = next.spot - SIMD2(worldX, worldZ), away = max(simd_length(way), 1e-6), speed = simd_length(velocity)
         // A fire has stones round it, and nobody gets down with a boot in those: from there they
         // step back. So they do from what they pull up, or they would stand on it. On anything else they may.
@@ -577,7 +596,7 @@ public final class PlayerNode: SCNNode {
         errands[0].isBegun = true
         if errands[0].digs != nil { (errands[0].digs!.isOnTheWay, dug) = (false, nil) }
         let isAfloat = errands[0].whole == nil && terrain.definition.seaLevel - Double(position.y) > Self.shallow
-        if errands[0].act == .roast { person?.harness?.food = errands[0].uses.root > 0 ? .root : .meat }
+        if errands[0].act == .roast, let food = Supply.allCases.first(where: { errands[0].uses[$0] > 0 }) { person?.harness?.food = food }
         if let act = errands[0].act { person?.perform(act, isUpright: isAfloat) }
     }
 

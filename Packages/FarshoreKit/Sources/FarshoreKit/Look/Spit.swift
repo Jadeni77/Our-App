@@ -1,7 +1,7 @@
 import Foundation
 import simd
 
-/// The stick that they roast on, peeled and with a point, and the piece of meat that is on it, or the root.
+/// The stick that they roast on, peeled and with a point, and the piece of meat that is on it, the fish or the root.
 ///
 /// It goes along y, from the end that they hold it by to its point, and they bite into the side of the meat that its x points to. **They hold it
 /// by the numbers here**, as they do an axe.
@@ -51,6 +51,16 @@ enum Spit {
         for i in root.extras.indices { root.extras[i].y = 0 }
         let bites: [Bite] = [(SIMD3(0.041, 0.032, 0.002), 0.036), (SIMD3(0.041, -0.022, -0.003), 0.038)]
         return [[], [bites[0]], bites].map { bitten(root, $0) }
+    }
+
+    /// And for a fish: one of the smaller ones, with the stick through it from its tail to its mouth, and they bite into its back.
+    static func fish(_ whole: MeshPack.Mesh) -> [MeshPack.Mesh] {
+        var fish = whole
+        fish.points = whole.points.map { SIMD3($0.y, $0.z, $0.x) * 0.62 }
+        fish.normals = whole.normals.map { SIMD3($0.y, $0.z, $0.x) }
+        for i in fish.extras.indices { fish.extras[i].y = 0 }
+        let bites: [Bite] = [(SIMD3(0.040, 0.030, 0.002), 0.034), (SIMD3(0.038, -0.030, -0.003), 0.036)]
+        return [[], [bites[0]], bites].map { bitten(fish, $0) }
     }
 
     private static func bitten(_ whole: MeshPack.Mesh, _ bites: [Bite]) -> MeshPack.Mesh {

@@ -8,18 +8,23 @@ public enum Supply: String, CaseIterable, Sendable {
     case wood, stone
     /// A piece of it, as it comes from a deer.
     case meat
+    /// A whole one, as it comes out of the sea.
+    case fish
     /// A sweet potato. It is roasted like meat, and another one grows from it.
     case root = "sweetpotato"
 }
 
-/// So many sticks, so many stones, so much meat and so many roots: what somebody has, or what something takes.
+/// So many sticks, so many stones, so much meat, so many fish and so many roots: what somebody has, or what something takes.
 public struct Stock: Hashable, Sendable {
     public var wood: Int
     public var stone: Int
     public var meat: Int
+    public var fish: Int
     public var root: Int
 
-    public init(wood: Int = 0, stone: Int = 0, meat: Int = 0, root: Int = 0) { (self.wood, self.stone, self.meat, self.root) = (wood, stone, meat, root) }
+    public init(wood: Int = 0, stone: Int = 0, meat: Int = 0, fish: Int = 0, root: Int = 0) {
+        (self.wood, self.stone, self.meat, self.fish, self.root) = (wood, stone, meat, fish, root)
+    }
 
     public static let none = Stock()
 
@@ -35,6 +40,7 @@ public struct Stock: Hashable, Sendable {
             case .wood: return wood
             case .stone: return stone
             case .meat: return meat
+            case .fish: return fish
             case .root: return root
             }
         }
@@ -43,6 +49,7 @@ public struct Stock: Hashable, Sendable {
             case .wood: wood = newValue
             case .stone: stone = newValue
             case .meat: meat = newValue
+            case .fish: fish = newValue
             case .root: root = newValue
             }
         }
@@ -55,10 +62,10 @@ public struct Stock: Hashable, Sendable {
 
     /// Records from two phones can add up to less than nothing (F5), and nobody has
     /// less than nothing.
-    public var atLeastNothing: Stock { Stock(wood: max(wood, 0), stone: max(stone, 0), meat: max(meat, 0), root: max(root, 0)) }
+    public var atLeastNothing: Stock { Supply.allCases.reduce(into: .none) { $0[$1] = max(self[$1], 0) } }
 
-    public static func + (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood + b.wood, stone: a.stone + b.stone, meat: a.meat + b.meat, root: a.root + b.root) }
-    public static func - (a: Stock, b: Stock) -> Stock { Stock(wood: a.wood - b.wood, stone: a.stone - b.stone, meat: a.meat - b.meat, root: a.root - b.root) }
+    public static func + (a: Stock, b: Stock) -> Stock { Supply.allCases.reduce(into: a) { $0[$1] += b[$1] } }
+    public static func - (a: Stock, b: Stock) -> Stock { Supply.allCases.reduce(into: a) { $0[$1] -= b[$1] } }
 }
 
 /// How much one person can carry.
@@ -82,14 +89,20 @@ public enum MeatRules {
     public static let pieces = 4
 }
 
+extension Supply {
+    /// Whether it is something to eat, and not something to build with.
+    var isFood: Bool { RoastRules.foods.contains(self) }
+}
+
 /// What can be roasted, and what it does for whoever eats it. One at a time, and they eat it there and then. Raw it is no food.
 public enum RoastRules {
-    /// Whoever has both roasts the first of them: that is what they had to run after.
-    public static let foods: [Supply] = [.meat, .root]
+    /// Whoever has more than one kind roasts the first of them: that is what they had to run after.
+    public static let foods: [Supply] = [.meat, .fish, .root]
     /// How much of all their hunger one of it stills.
     public static func fills(_ food: Supply) -> Double {
         switch food {
         case .meat: return 0.4
+        case .fish: return 0.35
         case .root: return 0.3
         case .wood, .stone: return 0
         }
@@ -109,12 +122,15 @@ public enum Tool: String, CaseIterable, Sendable {
     case spear
     /// A broad flat stone on a pole, to dig with.
     case spade
+    /// A long thin pole with a cord at the end of it, to fish with. The stone is what makes the float stand up in the water.
+    case rod
 
     public var price: Stock {
         switch self {
         case .axe: return Stock(wood: 2, stone: 1)
         case .spear: return Stock(wood: 3, stone: 1)
         case .spade: return Stock(wood: 2, stone: 2)
+        case .rod: return Stock(wood: 3, stone: 1)
         }
     }
 }

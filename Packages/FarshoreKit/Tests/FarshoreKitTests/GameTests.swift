@@ -40,10 +40,10 @@ struct GameTests {
     }
 
     private func news(warmth: Double = 1, water: Double = 1, food: Double = 1, offer: Offer = .nothing, carried: Stock = .none, noRoomFor: Supply? = nil,
-                      isFireLow: Bool = false, spade: Offer = .nothing, notLevelled: DiggingRules.NotLevelled? = nil, shelf: [Supply: Offer] = [:], gift: IslandReport.Gift? = nil, aim: IslandReport.Aim = .none, hour: Double = 0.2,
+                      isFireLow: Bool = false, spade: Offer = .nothing, notLevelled: DiggingRules.NotLevelled? = nil, shelf: [Supply: Offer] = [:], gift: IslandReport.Gift? = nil, aim: IslandReport.Aim = .none, line: IslandReport.Line = .init(), hour: Double = 0.2,
                       day: Int = 0, isPlaying: Bool = true) -> IslandReport {
         IslandReport(needs: SurvivalState(warmth: warmth, water: water, food: food), offer: offer, carried: carried, noRoomFor: noRoomFor,
-                     isFireLow: isFireLow, spade: spade, notLevelled: notLevelled, shelf: shelf, gift: gift, aim: aim, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
+                     isFireLow: isFireLow, spade: spade, notLevelled: notLevelled, shelf: shelf, gift: gift, aim: aim, line: line, hour: hour, day: day, isPlaying: isPlaying, isDrawn: true)
     }
 
     private func playing(pace: Double = 0.02, sound: Recorder? = nil) -> Game {
@@ -585,7 +585,7 @@ struct GameTests {
         let taps: [(ContextualAction, IslandEngine.Request)] = [(.lift(log), .lift(log)), (.putDown, .putDown), (.burn(id, isOut: false), .burn(id)), (.placeLog(id), .placeLog(id)),
                                                                      (.sleep(id), .sleep(id)), (.getUp, .getUp), (.make(.spear), .make(.spear)), (.takeSpear, .takeSpear),
                                                                      (.takeMeat(4), .takeMeat(4)), (.takeWhole(.crab(1)), .takeWhole(.crab(1))), (.takeWhole(.hare(1)), .takeWhole(.hare(1))),
-                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root)), (.plant, .plant),
+                                                                     (.roast(id, .meat), .roast(id, .meat)), (.roast(id, .root), .roast(id, .root)), (.plant, .plant), (.fish, .fish), (.strike, .strike),
                                                                      (.putIn(id, Stock(wood: 2)), .putIn(id)), (.takeOut(id, .meat), .takeOut(id, .meat, isAll: false))]
         for (tap, asks) in taps {
             for hold in [nil, ContextualAction.buildShelter] {
@@ -783,10 +783,91 @@ struct GameTests {
         #expect(asked.all.isEmpty)
     }
 
+    // MARK: - Their rod
+
+    private static let waiting = Offer(tap: .strike), withAFish = Offer(hold: .haul)
+
+    /// **They pull for as long as there is a finger on it**, and not once it has been there for long enough. Letting go is half of it, and nobody is told that it was too soon.
+    @Test func aFishIsPulledInForAsLongAsTheyHold() async {
+        let (game, asked) = standing(at: Self.withAFish), (other, built) = standing(at: Offer(hold: .buildFire))
+        for n in 1...2 {
+            game.lean(on: Self.withAFish)
+            #expect(game.heldFor == .haul && game.isHolding(Self.withAFish))
+            // Somebody else who has held for a fire since then has held for long enough by now, and so would they have.
+            other.lean(on: Offer(hold: .buildFire))
+            let isBuilt = await eventually { built.all.count == n }
+            #expect(isBuilt && game.heldFor == .haul && asked.all.isEmpty)
+            other.lift()
+            game.lift()
+            #expect(!game.isHolding && game.reply == nil && asked.all.isEmpty)
+        }
+        // It is out of the water, or off. The finger is still there, and has nothing to hold.
+        game.lean(on: Self.withAFish)
+        game.hear(news(offer: .nothing))
+        #expect(!game.isHolding)
+        game.hear(news(offer: Offer(tap: .fish)))
+        game.lift()
+        #expect(asked.all.isEmpty && game.reply == nil)
+    }
+
+    /// **The finger that has pulled up the rod goes on and pulls the fish in.** Nobody has to take it off for that and put it there again, with a fish on the hook.
+    @Test func whoeverPullsUpGoesOnPulling() {
+        let (game, asked) = standing(at: Self.waiting)
+        game.lean(on: Self.waiting)
+        #expect(asked.all == [.strike] && !game.isHolding)
+        game.hear(news(offer: Self.withAFish))
+        #expect(game.heldFor == .haul && asked.all == [.strike])
+        game.lift()
+        #expect(!game.isHolding && game.reply == nil)
+        // It is theirs to press again, and does not go on by itself.
+        game.hear(news(offer: Self.withAFish, carried: .one(.wood)))
+        #expect(!game.isHolding && asked.all == [.strike])
+    }
+
+    /// A finger that is not there any more pulls at nothing, whether it has left, slid off, or a call has come in.
+    @Test func whoeverHasLetGoBeforeThatDoesNotPull() {
+        for n in 0..<3 {
+            let (game, asked) = standing(at: Self.waiting)
+            game.lean(on: Self.waiting)
+            if n == 0 { game.lift() } else if n == 1 { game.takeOff() } else { game.pause() }
+            game.resume()
+            game.hear(news(offer: Self.withAFish))
+            #expect(!game.isHolding && asked.all == [.strike], "\(n)")
+        }
+    }
+
+    /// Whoever has the screen read to them presses a button and cannot stay on it. The first press pulls, and the next one lets go.
+    @Test func whoeverCannotHoldPressesTwice() {
+        let (game, asked) = standing(at: Self.withAFish)
+        game.press(.haul)
+        #expect(game.heldFor == .haul)
+        game.hear(news(offer: Self.withAFish, carried: .one(.wood)))
+        #expect(game.heldFor == .haul)
+        game.press(.haul)
+        #expect(!game.isHolding && asked.all.isEmpty)
+        game.press(.haul)
+        game.hear(news(offer: .nothing))
+        #expect(!game.isHolding)
+    }
+
+    /// Everything that the cord does in their hands is felt, each of it once.
+    @Test func whatIsOnTheLineIsFelt() {
+        func felt(_ change: (inout IslandReport.Line) -> Void) -> [Haptics.Tap] {
+            let before = IslandReport.Line(state: .waits(isUnder: false), casts: 2, nibbles: 3, bites: 2, dashes: 1, losses: 1, catches: 1)
+            var now = before
+            change(&now)
+            return Haptics.felt(from: IslandReport(line: before), to: IslandReport(line: now))
+        }
+        #expect(felt { $0.nibbles += 1 } == [.light] && felt { $0.bites += 1 } == [.heavy] && felt { $0.dashes += 1 } == [.tremble])
+        #expect(felt { $0.losses += 1 } == [.strike] && felt { $0.catches += 1 } == [.heavy])
+        #expect(felt { _ in }.isEmpty && felt { $0.state = .isIdle }.isEmpty)
+        #expect(felt { $0 = .init() }.isEmpty, "another island")
+    }
+
     /// The phone rings with a finger on the button, and nothing must be built by
     /// a hand that is answering it.
     @Test func pausingLetsGoOfTheButton() {
-        for offer in [Offer(hold: .buildFire), Self.atAFire] {
+        for offer in [Offer(hold: .buildFire), Self.atAFire, Self.withAFish] {
             let (game, asked) = standing(at: offer)
             game.lean(on: offer)
             game.pause()
@@ -1010,7 +1091,7 @@ struct GameTests {
         // What is on the other button has nothing to do with that.
         game.hear(news(offer: Offer(tap: .takeBack), carried: Self.plenty, spade: Offer(hold: .level), hour: 0))
         #expect(game.reply == .level(nil))
-        #expect(ActionButton.note(for: Offer(hold: .buildFire), reply: .level(nil), isDown: false, carried: Self.plenty) == nil)
+        #expect(ActionButton.note(for: Offer(hold: .buildFire), IslandReport(carried: Self.plenty), reply: .level(nil), isDown: false) == nil)
         #expect(await eventually { game.reply == nil }, "it goes on saying it")
     }
 
@@ -1196,7 +1277,7 @@ struct GameTests {
     }
 
     /// The first time that they have what it takes, wherever that is. After that the button says it. And what to do with meat, at the first deer.
-    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .make(.spade), hold: .buildFire), .spade), (Offer(tap: .takeMeat(2)), .meat),
+    @Test(arguments: [(Offer(tap: .make(.axe), hold: .buildFire), Lesson.axe), (Offer(tap: .make(.spear), hold: .buildFire), .spear), (Offer(tap: .make(.spade), hold: .buildFire), .spade), (Offer(tap: .make(.rod), hold: .buildFire), .rod), (Offer(tap: .strike), .fishing), (Offer(tap: .takeMeat(2)), .meat),
                       (Offer(tap: .putDown, hold: .buildShelter), .shelter), (Offer(hold: .buildRack), .rack), (Offer(tap: .buildTrap, hold: .buildFire), .trap)]) func whatCanBeMadeIsSaidOnce(_ offer: Offer, _ lesson: Lesson) {
         let game = playing()
         game.hear(news(offer: Offer(tap: .cutDown(1)), hour: 0))

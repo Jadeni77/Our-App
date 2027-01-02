@@ -142,14 +142,14 @@ struct GuideList: View {
     enum Mark: Equatable, Sendable {
         case symbol(String)
         /// The game's own, where there is no symbol for it.
-        case supplies, campfire, wood, rack, trap, axe, spear, spade, meat, root, log, shelter, deer, crab
+        case supplies, campfire, wood, rack, trap, axe, spear, spade, rod, fish, meat, root, log, shelter, deer, crab
     }
 
     /// The first two say which side of the screen does what, so they are other
     /// lines when the sides are the other way round.
     nonisolated static func lines(isLeftHanded: Bool) -> [(mark: Mark, key: String)] {
         [(.symbol("figure.walk"), isLeftHanded ? "walk.mirrored" : "walk"), (.symbol("hand.draw"), isLeftHanded ? "look.mirrored" : "look"),
-         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.trap, "trap"), (.crab, "crab"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.rack, "rack"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.root, "root"), (.log, "logs"), (.shelter, "shelter"), (.spade, "spade"),
+         (.symbol("drop.fill"), "water"), (.symbol("leaf.fill"), "food"), (.deer, "deer"), (.symbol("hare.fill"), "hare"), (.trap, "trap"), (.crab, "crab"), (.rod, "rod"), (.fish, "fish"), (.supplies, "supplies"), (.campfire, "fire"), (.wood, "feed"), (.rack, "rack"), (.axe, "axe"), (.spear, "spear"), (.meat, "meat"), (.root, "root"), (.log, "logs"), (.shelter, "shelter"), (.spade, "spade"),
          (.symbol("moon.zzz.fill"), "sleep"), (.symbol("moon.stars.fill"), "night"), (.symbol("sunrise.fill"), "out")]
     }
 
@@ -183,6 +183,8 @@ struct GuideList: View {
         case .axe: StoneAxe().aspectRatio(StoneAxe.shape, contentMode: .fit).frame(height: 23).rotationEffect(.degrees(24))
         case .spear: SpearAcross().frame(width: 22, height: 22)
         case .spade: SpadeAcross().frame(width: 22, height: 22)
+        case .rod: FishingRod().frame(width: 23, height: 23)
+        case .fish: Bass().frame(width: 28, height: 28 / Bass.shape)
         case .meat: Haunch().frame(width: 15 * Haunch.shape, height: 15)
         case .root: RootWithLeaves().frame(width: 25, height: 25)
         case .log: CutLog().aspectRatio(CutLog.shape, contentMode: .fit).frame(width: 25).rotationEffect(.degrees(-16))
@@ -205,9 +207,10 @@ struct CreditsList: View {
     /// order it is written down in `ASSETS.md`.
     nonisolated static let recordists = ["felix.blume", "floft", "squashy555", "Sclolex", "chrov_", "samarobryn", "Nox_Sound", "spenceomatic", "ryansitz",
                                          "giddster", "ZoshP", "morganveilleux", "seenms", "vibe_crc", "EpicSoundEffects", "martinpufin", "Peter Cusack", "alas23/sala",
-                                         "Nicholas A. Judy", "Matthes", "soma611", "Sounding Lines", "dlee", "Canardo55", "daandraait", "natalie"]
+                                         "Nicholas A. Judy", "Matthes", "soma611", "Sounding Lines", "dlee", "nataliatsouloucha",
+                                         "thomasmartinnutt", "dymrec", "Canardo55", "daandraait", "natalie"]
     /// Whose animals they are, and whose pictures showed how those move.
-    nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Innovation Studio", "Julian Johnson-Mortimer", "Eadweard Muybridge"]
+    nonisolated static let animals = ["TheCaitasaurus", "Andre Bond Sr.", "Innovation Studio", "Julian Johnson-Mortimer", "FFish.asia", "Eadweard Muybridge"]
     /// What Carnegie Mellon asks everybody to say who uses its recordings, word for word.
     nonisolated static let strokes = "The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
 

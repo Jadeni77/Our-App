@@ -67,7 +67,7 @@ import Testing
         let terrain = try island(), isle = try Isle(makeEngine(terrain, camp: try camp(), isDressed: true), terrain, forage(on: terrain), isShown: false), shelves = isle.engine.shelves
         func shown(_ node: SCNNode) -> [SCNNode] { node.isHidden || node.opacity == 0 ? [] : (node.geometry == nil ? [] : [node]) + node.childNodes.flatMap(shown) }
         let paints = Set(shelves.outdoors.map(ObjectIdentifier.init))
-        #expect(shown(shelves).isEmpty && paints.count == 5)
+        #expect(shown(shelves).isEmpty && paints.count == 6)
         #expect(shelves.outdoors.allSatisfy { (($0.value(forKey: "outdoorLook") as? NSValue)?.scnVector4Value.x ?? 0) > 0 }, "nobody has told all of it how light it is, and it would be black")
         for _ in 0..<IslandEngine.framesUnseen {
             isle.frame()

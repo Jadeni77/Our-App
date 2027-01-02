@@ -6,7 +6,7 @@ listed here does not ship.
 
 Few sources, on purpose: **Poly Haven** for everything that grows, lies about or
 is walked on, but for the leaves of one plant from **ambientCG**, **Microsoft Rocketbox** for the people, two works each from **Sketchfab**
-for the deer and the gulls and one each for the crabs and the hares, **Freesound** for most of what is heard,
+for the deer and the gulls and one each for the crabs, the hares and the fish, **Freesound** for most of what is heard,
 and **Noto** for the lettering. One scanned library for the whole
 island is what keeps it from looking like a pile of other people's games.
 
@@ -45,6 +45,7 @@ Any of them is at `https://polyhaven.com/a/<name>`.
 | how they lie asleep in the same two files | the same database, subject 114, trial 2: `114_02.bvh`, at the same place | the same |
 | how they throw a spear in the same two files | the same database, subject 111, trial 33: `111_33.bvh`, at the same place | the same |
 | how they dig in the same two files | the same database, subject 79, trial 4: `79_04.bvh`, at the same place | the same |
+| how they swing out a rod in the same two files, but for their arms | the same database, subject 80, trial 12: `80_12.bvh`, at the same place | the same |
 | `sack.jpg`, `sack-n.jpg`, for what they carry stones in and the straps | Poly Haven — `hessian_380` | CC0 |
 | `Rocketbox-LICENSE.txt` | `https://github.com/microsoft/Microsoft-Rocketbox` | the licence itself |
 
@@ -64,6 +65,7 @@ What was recorded may go into anything that is sold, and may not be sold as it i
 | `gull-flies.body`, `gull-flies.jpg` | "seagull v1" by Julian Johnson-Mortimer, at `https://sketchfab.com/3d-models/seagull-v1-f3fa166ff6bd4ffe8133f6f6eed74d64` | CC BY 4.0 |
 | `crab.body`, `crab.jpg` | "Европейский зелёный краб \| Carcinus maenas" by the State Darwin Museum in Moscow (darwinmuseum.ru), at `https://sketchfab.com/3d-models/carcinus-maenas-36fcdd98f9df46fb80750a8faeb5ea3d`: a scan of one in its collection. In the game it is a fifth larger and redder | CC0 |
 | `hare-sits.body`, `hare-sits.jpg`, `hare-runs.body`, `hare-runs.jpg` | "Arctic Hare" by Innovation Studio, at `https://sketchfab.com/3d-models/arctic-hare-48caf8a64509421b9d8845e8b95bdac1`: a scan of the stuffed one in the educational collection of the Carnegie Museum of Natural History. It sits, so the body and the legs of the one that runs are made here, and only its head is that of the scan. In the game its coat is a brown one | CC BY 4.0 |
+| `fish.mesh`, `fish.jpg` | "CC0 スズキ Japanese Seabass, L. japonicus" by ffish.asia / floraZia.com, at `https://sketchfab.com/3d-models/cc0-japanese-seabass-l-japonicus-7460e749039547a783a85f612cca3ceb`: a scan of a real one. In the game it is less than half a metre long | CC0 |
 | `Animals-LICENSE.txt` | written here | what the five works that are CC BY ask to have said |
 
 **CC BY asks for who made it, where it is, its licence, and that it was
@@ -118,6 +120,13 @@ credits. Do not take that away while there is a deer, a gull or a hare on the is
 | `sound-dig-sand.m4a` | Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
 | `sound-load-earth.m4a` | Radio Aporee `aporee_23154_26915` — Sounding Lines, Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
 | `sound-load-sand.m4a` | Radio Aporee `aporee_58279_66850` — dlee, Radio Aporee `aporee_21933_25483` — Matthes | public domain |
+| `sound-plop.m4a` | Radio Aporee `aporee_54816_62678` — nataliatsouloucha | public domain |
+| `sound-nibble.m4a` | Radio Aporee `aporee_71134_82962` — thomasmartinnutt | public domain |
+| `sound-gulp.m4a` | Radio Aporee `aporee_71134_82962` — thomasmartinnutt, Radio Aporee `aporee_54816_62678` — nataliatsouloucha | public domain |
+| `sound-thrash.m4a` | Radio Aporee `aporee_48684_55417` — dymrec, Radio Aporee `aporee_71134_82962` — thomasmartinnutt | public domain |
+| `sound-leap.m4a` | Radio Aporee `aporee_71134_82962` — thomasmartinnutt, Radio Aporee `aporee_48684_55417` — dymrec, Radio Aporee `aporee_54816_62678` — nataliatsouloucha | public domain |
+| `sound-flap.m4a` | Radio Aporee `aporee_71134_82962` — thomasmartinnutt, Radio Aporee `aporee_21933_25483` — Matthes, Freesound 437356 — giddster, Radio Aporee `aporee_42775_48770` — alas23/sala, Radio Aporee `aporee_54816_62678` — nataliatsouloucha | public domain, CC0 |
+| `sound-creak.m4a` | Radio Aporee `aporee_42775_48770` — alas23/sala | public domain |
 | `sound-tap.m4a` | Freesound 59319 — vibe_crc | CC0 |
 | `sound-gull.m4a` | Freesound 538016 — Canardo55 | CC0 |
 | `sound-wings.m4a` | Freesound 205109 — floft | CC0 |
@@ -166,11 +175,12 @@ Python, with `numpy`, `scipy` and `pillow`.
 | `textures.py` | the ground, `sack*`, `noise.png`, `ripples.png` | Poly Haven textures, 1k JPG |
 | `plants.py` | `plants*`, `wood*`, `stone*` | Poly Haven models, 1k glTF, and two of its textures, `oak_veneer_02` and `rough_wood`, 1k JPG; Blender's Python module (`bpy`) |
 | `crops.py` | `crop-leaves.png`, `root*` | the model, 1k glTF, and the leaves, 2k JPG |
-| `people.py` | `person-*` | Rocketbox FBX and TGA, `79_04.bvh`, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
+| `people.py` | `person-*` | Rocketbox FBX and TGA, `79_04.bvh`, `80_12.bvh`, `80_71.bvh`, `111_33.bvh` and `114_02.bvh`; `bpy` |
 | `deer/make.py` | `deer*` | the two models as GLB; `bpy`. **All four files of one run**: buck, doe and the pictures belong together |
 | `gull/make.py` | `gull-*` | the two models as GLB; `bpy` |
 | `crab/make.py` | `crab.*` | the model as GLB; `bpy` |
 | `hare/make.py` | `hare-*` | the model as GLB; `bpy`. **All four files of one run**: the two bodies take turns, and one has to look like the other then |
+| `fish/make.py` | `fish.*` | the model as GLB |
 | `type.py` | `FarshoreSerif-*` | the font; `fonttools`. **Again whenever a string gains a new character** |
 | `frost.py` | `frost.png` | nothing |
 | `sound.py` | `sound-*` | the recordings; `ffmpeg` and macOS's `afconvert` |

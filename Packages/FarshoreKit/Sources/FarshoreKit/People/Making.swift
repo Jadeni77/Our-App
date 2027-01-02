@@ -33,6 +33,7 @@ enum Making {
         case .axe: (Axe.head, 0.21, Axe.turns.count)
         case .spear: (Spear.head, 1.10, Spear.turns.count)
         case .spade: (Spade.head, 0.75, Spade.turns.count)
+        case .rod: (Rod.head, Rod.right, Rod.turns.count)
         }
     }
     /// How much there is of it: see `PackKit.tools`.
@@ -41,7 +42,7 @@ enum Making {
     /// back: they take it where they take any other stick, and it comes out of the bundle as they draw it to the front.
     static func pole(of tool: Tool, at now: Double) -> (long: Float, right: Float) {
         // The one gets its stone at the end that they took it by, and the other one below that.
-        let isBelow = tool == .spear, long = isBelow ? Spear.stick : Spade.stick, taken = PackKit.half + (isBelow ? Harness.top.y : -Harness.top.y)
+        let isBelow = tool == .spear, long = isBelow ? Spear.stick : tool == .rod ? Rod.long : Spade.stick, taken = PackKit.half + (isBelow ? Harness.top.y : -Harness.top.y)
         let part = Float(simd_smoothstep(handle, 0.15, now))
         return (simd_mix(2 * PackKit.half / long, 1, part), simd_mix(taken, measures(of: tool).right, part))
     }

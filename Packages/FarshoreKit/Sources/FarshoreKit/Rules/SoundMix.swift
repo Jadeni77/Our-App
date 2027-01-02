@@ -34,6 +34,12 @@ enum Noise: Hashable, Sendable {
     case dig(isSand: Bool), earth(isSand: Bool)
     /// A deer that comes down on its side.
     case collapse
+    /// A float that comes down on the sea, a fish that tries what is on its hook, and one that takes it down with it. That one as it fights, and at the end of the cord in the air.
+    case plop, nibble, gulp, thrash, flap
+    /// One that breaks the water, or is back in it.
+    case leap(isDown: Bool)
+    /// Their rod, when it has to bend.
+    case creak
     case gull, owl
     /// A gull that takes off.
     case wings
@@ -48,8 +54,8 @@ enum Noise: Hashable, Sendable {
         case .step: return 8
         case .stick, .cord, .hooves, .earth: return 4
         case .clack, .chop, .snort, .dig: return 6
-        case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter, .sizzle, .bite, .wings: return 3
-        case .pick, .stone, .gull, .log, .splash, .struck, .pole, .pull: return 2
+        case .feed, .crack, .ram, .knock, .swish, .thunk, .stab, .clatter, .sizzle, .bite, .wings, .plop, .nibble, .thrash, .creak: return 3
+        case .pick, .stone, .gull, .log, .splash, .struck, .pole, .pull, .gulp, .leap, .flap: return 2
         default: return 1
         }
     }
@@ -184,6 +190,14 @@ enum SoundMix {
         case .earth: return times(-9)
         case .pole, .pull: return times(-9)
         case .collapse: return times(-5)
+        // All of that is heard with the sea right in front of them, which is as loud as a spear into it. Nobody has to keep their eyes on the float: that one has it is louder than
+        // that one has tried it.
+        case .nibble: return times(-9)
+        case .gulp, .thrash: return times(-4)
+        case .plop: return times(-6)
+        case .flap: return times(-7)
+        case .leap(let isDown): return times(isDown ? -5 : -12)
+        case .creak: return times(-9)
         case .gull, .owl: return times(-7)
         case .wings: return times(-8)
         case .tap: return times(-15)

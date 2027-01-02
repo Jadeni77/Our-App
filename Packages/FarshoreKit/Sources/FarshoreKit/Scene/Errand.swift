@@ -74,8 +74,10 @@ struct Errand {
     var isThrow = false
     /// They get it again from there, and take it by that. Until their hand is on it, it is not on them.
     var fetches: Grasp?
+    /// They fish, over there. When that is over is up to the fish, and to whoever tells them to: see `Hooking`.
+    var isFishing = false
     /// Whether it goes on until they are told that it is enough.
-    var goesOn: Bool { tree != nil || digs != nil || isThrow }
+    var goesOn: Bool { tree != nil || digs != nil || isThrow || isFishing }
     /// Whether they have been told that, and whether they have walked off from it. The axe, the spade or the spear
     /// is on its way over their shoulder then, and until it is there they do nothing else.
     var isEnding = false, isLeft = false
@@ -260,6 +262,9 @@ struct Errand {
 
     /// Throwing their spear, right where they are.
     static func aiming() -> Errand { Errand(act: .aim, spot: .zero, edge: 0, isThrow: true) }
+
+    /// Fishing right where they are, with their face to that.
+    static func fishing(toward spot: SIMD2<Double>) -> Errand { Errand(act: .fish, spot: spot, edge: 0, isFishing: true) }
 
     /// Getting it again from where that is.
     static func fetching(_ spear: SCNNode, _ way: Fetching) -> Errand {

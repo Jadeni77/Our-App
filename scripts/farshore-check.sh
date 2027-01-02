@@ -10,12 +10,13 @@
 # second one changes the tests the first is running: BUILD=/some/folder. That is most
 # of a gigabyte, and so there is one for all of them otherwise. And start the simulator
 # before both, xcrun simctl boot "iPhone 17 Pro": a check that had to start it stops it
-# at its end, and the other one with it.
+# at its end, and the other one with it. DEVICE="iPhone 16e" takes another one.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 . scripts/farshore-copy.sh
 LOGS="$(mktemp -d)"
 BUILD="${BUILD:-$HOME/Library/Caches/farshore-build}"
+DEVICE="${DEVICE:-iPhone 17 Pro}"
 copy_game || exit 1
 
 xcodebuild build -project "$SOURCE/Farshore/Farshore.xcodeproj" -scheme Farshore \
@@ -25,9 +26,21 @@ APP=$!
 # After a test has failed, Xcode collects reports about the simulator for some minutes before
 # it says so, and nobody reads them. Optimised, as the game is on a phone: the tests are done in
 # little more than a third of the time.
-(cd "$SOURCE/Packages/FarshoreKit" && xcodebuild test -scheme FarshoreKit \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -collect-test-diagnostics never \
-  -derivedDataPath "$BUILD/tests" CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O) >"$LOGS/tests" 2>&1 &
+#
+# A machine that has only just been started may not know its simulators yet, and Xcode gives up
+# at once on one that it cannot find. That alone is no reason to fail: it is asked again.
+run_tests() {
+  for ((n = 0; n < 9; n++)); do
+    (cd "$SOURCE/Packages/FarshoreKit" && xcodebuild test -scheme FarshoreKit \
+      -destination "platform=iOS Simulator,name=$DEVICE" -collect-test-diagnostics never \
+      -derivedDataPath "$BUILD/tests" CODE_SIGNING_ALLOWED=NO SWIFT_OPTIMIZATION_LEVEL=-O) >"$LOGS/tests" 2>&1 && return
+    grep -q "Unable to find a device matching" "$LOGS/tests" || return 1
+    sleep "${PAUSE:-20}"
+  done
+  echo "No simulator called $DEVICE. There are:"; xcrun simctl list devices available | grep iPhone
+  return 1
+}
+run_tests &
 TESTS=$!
 
 STATUS=0

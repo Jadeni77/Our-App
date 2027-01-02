@@ -11,6 +11,7 @@ import Testing
     var gulls: [Gull] { engine.fauna.gulls.all }
     var crabs: [Crab] { engine.fauna.crabs.all }
     var hares: [Hare] { engine.fauna.hares.all }
+    var fish: [Fish] { engine.fauna.shoals.all }
 
     /// Where some of them are, about.
     func middle(of herd: Int) -> SIMD2<Double> { Self.middle(deer.filter { $0.herd == herd }.map(\.place)) }
@@ -33,8 +34,8 @@ import Testing
 }
 
 extension DrivesAnIsland {
-    @MainActor func wilds(opening framing: Cinema.Framing = .follow, with stock: Stock = Stock(wood: 40, stone: 40), isShown: Bool = true) throws -> Wilds {
-        let terrain = try island(), sound = Recorder(), heard = Heard(), camp = try camp(with: stock)
+    @MainActor func wilds(opening framing: Cinema.Framing = .follow, with stock: Stock = Stock(wood: 40, stone: 40), tools: Set<Tool> = Set(Tool.allCases), isShown: Bool = true) throws -> Wilds {
+        let terrain = try island(), sound = Recorder(), heard = Heard(), camp = try camp(with: stock, tools: tools)
         let isle = try Isle(makeEngine(terrain, camp: camp, opening: framing, isDressed: true, sound: sound, heard: heard), terrain, forage(on: terrain), isShown: isShown)
         isle.keepTime()
         if isShown { isle.frame() }

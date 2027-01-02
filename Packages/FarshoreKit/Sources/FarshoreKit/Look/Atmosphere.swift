@@ -96,6 +96,7 @@ final class Atmosphere {
         scene.background.contents = UIColor.black
         scene.lightingEnvironment.contents = IslandLook.surroundings()
         for material in [ground, seabedMaterial, seaMaterial] { dress(material) }
+        spread(Ripples())
     }
 
     /// Give this material the air. Safe to call twice.
@@ -114,6 +115,11 @@ final class Atmosphere {
     func lightPool(_ material: SCNMaterial) {
         dress(material)
         pools.append(material)
+    }
+
+    /// Rings on the sea, where something has come down in it.
+    func spread(_ ripples: Ripples) {
+        for (key, some) in zip(["seaRings", "seaRingsToo"], ripples.columns) { seaMaterial.setValue(NSValue(scnMatrix4: SCNMatrix4(some)), forKey: key) }
     }
 
     /// What is painted like that lies on the ground on the side of something that the sun does not get to.
@@ -200,7 +206,7 @@ final class Atmosphere {
         }
     }
 
-    private var clock: Float = 0
+    private(set) var clock: Float = 0
     private var cloudClock: Float = 0
     /// Stops by which the camera is open at this hour. How bright white is follows
     /// from it.

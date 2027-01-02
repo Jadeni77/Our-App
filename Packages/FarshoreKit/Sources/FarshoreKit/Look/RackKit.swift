@@ -17,8 +17,8 @@ final class RackKit {
     private var handfuls: [Supply: [SCNGeometry]] = [:]
     /// A stone for each foot of it, and where those feet come out of ground that is level.
     let stones: [SCNGeometry], feet: [SIMD2<Float>]
-    let bark: SCNMaterial, cord: SCNMaterial, stone: SCNMaterial, meat: SCNMaterial, root: SCNMaterial
-    var outdoors: [SCNMaterial] { [bark, cord, stone, meat, root] }
+    let bark: SCNMaterial, cord: SCNMaterial, stone: SCNMaterial, meat: SCNMaterial, fish: SCNMaterial, root: SCNMaterial
+    var outdoors: [SCNMaterial] { [bark, cord, stone, meat, fish, root] }
 
     /// All that there can be of one kind, in the order in which it is put there.
     private struct Pile {
@@ -33,9 +33,9 @@ final class RackKit {
     static let floor: Float = 0.745, top: Float = 1.49
 
     init(_ props: Props, in bundle: Bundle) {
-        (bark, cord, stone, meat, root) = (props.carried(.bark), PackKit.sacking(in: bundle), props.carried(.stone), props.roast(), props.root())
+        (bark, cord, stone, meat, fish, root) = (props.carried(.bark), PackKit.sacking(in: bundle), props.carried(.stone), props.roast(), FishKit.paint(in: bundle), props.root())
         let poles = Self.poles.enumerated().map { n, pole in Self.pole(pole, seed: UInt64(n)) }
-        let ties = Self.cords(round: poles), (bark, cord, stone, meat, root) = (bark, cord, stone, meat, root)
+        let ties = Self.cords(round: poles), (bark, cord, stone, meat, fish, root) = (bark, cord, stone, meat, fish, root)
         var wood = MeshPack.Mesh(), cords = MeshPack.Mesh()
         for pole in poles + Self.twigs { wood.add(pole, matrix_identity_float4x4) }
         for tie in ties { cords.add(tie.mesh, matrix_identity_float4x4) }
@@ -43,17 +43,18 @@ final class RackKit {
         self.poles = poles.map { Self.geometry([$0], [bark]) }
         twigs = Self.twigs.map { Self.geometry([$0], [bark]) }
         self.cords = ties.map { ($0.needs, Self.geometry([$0.mesh], [cord])) }
-        let rocks = (0..<6).compactMap { props.pack.mesh("rock\($0)-mid") }, tuber = MeshPack(named: "root", in: bundle)?.mesh("root")
+        let rocks = (0..<6).compactMap { props.pack.mesh("rock\($0)-mid") }, tuber = MeshPack(named: "root", in: bundle)?.mesh("root"), bass = MeshPack(named: "fish", in: bundle)?.mesh("fish-far")
         stones = rocks.prefix(4).map { Self.geometry([$0], [stone]) }
         feet = Self.poles.prefix(4).map { let part = -$0.from.y / ($0.to.y - $0.from.y), at = simd_mix($0.from, $0.to, SIMD3(repeating: part)); return SIMD2(at.x, at.z) }
         piles[.wood] = pile(Self.sticks(), [bark])
         piles[.stone] = rocks.isEmpty ? nil : pile(Self.heap(of: rocks), [stone])
         piles[.meat] = pile(Self.hung(), [meat, cord])
+        piles[.fish] = bass.map { pile(Self.hung($0), [fish, cord]) }
         piles[.root] = tuber.map { pile(Self.heap(of: $0), [root]) }
         handfuls[.wood] = (1...PackRules.most).map { Self.geometry([PackKit.handful($0)], [bark]) }
         // A stone as large as those that lie there, meat with one of its flat sides down, and a root along the hand.
         let flat = simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 0, 1))), across = simd_float4x4(simd_quatf(angle: .pi / 2, axis: SIMD3(0, 1, 0)))
-        for (supply, mesh, lie, paint) in [(Supply.stone, rocks.first, simd_float4x4(diagonal: SIMD4(0.05, 0.05, 0.05, 1)), stone), (.meat, Spit.strip, across * flat, meat), (.root, tuber, matrix_identity_float4x4, root)] {
+        for (supply, mesh, lie, paint) in [(Supply.stone, rocks.first, simd_float4x4(diagonal: SIMD4(0.05, 0.05, 0.05, 1)), stone), (.meat, Spit.strip, across * flat, meat), (.fish, bass, flat, fish), (.root, tuber, matrix_identity_float4x4, root)] {
             guard var mesh else { continue }
             mesh.move(lie)
             mesh.move(simd_float4x4(translation: SIMD3(0, -(mesh.points.map(\.y).min() ?? 0), 0)))
@@ -225,6 +226,27 @@ final class RackKit {
             let path = [SIMD3<Float>(0, peak, 0), SIMD3(wide, peak + over * 0.72, 0), SIMD3(wide * 0.75, peak + over, 0), SIMD3(-wide * 0.75, peak + over, 0), SIMD3(-wide, peak + over * 0.72, 0), SIMD3(0, peak, 0)]
             let at = SIMD3(x, top + 0.024 - (peak + over) * size, 0)
             return ([Spit.strip, Self.string(path, thick: 0.0035 / size)], stood(at, size, turned: (n % 2 == 0 ? 1 : -1) * .pi / 2 + between(-0.5, 0.5), leant: 0))
+        }
+    }
+
+    /// Fish, each of them by its tail on a loop of cord round the two poles under the floor: first the ones at the front.
+    private static func hung(_ bass: MeshPack.Mesh) -> Things {
+        var random = SeededRandom(seed: 0xF154)
+        func between(_ low: Float, _ high: Float) -> Float { low + (high - low) * Float(random.nextDouble()) }
+        // With its head down, and where its tail is narrowest on the cord.
+        var fish = bass
+        fish.points = bass.points.map { SIMD3(-$0.y, -$0.z - 0.205, $0.x) }
+        fish.normals = bass.normals.map { SIMD3(-$0.y, -$0.z, $0.x) }
+        let row = RackRules.room.fish / 2
+        return [Float(1), -1].flatMap { side in
+            inward(row).map { n in
+                let long = between(0.045, 0.085), size = between(0.90, 1.04), x = (Float(n) - Float(row - 1) / 2) * 0.140 + between(-0.005, 0.005)
+                let over = (long + 0.040) / size, wide = 0.024 / size
+                let path = [SIMD3<Float>(0, 0, 0), SIMD3(0, over * 0.68, wide), SIMD3(0, over, wide * 0.75), SIMD3(0, over, -wide * 0.75), SIMD3(0, over * 0.68, -wide), SIMD3(0, 0, 0)]
+                let at = SIMD3(x, 0.700 + 0.021 - over * size, side * 0.245)
+                // With its fins out each of them is wider than the room there is. Side by side like slats none of them is in the next.
+                return ([fish, Self.string(path, thick: 0.0030 / size, out: SIMD3(1, 0, 0))], stood(at, size, turned: (n % 2 == 0 ? 0 : .pi) + side * between(0.92, 1.04), leant: 0))
+            }
         }
     }
 

@@ -51,7 +51,7 @@ struct PlayView: View {
                     PackView(carried: game.island.carried, isFull: game.island.noRoomFor != nil, isLeftHanded: isLeftHanded).transition(.opacity)
                 }
             }
-            .padding(.horizontal, isAtARack ? 30 + ShelfButtons.size.width + 14 : 30)
+            .padding(.horizontal, isAtARack ? 22 + (ActionButton.size + ShelfButtons.one) / 2 + ShelfButtons.between + ShelfButtons.one + 11 : 30)
             // Over whatever there can be under it. The button of their spade comes and goes with every step. At a rack there is no room over the buttons.
             .padding(.bottom, 20 + ActionButton.size + 18 + (isAtARack || game.island.aim == .none && !game.island.tools.contains(.spade) ? 0 : ToolButtons.size + 14))
             .allowsHitTesting(false)
@@ -59,7 +59,10 @@ struct PlayView: View {
 
             ZStack(alignment: isLeftHanded ? .bottomLeading : .bottomTrailing) {
                 Color.clear
-                if isAtARack { ShelfButtons(game: game, isLeftHanded: isLeftHanded).transition(.opacity) } else { ToolButtons(game: game, isLeftHanded: isLeftHanded).transition(.opacity) }
+                // The middle of the last stone is where the middle of their spear is.
+                if isAtARack { ShelfButtons(game: game, isLeftHanded: isLeftHanded).padding((ToolButtons.size - ShelfButtons.one) / 2).transition(.opacity) } else {
+                    ToolButtons(game: game, isLeftHanded: isLeftHanded).transition(.opacity)
+                }
             }
             .animation(.easeInOut(duration: 0.25), value: isAtARack)
             // The middle of the outer one is over the middle of the big one.
@@ -142,7 +145,7 @@ struct GiftView: View {
 
     /// What it is, larger than beside the buttons, but not so large that it gets under them on the smallest phone.
     static func row(_ what: Stock) -> (row: StockRow, scale: CGFloat) {
-        let row = StockRow(what).inTwo(from: .center)
+        let row = StockRow(what).inLines(from: .center)
         return (row, row.isLong ? 1.1 : 1.3)
     }
 
@@ -242,6 +245,8 @@ struct LessonCard: View {
         case .axe: StoneAxe().stroke(lineWidth: 1).aspectRatio(StoneAxe.shape, contentMode: .fit).rotationEffect(.degrees(24))
         case .spear: StoneSpear().stroke(lineWidth: 1).aspectRatio(StoneSpear.shape, contentMode: .fit).frame(height: 62).rotationEffect(.degrees(42))
         case .spade: StoneSpade().stroke(lineWidth: 1).aspectRatio(StoneSpade.shape, contentMode: .fit).frame(height: 56).rotationEffect(.degrees(28))
+        case .rod: FishingRod().stroke(lineWidth: 1).frame(width: 52, height: 52)
+        case .fishing: Bass(hasMarks: true).stroke(lineWidth: 1).aspectRatio(Bass.shape, contentMode: .fit).frame(width: 76)
         case .meat: Haunch().stroke(lineWidth: 1).aspectRatio(Haunch.shape, contentMode: .fit).frame(width: 54).rotationEffect(.degrees(32))
         case .root: RootWithLeaves().stroke(lineWidth: 1).frame(width: 50)
         case .shelter: LeanTo().stroke(lineWidth: 1).frame(width: 46)

@@ -196,14 +196,16 @@ final class Shelters: SCNNode, Grounded {
 
     // MARK: - Somebody in it
 
-    /// Where that is of whoever sleeps in that one: their axe leans on the post next to their head and their spear out in front, and their spade stands in
-    /// the ground beside that.
+    /// Where that is of whoever sleeps in that one: their axe leans on the post next to their head, their spear and their rod out in front, and their spade
+    /// stands in the ground beside those.
     func place(of tool: Tool, in shelter: UUID) -> simd_float4x4? {
         guard let it = standing.first(where: { $0.id == shelter }), it.logs.count > 1 else { return nil }
+        let logs = it.logs.map { (load: $0.log.load, lie: $0.log.lie) }
         switch tool {
         case .axe: return it.carpentry.axe(on: it.logs[1].log.load, lying: it.logs[1].log.lie)
-        case .spear: return it.carpentry.spear(on: it.logs.map { ($0.log.load, $0.log.lie) })
+        case .spear: return it.carpentry.spear(on: logs)
         case .spade: return it.carpentry.spade()
+        case .rod: return it.carpentry.rod(on: logs)
         }
     }
 
